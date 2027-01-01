@@ -88,12 +88,18 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun closeIfDenied(error: NetworkError): Boolean {
         val refusal = CrewDayUiState.Error(error)
         if (!refusal.closed) return false
+        retire(refusal)
+        return true
+    }
+
+    /** A route can close while the person may still read its day summary. */
+    protected fun retire(last: CrewDayUiState<T>) {
+        if (accessLost) return
         accessLost = true
-        _state.value = refusal
+        _state.value = last
         _unread.value = false
         _problem.value = null
         _busy.value = null
-        return true
     }
 
     fun load() {
@@ -166,17 +172,19 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         call: suspend () -> NetworkResult<T>,
     ) = stepSaying(key, { notice }, call)
 
+    protected open fun mayStep(): Boolean = !accessLost
+
     protected fun stepSaying(
         key: String,
         notice: (T) -> String?,
         call: suspend () -> NetworkResult<T>,
     ) {
-        if (accessLost || _busy.value != null) return
+        if (!mayStep() || _busy.value != null) return
         _busy.value = key
         _problem.value = null
         viewModelScope.launch {
             val result = call()
-            if (accessLost) return@launch
+            if (!mayStep()) return@launch
             when (result) {
                 is NetworkResult.Success -> {
                     show(result.data)

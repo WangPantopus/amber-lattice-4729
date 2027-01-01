@@ -56,6 +56,59 @@ data class CrewDayReadTicket(
     val losses: Int,
 )
 
+private fun CrewDayReport.offRoute(): CrewDayReport =
+    stripped().copy(stage = if (stage == CrewDayReport.WAITING) CrewDayReport.WRITING else stage, closed = true)
+
+/** An open child belongs to the route it last read. A fresh entry can ask again after a loss. */
+class CrewDayRouteAccess internal constructor() {
+    private val businesses = ConcurrentHashMap<String, String>()
+    private val days = ConcurrentHashMap<String, String>()
+    private val lostAt = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val changes = lostAt.asStateFlow()
+
+    fun remember(
+        day: String?,
+        home: String,
+        business: String,
+    ) {
+        if (business.isNotBlank() && home.isNotBlank()) businesses[home] = business
+        if (!day.isNullOrBlank() && home.isNotBlank()) days[home] = day
+    }
+
+    internal fun homes(day: String): Set<String> = days.filterValues { it == day }.keys
+
+    internal fun crewHomes(crew: String?): Set<String> = businesses.filterValues { it == crew }.keys
+
+    fun current(
+        then: CrewDayReadTicket,
+        now: CrewDayReadTicket,
+        business: String,
+        home: String,
+    ): Boolean = now.account != null && then.account == now.account && then.session == now.session && latest(business, home) <= then.losses
+
+    internal fun revoke(
+        keys: Set<String>,
+        generation: Int,
+    ) {
+        lostAt.update { previous -> previous + keys.associateWith { maxOf(generation, previous[it] ?: 0) } }
+    }
+
+    fun latest(
+        business: String,
+        home: String,
+        day: String? = days[home],
+    ): Int {
+        val lost = lostAt.value
+        return maxOf(lost[business] ?: 0, lost[home] ?: 0, day?.let { lost[it] } ?: 0)
+    }
+
+    internal fun clear() {
+        businesses.clear()
+        days.clear()
+        lostAt.value = emptyMap()
+    }
+}
+
 /**
  * Reports of finished work from the phone of whoever did it. Everything is kept on the phone first, so a street without
  * signal loses nothing; a finished report is sent when there is a connection, also after the app was closed
@@ -85,6 +138,7 @@ class CrewDayReports
         /** Counted up at every sign-out and at every loss of access, for [CrewDayReadTicket]. */
         private val sessions = AtomicInteger()
         private val losses = AtomicInteger()
+        val routeAccess = CrewDayRouteAccess()
 
         /** The session whose sign-out has begun: nothing more is read, written or sent for it. */
         @Volatile private var leaving: AuthRepository.State? = null
@@ -199,10 +253,13 @@ class CrewDayReports
         private suspend fun lost(
             homes: Set<String> = emptySet(),
             crew: String? = null,
+            day: String? = null,
         ) {
-            losses.incrementAndGet()
-            halts.withoutNumber(homes + listOfNotNull(crew))
+            routeAccess.revoke(homes + listOfNotNull(crew, day), losses.incrementAndGet())
+            _sent.update { it - homes - routeAccess.crewHomes(crew) }
             strip { it.homeId in homes || it.businessId == crew }
+            halts.withoutNumber(homes + listOfNotNull(crew))
+            writeChanged()
         }
 
         private fun lookAfterKept() {
@@ -219,7 +276,8 @@ class CrewDayReports
         ) {
             if (error.code !in GONE) return
             load()
-            lost(ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }.toSet())
+            val known = ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }
+            lost(routeAccess.homes(dayId) + known, day = dayId)
             forgetMornings { it.dayId == dayId }
         }
 
@@ -316,9 +374,8 @@ class CrewDayReports
         }
 
         /** Not this person's any more: from what they had begun there goes what wasn't theirs. */
-        private suspend fun strip(theirs: (CrewDayReport) -> Boolean) {
-            all.update { reports -> reports.mapValues { if (theirs(it.value)) it.value.stripped() else it.value } }
-            writeChanged()
+        private fun strip(theirs: (CrewDayReport) -> Boolean) {
+            all.update { reports -> reports.mapValues { if (theirs(it.value)) it.value.offRoute() else it.value } }
         }
 
         private suspend fun writeChanged() = all.value.filter { saved[it.key] != it.value }.keys.forEach { keep(it) }
@@ -422,6 +479,8 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
+            if (halts.isLost(home.id, businessId)) return
+            routeAccess.remember(home.day?.id, home.id, businessId)
             _sent.update { it - home.id }
             val until = endOf(home)
             all.update { reports ->
@@ -481,6 +540,8 @@ class CrewDayReports
 
         /** Finished: kept first, then sent. False: the phone couldn't keep it, and it is still being written. */
         suspend fun send(homeId: String): Boolean {
+            val report = all.value[homeId] ?: return false
+            if (halts.isLost(homeId, report.businessId)) return false
             move(homeId, CrewDayReport.WAITING)
             if (!keep(homeId)) {
                 move(homeId, CrewDayReport.WRITING)
@@ -543,6 +604,7 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 saved.clear()
                 loadedFor = null
+                routeAccess.clear()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
                 halts.leave(files)
                 // Read again after the next sign-in: it is no work of anybody's.
@@ -616,8 +678,8 @@ class CrewDayReports
             val running = runsNow(report.homeId)
             for (photo in report.photos.filter { it.path == null }) {
                 // Its day ended while the photos went up: the next try asks first.
-                if (mine(report.homeId) != null || running != runsNow(report.homeId)) return Delivery.LATER
                 val jpeg = photo(report.homeId, photo.id) ?: return refuse(report.homeId, UNREADABLE)
+                if (mine(report.homeId) != null || running != runsNow(report.homeId) || !waiting(report.homeId)) return Delivery.LATER
                 when (val up = repository.uploadWorkPhoto(report.homeId, jpeg)) {
                     is NetworkResult.Success -> arrived(report.homeId, photo.id, up.data)
                     is NetworkResult.Failure -> return failed(report.homeId, up.error)
@@ -677,9 +739,11 @@ class CrewDayReports
                 else -> Delivery.LATER
             }
 
+        private fun waiting(id: String): Boolean = all.value[id]?.stage == CrewDayReport.WAITING
+
         /** The server has a report of this home already. Where this one had gone out before, its answer got lost. */
         private suspend fun arrivedBefore(report: CrewDayReport): Delivery {
-            val here = all.value[report.homeId] ?: report
+            val here = all.value[report.homeId]?.takeIf { waiting(it.homeId) } ?: return Delivery.DONE
             val home = CrewDayHomeDto(id = here.homeId, label = here.label, details = here.details)
             _sent.update { it + (here.homeId to CrewDaySentReport(home, another = !here.tried && here.posted.isEmpty())) }
             drop(here.homeId)
@@ -687,12 +751,22 @@ class CrewDayReports
             return Delivery.DONE
         }
 
+        private suspend fun post(
+            now: CrewDayReport,
+            paths: List<String>,
+        ) = if (waiting(now.homeId)) {
+            repository.reportDone(now.homeId, paths, now.summary, now.capturedAt).takeIf { waiting(now.homeId) }
+        } else {
+            null
+        }
+
         private suspend fun deliver(report: CrewDayReport): Delivery {
             (stillTheirs(report) ?: photosUp(report))?.let { return it }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
+            val done = post(now, paths) ?: return Delivery.DONE
+            return when (done) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
                     val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)
@@ -768,7 +842,7 @@ class CrewDayReports
                 all.update { reports ->
                     val here = reports[homeId] ?: return@update reports
                     val kept = here.asOf(now)
-                    reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.stripped() else kept)
+                    reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.offRoute() else kept)
                 }
                 val report = all.value[homeId]
                 if (report != null && report.accountId != account()) {

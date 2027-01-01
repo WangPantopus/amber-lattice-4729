@@ -75,10 +75,16 @@ fun CrewDayHomeScreen(
     var sheet by rememberSaveable { mutableStateOf(step?.takeIf { it in CREW_SHEETS }) }
     var reporting by rememberSaveable { mutableStateOf(step == CrewDayHomeViewModel.DONE) }
 
+    fun openReport(
+        business: String,
+        id: String,
+    ) {
+        if (viewModel.mayOpenReport()) onReport(business, id)
+    }
+
     fun report(home: CrewDayHomeDto) {
         scope.launch {
-            viewModel.beginReport(home)
-            onReport(viewModel.businessId, home.id)
+            if (viewModel.beginReport(home)) onReport(viewModel.businessId, home.id)
         }
     }
     val thread = remember { BringIntoViewRequester() }
@@ -121,9 +127,9 @@ fun CrewDayHomeScreen(
         crew = true,
         above = {
             if ((state as? CrewDayUiState.Error)?.closed != true) {
-                CrewDayUnsentReports(onReport, homeId = viewModel.id)
+                CrewDayUnsentReports(::openReport, homeId = viewModel.id)
                 val unread by viewModel.unread.collectAsStateWithLifecycle()
-                CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+                CrewDayWithoutSignal(unread, ::openReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
             }
         },
     ) { home ->
