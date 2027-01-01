@@ -11,6 +11,9 @@ struct CrewDaySeasonChange: Encodable {
     let planRevision: String
     var cycleId: String?
     var homes: Int?
+    var creditRevision: String?
+    var homeCents: Int?
+    var capCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case homes
@@ -18,6 +21,9 @@ struct CrewDaySeasonChange: Encodable {
         case priceCents = "price_cents"
         case planRevision = "plan_revision"
         case cycleId = "cycle_id"
+        case creditRevision = "credit_revision"
+        case homeCents = "home_cents"
+        case capCents = "cap_cents"
     }
 }
 

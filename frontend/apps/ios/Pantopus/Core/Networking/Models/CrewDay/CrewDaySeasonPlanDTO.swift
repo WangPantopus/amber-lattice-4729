@@ -117,11 +117,17 @@ struct CrewDaySeasonPlanDTO: Decodable, Hashable {
         let crewDayId: String
         let locationId: String
         let cycleId: String
+        let creditRevision: String
+        let homeCents: Int
+        let capCents: Int
 
         private enum CodingKeys: String, CodingKey {
             case crewDayId = "crew_day_id"
             case locationId = "location_id"
             case cycleId = "cycle_id"
+            case creditRevision = "credit_revision"
+            case homeCents = "home_cents"
+            case capCents = "cap_cents"
         }
     }
 
