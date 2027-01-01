@@ -109,7 +109,7 @@ internal class ListingTrade(
                     onConfirmSwapped = trades::saySwapped,
                     onNotYet = trades::sayNotYet,
                     onTakeBackSwapped = trades::takeBackSwapped,
-                    onOtherOffers = { onViewOffers?.invoke(listing) },
+                    onOtherOffers = onViewOffers?.takeIf { item.isOwnedByMe() }?.let { open -> { open(listing) } },
                     onReview = { reviewed.value = it },
                     onOpenItem = { routes?.onOpenItem?.invoke(it) },
                     onPutBack = { asked.value = TradeQuestion.PutBack(it, listing.id, ::putBack) },

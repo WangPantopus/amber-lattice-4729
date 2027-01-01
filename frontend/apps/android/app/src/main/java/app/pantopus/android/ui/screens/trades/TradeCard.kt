@@ -51,7 +51,7 @@ internal class TradeCardActions(
     val onConfirmSwapped: (TradeDto) -> Unit,
     val onNotYet: (TradeDto) -> Unit,
     val onTakeBackSwapped: (TradeDto) -> Unit,
-    val onOtherOffers: () -> Unit,
+    val onOtherOffers: (() -> Unit)?,
     val onReview: (TradeDto) -> Unit,
     /** Opens one of the things named in the card. */
     val onOpenItem: (listingId: String) -> Unit,
@@ -181,12 +181,8 @@ private fun Agreed(
     TradeSides(trade)
     TradeRule()
     TradeNote(PantopusIcon.MessageCircle, "Next: agree in a message where and when to meet. A public place is a good idea.")
-    if (trade.side == OWNER) {
-        TradeRule()
-        OtherOffersRow(actions.onOtherOffers)
-    }
     TradeRule()
-    CallOffText(trade, busy, actions)
+    HeldActions(trade, busy, actions)
 }
 
 @Composable
@@ -230,7 +226,7 @@ private fun AskedMe(
             enabled = !busy,
         )
     }
-    CallOffText(trade, busy, actions)
+    HeldActions(trade, busy, actions)
 }
 
 @Composable
@@ -261,7 +257,7 @@ private fun ISaidSo(
             busy = busy,
         )
     }
-    CallOffText(trade, busy, actions)
+    HeldActions(trade, busy, actions)
 }
 
 /** Something isn't kept for the two any more, or one of them has blocked the other: it can only be called off. */
@@ -504,13 +500,17 @@ private fun OtherOffersRow(onClick: () -> Unit) =
         PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
     }
 
-/** "Call off the trade": red words, so it never looks like the thing to press. */
+/** The proposer also needs their own listing’s offers while either confirmation is pending. */
 @Composable
-private fun CallOffText(
+private fun HeldActions(
     trade: TradeDto,
     busy: Boolean,
     actions: TradeCardActions,
 ) {
+    actions.onOtherOffers?.let {
+        OtherOffersRow(it)
+        TradeRule()
+    }
     if (!trade.may("call_off")) return
     Box(
         modifier =
