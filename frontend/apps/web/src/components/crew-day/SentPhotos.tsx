@@ -1,9 +1,9 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { crewDays } from '@pantopus/api';
+import { type crewDays, onTokenChange } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
-import { confirmStore } from '@/components/ui/confirm-store';
+import { confirmStore, type ConfirmOptions } from '@/components/ui/confirm-store';
 import { apiError } from '@/components/money/money';
 import { askingAs, isPerson, personOf } from './lostTap';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
@@ -45,14 +45,23 @@ export default function SentPhotos({ takeOut, ...report }: Report & { takeOut?: 
 function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Report & { takeOut: TakeOut; allowed: string }) {
   const [actor] = useState(() => personOf(null));
   const active = useRef(false);
+  const prompt = useRef<ConfirmOptions | null>(null);
   const [changed, setChanged] = useState(false);
   useLayoutEffect(() => {
     active.current = true;
-    const check = () => { if (!isPerson(null, actor)) { active.current = false; setChanged(true); } };
+    // The confirmation lives outside the report. Never close a newer question from another screen.
+    const retire = () => {
+      active.current = false;
+      if (prompt.current && confirmStore.getSnapshot()?.options === prompt.current) confirmStore.close(false);
+      prompt.current = null;
+    };
+    const check = () => { if (!isPerson(null, actor)) { retire(); setChanged(true); } };
+    const unsubscribe = onTokenChange(check);
     window.addEventListener('storage', check);
     document.addEventListener('visibilitychange', check);
     return () => {
-      active.current = false;
+      retire();
+      unsubscribe();
       window.removeEventListener('storage', check);
       document.removeEventListener('visibilitychange', check);
     };
@@ -137,7 +146,12 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
       if (current()) { setInstead([]); setSwapping(path); }
       return;
     }
-    if (await confirmStore.open({ title: 'Take this photo out of the report?', description: swap ? 'You and the household no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Only Pantopus keeps it. You can’t put it back.' : 'The household and the crew no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Pantopus keeps it. You can’t put it back.', confirmLabel: 'Take it out', cancelLabel: 'Keep it', variant: 'destructive' })) await run(path);
+    const question: ConfirmOptions = { title: 'Take this photo out of the report?', description: swap ? 'You and the household no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Only Pantopus keeps it. You can’t put it back.' : 'The household and the crew no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Pantopus keeps it. You can’t put it back.', confirmLabel: 'Take it out', cancelLabel: 'Keep it', variant: 'destructive' };
+    prompt.current = question;
+    const yes = await confirmStore.open(question);
+    if (prompt.current !== question) return;
+    prompt.current = null;
+    if (yes && current()) await run(path);
   };
   const close = () => {
     if (pending.current || sending || !current()) return;
