@@ -22,6 +22,8 @@ struct QuoteDetailSheet: View {
     var inPanel = false
     let book: ChatQuoteBook
     @Binding var toast: ToastMessage?
+    /// Whether another visit can be asked for, or quoted, from here (`QuoteNextVisit`).
+    let offersNextVisit: Bool
     let onAction: @MainActor (BusinessQuoteAction, BusinessQuoteCardDTO) -> Void
     let onClose: @MainActor () -> Void
 
@@ -79,6 +81,7 @@ struct QuoteDetailSheet: View {
                     panel { lines(detail) }
                     if let note = detail.note { words("Note", note) }
                     if let reason = detail.declineReason { words("Why they declined", reason) }
+                    nextVisit(detail)
                 } else if let error {
                     failure(error)
                 } else {
@@ -158,6 +161,15 @@ struct QuoteDetailSheet: View {
             }
             ForEach(detail.rows) { row in
                 QuoteAmountRow(label: row.label, text: row.text, isTotal: row.key == "total", isQuiet: row.key != "total")
+            }
+        }
+    }
+
+    @ViewBuilder private func nextVisit(_ detail: BusinessQuoteDetailResponse) -> some View {
+        let card = card ?? detail.card
+        if card.state == "done", let note = detail.note, let offer = QuoteRepeatOffer(note: note) {
+            panel {
+                QuoteNextVisit(card: card, offer: offer, isOffered: offersNextVisit, onAction: { onAction($0, card) }, note: note)
             }
         }
     }
