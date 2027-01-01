@@ -44,6 +44,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
@@ -63,6 +64,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
@@ -124,6 +126,27 @@ interface CrewDaysApi {
         @Path("code") code: String,
         @Body body: CrewDayQuoteBody,
     ): CrewDayQuoteResponse
+
+    /** [quote], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/quote")
+    suspend fun quoteAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayQuoteResponse
+
+    /** [start], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/start")
+    suspend fun startAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
+
+    /** [setDetails], with answers to the crew's questions. */
+    @POST("api/crew-days/visits/{id}/details")
+    suspend fun setDetailsAnswered(
+        @Path("id") bookingId: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
 
     /** The open days a crew chose to be found by, on its page. Route backend/routes/crewDays.js:42 */
     @GET("api/crew-days/public/business/{businessId}")
@@ -488,6 +511,13 @@ interface CrewDayCrewApi {
         @Path("businessId") businessId: String,
     ): CrewDayListDto
 
+    /** The crew's packages of one kind of work, if it offers any. Route backend/routes/crewDays.js (packages) */
+    @GET("api/crew-days/business/{businessId}/packages/{service}")
+    suspend fun packages(
+        @Path("businessId") businessId: String,
+        @Path("service") service: String,
+    ): CrewDayPackagesDto
+
     /** The crew's other work on a date, as hours. Route backend/routes/crewDays.js:134 */
     @GET("api/crew-days/business/{businessId}/jobs")
     suspend fun jobs(
@@ -658,6 +688,13 @@ interface CrewDayCrewApi {
         @Path("id") requestId: String,
         @Body body: CrewDayDeclineBody,
     ): ResponseBody
+
+    /** The package by what the crew finds there: nothing is written. Route backend/routes/crewDays.js (scope) */
+    @POST("api/crew-days/homes/{id}/scope")
+    suspend fun checkScope(
+        @Path("id") homeId: String,
+        @Body body: RequestBody,
+    ): CrewDayScopeDto
 
     /** One home, and its conversation read. Route backend/routes/crewDays.js:156 */
     @GET("api/crew-days/homes/{id}")

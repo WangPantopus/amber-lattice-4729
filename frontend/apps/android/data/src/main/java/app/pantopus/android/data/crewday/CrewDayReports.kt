@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -184,6 +185,28 @@ data class CrewDaySentReport(
     val another: Boolean = false,
     val earlier: Boolean = false,
 )
+
+/** Keep named photos and their explanation on the same guarded request as the report. */
+private suspend fun CrewDayCrewRepository.sendReport(
+    report: CrewDayReport,
+    paths: List<String>,
+    holds: () -> Boolean,
+): NetworkResult<CrewDayHomeDto>? {
+    val note = report.proofNote.trim().takeIf { it.isNotEmpty() && report.unshown != null }
+    return whileItHolds(holds) { guard ->
+        reportDone(report.homeId, paths, report.summary, report.capturedAt, guard, report.proof(), note)
+    }
+}
+
+private fun CrewDayReport.received(
+    home: CrewDayHomeDto,
+    paths: List<String>,
+): CrewDaySentReport {
+    val stored = home.photos.map { it.path }
+    val same = stored.toSet() == paths.toSet() && isWhat(home.summary)
+    val mine = stored.isEmpty() || stored.any { it in posted + paths }
+    return CrewDaySentReport(home, another = !mine, earlier = mine && stored.isNotEmpty() && !same)
+}
 
 /**
  * Taken before a read whose answer is to be kept on the phone: whose it was, since which sign-in, and after how many losses of
@@ -618,7 +641,12 @@ class CrewDayReports
             _sent.update { it - home.id }
             val until = ahead.endOf(home)
             all.update { reports ->
-                if (reports[home.id]?.accountId == me) return@update reports
+                val kept = reports[home.id]?.takeIf { it.accountId == me }
+                if (kept != null) {
+                    // Begun before this phone knew which photos the work wants: it learns them while it is still being written.
+                    val learns = kept.stage == CrewDayReport.WRITING && home.proofNeeded.isNotEmpty()
+                    return@update if (learns) reports + (home.id to kept.copy(proofNeeded = home.proofNeeded)) else reports
+                }
                 val report =
                     CrewDayReport(
                         accountId = me,
@@ -630,6 +658,7 @@ class CrewDayReports
                         begunAt = System.currentTimeMillis(),
                         until = until,
                         byCodes = byCodes,
+                        proofNeeded = home.proofNeeded,
                     )
                 reports + (home.id to report)
             }
@@ -654,8 +683,9 @@ class CrewDayReports
         suspend fun addPhoto(
             homeId: String,
             jpeg: ByteArray,
+            key: String? = null,
         ): Boolean {
-            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis())
+            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis(), key = key)
             val written =
                 disk.withLock {
                     // Asked for under the lock: after a sign-out there is no report any more, and nothing to write.
@@ -693,13 +723,12 @@ class CrewDayReports
         }
 
         /** Back to writing, unless it is on its way right now. */
-        fun change(homeId: String) {
+        fun change(homeId: String): Job =
             scope.launch {
                 // Waits for a delivery under way: what it sent can't be changed any more.
                 turn(homeId).withLock { move(homeId, CrewDayReport.WRITING) }
                 keep(homeId)
             }
-        }
 
         private fun move(
             homeId: String,
@@ -939,8 +968,7 @@ class CrewDayReports
             val now = all.value[homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            // Writing that took its time too.
-            val done = whileItHolds(holds) { repository.reportDone(now.homeId, paths, now.summary, now.capturedAt, it) }
+            val done = repository.sendReport(now, paths, holds)
             // Held back before anything could leave: nothing is noted as tried. A send that may have left keeps its note.
             if (done == null) {
                 mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
@@ -949,11 +977,7 @@ class CrewDayReports
             if (!waiting(now.homeId)) return Delivery.DONE
             return when (done) {
                 is NetworkResult.Success -> {
-                    val stored = done.data.photos.map { it.path }
-                    val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)
-                    val mine = stored.isEmpty() || stored.any { it in now.posted + paths }
-                    val earlier = mine && stored.isNotEmpty() && !same
-                    _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another = !mine, earlier = earlier)) }
+                    _sent.update { it + (now.homeId to now.received(done.data, paths)) }
                     drop(now.homeId)
                     forgetMorning(now.homeId)
                     Delivery.DONE

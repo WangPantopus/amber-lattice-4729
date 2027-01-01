@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayField
@@ -32,6 +33,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.crewDollarsTyped
 import app.pantopus.android.ui.screens.crewday.rememberCrewDayLeft
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -49,11 +51,13 @@ internal fun ExtraSheet(
     working: Boolean,
     problem: String?,
     onClose: () -> Unit,
+    /** A check of the home's answers that costs more: the price and time it gave, still to be read and sent. */
+    found: CrewDayScopeDto? = null,
 ) {
     val note = home.extraNote
-    var what by rememberSaveable { mutableStateOf(note?.description.orEmpty()) }
-    var typed by rememberSaveable { mutableStateOf("") }
-    var minutes by rememberSaveable { mutableIntStateOf(note?.minutes ?: USUAL_MINUTES) }
+    var what by rememberSaveable { mutableStateOf(note?.description ?: found?.label.orEmpty()) }
+    var typed by rememberSaveable { mutableStateOf(crewDollarsTyped(found?.moreCents)) }
+    var minutes by rememberSaveable { mutableIntStateOf(note?.minutes ?: found?.moreMinutes?.takeIf { it > 0 } ?: USUAL_MINUTES) }
     val cents = crewCents(typed)
     val adding = stillAdding(viewModel)
     CrewDaySheet(

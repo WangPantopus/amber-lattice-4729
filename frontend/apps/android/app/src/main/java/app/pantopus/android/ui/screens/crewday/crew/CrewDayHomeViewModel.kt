@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -60,6 +61,31 @@ class CrewDayHomeViewModel
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
+        private val _found = MutableStateFlow<CrewDayScopeDto?>(null)
+
+        /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
+        val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
+
+        fun clearFound() {
+            _found.value = null
+        }
+
+        /** Asks what the answers give. Nothing is written, so nothing is read again. */
+        fun checkScope(answers: Map<String, Any?>) {
+            if (!stillReading() || busy.value != null) return
+            working(SCOPE)
+            say(null)
+            viewModelScope.launch {
+                val result = repository.checkScope(id, answers)
+                if (!stillReading()) return@launch
+                working(null)
+                when (result) {
+                    is NetworkResult.Success -> _found.value = result.data
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
+        }
+
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
 
@@ -72,6 +98,11 @@ class CrewDayHomeViewModel
                     .collect { (_, arrived) -> if (arrived) refresh() }
             }
         }
+
+        private val _mixed = MutableStateFlow(false)
+
+        /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
+        val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
 
         private val reader = reports.beforeReading()
 
@@ -91,6 +122,8 @@ class CrewDayHomeViewModel
         private fun closeHome(error: NetworkError) {
             if (!closeIfDenied(error)) return
             photoReader = null
+            clearFound()
+            _mixed.value = false
             cancelPhotoCheck()
             replacements.clear()
             _writing.value = CrewDayWritingState()
@@ -109,7 +142,22 @@ class CrewDayHomeViewModel
             keptAhead(result, asked)
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
+            lookForLengths((result as? NetworkResult.Success)?.data)
             return result
+        }
+
+        private fun lookForLengths(home: CrewDayHomeDto?) {
+            val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
+            viewModelScope.launch {
+                val read = repository.day(day) as? NetworkResult.Success ?: return@launch
+                if (!stillReading() || read.data.id != day) return@launch
+                if (!read.data.canEdit && !read.data.onRoute) {
+                    closeHome(NetworkError.Forbidden)
+                    reports.dayRefused(day, NetworkError.Forbidden)
+                    return@launch
+                }
+                _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+            }
         }
 
         private fun accepts(home: CrewDayHomeDto): Boolean {
@@ -149,7 +197,8 @@ class CrewDayHomeViewModel
         fun quote(
             totalCents: Int,
             scope: String,
-        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim()) }
+            minutes: Int?,
+        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim(), minutes) }
 
         fun decline(note: String) = step("decline") { repository.declineHome(id, note.trim()) }
 
@@ -454,6 +503,7 @@ class CrewDayHomeViewModel
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
+            const val SCOPE = "scope"
             const val DONE = "done"
             const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."

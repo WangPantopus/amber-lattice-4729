@@ -109,7 +109,7 @@ class CrewDayInvitationViewModel
                 is NetworkResult.Success -> {
                     val first = _state.value.loaded == null
                     _state.value = CrewDayUiState.Loaded(result.data)
-                    if (first) details.begin(code, result.data.priceOptions)
+                    if (first) details.begin(code, result.data.priceOptions, questions = result.data.packages)
                 }
                 is NetworkResult.Failure ->
                     if (_state.value.loaded == null) _state.value = CrewDayUiState.Error(result.error)

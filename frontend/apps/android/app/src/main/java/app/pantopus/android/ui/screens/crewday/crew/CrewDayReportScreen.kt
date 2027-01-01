@@ -44,12 +44,12 @@ import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheckHost
-import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayShownPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.rememberCrewDayCamera
@@ -131,6 +131,8 @@ private fun missing(
         unchecked > 0 -> "Check your new photos first. They aren't in the report yet."
         reading > 0 -> "Your photos are still being added."
         report.photos.isEmpty() -> "Add one to ${CrewDayReportViewModel.MAX_PHOTOS} photos of the finished work."
+        report.unshown != null && report.proofNote.isBlank() ->
+            "Add a photo for \u201c${report.unshown?.label}\u201d, or say why there is none."
         report.agreed.any { it !in report.ticked } -> NOT_ALL
         report.agreed.isEmpty() && report.note.isBlank() -> "Write a short note about what you did."
         else -> null
@@ -167,10 +169,15 @@ private fun Writing(
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("Photos of the finished work", style = smallBold)
-                ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+                val room = report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS
+                if (report.proofNeeded.isEmpty()) {
+                    ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+                } else {
+                    NamedPhotos(report, room, viewModel)
+                }
                 CrewDayProblem(CREW_DAY_UNREADABLE.takeIf { unread })
                 CrewDayPhotoCheckHost(viewModel.check, viewModel::useChecked)
-                if (report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS) AddPhotos(viewModel)
+                if (report.proofNeeded.isEmpty() && room) AddPhotos(viewModel)
                 CrewDayCaution("Take photos from the ground. Never climb back up for one.")
             }
             if (report.agreed.isNotEmpty()) {
@@ -230,25 +237,64 @@ private fun Skipped(online: Boolean) =
 private fun Where(report: CrewDayReport) =
     CrewDayQuiet(listOfNotNull(report.label, report.details).filter(String::isNotBlank).joinToString(", "))
 
+/** One place for each photo the work needs, and why one is missing. */
 @Composable
-private fun AddPhotos(viewModel: CrewDayReportViewModel) {
+private fun NamedPhotos(
+    report: CrewDayReport,
+    room: Boolean,
+    viewModel: CrewDayReportViewModel,
+) {
+    report.proofNeeded.forEach { needed ->
+        CrewDayQuiet(needed.label)
+        val its = report.copy(photos = report.photos.filter { it.key == needed.key })
+        ReportPhotoGrid(its, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+        if (room) AddPhotos(viewModel, needed.key)
+    }
+    // Added before the home's page said which photos it wants.
+    val other = report.photos.filter { photo -> report.proofNeeded.none { it.key == photo.key } }
+    ReportPhotoGrid(report.copy(photos = other), viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+    if (report.unshown != null) {
+        CrewDayField(
+            label = "Why is there none?",
+            value = report.proofNote,
+            onValue = viewModel::writeProofNote,
+            hint = "Only if you couldn't take one. The household reads it.",
+            lines = 2,
+            testTag = "crewDay.report.proofNote",
+        )
+    }
+}
+
+@Composable
+private fun AddPhotos(
+    viewModel: CrewDayReportViewModel,
+    /** What they will show, where the work names it. */
+    key: String? = null,
+) {
     val context = LocalContext.current
     val library =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(CrewDayReportViewModel.MAX_PHOTOS)) {
             viewModel.addPhotos(context, it)
         }
     val camera = rememberCrewDayCamera { viewModel.addPhotos(context, listOf(Uri.fromFile(it)), original = it) }
+    val of = key?.let { ".$it" }.orEmpty()
     CrewDayButton(
         "Take a photo",
-        camera,
-        Modifier.testTag("crewDay.report.camera"),
+        {
+            viewModel.showing(key)
+            camera()
+        },
+        Modifier.testTag("crewDay.report.camera$of"),
         CrewDayButtonStyle.Secondary,
         PantopusIcon.Camera,
     )
     CrewDayButton(
         "Choose photos",
-        { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        Modifier.testTag("crewDay.report.library"),
+        {
+            viewModel.showing(key)
+            library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        Modifier.testTag("crewDay.report.library$of"),
         CrewDayButtonStyle.Quiet,
         PantopusIcon.Image,
     )
@@ -369,7 +415,7 @@ private fun Arrived(
     }
     if (home.photos.isNotEmpty() || !home.summary.isNullOrBlank()) {
         CrewDayCard(title = "What the household sees") {
-            CrewDayPhotos(home.photos, "Photo of the finished work")
+            CrewDayShownPhotos(home.photos, home.proof, home.proofNote)
             home.summary?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
     }
