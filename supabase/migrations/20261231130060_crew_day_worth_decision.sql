@@ -130,8 +130,11 @@ BEGIN
   END IF;
   least_homes := coalesce(day.min_homes, 1);
   least_cents := (day.worth->>'min_proceeds_cents')::bigint;
-  -- NO KEY: every change and removal still counts as busy, but not a new row that only points at the visit, such as the invoice of a card being asked.
-  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' ORDER BY id FOR NO KEY UPDATE NOWAIT;
+  -- Admission takes the day lock for a new place. An already committed
+  -- visit can return to booked without it, so fence those transitions too.
+  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id
+    AND status IN ('booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed')
+    ORDER BY id FOR NO KEY UPDATE NOWAIT;
   PERFORM 1 FROM public."BusinessInvoice" WHERE id IN (
       SELECT invoice_id FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' AND invoice_id IS NOT NULL)
     ORDER BY id FOR SHARE;
