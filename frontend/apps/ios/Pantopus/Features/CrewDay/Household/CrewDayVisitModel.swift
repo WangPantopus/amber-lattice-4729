@@ -21,6 +21,8 @@ final class CrewDayVisitModel {
     }
 
     let id: String
+    let session = AuthManager.shared.requestSessionGeneration
+    var bankIsOld = false
     private(set) var phase = CrewDayPhase<CrewDayVisitDTO>.loading
     /// The step on its way.
     private(set) var busy: String?
@@ -78,6 +80,7 @@ final class CrewDayVisitModel {
         } catch is CancellationError {
             return
         } catch {
+            bankIsOld = true
             phase = .after(error, showing: phase)
         }
         if opensReview, let visit {
@@ -86,10 +89,23 @@ final class CrewDayVisitModel {
         }
     }
 
+    func refreshBank() async {
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.read(visit: id), expectedSessionGeneration: session
+            )
+            guard answer.booking.id == id else { return }
+            show(answer.booking)
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+    }
+
     func show(_ visit: CrewDayVisitDTO) {
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
         phase = .loaded(visit)
+        bankIsOld = false
         termsAreOld = false
         // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
         if sheet?.isAnswered(in: visit) == true { sheet = nil }
@@ -145,6 +161,9 @@ final class CrewDayVisitModel {
     /// Runs one step and shows what the server answered.
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
+        if key == "looks_good", (bankIsOld && visit?.bank != nil) || visit?.actions.contains(where: { $0.key == key }) != true {
+            return false
+        }
         let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
         guard busy == nil, !pays || unsure == nil else { return false }
         busy = key
@@ -247,7 +266,7 @@ final class CrewDayVisitModel {
 
     /// Approves a payment that waits: this sum, on this card, as the page said it.
     func pay(_ shown: CrewDayPayDTO) async {
-        guard isFree, unsure == nil else { return }
+        guard isFree, unsure == nil, visit?.payBeside("pay") == shown else { return }
         busy = "pay"
         (problem, caseProblem) = (nil, nil)
         card.problem = nil
@@ -354,13 +373,16 @@ final class CrewDayVisitModel {
             return CrewDayErrors.message(error)
         }
     }
+}
 
+extension CrewDayVisitModel {
     /// What an action of the server's does here; nil for one this app doesn't know, which is left out.
     func step(for key: String) -> (@MainActor () -> Void)? {
         let sheets: [String: Sheet] = [
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
+        if key == "looks_good", visit?.waitsForBank == true || bankIsOld && visit?.bank != nil { return nil }
         if key == "fix_card", visit?.mayChangeCard != true { return nil }
         if unsure != nil, CrewDayUnsure.buttons.contains(key) { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }

@@ -164,6 +164,18 @@ enum CrewDayEndpoints {
         return Endpoint(method: .post, path: "\(visit(id))/card-setup", body: body, retries: false)
     }
 
+    static func bankSetup(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank-setup", body: [String: String](), retries: false)
+    }
+
+    static func bank(visit id: String, permission: CrewDayDebitSetup.Permission) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank", body: permission, retries: false)
+    }
+
+    static func bankOff(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank-off", body: [String: String](), retries: false)
+    }
+
     /// `POST /visits/:id/reserve`: accepts one quote, for the total it showed. Route `backend/routes/crewDays.js:92`.
     static func reserve(visit id: String, _ body: CrewDayReserveBody) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/reserve", body: body, timeout: 45)

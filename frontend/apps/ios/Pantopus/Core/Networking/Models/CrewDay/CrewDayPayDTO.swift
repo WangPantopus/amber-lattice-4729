@@ -67,6 +67,6 @@ struct CrewDayChargeBody: Encodable, Hashable {
 extension CrewDayVisitDTO {
     /// The sentence for this tap, where it needs one. The page shows it beside the same tap.
     func payBeside(_ tap: String) -> CrewDayPayDTO? {
-        pay?.with == tap ? pay : nil
+        !waitsForBank && pay?.with == tap ? pay : nil
     }
 }
