@@ -200,7 +200,7 @@ async function read({ from, to } = {}, now = Date.now()) {
   const paid = visits.filter((v) => v.paid_at).map((v) => v.id);
   const [reservedAnywhere, payments, exposure] = await Promise.all([
     inParts(addresses, 'journey_again', (some) => supabaseAdmin.from('CrewDayBooking').select('address_key, quote_accepted_at').in('address_key', some).not('quote_accepted_at', 'is', null).in('status', rules.COMMITTED).limit(1000)),
-    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('id, amount_total, amount_to_payee, amount_platform_fee, refunded_amount, transfer_completed_at, metadata').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
+    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('id, sold_type, fee_pct, tip_cents, amount_total, amount_to_payee, amount_platform_fee, refunded_amount, transfer_completed_at, metadata').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
     ids.length ? require('./paidRoutes').exposure() : { losses: [] },
   ]);
   // Drawn anew each time and forgotten: the keys can't be compared with those of another answer.

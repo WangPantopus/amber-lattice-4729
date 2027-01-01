@@ -86,6 +86,7 @@ async function paymentsOf(rows) {
 }
 
 /** Why a home pays the rate it does, for its crew. */
+const settlementUnknown = () => new CrewDayError(409, 'SETTLEMENT_UNKNOWN', 'We need to verify this payment before showing the amount the crew keeps.');
 const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: ${pct}%${cardFee ? ' and the card\'s fee' : ''}` : `New to you through Pantopus: ${pct}%${cardFee ? ' and the card\'s fee' : '. Pantopus pays the card\'s fee.'}`);
 /**
  * What the crew has of one payment that was taken, after everything that went back: { left, net, platform }. A share worked out
@@ -96,6 +97,26 @@ function keptOf(payment, recovery) {
   const { amount_total: total, amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
   const left = total - back;
+  // A Crew Day payment with any destination term needs the complete, reported
+  // settlement. Reprice the cumulative balance even before recovery is recorded.
+  const terms = payment.metadata;
+  if (terms && (terms.crew_day_booking_id || payment.sold_type === 'invoice') &&
+      ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some(key => Object.hasOwn(terms, key))) {
+    const { hasVisitTerms, repricedShare } = require('../businessMoney/refunds');
+    const atPayout = Object.hasOwn(terms, 'repriced_refunded_amount') ? terms.repriced_refunded_amount : 0;
+    if (!hasVisitTerms?.(terms) || !Number.isSafeInteger(atPayout) || atPayout < 0 || atPayout > back || atPayout >= total) throw settlementUnknown();
+    let original;
+    let next;
+    try {
+      original = repricedShare({ ...payment, refunded_amount: atPayout });
+      next = repricedShare(payment);
+    } catch {
+      throw settlementUnknown();
+    }
+    if (payee !== original.toPayeeCents || fee !== original.platformFeeCents ||
+        (recovery && payee - recovery.target_amount !== next.toPayeeCents)) throw settlementUnknown();
+    return { left, net: next.toPayeeCents, platform: next.platformFeeCents, withheld: next.withheldTaxCents };
+  }
   if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
@@ -113,9 +134,12 @@ async function shareOfHome(day, b, paid, recoveries) {
   const basis = taken ? paid[0].fee_basis || 'pantopus' : await agreedBasis(day, b);
   let share;
   if (taken) {
-    const kept = paid.map((payment) => keptOf(payment, recoveries.get(payment.id)));
-    const sum = (key) => kept.reduce((total, one) => total + one[key], 0);
-    share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform')), fee_pct: Number(paid[0].fee_pct) };
+    const kept = paid.map((payment) => {
+      if (payment.metadata?.crew_day_booking_id && payment.metadata.crew_day_booking_id !== b.id) throw settlementUnknown();
+      return keptOf(payment, recoveries.get(payment.id));
+    });
+    const sum = (key) => kept.reduce((total, one) => total + (one[key] ?? 0), 0);
+    share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net') - sum('withheld'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform') - sum('withheld')), fee_pct: Number(paid[0].fee_pct) };
   } else share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
   return { ...share, basis, taken, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
