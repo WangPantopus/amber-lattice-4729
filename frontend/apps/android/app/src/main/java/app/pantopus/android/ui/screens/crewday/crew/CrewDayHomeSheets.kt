@@ -20,9 +20,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -284,5 +286,33 @@ private fun BlockedSheet(
                 )
             }
         }
+    }
+}
+
+/** A replacement may be required when another file on the report can't be read. */
+@Composable
+internal fun CrewDayPhotoOutSheet(
+    review: CrewDayPhotoReview,
+    working: Boolean,
+    problem: String?,
+    onClose: () -> Unit,
+    onTake: () -> Unit,
+) {
+    val photos by review.tray.photos.collectAsStateWithLifecycle()
+    CrewDaySheet("Take this photo out?", onClose, "crewDay.photoOut") {
+        Text("The home can't see it any more. This can't be undone.", style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
+        if (review.needsPhoto) {
+            CrewDayCaution("The report needs a photo. Add one that takes its place.")
+            CrewDayPhotoPicker(photos, review.tray, enabled = !working)
+        }
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Take it out",
+            onTake,
+            Modifier.testTag("crewDay.photoOut.take"),
+            CrewDayButtonStyle.Danger,
+            busy = working,
+            enabled = !review.needsPhoto || review.replacement() != null,
+        )
     }
 }

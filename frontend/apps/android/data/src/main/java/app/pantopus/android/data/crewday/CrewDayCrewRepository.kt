@@ -33,6 +33,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -323,6 +324,13 @@ open class CrewDayCrewRepository
             homeId: String,
             note: String,
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.releaseHome(homeId, CrewDayNoteBody(note)) }
+
+        /** Takes one photo out of a sent report; [instead] names the one that takes its place, where it was the only one. */
+        open suspend fun takePhotoOut(
+            homeId: String,
+            path: String,
+            instead: List<String>,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead)) }
 
         open suspend fun proposeExtra(
             homeId: String,
