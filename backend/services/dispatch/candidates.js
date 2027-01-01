@@ -217,14 +217,20 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const here = await workedHere(home.id, rows.filter((row) => paid.has(idOf(row))).map((row) => row.business_user_id), trade);
 
   // What a business says it does: its categories, its name and the start of its description.
-  const says = (row) => trades.businessDoes(trade.key, [...(row.categories || []), row.name, String(row.description || '').slice(0, 300)]);
+  const household = trade.key === 'cleaning' && trades.asksForHouseCleaning(words[0]);
   const far = (row) => Number(row.distance_meters) > RADIUS_MILES * MILE;
-  let matches = rows.map((row) => {
+  // Apply the same fit before ranking and on the selected-id recheck. Previous
+  // work alone isn't consent to rebook a specialist for a household clean.
+  let matches = rows.flatMap((row) => {
     const id = idOf(row);
-    const rebook = id === asked ? Boolean(paid.get(id)) : false;
-    return { row, id, paid: paid.get(id) || null, rebookAsked: rebook, fits: says(row) || here.has(id) };
-  // A business farther than the usual range is only there because they asked to rebook it (and have paid it before).
-  }).filter((entry) => entry.rebookAsked || (!far(entry.row) && (entry.fits || (wanted && !licenseRequired && entry.paid))));
+    const history = paid.get(id) || null;
+    const rebookAsked = id === asked && Boolean(history);
+    const listing = [...(row.categories || []), row.name, String(row.description || '').slice(0, 300)];
+    if (!rebookAsked && household && !trades.offersHouseCleaning(listing)) return [];
+    const fits = trades.businessDoes(trade.key, listing) || here.has(id);
+    if (!rebookAsked && (far(row) || !(fits || (wanted && !licenseRequired && history)))) return [];
+    return [{ row, id, paid: history, rebookAsked, fits }];
+  });
 
   // The licence: read for every match of a job that needs one (the nearest, to keep the work bounded), and for the
   // ones about to be shown otherwise (the badge).
