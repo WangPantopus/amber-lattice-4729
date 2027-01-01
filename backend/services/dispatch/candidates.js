@@ -196,10 +196,11 @@ async function lastPaid(userId, businessId, record) {
  * @param {boolean} args.licenseRequired
  * @param {string|null} [args.rebookBusinessId]  a business they asked to rebook: kept whatever its category, if eligible
  * @param {string[]|null} [args.only]     only these ids (to check a selection at route time); no limit on the count then
+ * @param {string} [args.cleaningPrompt]  the original task wording, independent of an edited question
  * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
  *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
  */
-async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [] }) {
+async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [], cleaningPrompt = words[0] }) {
   const trade = trades.tradeOf(category);
   if (!trade || trade.key === 'buy_item' || !Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return { candidates: [], rebook: null };
   const wanted = only ? new Set(only.map((id) => String(id).toLowerCase())) : null;
@@ -217,7 +218,7 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const here = await workedHere(home.id, rows.filter((row) => paid.has(idOf(row))).map((row) => row.business_user_id), trade);
 
   // What a business says it does: its categories, its name and the start of its description.
-  const household = trade.key === 'cleaning' && trades.asksForHouseCleaning(words[0]);
+  const household = trade.key === 'cleaning' && trades.asksForHouseCleaning(cleaningPrompt);
   const far = (row) => Number(row.distance_meters) > RADIUS_MILES * MILE;
   // Apply the same fit before ranking and on the selected-id recheck. Previous
   // work alone isn't consent to rebook a specialist for a household clean.
