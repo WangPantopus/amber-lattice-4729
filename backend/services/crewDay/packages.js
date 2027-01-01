@@ -14,6 +14,8 @@
  *  - A price that was agreed never moves by itself. What the crew finds at the door only becomes a proposal the home decides on.
  */
 
+const { createHash } = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
@@ -176,7 +178,7 @@ function chosen(day, body, { before = null, half = false } = {}) {
 const scopeOf = (booking) => (booking.line_items || []).find((item) => item.scope)?.scope || null;
 /** What a home on this day answered already, for `chosen`, or null. `place`: the home that is named now, where one is: answers never go along to another one. */
 function saidFor(booking, place = null) {
-  const same = !place || (place.home_id && String(place.home_id) === String(booking.home_id)) || (place.address_key && place.address_key === booking.address_key);
+  const same = !place || locationRevision(place) === locationRevision(booking);
   return same && scopeOf(booking) ? { ...scopeOf(booking), option_id: booking.option_id } : null;
 }
 /** The lines of a price with what the home answered kept beside the first. */
@@ -207,20 +209,96 @@ async function saidBefore(service, crew, userId) {
   return [...homes].map(([homeId, answers]) => ({ home_id: homeId, answers }));
 }
 
-/**
- * Right before a home reserves: its answers still lead to the package it reads, and the tax at its address is known. Written down beside the price, before
- * any card is used.
- */
-async function mustStillStand(booking, day, who) {
-  const scope = scopeOf(booking);
-  const line = booking.line_items?.find((item) => item.scope);
-  if (scope && line.kind === 'option' && crewOf(day.price_options) && fitOf(day, scope.answers).package !== scope.package) {
-    await require('./bookings').details(booking.id, who, { answers: scope.answers, add_on_ids: booking.add_on_ids, note: booking.request_note });
-    throw new CrewDayError(409, 'QUOTE_CHANGED', 'What this crew offers changed. Check your price and reserve again.');
+// These digests identify a price, never authorize a caller. Household access is checked first.
+// Include the unit and point even when the saved home or normalized street key did not change.
+const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
+const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.some(item => Object.hasOwn(item, 'tax_basis')));
+const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
+
+// The agreement survives our own writes (tax decision, claim and consent). The revision
+// on the private screen also covers both row versions at the time the price was read.
+function agreement(b, day) {
+  return digest([day.id, day.business_user_id, day.service, day.timezone, day.tax_rate_bp, day.price_options,
+    b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
+    b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
+    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, ...item }) => item)]);
+}
+const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
+const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
+
+function acceptedTermsKey(b, day, saved) {
+  return digest([agreement(b, day), saved.package_revision, saved.tax?.checked_at]);
+}
+
+function checkRevision(b, day, body) {
+  if (!applies(b, day)) {
+    if (body.package_revision != null) throw changed();
+    return;
   }
-  if (!kindOf(day.service)?.isNew || !(on(day.service) || has(day.price_options))) return;
-  const tax = await require('./workTax').mustKnowHome(day, booking, scope?.package || null);
-  await require('./bookings').transition(booking, ['price_offered'], { line_items: booking.line_items.map((item, i) => (i ? item : { ...item, tax_basis: tax })) }, (q) => q.eq('quote_no', booking.quote_no));
+  const accepted = b.status === 'booked' ? b.line_items?.[0]?.tax_basis : null;
+  if (b.status === 'booked' && (!accepted || accepted.agreement !== acceptedTermsKey(b, day, accepted))) throw changed();
+  if (body.package_revision !== (accepted?.package_revision || revision(b, day)) ||
+      Number(body.quote_no) !== b.quote_no || Number(body.total_cents) !== b.price_cents) throw changed();
+}
+
+function checkOption(b, day) {
+  const line = b.line_items?.[0];
+  const option = day.price_options?.find(o => o.id === b.option_id);
+  if (!line?.scope || !option || option.package !== line.scope.package || !crewOf(day.price_options)) throw changed();
+  if (line.kind === 'quote') return; // The shared lookup refuses private prices.
+  const fit = fitOf(day, line.scope.answers);
+  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id ||
+      line.price_cents !== option.price_cents || (!b.add_on_ids?.length && b.price_cents !== option.price_cents)) throw changed();
+}
+
+// A claim changes updated_at. Check the actual terms and the recorded decision again
+// after it, then condition the final write on the version we just read.
+async function current(b, day, { claimed = false } = {}) {
+  const [now, today] = await Promise.all([require('./bookings').loadBooking(b.id), store.getDay(day.id)]);
+  if (!now || !today || today.updated_at !== day.updated_at || now.status !== b.status ||
+      (!claimed && now.updated_at !== b.updated_at) || agreement(now, today) !== agreement(b, day) ||
+      digest(now.line_items?.[0]?.tax_basis || null) !== digest(b.line_items?.[0]?.tax_basis || null)) throw changed();
+  return now;
+}
+
+function bindingFor(b, packageRevision) {
+  return { package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: packageRevision };
+}
+
+// A date-only yes cannot replace agreement to different package terms. A changed
+// visit needs a fresh price before any hold, including one made by the clock.
+async function recheck(b, day, next = b) {
+  if (!applies(b, day)) return null;
+  const saved = b.line_items?.[0]?.tax_basis;
+  if (!b.consent_at || !b.quote_accepted_at || !saved?.tax || typeof saved.package_revision !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(saved.package_revision) || saved.agreement !== acceptedTermsKey(b, day, saved) ||
+      saved.agreement !== acceptedTermsKey(next, day, saved)) throw changed();
+  if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
+  const binding = bindingFor(b, saved.package_revision);
+  if (!Object.entries(binding).every(([key, value]) => saved[key] === value)) throw changed();
+  const tax = await require('./workTax').mustKnowHome(day, b, binding);
+  if (!isDeepStrictEqual(saved.tax, { ...tax, checked_at: saved.tax.checked_at })) throw changed();
+  await current(b, day);
+  return { ...binding, tax };
+}
+
+/** Recheck the exact private offer and destination before the card is used. */
+async function mustStillStand(b, day, body) {
+  if (!applies(b, day) && !(kindOf(day.service)?.isNew && on(day.service))) return b;
+  checkRevision(b, day, body);
+  if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
+  const binding = bindingFor(b, revision(b, day));
+  const tax = await require('./workTax').mustKnowHome(day, b, binding);
+  await current(b, day);
+  const taxBasis = { tax, ...binding, agreement: acceptedTermsKey(b, day, { tax, ...binding }) };
+  const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
+  const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
+    q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
+    if (err.code === 'CHANGED') throw changed();
+    throw err;
+  });
+  return current(written, day);
 }
 
 // ── What both sides read ───────────────────────────────────────
@@ -232,6 +310,13 @@ function view(booking, day) {
   const answers = scopes.questions(day.service).filter(({ key }) => scope.answers[key] !== undefined)
     .map(({ key, ask, options }) => ({ key, ask, value: scope.answers[key], label: scope.answers[key] === scopes.UNSURE ? 'Not sure' : options.find((one) => one.value === scope.answers[key])?.label || null }));
   return { package: scope.package, label: labelOf(day.service, scope.package), answers, reasons: scope.reasons || [] };
+}
+
+/** The same for whoever works there, with `questions`: what they can answer anew at the door (found, below). Empty once that is over. */
+function forCrew(booking, day) {
+  const its = view(booking, day);
+  const crew = crewOf(day.price_options);
+  return its && { ...its, questions: crew && rules.ON_ROUTE.includes(booking.status) ? asked(day.service, crew) : [] };
 }
 
 /** POST /homes/:id/scope { answers }: what the crew finds at the door, set against what was agreed. Writes nothing. */
@@ -300,4 +385,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, quoteFields, checkRevision, current, recheck, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
