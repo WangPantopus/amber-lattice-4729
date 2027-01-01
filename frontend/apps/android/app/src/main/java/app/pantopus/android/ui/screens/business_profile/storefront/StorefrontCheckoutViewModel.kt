@@ -377,6 +377,34 @@ private fun pickupOnlyWords(
         else -> "This store can't take your order right now."
     }
 
+private const val NO_LATER = "This store isn't taking orders for a later time right now."
+
+/**
+ * A link's time at a store that takes none for later: said, not dropped unseen. A bag with a batch has times of its own, so
+ * what was said before the server named the batch is taken back.
+ */
+private fun noticeAfterTimes(
+    notice: String?,
+    off: Boolean,
+    asked: String?,
+): String? =
+    when {
+        off && asked != null -> NO_LATER
+        !off && notice == NO_LATER -> null
+        else -> notice
+    }
+
+/** An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go. */
+private fun cameToNothing(order: BuyerOrderDto): Boolean = order.became != Became.In && order.became != Became.Open
+
+/** What the store says while it can't take cards. */
+private fun noCardsYet(takesPickupPay: Boolean): String =
+    if (takesPickupPay) {
+        "Card payments aren't ready here yet. You can pay at pickup instead."
+    } else {
+        "This store's payouts aren't ready yet, so it can't take cards."
+    }
+
 /**
  * The bag's checkout. Every total is the server's, asked again after each change. An order is one `client_request_id`
  * kept on the phone before it is sent, so a lost answer, a closed card sheet or a killed app comes back to the same order
@@ -653,21 +681,6 @@ class StorefrontCheckoutViewModel
         }
 
         /**
-         * A link's time at a store that takes none for later: said, not dropped unseen. A bag with a batch has times of its own, so
-         * what was said before the server named the batch is taken back.
-         */
-        private fun noticeAfterTimes(
-            notice: String?,
-            off: Boolean,
-            asked: String?,
-        ): String? =
-            when {
-                off && asked != null -> NO_LATER
-                !off && notice == NO_LATER -> null
-                else -> notice
-            }
-
-        /**
          * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag.
          * One that was in it and isn't any more leaves the store's own times, or none.
          */
@@ -932,9 +945,6 @@ class StorefrontCheckoutViewModel
             }
         }
 
-        /** An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go. */
-        private fun cameToNothing(order: BuyerOrderDto): Boolean = order.became != Became.In && order.became != Became.Open
-
         /**
          * The order as it is kept: the one already started while the bag, the way of paying and the total are the same,
          * else a new one. Only an order nobody authorized a card for is given up for it, and only once the server said so: null while
@@ -993,15 +1003,7 @@ class StorefrontCheckoutViewModel
                     viewModelScope.launch { readGiftCards() }
                 }
                 CommerceCode.REQUEST_REUSED -> reused(problem.orderId, requestId)
-                CommerceCode.CANNOT_RECEIVE ->
-                    refusedWith(
-                        if (_ui.value.takesPickupPay) {
-                            "Card payments aren't ready here yet. You can pay at pickup instead."
-                        } else {
-                            "This store's payouts aren't ready yet, so it can't take cards."
-                        },
-                        repriced = true,
-                    )
+                CommerceCode.CANNOT_RECEIVE -> refusedWith(noCardsYet(_ui.value.takesPickupPay), repriced = true)
                 // Paused, closed, not eligible, over the limit: the price says it, beside what can be done about it.
                 CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
                     refusedWith(problem.message, repriced = true)
@@ -1172,7 +1174,6 @@ class StorefrontCheckoutViewModel
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
             const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
-            const val NO_LATER = "This store isn't taking orders for a later time right now."
 
             /** Longer than the half minute the windows are kept for on their way here. */
             const val LOST_MS = 45_000L

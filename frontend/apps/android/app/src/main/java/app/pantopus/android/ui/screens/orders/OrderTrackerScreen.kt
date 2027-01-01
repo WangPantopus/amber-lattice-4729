@@ -150,12 +150,15 @@ fun OrderTrackerScreen(
                             order = order,
                             cancelling = ui.cancelling,
                             renewingCode = ui.renewingCode,
-                            help = { OrderHelp(order, help, onWrite) },
-                            reminder = {
-                                if (order.status == OrderStatus.COMPLETED) OrderReminderCard(reminder, onOpenOrder, onOpenTakenCare)
-                            },
-                            car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
-                            place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
+                            parts =
+                                OrderTrackerParts(
+                                    help = { OrderHelp(order, help, onWrite) },
+                                    reminder = {
+                                        if (order.status == OrderStatus.COMPLETED) OrderReminderCard(reminder, onOpenOrder, onOpenTakenCare)
+                                    },
+                                    car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
+                                    place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
+                                ),
                             actions =
                                 OrderTrackerActions(
                                     message = {
@@ -217,6 +220,16 @@ internal data class OrderTrackerActions(
     val newCode: () -> Unit,
 )
 
+/** What stands on the page only for some orders, each with a model of its own. */
+private class OrderTrackerParts(
+    val help: @Composable () -> Unit,
+    val reminder: @Composable () -> Unit,
+    /** An order that is brought out to the car. */
+    val car: @Composable () -> Unit,
+    /** Where one goes that the shop brings. */
+    val place: @Composable () -> Unit,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Tracker(
@@ -224,12 +237,7 @@ private fun Tracker(
     cancelling: Boolean,
     renewingCode: Boolean,
     actions: OrderTrackerActions,
-    help: @Composable () -> Unit = {},
-    reminder: @Composable () -> Unit = {},
-    /** An order that is brought out to the car. */
-    car: @Composable () -> Unit = {},
-    /** Where one goes that the shop brings. */
-    place: @Composable () -> Unit = {},
+    parts: OrderTrackerParts,
 ) {
     val context = LocalContext.current
     var asksCancel by remember { mutableStateOf(false) }
@@ -242,8 +250,8 @@ private fun Tracker(
         Standing(order)
         // What they can do comes before where it goes, once something is wrong with it.
         val wants = order.delivery?.line != null
-        if (!wants) place()
-        car()
+        if (!wants) parts.place()
+        parts.car()
         PickupCode(order, renewingCode, actions.newCode)
         if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
@@ -277,9 +285,9 @@ private fun Tracker(
                 }
             }
         }
-        reminder()
-        if (order.help != null) help()
-        if (wants) place()
+        parts.reminder()
+        if (order.help != null) parts.help()
+        if (wants) parts.place()
         ReceiptCard(order)
         if (!order.isOpen && !order.asksHow) {
             CommerceButton(

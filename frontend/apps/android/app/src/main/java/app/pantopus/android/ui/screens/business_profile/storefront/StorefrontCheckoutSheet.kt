@@ -203,7 +203,6 @@ private fun PickupCard(
     // Where nothing of the bag is sold, another location can be chosen for a delivery too.
     if (ui.delivery.isOn && (ui.here.isNotEmpty() || ui.bag.isEmpty)) return
     val palette = commercePalette
-    val preview = ui.preview
     CommerceCard {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(ui.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -219,21 +218,7 @@ private fun PickupCard(
                 )
             }
             (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
-            if (preview?.storeOpenNow == true && pickupIsNow && place != null) {
-                val open = ui.places.openNow[place.id]
-                if (open == null) {
-                    Text(
-                        "Pickup hours are unavailable. Check with the shop before you go.",
-                        color = palette.textSecondary,
-                        fontSize = 13.sp,
-                    )
-                } else if (open) {
-                    preview.estimatedPrepMinutes?.let {
-                        Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            OpenNow(ui)
             ui.comeTo?.takeIf { !ui.goesToCar }?.let {
                 Text(
                     it,
@@ -244,6 +229,28 @@ private fun PickupCard(
                 )
             }
             if (several && ui.bag.lines.isNotEmpty()) ChangePlace(ui, onPlace)
+        }
+    }
+}
+
+/** Whether the chosen location is open for a pickup as soon as it is ready, and how long that takes. */
+@Composable
+private fun OpenNow(ui: StorefrontCheckoutUi) {
+    val palette = commercePalette
+    val preview = ui.preview
+    val place = ui.place
+    val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
+    if (preview?.storeOpenNow != true || !pickupIsNow || place == null) return
+    val open = ui.places.openNow[place.id]
+    if (open == null) {
+        Text(
+            "Pickup hours are unavailable. Check with the shop before you go.",
+            color = palette.textSecondary,
+            fontSize = 13.sp,
+        )
+    } else if (open) {
+        preview.estimatedPrepMinutes?.let {
+            Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
