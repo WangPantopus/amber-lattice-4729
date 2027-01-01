@@ -167,7 +167,7 @@ fun CrewDayBoardScreen(
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, actions)
-            BoardFirst(page, busy, actions, ::open)
+            BoardFirst(page, busy, actions, viewModel, ::open)
             val onDay = page.onTheDay
             if (onDay && route != null && route.total + route.offRoute.size > 0) {
                 Route(page, route, busy, actions, viewModel, onDate = { routeDate = it }, ::open)
@@ -288,6 +288,7 @@ private fun BoardFirst(
     day: CrewDayDetailDto,
     busy: String?,
     actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     if (day.can.open) {
@@ -299,9 +300,14 @@ private fun BoardFirst(
         )
     }
     day.confirmHomes?.let { count ->
-        val words = day.confirmWith?.button?.takeIf(String::isNotBlank) ?: "Confirm with ${homes(count)}"
-        CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
-        day.confirmWith?.fixingText?.takeUnless { it in day.state.body.orEmpty() }?.let { CrewDayQuiet(it) }
+        val needsCount by viewModel.needsCount.collectAsStateWithLifecycle()
+        if (needsCount) {
+            CheckCountButton(viewModel, busy)
+        } else {
+            val words = day.confirmWith?.button?.takeIf(String::isNotBlank) ?: "Confirm with ${homes(count)}"
+            CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"), enabled = busy == null)
+            day.confirmWith?.fixingText?.takeUnless { it in day.state.body.orEmpty() }?.let { CrewDayQuiet(it) }
+        }
     }
     day.rain?.let { rain ->
         CrewDayCard(title = "Answers to the new dates") {
