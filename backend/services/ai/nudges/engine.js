@@ -63,6 +63,9 @@ const KINDS = ['brief', ...NUDGE_KINDS];
 // The brief is about the person's day: its subject is the person.
 const SUBJECT_TYPES = ['plan', 'post', 'home', 'task', 'person'];
 const TYPES = { brief: 'assistant_brief', nudge: 'assistant_nudge' };
+// A personal order reminder has a normal destination on all clients. An
+// assistant_nudge would be hidden on web and open a conversation on mobile.
+const ORDER_REMINDER = 'order_reminder';
 const typeOf = (kind) => (kind === 'brief' ? TYPES.brief : TYPES.nudge);
 // Per person, per local day.
 const DAILY_CAP = { [TYPES.brief]: 1, [TYPES.nudge]: 2 };
@@ -187,7 +190,7 @@ async function sentToday(userId, type, timeZone) {
   const { data, error } = await supabaseAdmin.from('Notification')
     .select('id')
     .eq('user_id', userId)
-    .eq('type', type)
+    .in('type', type === TYPES.nudge ? [type, ORDER_REMINDER] : [type])
     .gte('created_at', localMidnight(timeZone).toISOString())
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
@@ -597,6 +600,41 @@ async function deliver(nudge, { window }) {
   return { sent: true, notificationId };
 }
 
+// A buyer's explicit reminder uses the normal order link. No assistant conversation,
+// waiting push or follow-on action is created. A late or uncertain push is skipped.
+async function sendOrderReminder({ userId, orderId, checkpoint, expiresAt, stillRequested }) {
+  if (!isUuid(orderId) || typeof stillRequested !== 'function') return { sent: false, reason: 'unreadable' };
+  const nudge = normalize({
+    userId, checkpoint, expiresAt, requested: true, kind: 'follow_up', subject: { type: 'person', id: userId },
+    title: 'Your reminder', body: 'Open Pantopus to take a look.',
+  });
+  const verdict = await check(nudge);
+  if (!verdict.ok) return { sent: false, reason: verdict.reason };
+  if (verdict.window.until) return { sent: false, reason: 'quiet' };
+  if (!(await stillRequested()) || expiresAt.getTime() <= Date.now()) return { sent: false, reason: 'stopped' };
+  const key = nudgeKey(nudge);
+  const row = await notificationService.createNotification({
+    userId, context: 'personal', type: ORDER_REMINDER, title: nudge.title, body: nudge.body,
+    link: `/order/${orderId}`, idempotencyKey: key, sendPush: false,
+    metadata: {
+      kind: nudge.kind, requested: true, order_id: orderId, deep_link: `pantopus://order/${orderId}`,
+      expires_at: expiresAt.toISOString(),
+    },
+  });
+  if (!row) return { sent: false, reason: await alreadySent(key) ? 'duplicate' : 'error' };
+  try {
+    const quiet = await heldPushes.pushWindow(userId, { fallbackTz: verdict.window.timeZone });
+    if (!quiet.until && await stillRequested() && expiresAt.getTime() > Date.now()) {
+      if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString() })) {
+        await pushNudge({ ...row, link: row.metadata.deep_link });
+      }
+    }
+  } catch {
+    logger.warn('follow_up.push_skipped');
+  }
+  return { sent: true, notificationId: row.id };
+}
+
 /**
  * Send a nudge (§3.5).
  * @param {object} p
@@ -724,6 +762,8 @@ async function fewerLikeThis(userId, notificationId) {
 
 module.exports = {
   sendNudge,
+  sendOrderReminder,
+  ORDER_REMINDER,
   sendBrief,
   canNudge,
   nudgeCard,

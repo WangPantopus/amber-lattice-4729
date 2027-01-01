@@ -252,11 +252,16 @@ function seriesRow({ plan, next }, { now, state }) {
 function checkBackRow(item, { now, state }) {
   const at = inZone(item.due_at, now.zoneName);
   const when = dayAndTime(at, now);
+  const ends = item.subject?.type === 'order' && DateTime.fromISO(item.subject.ends_on, { zone: now.zoneName });
+  const repeat = ends?.isValid && [7, 14, 28].includes(item.subject.every_days);
+  const note = repeat
+    ? `Every ${item.subject.every_days} days through ${monthDay(ends, now)}. Nothing is ordered or paid for automatically.`
+    : 'You get one notification. Nobody else sees it.';
   return row({
     id: `follow_up:${item.id}`, kind: 'check_back', title: `Check back: ${clip(item.summary, 140)}`, at: item.due_at, line: capital(when),
-    sentence: sentence(`You asked Pantopus to look at this again: ${item.summary}`), next: `Next: ${when}`, note: 'You get one notification. Nobody else sees it.',
+    sentence: sentence(`You asked Pantopus to look at this again: ${item.summary}`), next: `Next: ${when}`, note,
     controls: [control('cancel_check_back', 'Cancel it', {
-      style: 'destructive', id: item.id, confirm: { title: 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
+      style: 'destructive', id: item.id, confirm: { title: repeat ? 'Stop all reminders for this order?' : 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
     })],
   }, { state, pausedLine: at < now ? `Paused. It was set for ${when}.` : PAUSED_ROW });
 }
@@ -433,7 +438,7 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
   const [runs, cards] = await Promise.all([
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule_id, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
-      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
+      .or(`origin.eq.follow_up,origin.eq.order_reminder,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
     between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
@@ -473,7 +478,12 @@ async function worded(page, now) {
     const opened = isUuid(run.outcome?.notification_id) ? `${linkFor('assistant')}?nudge=${run.outcome.notification_id}` : null;
     // Who ticked it off isn't known, so nobody is named.
     if (run.kind === homeAsks.KIND) return out(run.kind, 'The bins are out', time);
-    if (run.origin === 'follow_up') {
+    if (run.origin === 'follow_up' || run.origin === 'order_reminder') {
+      if (run.kind === 'order_reminder' && isUuid(run.subject?.id)) {
+        const sent = done && isUuid(run.outcome?.notification_id);
+        return out('check_back', 'Order reminders ended', sent ? `Last reminder at ${time}` : 'No more reminders scheduled.',
+          `pantopus://order/${run.subject.id}`);
+      }
       const about = clip(run.summary, 140);
       if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);
       return out('check_back', `Check back: ${about}`, run.outcome?.error === 'paused' ? 'Not checked. You had paused.' : "Couldn't be checked");
