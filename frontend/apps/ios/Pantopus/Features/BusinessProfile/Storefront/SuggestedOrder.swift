@@ -163,7 +163,7 @@ extension StorefrontPresenter {
     }
 
     /// Where the checkout picks a bag up: the place chosen, else the first that sells everything in it.
-    private static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
+    static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
         bag.locationId ?? (storefront.places.first { place in
             bag.lines.allSatisfy { line in storefront.item(line.itemId)?.soldAt?.contains(place.id) ?? true }
         } ?? storefront.places.first)?.id

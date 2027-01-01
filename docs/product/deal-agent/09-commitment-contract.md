@@ -117,6 +117,8 @@ Anything that changes after December 25, 2026 is listed here with its date and r
 
 ## 3. "Handle everything" for a helper's search
 
+**Since December 29, 2026 the poster and helper each need a verified home and identity for an automatic yes** (the founder; [21](./21-hiring-hold-contract.md), sections 3.1 and 12): `accept.js` and `send_bid_by_rule` both ask it, and without it nothing is said yes to.
+
 The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for me" contract 05, section 7) has one more choice, from the preview's `automatic`:
 
 ```json
@@ -128,7 +130,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - It needs a minimum for an hour, what they do and bring (`covers`, drawn from `covers_options` as in contract 05), and a trip that isn't nothing. What is missing is a problem with its `field` and its line. No payout setup is needed since December 27, 2026 (the founder): a helper adds their bank account once they are picked, and what they earn waits in their wallet until then (`services/payoutSetup.js`). Only when Stripe has refused to pay them out is it a problem, with `code: "payout_refused"` and the line that sends them to support. An older server sends `payout_onboarding_required`, which opens the Wallet.
 - **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
 
-**What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home. With "Negotiate for me", also the bid two people settled, five minutes after they did.
+**What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home and identity. With "Negotiate for me", also the bid two people settled, five minutes after they did.
 **What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (as tools, a deposit, insurance, special instructions, a number of workers, a vehicle, stairs, things to buy, a second address, or in a description that asks for something or is longer than 240 characters), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
 
 **What the helper sees of it**

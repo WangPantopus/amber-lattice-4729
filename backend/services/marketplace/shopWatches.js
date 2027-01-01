@@ -17,6 +17,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
+const byChoice = require('../businessDiscovery/byChoice');
 const { haversineMiles } = require('../../utils/geo');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { createBulkNotifications } = require('../notificationService');
@@ -74,11 +75,12 @@ function changesReader(now) {
       .select('business_user_id, location').in('business_user_id', ids).eq('is_primary', true).eq('is_active', true));
     for (const row of rows) points.set(row.business_user_id, parsePostGISPoint(row.location));
   };
-  const read = async (words) => {
+  const pages = async (columns, words, withChoices = false) => {
     const rows = [];
     // Every one of them, page after page: the one near somebody may be the oldest.
     for (let after = null; ;) {
-      let query = changedItems('id, business_user_id, created_at', now).textSearch('search_tsv', words, { type: 'websearch', config: 'english' });
+      let query = changedItems(columns, now).textSearch('search_tsv', words, { type: 'websearch', config: 'english' });
+      if (withChoices) query = query.neq('modifiers', '[]');
       if (after) query = query.gt('id', after);
       const { data, error } = await query.order('id').limit(READ_SIZE);
       if (error) throw new Error(`Failed to read new items: ${error.message}`);
@@ -86,12 +88,25 @@ function changesReader(now) {
       if ((data || []).length < READ_SIZE) break;
       after = data[data.length - 1].id;
     }
+    return rows;
+  };
+  const read = async (words, thing) => {
+    // "Red shirt medium": a shirt that comes in Medium has the size among its choices, which the index doesn't have.
+    const any = byChoice.wordsFor(thing);
+    const [named, chosen] = await Promise.all([
+      pages('id, business_user_id, created_at', words),
+      any ? pages('id, business_user_id, created_at, name, description, tags, modifiers', any, true) : [],
+    ]);
+    const have = new Set(named.map((row) => row.id));
+    const rows = [...named, ...chosen.filter((item) => !have.has(item.id) && byChoice.answers(item, thing))
+      .map(({ id, business_user_id, created_at }) => ({ id, business_user_id, created_at }))];
     await readPoints(rows.map((row) => row.business_user_id));
     return rows.map((row) => ({ ...row, point: points.get(row.business_user_id) })).filter((item) => item.point);
   };
   return (query) => {
-    const words = storefrontItems.lookFor(String(query).toLowerCase());
-    if (!byWords.has(words)) byWords.set(words, read(words));
+    const said = String(query).toLowerCase();
+    const words = storefrontItems.lookFor(said);
+    if (!byWords.has(words)) byWords.set(words, read(words, storefrontItems.soughtIn(said)));
     return byWords.get(words);
   };
 }

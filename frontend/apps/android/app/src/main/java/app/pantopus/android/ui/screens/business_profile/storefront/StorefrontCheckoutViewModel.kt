@@ -529,8 +529,7 @@ class StorefrontCheckoutViewModel
                                         } else {
                                             read.copy(offered = true).asking(asked, WINDOW_GONE)
                                         },
-                                    // A link's time at a store that takes none for later: said, not dropped unseen.
-                                    notice = if (off && asked != null) NO_LATER else it.notice,
+                                    notice = noticeAfterTimes(it.notice, off, asked),
                                 )
                             }
                             // Where no time can be chosen it is still theirs: a batch in the bag, or another place, may have it.
@@ -551,6 +550,21 @@ class StorefrontCheckoutViewModel
                     }
                 }
         }
+
+        /**
+         * A link's time at a store that takes none for later: said, not dropped unseen. A bag with a batch has times of its own, so
+         * what was said before the server named the batch is taken back.
+         */
+        private fun noticeAfterTimes(
+            notice: String?,
+            off: Boolean,
+            asked: String?,
+        ): String? =
+            when {
+                off && asked != null -> NO_LATER
+                !off && notice == NO_LATER -> null
+                else -> notice
+            }
 
         /**
          * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag.
