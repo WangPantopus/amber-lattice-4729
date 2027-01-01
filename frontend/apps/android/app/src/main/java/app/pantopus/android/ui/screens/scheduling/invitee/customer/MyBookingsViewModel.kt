@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +121,10 @@ class MyBookingsViewModel
         private fun customerId(): String? = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.id?.takeIf { it.isNotBlank() }
 
         private var customer = customerId()
+        private var accountVersion = 0
+
+        private fun stillCurrent(version: Int): Boolean = version == accountVersion && customer == customerId()
+
         private var waitlistRead: Job? = null
         private val _waitlist = MutableStateFlow(customer?.let { MyWaitlistState() })
         internal val waitlist = _waitlist.asStateFlow()
@@ -129,24 +134,32 @@ class MyBookingsViewModel
                 viewModelScope.launch {
                     auth.state.collect {
                         val next = customerId()
-                        if (next != customer) {
-                            customer = next
-                            waitlistRead?.cancel()
-                            _waitlist.value = next?.let { MyWaitlistState() }
-                            reviewsJob?.cancel()
-                            openJob?.cancel()
-                            reviewable = emptyMap()
-                            _openManage.value = null
-                            _toast.value = null
-                            _tab.value = MyBookingsTab.Upcoming
-                            _query.value = ""
-                            _newTimes.value = emptyList()
-                            all = null
-                            if (started) load()
-                        }
+                        if (next != customer) changeCustomer(next)
                     }
                 }
             }
+        }
+
+        private fun changeCustomer(next: String?) {
+            accountVersion++
+            readJob?.cancel()
+            answered.clear()
+            firstNewTime = null
+            bookedAgain = false
+            opensToPay = false
+            customer = next
+            waitlistRead?.cancel()
+            _waitlist.value = next?.let { MyWaitlistState() }
+            reviewsJob?.cancel()
+            openJob?.cancel()
+            reviewable = emptyMap()
+            _openManage.value = null
+            _toast.value = null
+            _tab.value = MyBookingsTab.Upcoming
+            _query.value = ""
+            _newTimes.value = emptyList()
+            all = null
+            if (started) load()
         }
 
         fun start() {
@@ -231,7 +244,11 @@ class MyBookingsViewModel
         }
 
         private suspend fun fetch() {
-            when (val r = repo.getMyBookings()) {
+            val version = accountVersion
+            val r = repo.getMyBookings()
+            currentCoroutineContext().ensureActive()
+            if (!stillCurrent(version)) return
+            when (r) {
                 is NetworkResult.Success -> {
                     if (bookedAgain) {
                         bookedAgain = false
@@ -267,16 +284,21 @@ class MyBookingsViewModel
             shown: NewTimeUi,
             accept: Boolean,
         ) {
+            val version = accountVersion
+            if (!stillCurrent(version) || shown !in _newTimes.value) return
             if (justChanged() || _newTimes.value.any { it.sending != null }) return
             _newTimes.update { all -> all.map { if (it.bookingId == shown.bookingId) it.copy(sending = accept) else it } }
             viewModelScope.launch {
                 // Once pressed it is sent, also when the page is left meanwhile.
                 val result = withContext(NonCancellable) { repo.answerNewTime(shown.bookingId, shown.time.startAt, accept) }
+                if (!stillCurrent(version)) return@launch
                 val error = (result as? NetworkResult.Failure)?.error
                 if (error == null) answered[shown.bookingId] = shown.time.startAt
                 _toast.value = newTimeWords(error, "Changed to ${shown.time.line}".takeIf { accept } ?: "Your booking stays as it was")
                 readJob?.cancelAndJoin()
+                if (!stillCurrent(version)) return@launch
                 fetch()
+                if (!stillCurrent(version)) return@launch
                 _newTimes.update { all -> all.map { it.copy(sending = null) }.filter { it.time.startAt != answered[it.bookingId] } }
                 changedAt = SystemClock.uptimeMillis()
             }
@@ -356,16 +378,22 @@ class MyBookingsViewModel
             bookingId: String,
             toPay: Boolean = false,
         ) {
-            if (openJob?.isActive == true) return
+            val version = accountVersion
+            if (!stillCurrent(version) || openJob?.isActive == true) return
             opensToPay = toPay
             openJob =
                 viewModelScope.launch {
                     val kept = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
+                    ensureActive()
+                    if (!stillCurrent(version)) return@launch
                     if (kept != null) {
                         _openManage.value = kept
                         return@launch
                     }
-                    when (val result = repo.openMyBooking(bookingId)) {
+                    val result = repo.openMyBooking(bookingId)
+                    ensureActive()
+                    if (!stillCurrent(version)) return@launch
+                    when (result) {
                         is NetworkResult.Success -> _openManage.value = result.data
                         is NetworkResult.Failure ->
                             _toast.value = if (result.error is NetworkError.NotFound) NOT_FOUND else result.error.message
