@@ -107,12 +107,13 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
           {reservation ? <ReservedForYou reservation={reservation} />
             : waiting.status === 'pending_payment' ? <p className="text-sm text-app-text-secondary">They’re booking you now.</p>
               : waiting.expires_at ? <p className="text-sm text-app-text-secondary">They have until {pickBy(waiting.expires_at)} to pick.</p> : null}
-          {gigStatus === 'open' && (
+          {/* While somebody pays, only where the server says that it still goes. */}
+          {gigStatus === 'open' && (waiting.status !== 'pending_payment' || waiting.can_withdraw) && (
             <>
               {waiting.status !== 'pending_payment' && waiting.is_suggested_price && !reservation && (
                 <button type="button" disabled={busy} onClick={() => backToPrice(waiting.id)} className={button}>Do it for {money(price)} instead</button>
               )}
-              {(waiting.status !== 'pending_payment' || waiting.can_withdraw) && <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>}
+              <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>
             </>
           )}
         </>

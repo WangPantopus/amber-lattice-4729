@@ -25,8 +25,6 @@ type Props = {
   gigId: string;
   actorId: string;
   onAccepted?: () => void;
-  /** The bid that Pantopus asks the poster's bank for by itself (21-hiring-hold-contract.md, section 6), or null. undefined while that isn't known. */
-  asked?: string | null;
 };
 
 export default function GigBidCheckout(props: Props) {
@@ -46,7 +44,7 @@ export default function GigBidCheckout(props: Props) {
   return <Checkout key={`${props.actorId}:${props.gigId}:${requestedBid ?? ''}:${seen ?? ''}`} {...props} requestedBid={requestedBid} seen={seen} />;
 }
 
-function Checkout({ gigId, actorId, onAccepted, asked = null, requestedBid, seen }: Props & { requestedBid: string | null; seen: string | null }) {
+function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { requestedBid: string | null; seen: string | null }) {
   /** It isn't the bid they looked at any more: they compare again before anything is paid. */
   const [moved, setMoved] = useState(false);
   const [bid, setBid] = useState<Bid | null>(null);
@@ -78,6 +76,8 @@ function Checkout({ gigId, actorId, onAccepted, asked = null, requestedBid, seen
       else if (!requestedBid && pending.length > 1) setError('Payment progress needs review before another bid can be accepted.');
       else if (chosen?.status === 'accepted') setCompleted(true);
       else if (chosen && ['pending', 'countered', 'pending_payment'].includes(chosen.status)) setBid(chosen);
+      // Pantopus asks the poster's bank for it by itself: there is no payment of theirs to go on with.
+      else if (chosen?.status === 'checking') setError('Pantopus is booking this one right now. Look again in a moment.');
       else if (chosen) { setError(seen && chosen.status === 'expired' ? 'This one expired before it was booked.' : 'This bid cannot be accepted. Refresh the offers.'); if (seen) setMoved(true); }
       setLoaded(true);
     }).catch(() => {
@@ -98,13 +98,6 @@ function Checkout({ gigId, actorId, onAccepted, asked = null, requestedBid, seen
     setSecret(null);
     onAccepted?.();
   };
-
-  // The one that is being paid for may be one that Pantopus asks the bank for by itself: then there is no payment of theirs to go on with, or to cancel. Once it was so, this stays away:
-  // what became of it stands on the task.
-  const [byItself, setByItself] = useState(false);
-  const paying = bid?.status === 'pending_payment' && !secret && !busy;
-  const askedNow = paying && asked === bid.id;
-  useEffect(() => { if (askedNow) setByItself(true); }, [askedNow]);
 
   /** They can't be booked any more: nothing is held, nobody is booked, and the other offers wait. In the server's words. */
   const helperGone = (failure: unknown) => {
@@ -207,7 +200,7 @@ function Checkout({ gigId, actorId, onAccepted, asked = null, requestedBid, seen
     step?.focus({ preventScroll: true });
   }, [arrived]);
 
-  if (!loaded || (!bid && !error && !completed) || byItself || askedNow || (paying && asked === undefined)) return null;
+  if (!loaded || (!bid && !error && !completed)) return null;
   const selectedAmount = bid?.counter_status === 'accepted' ? bid.counter_amount : bid?.bid_amount;
   return (
     <section id="payment-checkout" tabIndex={seen ? -1 : undefined} aria-label="Bid payment" className="outline-none rounded-xl border border-app-border bg-app-surface p-5 space-y-3">

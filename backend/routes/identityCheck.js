@@ -9,6 +9,7 @@ const validate = require('../middleware/validate');
 const { identityCheckLimiter, homeIdCheckStatusLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const personIdentity = require('../services/personIdentity');
+const taskBooking = require('../services/deals/spend/taskBooking');
 
 const router = express.Router();
 const own = (act) => async (req, res) => {
@@ -23,7 +24,11 @@ const startSchema = Joi.object({
   platform: Joi.string().valid('web', 'ios', 'android').default('web'),
   back: Joi.alternatives().try(Joi.object({ deal_id: Joi.string().uuid().required() }), Joi.object({ page: Joi.string().valid('find_work').required() })).allow(null).default(null),
 });
-router.post('/', verifyToken, identityCheckLimiter, validate(startSchema), own((req) => personIdentity.start({ userId: req.user.id, platform: req.body.platform, back: req.body.back })));
+router.post('/', verifyToken, identityCheckLimiter, validate(startSchema), own(async (req) => {
+  // Only for who lets Pantopus book, or is booked by it: while that is off for everybody, nothing is begun at Stripe.
+  if (!(await taskBooking.asksWhatWasRead())) throw new personIdentity.IdentityError('IDENTITY_CHECK_UNAVAILABLE');
+  return personIdentity.start({ userId: req.user.id, platform: req.body.platform, back: req.body.back });
+}));
 // The pages ask again every few seconds while Stripe is checking: counted apart, so that reading never uses up the tries.
 router.get('/', verifyToken, homeIdCheckStatusLimiter, own(async (req) => ({ need: await personIdentity.need(req.user.id) })));
 

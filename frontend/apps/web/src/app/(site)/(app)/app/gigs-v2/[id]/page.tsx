@@ -908,7 +908,6 @@ function GigDetailV2Content() {
           )}
 
           <PaymentSection
-            asked={asked === undefined ? undefined : asked?.id ?? null}
                 actorId={currentUserId}
                 onChanged={handleStatusChange}
             gigId={gigId!}
