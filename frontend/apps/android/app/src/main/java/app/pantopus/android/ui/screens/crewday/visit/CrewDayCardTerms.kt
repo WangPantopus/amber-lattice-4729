@@ -26,8 +26,9 @@ class CrewDayCardTerms(
     /** Null where the visit has no terms, as from an older server, or none any more. */
     val read: StateFlow<CrewDayCardRead?> = _read.asStateFlow()
 
-    /** A tap was on its way when the app went away: nobody here knows how it ended. */
-    private val interrupted = kept.get<Boolean>(PAYING) == true
+    /** A tap was on its way when the app went away: nobody here knows how it ended. With a number the server is asked about it. */
+    private val cutOff = kept.get<Boolean>(PAYING) == true
+    private val interrupted = cutOff && kept.get<Boolean>(NUMBERED) != true
 
     private val _waits = MutableStateFlow(interrupted)
 
@@ -56,16 +57,21 @@ class CrewDayCardTerms(
      */
     private var refused = interrupted || _read.value != null
 
+    /** A payment without a number got no answer, and the visit hasn't been read since. */
+    private var unsure = interrupted
+
     private var refusals = 0
 
     /** Independent of the visit's status, which can change on another phone. */
     val statusOnly = kept.getStateFlow(STATUS_ONLY, false)
 
     init {
-        if (interrupted) discardChange()
+        if (cutOff && !interrupted) discardChange()
     }
 
     fun begin(visit: CrewDayVisitDto?) {
+        // Closed and opened again it is as unknown as before.
+        if (unsure) return
         clearStatus()
         refused = false
         _waits.value = false
@@ -102,16 +108,62 @@ class CrewDayCardTerms(
         _chosen.value = setupId
     }
 
-    // ── The terms ──
+    // ── A card that went out without a number ──
 
-    /** An interrupted card change starts with a status read, even on servers without numbered attempts. */
-    fun sending() {
-        refused = false
-        kept[PAYING] = true
-        kept[CHOSEN] = null
+    /**
+     * The card that went out like that, while no answer has said how it ended. Nobody can ask for that very tap. So it never gets a number
+     * later, also once the server takes them or the app was closed, and the visit is read anew before the next yes, with this card or another.
+     */
+    val plain: String? get() = kept.get<String>(PLAIN)
+
+    /** The server's code in the terms it was first a yes to. Another one now: a card was given since. */
+    val plainShown: String? get() = kept.get<String>(PLAIN_SHOWN)
+
+    /** [terms]: what it is a yes to. */
+    fun goesPlain(
+        setupId: String,
+        terms: CrewDayYesTermsDto?,
+    ) {
+        if (plain == setupId) return
+        kept[PLAIN] = setupId
+        kept[PLAIN_SHOWN] = terms?.shown
     }
 
-    fun refused(code: String?) = readAnew(waits = code in NOTHING_TO_PRESS)
+    /** The server answered it, or the visit was read anew since and another card is given: nothing waits for it. */
+    fun plainAnswered() {
+        kept[PLAIN] = null
+        kept[PLAIN_SHOWN] = null
+    }
+
+    // ── The terms ──
+
+    /**
+     * A yes to what stands here is on its way: nothing takes its place meanwhile. With a number the card isn't kept: after an interruption only
+     * the server says what became of it. Without one, [once]: it may not simply be sent again.
+     */
+    fun sending(
+        numbered: Boolean,
+        once: Boolean = true,
+    ) {
+        refused = false
+        kept[PAYING] = once
+        kept[NUMBERED] = numbered
+        if (numbered) kept[CHOSEN] = null
+    }
+
+    fun refused(code: String?) {
+        kept[PAYING] = null
+        readAnew(waits = code in NOTHING_TO_PRESS)
+    }
+
+    /**
+     * Nobody knows how a payment without a number ended: the button is there again only once the visit was read anew, with the terms it gives
+     * then.
+     */
+    fun unanswered() {
+        readAnew(waits = true)
+        unsure = true
+    }
 
     /** Close the old review without treating a fresh visit as the result of this setup. */
     fun discardChange() {
@@ -119,6 +171,7 @@ class CrewDayCardTerms(
         drop()
         refusals++
         refused = false
+        unsure = false
         _waits.value = false
         put(null)
         kept[STATUS_ONLY] = true
@@ -130,7 +183,7 @@ class CrewDayCardTerms(
 
     private fun readAnew(waits: Boolean) {
         refused = true
-        kept[PAYING] = null
+        unsure = false
         refusals += 1
         _waits.value = waits
     }
@@ -138,14 +191,20 @@ class CrewDayCardTerms(
     /** Before a read begins; its answer comes to [follow] with this. */
     fun reading(): Int = refusals
 
-    /** A read that began before the refusal may be as old as the terms that were refused. */
+    /**
+     * The visit from a read. One that began before the refusal may be as old as the terms that were refused. True: a payment nobody had an
+     * answer about is settled, or the bank is being asked, and the visit itself says which.
+     */
     fun follow(
         visit: CrewDayVisitDto,
         began: Int,
-    ) {
-        if (!refused || began != refusals) return
+    ): Boolean {
+        if (!refused || began != refusals) return false
+        val settled = unsure && visit.cardTerms == null
         refused = false
+        unsure = false
         put(visit)
+        return settled
     }
 
     private fun put(visit: CrewDayVisitDto?) {
@@ -172,6 +231,9 @@ class CrewDayCardTerms(
         const val TEXT = "crewDay.card.yes.text"
         const val PAYS = "crewDay.card.yes.pays"
         const val PAYING = "crewDay.card.yes.paying"
+        const val NUMBERED = "crewDay.card.yes.numbered"
+        const val PLAIN = "crewDay.card.plain"
+        const val PLAIN_SHOWN = "crewDay.card.plain.shown"
         const val STATUS_ONLY = "crewDay.card.statusOnly"
         const val FORM = "crewDay.card.yes.form"
         const val CHOSEN = "crewDay.card.yes.chosen"

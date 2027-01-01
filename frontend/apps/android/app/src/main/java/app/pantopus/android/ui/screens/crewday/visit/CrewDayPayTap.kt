@@ -27,7 +27,7 @@ internal enum class CrewDayPayTap(
     AskAnswer("ask-answer"),
     NewDate("new-date"),
 
-    /** The word after the bank's own page has closed. Its note is written before that page opens. */
+    /** The word after the bank's own page has closed. It can take the payment that was approved. Its note is written before that page opens. */
     Check("card-check"),
 }
 
@@ -41,10 +41,9 @@ internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpt
 internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
 
 internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check the visit before doing anything else."
-internal const val UNNUMBERED_CARD_TEXT =
-    "We can't confirm this card change. Check the current visit status below. Please don't try the card change again."
 
-internal val CrewDayPayNote.cardChange: Boolean get() = kind == CrewDayPayTap.Card.name
+/** Another card that went out with a number: only what the server says of that very number ends it. Without one the older rules stay. */
+internal val CrewDayPayNote.strictCard: Boolean get() = tryId != null && kind == CrewDayPayTap.Card.name
 
 private const val REQUEST_TIMEOUT = 408
 private const val RATE_LIMITED = 429
@@ -55,27 +54,25 @@ private val CARD_OUTCOMES = setOf("paid", "held", "done", "declined", "refused",
 
 private val CrewDayTryDto.completeCardResult: Boolean get() = known && again != null && outcome in CARD_OUTCOMES
 
-private val NetworkError.missingCardReply: Boolean
+/** Nobody can say from this what became of a card: no answer, a broken one, or one from before the server looked at it. */
+internal val NetworkError.missingCardReply: Boolean
     get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
 
 /** Closing a duplicate doesn't settle the original change. No later payment or hold identifies that change. */
 internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitResponse>): Boolean {
-    if (!cardChange) return false
+    if (!strictCard) return false
     val error = (answer as? NetworkResult.Failure)?.error
     if (error?.crewDayCode in CARD_STATUS_CODES || error?.missingCardReply == true) return true
-    if (tryId == null) return false
     val mine = ofMine(answer)
     return mine?.completeCardResult != true || (mine.outcome == "refused" && mine.again == false)
 }
 
-/** A status-only response cannot settle an unnumbered card change. */
+/** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
     when {
-        tryId != null && cardChange -> ofMine(answer)?.completeCardResult == true
+        strictCard -> ofMine(answer)?.completeCardResult == true
         tryId != null -> ofMine(answer)?.known == true
-        answer !is NetworkResult.Failure -> true
-        cardChange -> !onlyCardStatus(answer)
-        else -> !answer.error.gotNoAnswer
+        else -> answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
     }
 
 internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
@@ -111,6 +108,12 @@ internal fun CrewDayVisitDto.canReplaceCardFrom(before: CrewDayVisitDto): Boolea
         actions.singleOrNull { it.key == "fix_card" } == before.actions.singleOrNull { it.key == "fix_card" } &&
         cardTerms == before.cardTerms &&
         agreement == before.agreement && approvalTerms() == before.approvalTerms()
+
+/** Whether a yes to what stood on [before] may go out once more: nothing was paid, held, moved or agreed anew since. */
+internal fun CrewDayVisitDto.standsAs(before: CrewDayVisitDto): Boolean =
+    id == before.id && !isPaid && status == before.status && waitsForCard == before.waitsForCard && bankWaiting == before.bankWaiting &&
+        visit.startsAt == before.visit.startsAt && visit.endsAt == before.visit.endsAt && cardTerms == before.cardTerms &&
+        agreement == before.agreement && pay == before.pay && approvalTerms() == before.approvalTerms()
 
 /**
  * The visit still waits for the very card the bank's page was opened for, by the server's code for it ([about]). Another one may have been

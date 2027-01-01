@@ -27,7 +27,8 @@ internal data class CrewDebitRead(
     val amount: Int?,
     val bank: CrewDayDebitDto,
 ) {
-    val mayChoose: Boolean get() = bank.state == "can_choose" && stage != WAITING && !card.isNullOrBlank() && (amount ?: 0) > 0
+    val mayChoose: Boolean
+        get() = linksBanks && bank.state == "can_choose" && stage != WAITING && !card.isNullOrBlank() && (amount ?: 0) > 0
 
     val mayChange: Boolean
         get() =
@@ -36,6 +37,11 @@ internal data class CrewDebitRead(
 }
 
 private const val WAITING = "bank_pays"
+
+/** Stripe's part for linking a bank is in this app. Without it Stripe's sheet opens with an error, and no account can be chosen. */
+private val linksBanks: Boolean by lazy {
+    runCatching { Class.forName("com.stripe.android.financialconnections.FinancialConnectionsSheet") }.isSuccess
+}
 
 internal val CrewDayVisitDto.bankWaiting: Boolean get() = state.key == WAITING
 

@@ -139,8 +139,8 @@ fun CrewDayVisitScreen(
     val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
-    val cardStatus = statusOnly || payNote?.let { it.cardChange && !it.known } == true
-    val unnumberedCard = payNote?.let { it.cardChange && it.tryId == null } == true
+    val strictCard = payNote?.strictCard == true
+    val cardStatus = statusOnly || (strictCard && payNote?.known == false)
 
     fun open(next: CrewDayVisitSheet?) {
         viewModel.clearProblem()
@@ -224,11 +224,11 @@ fun CrewDayVisitScreen(
         val foot = page.footSteps()
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
-                if (cardStatus && !doubt) CrewDayQuiet(if (unnumberedCard) UNNUMBERED_CARD_TEXT else CARD_STATUS_TEXT)
+                if (cardStatus && !doubt) CrewDayQuiet(CARD_STATUS_TEXT)
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, unnumberedCard)
+                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, strictCard)
                 }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
