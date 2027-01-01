@@ -98,7 +98,13 @@ function solve(homes, offers, kept) {
     return { protected: sum(chosen, (offer) => kept.get(offer.id).filter((home) => home.held).length), served: all.length + sum(chosen, (offer) => kept.get(offer.id).length), first: all.filter(({ yes }) => yes.first).length, trips: -chosen.length,
       proceeds: sum(all, ({ yes }) => yes.proceeds_cents || 0), reliable: sum(all, ({ yes }) => reliability.get(yes.offer)), price: -sum(all, ({ yes }) => yes.price_cents || 0), turn: sum(chosen, (offer) => offer.waited || 0) + sum(all, ({ home }) => home.waited || 0) };
   };
-  const proceeds = (offer, placed) => sum(kept.get(offer.id), (home) => home.proceeds_cents || 0) + sum(homes.filter((home) => placed.get(home.key) === offer.id), (home) => yesOf(home, offer.id).proceeds_cents || 0);
+  const meetsProceeds = (offer, placed) => {
+    if (!Object.hasOwn(offer, 'min_proceeds_cents') || offer.min_proceeds_cents == null) return true;
+    const parts = [...kept.get(offer.id), ...homes.filter((home) => placed.get(home.key) === offer.id).map((home) => yesOf(home, offer.id))];
+    return Number.isSafeInteger(offer.min_proceeds_cents) && offer.min_proceeds_cents > 0 &&
+      parts.every((one) => Number.isSafeInteger(one.proceeds_cents) && one.proceeds_cents >= 0) &&
+      sum(parts, (one) => one.proceeds_cents) >= offer.min_proceeds_cents;
+  };
   // Two homes can each see the center around the tip of a short line,
   // yet a trip between them would cross it. Try both alternatives in key
   // order, scoring them as usual. Limit the extra work on tangled streets;
@@ -113,7 +119,7 @@ function solve(homes, offers, kept) {
     const weigh = (richer) => (home, yes) => (richer.has(yes.offer) ? whole(yes.proceeds_cents) * E(46) : 0n) + (yes.first ? E(40) : 0n) + whole(yes.proceeds_cents) * E(24) + whole((reliability.get(yes.offer) || 0) * 1000) * E(18) - whole(yes.price_cents) * E(6) + whole(home.waited);
     let placed = fill(eligible, chosen, room, least, weigh(new Set()));
     if (!placed) return null;
-    const poor = () => chosen.filter((offer) => !offer.confirmed && offer.min_proceeds_cents && proceeds(offer, placed) < offer.min_proceeds_cents);
+    const poor = () => chosen.filter((offer) => !offer.confirmed && !meetsProceeds(offer, placed));
     if (poor().length) {
       // The same number of homes, with those that bring this trip most.
       placed = fill(eligible, chosen, room, least, weigh(new Set(poor().map((offer) => offer.id))));

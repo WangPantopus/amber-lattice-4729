@@ -28,6 +28,7 @@ const store = require('./store');
 const streetBlocks = require('./streetBlocks');
 const switches = require('./switches');
 const teams = require('./teams');
+const worthwhile = require('./worthwhile');
 
 const { CrewDayError } = rules;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -91,6 +92,82 @@ async function stillTogether(offer, request, members) {
   return groups.together(area, await Promise.all(members.map(({ reservation }) => pointOf(reservation))));
 }
 
+// A proposal is not an invoice or a hold. Use the proposed tax-inclusive
+// amount and the invoice rate for this household. The collector does not
+// change what is left after excluding all sales tax. Never use a default
+// rate when a profile or the prior customer relationship cannot be read.
+async function estimate(offer, reservation, option) {
+  // Earlier versions have no strict profile read. These two ship together.
+  if (typeof require('../businessMoney/visitTax').quoteVisit !== 'function') return null;
+  const service = require('../../stripe/stripeService');
+  const business = offer.business_user_id;
+  const prior = await require('../businessMoney/crewDayLinks').paidBefore({ business_user_id: business, crew_day_link_id: 'none' }, { id: reservation.user_id });
+  const businessRate = await service.getEffectiveFeeRate(business, true);
+  if (!Number.isFinite(businessRate) || businessRate < 0 || businessRate > 100 || typeof prior !== 'boolean') return null;
+  let founding = false;
+  if (prior) {
+    const { data, error } = await supabaseAdmin.from('BusinessProfile').select('founding_badge, founding_benefit_expires_at').eq('business_user_id', business).single();
+    if (error || !data) return null;
+    founding = require('../businessEntityService').hasFoundingCap(data);
+  }
+  const rate = service.saleRate({ soldType: 'invoice', basis: prior ? 'own' : 'pantopus', businessRate, founding });
+  if (!['business', 'pantopus'].includes(rate.cardFeeBorneBy) || !Number.isFinite(rate.feePct)) return null;
+  return { total_cents: option.price_cents, tax_cents: option.tax_cents, fee_pct: rate.feePct,
+    card_by: rate.cardFeeBorneBy === 'business' ? 'crew' : 'pantopus', card_fee_cents: service.estimateCardFeeCents(option.price_cents) };
+}
+
+// Unknown travel is not zero. One home needs no travel between stops.
+function roomOf(offer) {
+  const free = offers().windowMinutes(offer);
+  if (!worthwhile.specified(offer)) return fits.roomFor(offer.capacity, free, offer.minutes_per_home);
+  if (!Number.isSafeInteger(free) || free < 1 || !Number.isInteger(offer.capacity)) return 0;
+  const w = offer.worth;
+  const controls = require('./days').worthControls().worth_controls;
+  if (!controls || (worthwhile.byProceeds(offer) && !controls.least_proceeds) || (w.accepts_itself && !controls.accepts_itself)) return 0;
+  if (worthwhile.byProceeds(offer) && (offer.commitment !== 'conditional' || !Number.isInteger(w.min_proceeds_cents) || w.min_proceeds_cents < 1)) return 0;
+  const places = Math.min(offer.capacity, w.max_stops ?? offer.capacity);
+  if (w.minutes && (!Number.isInteger(offer.minutes_per_home) || offer.minutes_per_home <= 0)) return 0;
+  let room = fits.roomFor(places, Math.min(free, w.minutes ?? free), offer.minutes_per_home);
+  if (w.travel_minutes != null) {
+    const between = require('./packages').crewOf(offer.price_options)?.between;
+    room = Math.min(room, Number.isInteger(between) && between > 0 ? 1 + Math.floor(w.travel_minutes / between) : 1);
+  }
+  return room;
+}
+
+async function proposalOf(offer, member) {
+  const { option, reservation } = member;
+  if (!roomOf(offer) || !reservation.user_id || !reservation.home_id || !reservation.address_key || option.proposal_id !== offer.id ||
+      option.reservation_id !== reservation.id || Date.parse(option.consent_at) !== Date.parse(reservation.consent_at) ||
+      !option.consent_text || !reservation.payment_method_id || !reservation.consent_text) return null;
+  if (offer.worth.packages && !offer.worth.packages.includes(option.option_id)) return null;
+  if (offer.worth.stories) {
+    const request = await store.getDay(reservation.request_id, { kind: 'request' });
+    const homes = await pool.homesOf([request], reservation.user_id);
+    const mine = homes.filter((h) => h.home_id === reservation.home_id && h.address_key === reservation.address_key);
+    if (mine.length !== 1 || !offer.worth.stories.includes(mine[0].fit?.stories)) return null;
+  }
+  // A reservation doesn't have a private package revision or a verified
+  // breakdown for add-ons. Never manufacture either to fill a group.
+  if (option.add_on_ids?.length || require('./packages').applies(option, offer) ||
+      !Number.isSafeInteger(offer.tax_rate_bp) || !Number.isSafeInteger(option.tax_cents)) return null;
+  const now = require('./bookings').priceFor(offer, option.option_id, option.add_on_ids);
+  if (now.needs_look || now.price_cents !== option.price_cents || now.tax_cents !== option.tax_cents ||
+      !require('node:util').isDeepStrictEqual(option.line_items, now.line_items)) return null;
+  const home = await estimate(offer, reservation, option);
+  const proceeds = home && worthwhile.leaves(home);
+  return Number.isSafeInteger(proceeds) && proceeds >= 0 ? { home, proceeds } : null;
+}
+
+async function checkedGroup(offer, members) {
+  if (!worthwhile.specified(offer)) return null;
+  const unknown = { enough: false, cents: null };
+  if (!members.length || !(members.length <= roomOf(offer)) || new Set(members.map((m) => m.reservation.address_key)).size !== members.length) return unknown;
+  const each = await Promise.all(members.map((m) => proposalOf(offer, m).catch(() => null)));
+  if (each.includes(null)) return unknown;
+  return worthwhile.reached({ worth: offer.worth, min_homes: needsOf(offer), homes: each.map((one) => one.home) });
+}
+
 /** Looks at one street and asks the crews whose offers have what they need. Answers how many were asked. */
 async function form(request, now = new Date()) {
   if (!isOn() || !pool.isPooled(request)) return 0;
@@ -106,9 +183,16 @@ async function form(request, now = new Date()) {
   const waiting = (await Promise.all(could.map(({ offer }) => reservations().waitingFor(offer.id)))).flat().filter(({ reservation }) => reservation.status === 'open');
   if (!waiting.length) return 0;
   const homes = new Map();
+  const options = new Map(could.map(({ offer }) => [offer.id, offer]));
+  const estimated = new Map();
+  await require('./clock').lanes(waiting.filter(({ option }) => worthwhile.specified(options.get(option.proposal_id))), async (member) => {
+    estimated.set(member.option.id, await proposalOf(options.get(member.option.proposal_id), member).catch(() => null));
+  }, { atOnce: 4, ms: Infinity });
   for (const { reservation, option } of waiting) {
+    const proposal = estimated.get(option.id);
+    if (proposal === null) continue; // eslint-disable-line no-continue
     const home = homes.get(reservation.id) || { key: reservation.id, reservation, accepts: [] };
-    home.accepts.push({ offer: option.proposal_id, option, first: option.first_choice, price_cents: option.price_cents });
+    home.accepts.push({ offer: option.proposal_id, option, first: option.first_choice, ...(proposal ? { proceeds_cents: proposal.proceeds } : {}), price_cents: option.price_cents });
     homes.set(reservation.id, home);
   }
   // A street can have many requests. Keep the number of simultaneous home reads bounded.
@@ -117,7 +201,7 @@ async function form(request, now = new Date()) {
   }, { atOnce: 4, ms: Infinity });
   const areas = await Promise.all(could.map(({ offer, asked }) => teams.groupArea(offer, asked)));
   const { trips } = groups.match({ homes: [...homes.values()], offers: could.map(({ offer }, i) => ({ id: offer.id, area: areas[i], crew: String(offer.business_user_id), date: offer.service_date, from: rules.hhmm(offer.window_start), to: rules.hhmm(offer.window_end),
-    room: Math.min(offer.capacity, fits.roomFor(offer.capacity, offers().windowMinutes(offer), offer.minutes_per_home)), ...(needsOf(offer) > 1 ? { min_homes: needsOf(offer) } : {}) })) });
+    room: roomOf(offer), min_proceeds_cents: offer.worth?.min_proceeds_cents, ...(needsOf(offer) > 1 ? { min_homes: needsOf(offer) } : {}) })) });
   let sent = 0;
   // The fullest first: without several routes at once it is the only one for now.
   for (const trip of [...trips].sort((a, b) => b.homes.length - a.homes.length)) {
@@ -138,7 +222,7 @@ async function send(offer, asked, members, now) {
     if (err instanceof CrewDayError) return false;
     throw err;
   }
-  if (!await stillTogether(offer, asked, members)) return false;
+  if (!await stillTogether(offer, asked, members) || (await checkedGroup(offer, members))?.enough === false) return false;
   const by = offers().confirmBy(now, asked.timezone).toUTC().toISO();
   // From here on it is this server's: the offer is with its crew once.
   const chosen = await offers().move(offer, ['pending'], { status: 'chosen', pooled: true, chosen_by: null, chosen_at: nowIso(), confirm_by: by }, (q) => q.gt('expires_at', nowIso()));
@@ -151,7 +235,7 @@ async function send(offer, asked, members, now) {
       logger.info('crewDay.group_without', { offerId: offer.id, reservationId: reservation.id, code: err.code });
     }
   }
-  if (inIt.length < needsOf(offer)) {
+  if (inIt.length < needsOf(offer) || (worthwhile.specified(offer) && inIt.length !== members.length)) {
     // Somebody changed in this very moment. Nobody was told anything.
     for (const one of inIt) await reservations().back(one, ['assigned']); // eslint-disable-line no-await-in-loop
     await offers().move(chosen, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
@@ -191,6 +275,7 @@ async function homeLeft(offerId) {
       try {
         // A replacement is checked against everyone who stayed.
         if (!await stillTogether(offer, request, [...members, { reservation }])) continue; // eslint-disable-line no-await-in-loop, no-continue
+        if ((await checkedGroup(offer, [...members, { reservation, option }]))?.enough === false) continue; // eslint-disable-line no-await-in-loop, no-continue
         const theirs = await reservations().assign(reservation, option, offer.confirm_by); // eslint-disable-line no-await-in-loop -- the first that can
         replaced = true;
         const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew'; // eslint-disable-line no-await-in-loop
@@ -207,7 +292,7 @@ async function homeLeft(offerId) {
     await over(offer, request, 'left');
     return;
   }
-  if (members.length >= needsOf(offer)) return;
+  if (members.length >= needsOf(offer) && (await checkedGroup(offer, members))?.enough !== false) return;
   // Two hours at least to decide, and never past 8 PM.
   const now = DateTime.now().setZone(request.timezone);
   const until = DateTime.max(DateTime.fromISO(offer.confirm_by), DateTime.min(now.plus({ hours: SHORT_HOURS }), now.set({ hour: LAST_HOUR, minute: 0, second: 0, millisecond: 0 }))).toUTC().toISO();
@@ -252,7 +337,8 @@ async function ranOut(offer, request, { ours = false } = {}) {
     await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: Pantopus had nobody on duty.`);
     return;
   }
-  const short = (await membersOf(offer)).length < needsOf(offer);
+  const members = await membersOf(offer);
+  const short = members.length < needsOf(offer) || (await checkedGroup(offer, members))?.enough === false;
   if (short) await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: 'short' }, visibleTo: 'operator' });
   else await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.unanswered, data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
   await notices()[short ? 'groupForCrew' : 'offerForCrew'](request, offer, short ? 'over' : 'ran_out').catch(() => {});
@@ -277,19 +363,22 @@ async function view(offer, request, { changed = false, known = null } = {}) {
   const minutes = offer.minutes_per_home ? homes * offer.minutes_per_home : null;
   const work = new Map();
   for (const { option } of members) for (const item of option.line_items) work.set(item.label, (work.get(item.label) || 0) + 1);
-  const net = await keepsOf(offer, request, members);
+  const checked = await checkedGroup(offer, members);
+  const blocked = checked?.enough === false;
+  const net = checked ? checked.cents : await keepsOf(offer, request, members);
+  const version = checked ? crypto.createHash('sha256').update(JSON.stringify([versionOf(members), offer.id, offer.updated_at, offer.worth, net])).digest('hex').slice(0, 16) : versionOf(members);
   // Somebody at Pantopus dropped out while the crew checked: its time doesn't run, and nothing can be said yes to.
   const waits = offers().lacksDuty(offer, request);
   const day = rules.formatDay(offer.service_date, { long: true });
   return {
-    state: short ? 'short' : 'checking', version: versionOf(members),
-    title: short ? `Homes left. ${count(homes, 'is', 'are')} still ready.` : `${count(homes, 'home is', 'homes are')} ready for ${day}`,
+    state: blocked || short ? 'short' : 'checking', version,
+    title: blocked ? 'This trip needs another check' : short ? `Homes left. ${count(homes, 'is', 'are')} still ready.` : `${count(homes, 'home is', 'homes are')} ready for ${day}`,
     waits_for_pantopus: waits,
-    text: waits ? `Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. ${homes === 1 ? 'The home stays' : 'The homes stay'} ready.` : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : `Check your calendar, phone jobs too. Say yes and the day opens with ${homes === 1 ? 'this home' : 'these homes'} on it.`,
+    text: blocked ? 'The group no longer meets the trip conditions or a price could not be checked. Nobody is charged.' : waits ? `Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. ${homes === 1 ? 'The home stays' : 'The homes stay'} ready.` : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : `Check your calendar, phone jobs too. Say yes and the day opens with ${homes === 1 ? 'this home' : 'these homes'} on it.`,
     stops: homes, minutes, minutes_text: minutes ? `About ${lastsText(minutes)} of work` : null,
-    work: [...work].map(([label, n]) => ({ label, homes: n })), total_cents: sum(members, ({ option }) => option.price_cents), net_cents: net, net_text: net === null ? null : `${m(net)} is left for you after fees`,
+    work: [...work].map(([label, n]) => ({ label, homes: n })), total_cents: sum(members, ({ option }) => option.price_cents), net_cents: net, net_text: net === null ? null : checked ? `Estimated ${m(net)} after fees and sales tax. Only cards that hold count at the decision time.` : `${m(net)} is left for you after fees`,
     answer_by: waits ? null : offer.confirm_by, answer_by_text: waits ? null : `Answer by ${by}`, short: short ? { needs: needs - homes, until: waits ? null : offer.confirm_by, until_text: waits ? null : `Decide by ${by}` } : null,
-    changed_text: changed && !short ? 'One home left and another took its place.' : null, can: { accept: !short && !waits, guarantee: short && !waits, decline: true },
+    changed_text: changed && !short ? 'One home left and another took its place.' : null, can: { accept: !blocked && !short && !waits, guarantee: !checked && short && !waits, decline: true },
   };
 }
 
@@ -316,6 +405,7 @@ async function mustBeRead(offer, request, body = {}) {
   const members = await membersOf(offer);
   if (!members.length || !await stillTogether(offer, request, members)) throw refuse('GROUP_CHANGED', 'Check the homes and the area again before accepting this group.');
   const now = await view(offer, request, { known: members });
+  if (worthwhile.specified(offer) && !now.can.accept) throw refuse('GROUP_CHANGED', now.text, { group: now });
   if (body.version !== now.version || body.stops !== now.stops || body.total_cents !== now.total_cents) throw refuse('GROUP_CHANGED', 'Look at the homes once more before you say yes.', { group: now });
   if (now.state === 'short' && body.guarantee !== true) throw refuse('GROUP_SHORT', now.text, { group: now });
   return now.state === 'short';

@@ -627,7 +627,7 @@ async function calendar(offerId, userId) {
   if (offer.pooled) {
     const mine = (await tripGroups().forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id));
     const { group } = mine;
-    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !waits && !clash && !late && paid.open,
+    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && (!worthwhile.specified(offer) || group.can.accept) && !waits && !clash && !late && paid.open,
       text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : waits || group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
   const mine = forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null });
@@ -659,7 +659,13 @@ async function confirm(offerId, userId, body = {}) {
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
-  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso()));
+  // Payout, duty and calendar reads may outlive a member's consent or the
+  // fee terms. Recheck the exact group before claiming the same offer.
+  if (group && worthwhile.specified(offer)) await tripGroups().mustBeRead(offer, request, body);
+  const taken = await move(offer, [from], { status: 'opened' }, (q) => {
+    const live = q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso());
+    return worthwhile.specified(offer) ? live.eq('updated_at', offer.updated_at) : live;
+  });
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
   try {
