@@ -5,6 +5,7 @@ import { businessIam, crewDays, onTokenChange } from '@pantopus/api';
 import { isServerBehind } from '@/lib/optionalRead';
 import { apiError } from '@/components/money/money';
 import { askingAs, isPerson, personOf } from '../lostTap';
+import { useTurns } from '../newest';
 import { Choice, Field, Problem, inputClass, quietButton } from '../parts';
 
 type Assignment = crewDays.CrewDayAssignment;
@@ -54,14 +55,17 @@ export function useCrewTeams(businessId: string | null) {
   /**
    * Somebody came back to a page that stands open: ask again without taking it away. A refusal takes it; a busy server or a lost line leaves it.
    * `keep`, asked once the answer is there: something is being filled in, so a newer version doesn't replace the one it began with. Says whether it was refused.
+   * Of two that run together the one asked last counts; a refusal counts from either.
    */
-  const recheck = useCallback(async (keep: () => boolean) => {
+  const turns = useTurns();
+  const recheck = useCallback(async (keep: (fresh: Page | undefined) => boolean) => {
     if (!businessId) return false;
+    const newest = turns.begin();
     // Only in place of a page that still stands: nothing late brings one back.
     const put = (next: { page?: Page; error?: string }) => setAnswer((was) => (was?.key === key && was.page ? { key, ...next } : was));
     try {
       const page = whole(await askingAs(() => isPerson(null, actor))(() => crewDays.readTeams(businessId)));
-      if (!keep()) put({ page });
+      if (newest() && !keep(page)) put({ page });
       return false;
     } catch (error) {
       const { message, status } = apiError(error);
@@ -69,7 +73,7 @@ export function useCrewTeams(businessId: string | null) {
       put({ error: message });
       return true;
     }
-  }, [actor, businessId, key]);
+  }, [actor, businessId, key, turns]);
   const current = answer?.key === key ? answer : null;
   return { key, actor, page: current?.page, loading: Boolean(businessId && !current), error: current?.error, refresh, recheck };
 }
