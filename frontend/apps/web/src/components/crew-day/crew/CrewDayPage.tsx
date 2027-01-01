@@ -31,9 +31,10 @@ type Day = crewDays.CrewDayDetail;
 // Occupied spots include homes whose card still needs attention. Only the server can say who is sure.
 function early(day: Day) {
   if (day.status !== 'open' || day.confirmed !== false || day.can_edit !== true || day.can?.confirm_early !== true) return null;
+  // Private conditions are decided only by the scheduled server check.
+  if (Object.hasOwn(day, 'worth') || Object.hasOwn(day, 'worth_text')) return null;
   if (!Object.hasOwn(day, 'confirm_with')) {
-    // A day with private trip conditions must wait for an explicit server decision.
-    if (Object.hasOwn(day, 'worth') || Object.hasOwn(day, 'worth_text') || day.editable_fields?.includes('worth')) return null;
+    if (day.editable_fields?.includes('worth')) return null;
     // Older days give only occupied spots. A current response never falls back to those spots.
     const homes = day.committed;
     if (!Number.isSafeInteger(homes) || homes <= 0) return null;
@@ -417,7 +418,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
   const fixing = count?.fixing_text;
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel board={access} dayId={dayId} key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId((open) => open === homeId ? null : open); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
