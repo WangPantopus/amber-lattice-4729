@@ -34,6 +34,14 @@ data class ItemSearchBusinessDto(
     @Json(name = "ordering_enabled") val orderingEnabled: Boolean? = null,
     /** The nearest of its places that sells the thing, which the distance and the hours are about; null for a business with one. */
     val location: ItemSearchPlaceDto? = null,
+    /** As the answer for another shop beside something sold out gives it. */
+    val town: String? = null,
+)
+
+/** `GET /api/businesses/:businessId/items/:itemId/elsewhere`: one thing like it at one other shop, or none. */
+@JsonClass(generateAdapter = true)
+data class ItemElsewhereResponse(
+    val item: ItemSearchHitDto? = null,
 )
 
 /** One of a business's places, by name: "East, Washougal". */

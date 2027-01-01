@@ -3,6 +3,7 @@ package app.pantopus.android.di
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import app.pantopus.android.data.api.services.CrewDayOpenedApi
 import app.pantopus.android.data.api.services.CrewDaysApi
+import app.pantopus.android.data.api.services.CrewTeamsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,4 +27,7 @@ object CrewDayNetworkModule {
 
     @Provides @Singleton
     fun provideCrewDayCrewApi(retrofit: Retrofit): CrewDayCrewApi = retrofit.create(CrewDayCrewApi::class.java)
+
+    @Provides @Singleton
+    fun provideCrewTeamsApi(retrofit: Retrofit): CrewTeamsApi = retrofit.create(CrewTeamsApi::class.java)
 }

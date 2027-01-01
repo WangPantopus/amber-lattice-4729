@@ -34,6 +34,7 @@ public struct MyTasksView: View {
                 RebookRailView { gig in
                     viewModel.rebook(gig)
                 }
+                .id(viewModel.helperRefresh)
             }
         }
         .opensBeside(openBeside, placeholder: "Pick a task to see it here.", icon: .clipboardList) { row in

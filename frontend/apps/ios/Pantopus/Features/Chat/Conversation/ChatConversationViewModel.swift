@@ -66,7 +66,19 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
     /// "Find it for me".
     public static var supportedCards: [String] {
-        var cards = ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+        var cards = [
+            "pickup_schedule",
+            "action",
+            "link",
+            "state",
+            "memory",
+            "follow_up",
+            "rules",
+            "identity_ask",
+            "dispatch",
+            "new_menu",
+            "pickup_search"
+        ]
         if LaunchFeatures.mailbox, LaunchFeatures.holidayCards { cards.append("card_sheet") }
         if TakenCareOfFlags.isOnAnywhere { cards.append("ask_bar") }
         if FindingThingsFlags.isOnAnywhere { cards += ["idea", "order"] }
@@ -81,6 +93,11 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// Mail and the Wallet for the assistant only with it; without it the
     /// assistant sends the person to that screen, where the app asks.
     public static let identityCard = "identity"
+
+    /// Recheck for every send and history read. A previous turn never proves identity for this one.
+    static func cardsForRequest(identityChecked: Bool) -> [String] {
+        identityChecked ? supportedCards + [identityCard] : supportedCards
+    }
 
     public let message: String
     public let conversationId: String?
@@ -100,7 +117,7 @@ public struct AIChatStreamRequest: Encodable, Sendable {
         self.message = message
         self.conversationId = conversationId
         self.images = images
-        cards = identityChecked ? Self.supportedCards + [Self.identityCard] : Self.supportedCards
+        cards = Self.cardsForRequest(identityChecked: identityChecked)
         self.context = context
     }
 }
@@ -1448,6 +1465,12 @@ public final class ChatConversationViewModel {
         return await loadAIHistory(conversationId: conversationId)
     }
 
+    private static func historyLinks(_ links: [AIChatLinkDTO]?, showOrders: Bool) -> [AIChatLinkDTO] {
+        (links ?? []).filter {
+            !$0.label.isEmpty && !$0.url.isEmpty && (showOrders || !$0.url.hasPrefix("pantopus://order/"))
+        }
+    }
+
     /// Seed the thread with a restored conversation's turns
     /// (`GET /api/ai/conversations/:id/messages`). A draft and the note
     /// after it share one reply, as they did when it streamed. A server
@@ -1456,11 +1479,14 @@ public final class ChatConversationViewModel {
     private func loadAIHistory(conversationId: String) async -> AIHistoryLoad {
         guard messages.isEmpty else { return .read }
         do {
+            let cards = AIChatStreamRequest.cardsForRequest(identityChecked: AppLockManager.shared.passesSensitiveCheckNow)
             let history: AIConversationMessagesResponse = try await api.request(
-                AIEndpoints.conversationMessages(id: conversationId, cards: AIChatStreamRequest.supportedCards)
+                AIEndpoints.conversationMessages(id: conversationId, cards: cards)
             )
             // A message sent (or "New chat") while this loaded wins.
             guard messages.isEmpty, aiConversationId == conversationId else { return .read }
+            // A slow read can outlast the device check. Keep ordinary links and text.
+            let showOrders = cards.contains(AIChatStreamRequest.identityCard) && AppLockManager.shared.passesSensitiveCheckNow
             var restored: [ChatMessageDTO] = []
             var drafts: [String: [ChatAIDraftCard]] = [:]
             var links: [String: [ChatAILink]] = [:]
@@ -1505,7 +1531,7 @@ public final class ChatConversationViewModel {
                     }
                 }
                 // A reply's link buttons stay under it after a relaunch.
-                let itemLinks: [AIChatLinkDTO] = (item.links ?? []).filter { !$0.label.isEmpty && !$0.url.isEmpty }
+                let itemLinks = Self.historyLinks(item.links, showOrders: showOrders)
                 var target: String? = replyId
                 if !restored.contains(where: { $0.id == replyId }) {
                     target = restored.last { $0.messageType == "ai_reply" }?.id

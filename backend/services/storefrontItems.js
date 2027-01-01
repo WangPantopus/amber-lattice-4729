@@ -21,7 +21,7 @@ const { askedOf, saysSo } = require('./businessDiscovery/saysSo');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, details, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, updated_at';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, modifiers, is_orderable, in_stock, track_inventory, stock_quantity, details, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, last_synced_at, updated_at';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 // Things somebody takes away. The rest is done for them, somewhere or at theirs.
 const PICKED_UP = ['product', 'menu_item'];
@@ -81,10 +81,10 @@ function parseKinds(value) {
   return asked.length ? [...new Set(asked)] : null;
 }
 
-/** How well an item's own words carry the search: 3 its name has every word, 2 some, 1 a tag does, 0 the description. */
+/** How well an item's own words carry the search: 3 its name (and the choice that was asked for) has every word, 2 some, 1 a tag does, 0 the description. */
 function textRank(item, text) {
   const words = soughtIn(text).toLowerCase().split(' ').filter(Boolean);
-  const name = String(item.name || '').toLowerCase();
+  const name = [item.name, item.choice].filter(Boolean).join(' ').toLowerCase();
   // "loaves" finds "loaf" in the index; here a word counts by its first letters.
   const stem = (word) => (word.length > 4 ? word.slice(0, word.length - 2) : word);
   const inName = words.filter((word) => name.includes(stem(word))).length;
@@ -98,9 +98,9 @@ function textRank(item, text) {
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
  * `literal`: the words as they were typed, a day's name included. Where a day and no thing was asked for, everything that could be picked up.
  * `itemIds`: only these items, all of them that match. A price limit in the text is kept: an item without a price can't be
- * said to fit it. "Gluten free" or "vegan": only what says so itself (businessDiscovery/saysSo.js). Throws when the catalog can't be read.
+ * said to fit it. `withChoices`: only items that come in several sizes or the like. "Gluten free" or "vegan": only what says so itself (businessDiscovery/saysSo.js). Throws when the catalog can't be read.
  */
-async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null, literal = false } = {}) {
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null, literal = false, withChoices = false } = {}) {
   if (!businessIds.length) return [];
   const { mostCents } = priceLimit(text);
   const { anything } = askedTime(text, { days: true });
@@ -110,6 +110,7 @@ async function matchItems(businessIds, text, { kinds = null, orderableOnly = fal
       .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active');
     query = anything ? query.in('kind', PICKED_UP) : query.textSearch('search_tsv', literal ? text : lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
+    if (withChoices) query = query.neq('modifiers', '[]');
     if (mostCents != null) query = query.lte('price_cents', mostCents);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
     if (orderableOnly) query = query.eq('is_orderable', true);
@@ -156,11 +157,15 @@ async function bookableIds(itemIds) {
   }
 }
 
-/** An item's price in words: "$12.00", "$3.99/lb", "$50.00 – $150.00/hour"; null without one. */
+// The apps show the price whole beside a name that gives way: a long choice may not push the name out.
+const CHOICE_SHOWN = 16;
+const shownChoice = (choice) => (choice.length > CHOICE_SHOWN ? `${choice.slice(0, CHOICE_SHOWN - 1).trimEnd()}…` : choice);
+
+/** An item's price in words: "$12.00", "$3.99/lb", "$50.00 – $150.00/hour", "$15.00 · Large" in a choice that was asked for; null without one. */
 function priceText(item) {
   if (item.price_cents == null) return null;
   const upTo = item.price_max_cents > item.price_cents ? ` – ${money(item.price_max_cents)}` : '';
-  return `${money(item.price_cents)}${upTo}${item.price_unit ? `/${item.price_unit}` : ''}`;
+  return `${money(item.price_cents)}${upTo}${item.price_unit ? `/${item.price_unit}` : ''}${item.choice ? ` · ${shownChoice(item.choice)}` : ''}`;
 }
 
 /** One matched item as a card shows it (contract §6.2 `matched_items`). */

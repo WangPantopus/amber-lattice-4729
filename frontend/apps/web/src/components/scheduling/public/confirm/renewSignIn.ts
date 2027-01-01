@@ -7,10 +7,27 @@ import { getAuthToken, refreshAuthSession } from "@pantopus/api";
  */
 export async function renewSignIn(): Promise<boolean> {
   if (getAuthToken() === null) return false;
-  // Asked directly: the API client would leave the page for a sign-in that has ended.
-  const res = await fetch("/api/users/profile", { credentials: "same-origin" }).catch(() => null);
-  if (res?.status !== 401) return false;
+  return (await profile())?.status === 401 && refreshSignIn();
+}
+
+// Asked directly: the API client would leave the page for a sign-in that has ended.
+const profile = () => fetch("/api/users/profile", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+
+async function refreshSignIn() {
   const renewed = await refreshAuthSession({ trigger: "booking" });
   if (renewed.status === "transient") throw new Error("We couldn't reach Pantopus. Try again.");
   return renewed.status === "success";
+}
+
+/** Only the original account may continue after a refresh. An unavailable read is not a sign-out. */
+export async function matchesBookingAccount(id: string): Promise<boolean> {
+  let response = await profile();
+  if (response?.status === 401) {
+    if (!await refreshSignIn()) return false;
+    response = await profile();
+  }
+  if (response?.status === 401) return false;
+  const current = response?.ok ? (await response.json().catch(() => null))?.user?.id : null;
+  if (!current) throw new Error("We couldn’t check your sign-in. Try again.");
+  return current === id;
 }

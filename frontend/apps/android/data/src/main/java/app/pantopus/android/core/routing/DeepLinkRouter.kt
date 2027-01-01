@@ -610,6 +610,8 @@ object DeepLinkRouter {
             /** `?slot=`: the start of a time to have picked already (Wave 1). */
             val slot: String? = null,
             val minutes: Int? = null,
+            /** Calendar hint only. The picker checks the business's time zone. */
+            val preferredDay: String? = null,
         ) : Destination
 
         /** `/book/o/:token` — a booking link made for one person. */
@@ -1402,7 +1404,15 @@ object DeepLinkRouter {
             segments.size == 3 && segments[1] == "o" -> Destination.BookOneOff(segments[2])
             segments.size == 2 -> Destination.BookPage(segments[1])
             segments.size == 3 ->
-                Destination.BookPage(segments[1], service = segments[2], slot = Paths.queryParam(query, "slot")?.let(::instantText))
+                Destination.BookPage(
+                    segments[1],
+                    service = segments[2],
+                    slot = Paths.queryParam(query, "slot")?.let(::instantText),
+                    preferredDay =
+                        fields["preferredDay"]?.singleOrNull()?.takeIf {
+                            "slot" !in fields && it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                        },
+                )
             else -> null
         }
     }

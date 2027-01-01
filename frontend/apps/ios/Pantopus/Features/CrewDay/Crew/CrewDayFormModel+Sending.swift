@@ -46,7 +46,15 @@ extension CrewDayFormModel {
         } : nil)
         fields.priceOptions = sentPrices
         fields.addOns = draft.addOns
+        if let team = teamToSend { (fields.teamId, fields.equipmentIds) = (team.id, team.equipment) }
         return fields
+    }
+
+    /// The first kind of home or extra with a name, no price and no private quote: the server takes none like that.
+    var unpriced: String? {
+        (draft.prices + draft.addOns).first {
+            !$0.needsLook && $0.priceCents == nil && !$0.label.trimmingCharacters(in: .whitespaces).isEmpty
+        }?.label
     }
 
     // MARK: The tax, said by the crew and never assumed
