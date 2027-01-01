@@ -2363,6 +2363,7 @@ const reviewedOpening = Joi.object({
   // Older clients reviewed the time and price without the assignment mode.
   assignment_mode: Joi.string().valid('one_on_one', 'collective', 'round_robin', 'group'),
   requested_host_id: Joi.string().uuid(),
+  opening_review_id: Joi.string().uuid(),
   ...openingTimes,
   price_cents: Joi.number().integer().min(0).required(),
   currency: Joi.string().valid('USD').required(),
@@ -2384,7 +2385,7 @@ async function checkWaitlistOpening(req, res, next) {
   }
   const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
     .select('id, owner_type, owner_id, event_type_id, invitee_user_id, invitee_email, notified_at, status, '
-      + 'desired_from, desired_to, requested_public_host_id, requested_duration_min, reviewed_terms_revision')
+      + 'desired_from, desired_to, requested_public_host_id, requested_duration_min, reviewed_terms_revision, opening_review_id')
     .eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
@@ -2459,9 +2460,11 @@ async function checkWaitlistOpening(req, res, next) {
     if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
     throw err;
   }
-  if (expected && (expected.requested_host_id ?? null) !== (named ?? null)) return unavailable();
+  if (expected && ((expected.requested_host_id ?? null) !== (named ?? null)
+    || (expected.opening_review_id ?? null) !== (entry.opening_review_id ?? null))) return unavailable();
   const terms = {
     ...(named ? { requested_host_id: named } : {}),
+    ...(entry.opening_review_id ? { opening_review_id: entry.opening_review_id } : {}),
     event_type_id: et.id,
     service_name: et.name,
     price_cents: et.price_cents,
@@ -2547,7 +2550,8 @@ async function claimWaitlistOpening({ entry, et, opening, provider, page, actorI
         p_end_at: opening.end_at,
       };
       const { data, error } = provider
-        ? await supabaseAdmin.rpc('claim_provider_waitlist_opening', {
+        ? await supabaseAdmin.rpc('prepare_provider_waitlist_notice', {
+          p_review_id: entry.opening_review_id ?? null,
           ...params, p_actor: actorId, p_customer: entry.invitee_user_id,
           p_provider: provider.userId, p_public_host: entry.requested_public_host_id,
           p_terms_revision: entry.reviewed_terms_revision, p_service: et,
@@ -2557,7 +2561,10 @@ async function claimWaitlistOpening({ entry, et, opening, provider, page, actorI
           ...params, p_invitee_user_id: entry.invitee_user_id, p_invitee_email: entry.invitee_email ?? null,
           p_desired_from: entry.desired_from ?? null, p_desired_to: entry.desired_to ?? null,
         });
-      return !error && typeof data === 'boolean' ? data : null;
+      if (error) return null;
+      if (!provider) return typeof data === 'boolean' ? data : null;
+      if (data === null) return false;
+      return Joi.string().uuid().strict().required().validate(data).error ? null : data;
     } catch {
       // A lost response may mean the claim already succeeded. Never claim twice.
       return null;
@@ -2579,7 +2586,7 @@ async function claimWaitlistOpening({ entry, et, opening, provider, page, actorI
 }
 
 // The claim may have waited for another writer. Resolve the public choice again
-// before a notice can leave. Keep the claim as evidence even when delivery stops.
+// before a notice can leave. A failed read is never permission to retry.
 async function providerStillAvailable({ entry, page, et, opening, provider, actorId }) {
   const { data: current, error } = await readEventType(et.id);
   if (error) throw error;
@@ -2621,8 +2628,22 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWait
   }
   if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
 
-  if (res.locals.waitlist.provider && !await providerStillAvailable(res.locals.waitlist)) {
-    return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This opening changed. No notice was sent.' });
+  if (res.locals.waitlist.provider) {
+    const dispatch = await providerStillAvailable(res.locals.waitlist);
+    // This is the last point at which non-delivery is certain. Both paths
+    // consume the same one-use proof. Never restore after a missing reply.
+    const { data, error } = await supabaseAdmin.rpc('finish_provider_waitlist_notice', {
+      p_entry_id: entry.id, p_actor: req.user.id, p_provider: res.locals.waitlist.provider.userId,
+      p_attempt: claimed, p_dispatch: dispatch,
+    });
+    if (error || data !== true) {
+      return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not confirm this request. Refresh the waitlist.' });
+    }
+    if (!dispatch) {
+      return res.status(409).json({
+        error: 'WAITLIST_UNAVAILABLE', message: 'This opening changed. No notice was sent. Review the request again.',
+      });
+    }
   }
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.

@@ -991,6 +991,7 @@ export function getEventTypeWaitlist(
 export interface WaitlistOpening {
   event_type_id: string;
   requested_host_id?: string;
+  opening_review_id?: string;
   assignment_mode?: EventType["assignment_mode"];
   start_at: string;
   end_at: string;
