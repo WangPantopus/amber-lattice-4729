@@ -102,6 +102,13 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         _busy.value = null
     }
 
+    /** What is on the page may not be this person's any more: it goes, and only a read asked from here on fills the page again. */
+    protected fun hide() {
+        if (accessLost) return
+        shown = ++asked
+        _state.value = CrewDayUiState.Loading
+    }
+
     fun load() {
         if (accessLost) return
         if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Loading

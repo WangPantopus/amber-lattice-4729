@@ -108,7 +108,8 @@ class CrewDayBoardViewModel
 
         /**
          * A loss any page found, with or without signal. Of the day or its crew: this page closes. Of one home: that home
-         * goes, and the day is read again, since its planners may still have it.
+         * goes, and the day is read again, since its planners may still have it. For somebody who only works the route it can
+         * be the first word of a larger loss (off the team reads like a visit that isn't there), so every home waits for that read.
          */
         private fun hear(lost: Map<String, Int>) {
             val new = lost.filter { (id, at) -> at > (heard[id] ?: 0) }.keys
@@ -117,13 +118,15 @@ class CrewDayBoardViewModel
             val day = state.value.loaded ?: return
             val left = day.without(new)
             if (left === day) return
-            show(left)
-            viewModelScope.launch { refresh() }
+            if (day.canEdit) show(left) else hide()
+            viewModelScope.launch { refresh(quiet = day.canEdit) }
         }
 
-        /** An answer asked for before a home was lost doesn't bring that home back. */
-        private fun CrewDayDetailDto.asOf(asked: CrewDayReadTicket): CrewDayDetailDto =
-            without(reports.routeAccess.changes.value.filterValues { it > asked.losses }.keys)
+        /** An answer asked for before a home was lost doesn't bring that home back, and counts for nothing to who only works the route. */
+        private suspend fun CrewDayDetailDto.asOf(asked: CrewDayReadTicket): NetworkResult<CrewDayDetailDto> {
+            val left = without(reports.routeAccess.changes.value.filterValues { it > asked.losses }.keys)
+            return if (canEdit || left === this) NetworkResult.Success(left) else read()
+        }
 
         /** A step can be the first to hear that this person is off the route. */
         private suspend fun refusedStep(
@@ -177,7 +180,7 @@ class CrewDayBoardViewModel
                 }
             }
             if (result !is NetworkResult.Success) return result
-            return if (stillReading()) NetworkResult.Success(result.data.asOf(asked)) else NetworkResult.Failure(NetworkError.Forbidden)
+            return if (stillReading()) result.data.asOf(asked) else NetworkResult.Failure(NetworkError.Forbidden)
         }
 
         fun openDay(notTaxed: Boolean = false) =
@@ -332,7 +335,7 @@ class CrewDayBoardViewModel
                 is NetworkResult.Success -> {
                     observeDay(result.data.day, asked)
                     if (!accessLost) reach = result.data.reach
-                    NetworkResult.Success(result.data.day.asOf(asked))
+                    result.data.day.asOf(asked)
                 }
                 is NetworkResult.Failure -> result.also { refusedStep(it.error, asked) }
             }
