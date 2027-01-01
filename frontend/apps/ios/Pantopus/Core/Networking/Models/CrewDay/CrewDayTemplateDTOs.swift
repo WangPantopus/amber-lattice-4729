@@ -53,6 +53,16 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
     @Kept var text: String
 
     /// Only the crew's calendar response reads private fields. A group needs its own versioned review.
+    /// A saved preference is part of what was read, never permission to act.
+    private struct Preference: Decodable, Hashable {
+        let saved: Bool?
+
+        private enum CodingKeys: String, CodingKey { case saved = "accepts_itself" }
+    }
+
+    private let preference: Preference?
+    private let namesBusiness: Bool
+    private let businessUserId: String?
     let hasTripConditions: Bool
     let needsGroupReview: Bool
     let terms: CrewDayTripTerms?
@@ -60,6 +70,7 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case offer, jobs, clash, text
+        case businessUserId = "business_user_id"
         case canConfirm = "can_confirm"
     }
 
@@ -70,6 +81,8 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
 
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        namesBusiness = values.contains(.businessUserId)
+        businessUserId = try? values.decode(String.self, forKey: .businessUserId)
         offer = try values.decode(CrewDayProposalDTO.self, forKey: .offer)
         _jobs = try values.decode(KeptList<CrewDayJobsDTO.Job>.self, forKey: .jobs)
         _clash = try values.decode(KeptPart<CrewDayJobsDTO.Job>.self, forKey: .clash)
@@ -78,8 +91,27 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
         let detail = try values.nestedContainer(keyedBy: OfferKeys.self, forKey: .offer)
         hasTripConditions = detail.contains(.worth) || detail.contains(.worthText)
         needsGroupReview = detail.contains(.group) && (try? detail.decodeNil(forKey: .group)) != true
+        preference = try? detail.decode(Preference.self, forKey: .worth)
         terms = try? detail.decode(CrewDayTripTerms.self, forKey: .worth)
         termsText = try? detail.decode([String].self, forKey: .worthText)
+    }
+
+    /// Only older calendars omit the business. A supplied but unreadable or different owner never falls back.
+    func belongs(to business: String, offerId: String, on list: CrewDayListDTO) -> Bool {
+        guard list.canEdit, !business.isEmpty, !offerId.isEmpty, offer.id == offerId, !offer.requestId.isEmpty else { return false }
+        if namesBusiness { return businessUserId == business }
+        return list.requests.contains { street in
+            guard street.id == offer.requestId else { return false }
+            if let mine = street.myOffer, mine.id == offerId, mine.requestId == street.id { return true }
+            return street.myOffers.contains { $0.id == offerId && $0.requestId == street.id }
+        }
+    }
+
+    var hasReadableTerms: Bool {
+        guard hasTripConditions else { return true }
+        guard let preference, let terms, !terms.isEmpty || preference.saved == true,
+              let termsText, !termsText.isEmpty else { return false }
+        return termsText.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 

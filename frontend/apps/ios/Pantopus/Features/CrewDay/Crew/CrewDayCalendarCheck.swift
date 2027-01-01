@@ -73,11 +73,8 @@ final class CrewDayCalendarCheckModel {
     private func read() async throws -> (CrewDayCalendarCheckDTO, [CrewDayTeamsDTO.Team]) {
         guard current else { throw CancellationError() }
         let check: CrewDayCalendarCheckDTO = try await request(CrewDayCrewEndpoints.calendar(offer: offerId))
-        guard check.offer.id == offerId, !offerId.isEmpty else { throw APIError.notFound }
-        if check.hasTripConditions {
-            let list: CrewDayListDTO = try await request(CrewDayCrewEndpoints.list(businessId: businessId))
-            guard list.canEdit else { throw APIError.forbidden() }
-        }
+        let list: CrewDayListDTO = try await request(CrewDayCrewEndpoints.list(businessId: businessId))
+        guard check.belongs(to: businessId, offerId: offerId, on: list), check.hasReadableTerms else { throw APIError.notFound }
         do {
             let page: CrewDayTeamsDTO = try await request(CrewDayTeamEndpoints.teams(businessId: businessId))
             return (check, page.on ? page.teams.filter { !$0.id.isEmpty } : [])
@@ -105,7 +102,7 @@ final class CrewDayCalendarCheckModel {
         guard current, check == phase.value, !check.needsGroupReview,
               !needsTeam || picked != nil, picked == nil || teams.contains(where: { $0.id == picked }) else { return false }
         if check.hasTripConditions {
-            guard check.terms?.isEmpty == false, check.termsText?.isEmpty == false,
+            guard check.hasReadableTerms,
                   check.offer.status == "chosen", check.offer.can?.confirm == true else { return false }
             return check.canConfirm
         }
@@ -278,7 +275,7 @@ struct CrewDayCalendarCheckView: View {
         if model.showTeams, offer.status == "chosen" || isPooled { whichTeam(offer).crewDaySection(.leading, 2) }
         CrewDayPanel(title: "What you offered") {
             CrewDayRows(rows: rows(of: offer))
-            if check.hasTripConditions, check.terms?.isEmpty == false, let lines = check.termsText {
+            if check.hasTripConditions, check.hasReadableTerms, let lines = check.termsText {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, text in CrewDayWords(text: text) }
             }
             if check.needsGroupReview {
