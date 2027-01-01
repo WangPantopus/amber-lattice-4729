@@ -60,15 +60,24 @@ async function patch(bookingId, given, guard = (q) => q) {
 // ── What the crew keeps ────────────────────────────────────────
 
 /** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
-async function basisFor(day, booking) {
+async function basisFor(day, booking, strict) {
   const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: await require('./links').firstAddress(booking) } } : { id: booking.household_user_id };
-  return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
+  const links = require('../businessMoney/crewDayLinks');
+  const row = { business_user_id: day.business_user_id, crew_day_link_id: 'none' };
+  if (!strict) return links.basisFor(row, viewer);
+  try {
+    return await links.paidBefore(row, viewer) ? 'own' : 'pantopus';
+  } catch {
+    throw settlementUnknown();
+  }
 }
 
 /** Pantopus's fee and the crew's share of one home's total, at the rate a new customer pays. */
-async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus') {
-  const priced = await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
-  return { fee_cents: totalCents - priced.amountToPayeeCents, net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct, card_fee_cents: priced.businessCardFeeCents };
+async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus', visit = null) {
+  if (visit && (visit.quote?.feeBasis !== basis || visit.quote.chargeCents !== totalCents || visit.tax?.tax_cents !== taxCents ||
+      visit.quote.taxCollectedBy !== visit.tax.tax_collected_by)) throw settlementUnknown();
+  const priced = visit ? visit.quote : await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
+  return { fee_cents: totalCents - priced.amountToPayeeCents - (priced.withheldTaxCents || 0), net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct, card_fee_cents: priced.businessCardFeeCents };
 }
 
 /** Every invoice a home points at: its own, then each extra's. */
@@ -140,7 +149,10 @@ async function shareOfHome(day, b, paid, recoveries) {
     });
     const sum = (key) => kept.reduce((total, one) => total + (one[key] ?? 0), 0);
     share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net') - sum('withheld'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform') - sum('withheld')), fee_pct: Number(paid[0].fee_pct) };
-  } else share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
+  } else {
+    const visit = b.quote_accepted_at ? await require('./packages').recheck(b, day) : null;
+    share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis, visit), pays_cents: b.price_cents };
+  }
   return { ...share, basis, taken, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
@@ -207,14 +219,18 @@ function linesBeforeTax(items, totalCents, taxCents) {
 }
 
 /** The rate a home's money is priced at, settled by its first invoice: an extra, or a hold made again, never changes it. */
-async function agreedBasis(day, booking) {
+async function agreedBasis(day, booking, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('fee_basis').eq('crew_day_booking_id', booking.id).order('created_at').limit(1).maybeSingle();
   if (error) throw store.unavailable('agreed_basis', error);
-  return data?.fee_basis || basisFor(day, booking);
+  if (strict && data && !['own', 'pantopus'].includes(data.fee_basis)) throw settlementUnknown();
+  return data?.fee_basis || basisFor(day, booking, strict);
 }
 
 /** What the crew keeps of another total for this home, at the rate it was agreed at. */
-const keeps = async (day, booking, totalCents, taxCents) => (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking))).net_cents;
+async function keeps(day, booking, totalCents, taxCents) {
+  const visit = await require('./packages').recheck(booking, day);
+  return (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking), visit)).net_cents;
+}
 
 /**
  * The id of the bill for a card check, worked out from what it is for: `extra`, the extra work and the mark of its claim; `hold` and `charge`, this very reservation and the number of the
@@ -225,15 +241,31 @@ function billOf(booking, what, mark = booking.extra?.claim?.mark) {
   return why ? rail().uuidFrom(['crew-day-bill', booking.id, what, ...why].join(':')) : null;
 }
 
+// Only the positive server allowlist leaves the visit. Previous obligations
+// without a verified destination stay on their original invoice. Never guess a
+// replacement invoice from a street rate or from a new determination alone.
+async function invoiceTerms(day, booking) {
+  const visit = await require('./packages').recheck(booking, day);
+  if (!visit) throw new CrewDayError(409, 'PRIOR_TERMS_REQUIRED', 'We need to check the original agreement before making another invoice.');
+  const { quote, tax, package_revision, quote_no, location_revision } = visit;
+  const basis = quote.feeBasis;
+  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis, visit);
+  const terms = {
+    v: 1, day_id: day.id, day_version: day.updated_at, booking_id: booking.id, booking_version: booking.updated_at,
+    option_id: booking.option_id, package_revision, quote_no, location_revision,
+    fee_basis: basis, fee_pct: quote.feePct, card_fee_by: quote.cardFeeBorneBy, tax,
+  };
+  return { basis, share, terms };
+}
+
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
 async function makeInvoice(day, booking, { part = false, id: given = null } = {}) {
   const whose = !part ? (claimLive(booking.charge_claimed_at) ? 'charge' : 'hold') : booking.line_items[0]?.id === booking.extra?.id ? 'extra' : null;
   const id = given || (whose && billOf(booking, whose)) || crypto.randomUUID();
   const asGuest = cards.paysAsGuest(booking);
-  const basis = await agreedBasis(day, booking);
-  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis);
+  const { basis, share, terms } = await invoiceTerms(day, booking);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').insert({
-    id,
+    id, crew_visit_terms: terms,
     business_user_id: day.business_user_id,
     recipient_user_id: asGuest ? null : booking.household_user_id,
     ...(asGuest ? { guest_email: booking.contact_email, guest_name: booking.contact_name,
@@ -255,8 +287,8 @@ async function makeInvoice(day, booking, { part = false, id: given = null } = {}
   // The same attempt asks once more (an approval after a refusal): a bill of its own, which its visit names.
   if (error?.code === '23505') return makeInvoice(day, booking, { part, id: crypto.randomUUID() });
   if (error) {
-    logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
-    throw store.unavailable('invoice', error);
+    logger.error('crewDay.invoice_not_made');
+    throw new CrewDayError(503, 'UNAVAILABLE', 'We could not verify the invoice. Try again later.');
   }
   // Beside it, for staff: who brought this home. No price waits for it or goes by it.
   require('./brought').record(day, booking, basis);
@@ -343,7 +375,6 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
   // The one door to every new hold of a visit: never while an earlier one may still stand, whatever the reason. Extra work is held apart.
   if (!part && !(await noneStands(whole))) throw unsure();
   const booking = part ? whole : rules.basePart(whole);
-  await require('./packages').recheck(booking, day);
   const invoice = await makeInvoice(day, booking, { part });
   try {
     // Before its bank is asked: this bill is what the tap that is running did (./tries.js).
@@ -1737,6 +1768,6 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };

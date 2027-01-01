@@ -45,21 +45,22 @@ function unknown() {
   return new CrewDayError(409, 'TAX_NOT_KNOWN', "We can't confirm the sales tax for this visit yet. Try again later, or write to the crew.");
 }
 
-async function mustKnowHome(day, booking, binding) {
+async function mustKnowHome(day, booking, binding, basis) {
   if (typeof source.resolve !== 'function') throw unknown();
-  let lookupVisitTax;
+  let quoteVisit;
   try {
-    ({ lookupVisitTax } = require('../businessMoney/visitTax'));
+    ({ quoteVisit } = require('../businessMoney/visitTax'));
   } catch (err) {
     if (err.code === 'MODULE_NOT_FOUND') throw unknown();
     throw err;
   }
-  const terms = await lookupVisitTax({ day, booking }, async request => {
+  const quote = await quoteVisit({ day, booking, basis }, async request => {
     const decision = await source.resolve(Object.freeze({ ...request, ...binding }));
     return decision && Object.entries(binding).every(([key, value]) => decision[key] === value) ? decision : null;
   });
+  const terms = quote?.terms;
   if (!terms || terms.tax_rate_bp !== day.tax_rate_bp || terms.tax_cents !== booking.tax_cents) throw unknown();
-  return terms;
+  return quote;
 }
 
 module.exports = { source, answer, mustKnowDay, mustKnowHome };

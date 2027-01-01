@@ -213,7 +213,8 @@ async function saidBefore(service, crew, userId) {
 // Include the unit and point even when the saved home or normalized street key did not change.
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
-const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.some(item => Object.hasOwn(item, 'tax_basis')));
+const packaged = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis?.package_revision);
+const applies = (booking, day) => Boolean(packaged(booking, day) || booking.line_items?.some(item => Object.hasOwn(item, 'tax_basis')));
 const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
 
 // The agreement survives our own writes (tax decision, claim and consent). The revision
@@ -225,14 +226,14 @@ function agreement(b, day) {
     b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, ...item }) => item)]);
 }
 const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
-const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
+const quoteFields = (b, day) => (packaged(b, day) ? { package_revision: revision(b, day) } : {});
 
 function acceptedTermsKey(b, day, saved) {
   return digest([agreement(b, day), saved.package_revision, saved.tax?.checked_at]);
 }
 
 function checkRevision(b, day, body) {
-  if (!applies(b, day)) {
+  if (!packaged(b, day)) {
     if (body.package_revision != null) throw changed();
     return;
   }
@@ -271,27 +272,38 @@ function bindingFor(b, packageRevision) {
 async function recheck(b, day, next = b) {
   if (!applies(b, day)) return null;
   const saved = b.line_items?.[0]?.tax_basis;
-  if (!b.consent_at || !b.quote_accepted_at || !saved?.tax || typeof saved.package_revision !== 'string' ||
-      !/^[0-9a-f]{64}$/.test(saved.package_revision) || saved.agreement !== acceptedTermsKey(b, day, saved) ||
+  if (!b.consent_at || !b.quote_accepted_at || !saved?.tax ||
+      (packaged(b, day) ? !/^[0-9a-f]{64}$/.test(saved.package_revision) : saved.package_revision !== null) ||
+      saved.agreement !== acceptedTermsKey(b, day, saved) ||
       saved.agreement !== acceptedTermsKey(next, day, saved)) throw changed();
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
   const binding = bindingFor(b, saved.package_revision);
   if (!Object.entries(binding).every(([key, value]) => saved[key] === value)) throw changed();
-  const tax = await require('./workTax').mustKnowHome(day, b, binding);
-  if (!isDeepStrictEqual(saved.tax, { ...tax, checked_at: saved.tax.checked_at })) throw changed();
+  const quote = await verifiedQuote(b, day, binding);
+  if (!isDeepStrictEqual(saved.tax, { ...quote.terms, checked_at: saved.tax.checked_at }) ||
+      !isDeepStrictEqual(saved.fees, feesOf(quote))) throw changed();
+  return { ...binding, tax: quote.terms, quote };
+}
+
+const feesOf = quote => ({ fee_basis: quote.feeBasis, fee_pct: quote.feePct, card_fee_by: quote.cardFeeBorneBy });
+async function verifiedQuote(b, day, binding) {
+  if (!Number.isSafeInteger(binding.quote_no) || binding.quote_no < 1) throw changed();
+  const basis = await require('./money').agreedBasis(day, b, { strict: true });
+  const quote = await require('./workTax').mustKnowHome(day, b, binding, basis);
+  if (quote.feeBasis !== basis || !Number.isFinite(quote.feePct) || quote.feePct < 0 || quote.feePct > 100 || !['pantopus', 'business'].includes(quote.cardFeeBorneBy) ||
+      quote.taxCollectedBy !== quote.terms.tax_collected_by || quote.chargeCents !== b.price_cents) throw changed();
   await current(b, day);
-  return { ...binding, tax };
+  return quote;
 }
 
 /** Recheck the exact private offer and destination before the card is used. */
 async function mustStillStand(b, day, body) {
-  if (!applies(b, day) && !(kindOf(day.service)?.isNew && on(day.service))) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
-  const binding = bindingFor(b, revision(b, day));
-  const tax = await require('./workTax').mustKnowHome(day, b, binding);
-  await current(b, day);
-  const taxBasis = { tax, ...binding, agreement: acceptedTermsKey(b, day, { tax, ...binding }) };
+  const binding = bindingFor(b, packaged(b, day) ? revision(b, day) : null);
+  const quote = await verifiedQuote(b, day, binding);
+  const taxBasis = { tax: quote.terms, ...binding, fees: feesOf(quote) };
+  taxBasis.agreement = acceptedTermsKey(b, day, taxBasis);
   const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
   const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
     q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
