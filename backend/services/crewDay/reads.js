@@ -468,7 +468,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     // On its own page a home that waits for an answer to its report is finished work.
     ...(alone && booking.done_at ? { state: require('./reported').asFinished(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit })) } : {}),
     ...where, gate_ready: Boolean(booking.gate_ready_at),
-    package: works ? packages.view(booking, day) : null, proof_needed: works ? packages.proofNeeded(booking, day) : [],
+    package: works ? packages.forCrew(booking, day) : null, proof_needed: works ? packages.proofNeeded(booking, day) : [],
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
     problem: booking.problem_kind && !lateAndFine(booking) ? { status: booking.problem_status, kind_label: problems.labelOf(booking), note: works ? booking.problem_note : null } : null,
@@ -586,7 +586,7 @@ async function crewList(businessUserId, userId) {
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0), ...cardsIn(['done']).filter(require('./reported').waits)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).filter((d) => !require('./reported').waits(d)).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
-    limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },
+    limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS, rain_days: await days.rainDays() },
   };
 }
 
