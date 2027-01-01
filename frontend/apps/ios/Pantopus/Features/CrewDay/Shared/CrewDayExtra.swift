@@ -159,7 +159,9 @@ struct CrewDayExtraSheet: View {
         _cents = State(initialValue: suggestion?.moreCents)
         _text = State(initialValue: startText)
         _minutes = State(initialValue: suggestion?.moreMinutes.flatMap { $0 > 0 ? $0 : nil } ?? note?.minutes ?? 15)
-        _tray = State(initialValue: CrewDayPhotoTray(place: .extra(homeId: page.id), most: 4, kept: note?.photos ?? []))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .extra(homeId: page.id), most: 4, kept: note?.photos ?? []) {
+            await model.heardNo($0)
+        })
     }
 
     private var words: String {

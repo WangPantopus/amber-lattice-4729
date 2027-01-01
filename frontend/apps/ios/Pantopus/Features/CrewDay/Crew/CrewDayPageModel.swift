@@ -289,7 +289,13 @@ final class CrewDayPageModel {
             if CrewDayErrors.deniesAccess(error) {
                 teamRead += 1
                 team = nil
-                if sheet == .team { sheet = nil }
+                if sheet == .team {
+                    // The list alone, or the whole day: the day's own read decides.
+                    sheet = nil
+                    await load()
+                    if self.day != nil { toast = ToastMessage(text: "We couldn't read your team.", kind: .error) }
+                    return
+                }
             }
             guard number == readNumber, !quietly, day == self.day else { return }
             problemAt = nil
