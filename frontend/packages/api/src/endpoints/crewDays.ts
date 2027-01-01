@@ -415,7 +415,25 @@ export interface CrewDayMoney {
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }
-export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; /** How long this kind of home takes, the way there included. All kinds or none; the day's own number is then the longest. For the crew alone. */ minutes?: number | null; usual_item_id?: string; usual_price_cents?: number; /** The homes' answers this price is for, by question. Null takes them off; without any the server goes by the name. */ takes?: Record<string, (string | number | boolean)[]> | null }
+/** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
+export type CrewDayPackageName = 'standard' | 'extended' | 'other';
+export interface CrewDayProofKind { key: string; label: string }
+export type CrewDayPackages = { on: false } | {
+  on: true;
+  packages: { package: Exclude<CrewDayPackageName, 'other'>; label: string }[];
+  other: { label: string; text: string };
+  can: { key: string; ask: string }[];
+  covered_ask: string | null;
+  proof: CrewDayProofKind[];
+  tax_text: string | null;
+};
+export interface CrewDayPriceInput {
+  package?: CrewDayPackageName;
+  work_minutes?: number;
+  between?: number;
+  can?: Record<string, boolean>;
+  covered?: boolean;
+  id?: string; label: string; price_cents: number | null; needs_look: boolean; /** How long this kind of home takes, the way there included. All kinds or none; the day's own number is then the longest. For the crew alone. */ minutes?: number | null; usual_item_id?: string; usual_price_cents?: number; /** The homes' answers this price is for, by question. Null takes them off; without any the server goes by the name. */ takes?: Record<string, (string | number | boolean)[]> | null }
 export interface CrewDayPhone { text: string; number: string }
 /** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
 export interface CrewDayPilot {
@@ -492,6 +510,7 @@ const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 export type CrewDayTemplateInput = Pick<CrewDayForm, 'price_options' | 'add_ons' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'tax_rate_bp' | 'capacity' | 'radius_m' | 'minutes_per_home'>;
 export type CrewDayTemplate = CrewDayTemplateInput & { service: string; updated_at?: string };
 export interface CrewDayOfferCheck { offer: CrewDayMyOffer; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; clash: boolean; hours_left: number | null; can_confirm: boolean; text: string }
+export const packagePrices = (businessId: string, service: string) => get<CrewDayPackages>(`${base}/business/${id(businessId)}/packages/${id(service)}`);
 const templates = (businessId: string) => `${base}/business/${id(businessId)}/templates`;
 export const listTemplates = (businessId: string) => get<{ templates: CrewDayTemplate[] }>(templates(businessId));
 export const saveTemplate = (businessId: string, service: string, data: CrewDayTemplateInput) => put<{ template: CrewDayTemplate }>(`${templates(businessId)}/${id(service)}`, data);
