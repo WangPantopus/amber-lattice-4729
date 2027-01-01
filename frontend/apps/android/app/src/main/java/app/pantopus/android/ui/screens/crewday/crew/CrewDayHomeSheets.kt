@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
@@ -37,6 +40,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+/** Extra work filled in from a check of the home; sent like any other. */
+private const val EXTRA_FOUND = "extra_found"
+
 /** One step about a home, by its key. */
 @Composable
 internal fun CrewDayHomeSheet(
@@ -46,12 +52,16 @@ internal fun CrewDayHomeSheet(
     busy: String?,
     problem: String?,
     onClose: () -> Unit,
-    /** From "Can't get in": offer another time instead. */
-    onOther: () -> Unit,
+    /** Goes on to another step: another time from "Can't get in", extra work from a check of the home. */
+    onStep: (String) -> Unit,
 ) {
     val working = busy == step
     when (step) {
-        "quote" -> QuoteSheet(home, working, problem, onClose, viewModel::quote)
+        "quote" -> {
+            val mixed by viewModel.mixed.collectAsStateWithLifecycle()
+            LaunchedEffect(home.id) { viewModel.lookForLengths() }
+            QuoteSheet(home, mixed, working, problem, onClose, viewModel::quote)
+        }
         "decline" ->
             NoteSheet(
                 "Can't take ${home.label}?",
@@ -75,14 +85,19 @@ internal fun CrewDayHomeSheet(
                 viewModel::release,
             )
         "extra" -> ExtraSheet(home, viewModel, working, problem, onClose)
+        CrewDayHomeViewModel.SCOPE -> ScopeSheet(home, viewModel, working, problem, onClose) { onStep(EXTRA_FOUND) }
+        EXTRA_FOUND -> {
+            val found by viewModel.found.collectAsStateWithLifecycle()
+            ExtraSheet(home, viewModel, busy == "extra", problem, onClose, found, checked = true)
+        }
         "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
-        "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, onOther, onClose)
+        "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, { onStep("new_time") }, onClose)
         "cant_get_in" ->
             BlockedSheet(
                 home.address?.line ?: home.label,
                 working,
                 problem,
-                onOther.takeIf { home.has("new_time") },
+                { onStep("new_time") }.takeIf { home.has("new_time") },
                 { viewModel.simple(SKIP) }.takeIf { home.has(SKIP) },
                 onClose,
                 viewModel::cantGetIn,
@@ -109,12 +124,14 @@ internal fun CrewDayHomeSheet(
 @Composable
 private fun QuoteSheet(
     home: CrewDayHomeDto,
+    mixed: Boolean,
     working: Boolean,
     problem: String?,
     onClose: () -> Unit,
-    onSend: (Int, String) -> Unit,
+    onSend: (Int, String, Int?) -> Unit,
 ) {
     var typed by rememberSaveable { mutableStateOf(crewDollarsTyped(home.priceCents)) }
+    var minutes by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf(home.scope?.takeIf(String::isNotBlank) ?: home.included.sentences()) }
     val cents = crewCents(typed)
     CrewDaySheet("Quote ${home.label}", onClose, "crewDay.quote") {
@@ -126,10 +143,20 @@ private fun QuoteSheet(
             hint = "They approve exactly this price and scope. It stands even if you change it later in a message.",
             lines = 3,
         )
+        if (mixed) {
+            CrewDayField(
+                "Minutes it takes, with the way there (optional)",
+                minutes,
+                { typedNow -> minutes = typedNow.filter(Char::isDigit).take(MINUTE_DIGITS) },
+                hint = "Only you see this.",
+                testTag = "crewDay.quote.minutes",
+                keyboard = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        }
         CrewDayProblem(problem)
         CrewDayButton(
             cents?.let { "Send quote for ${crewDollars(it)}" } ?: "Send quote",
-            { cents?.let { onSend(it, scope) } },
+            { cents?.let { onSend(it, scope, minutes.toIntOrNull()) } },
             Modifier.testTag("crewDay.quote.send"),
             busy = working,
             enabled = cents != null && scope.isNotBlank(),
@@ -157,6 +184,9 @@ private fun NoteSheet(
         CrewDayButton(submit, { onSend(note) }, busy = working)
     }
 }
+
+/** 10 to 600 minutes. */
+private const val MINUTE_DIGITS = 3
 
 private val ARRIVALS = listOf(10, 20, 30, 45, 60)
 internal const val USUAL_ARRIVAL = 20

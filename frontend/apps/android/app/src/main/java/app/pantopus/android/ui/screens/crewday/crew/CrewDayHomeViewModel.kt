@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -61,6 +62,42 @@ class CrewDayHomeViewModel
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
+        private val _found = MutableStateFlow<CrewDayScopeDto?>(null)
+
+        /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
+        val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
+
+        /** The check whose answer is still wanted. */
+        private var checking: Any? = null
+
+        /** Also gives up a check that is under way: its answer belongs to answers that aren't shown any more. */
+        fun clearFound() {
+            _found.value = null
+            if (checking == null) return
+            checking = null
+            working(null)
+        }
+
+        /** Asks what the answers give. Nothing is written, so nothing is read again. */
+        fun checkScope(answers: Map<String, Any?>) {
+            if (!stillReading() || busy.value != null) return
+            val check = Any()
+            checking = check
+            working(SCOPE)
+            say(null)
+            viewModelScope.launch {
+                val result = repository.checkScope(id, answers)
+                if (result is NetworkResult.Failure) heardNo(result.error)
+                if (!stillReading() || checking !== check) return@launch
+                checking = null
+                working(null)
+                when (result) {
+                    is NetworkResult.Success -> _found.value = result.data
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
+        }
+
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
 
@@ -73,6 +110,11 @@ class CrewDayHomeViewModel
                     .collect { (_, arrived) -> if (arrived) refresh() }
             }
         }
+
+        private val _mixed = MutableStateFlow(false)
+
+        /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
+        val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
 
         private val reader = reports.beforeReading()
 
@@ -92,6 +134,8 @@ class CrewDayHomeViewModel
         private fun closeHome(error: NetworkError) {
             if (!closeIfDenied(error)) return
             photoReader = null
+            clearFound()
+            _mixed.value = false
             cancelPhotoCheck()
             replacements.clear()
             _writing.value = CrewDayWritingState()
@@ -111,6 +155,29 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
             return result
+        }
+
+        /** Asked when the price is about to be written: only that form needs the whole day. */
+        fun lookForLengths() {
+            if (!stillReading()) return
+            val day = state.value.loaded?.takeIf { it.has("quote") }?.day?.id ?: return
+            viewModelScope.launch {
+                val asked = reports.beforeReading()
+                val read = repository.day(day)
+                if (!stillReading()) return@launch
+                if (read is NetworkResult.Failure) {
+                    closeHome(read.error)
+                    return@launch reports.dayRefused(day, businessId, read.error, asked)
+                }
+                if (read !is NetworkResult.Success || read.data.id != day) return@launch
+                if (!read.data.canEdit && !read.data.onRoute) {
+                    closeHome(NetworkError.Forbidden)
+                    reports.dayRefused(day, businessId, NetworkError.Forbidden, asked)
+                    return@launch
+                }
+                reports.rememberDays(businessId, read.data.reportDays(), asked)
+                if (stillReading()) _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+            }
         }
 
         private fun accepts(home: CrewDayHomeDto): Boolean {
@@ -166,7 +233,8 @@ class CrewDayHomeViewModel
         fun quote(
             totalCents: Int,
             scope: String,
-        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim()) }
+            minutes: Int?,
+        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim(), minutes) }
 
         fun decline(note: String) = step("decline") { repository.declineHome(id, note.trim()) }
 
@@ -187,10 +255,13 @@ class CrewDayHomeViewModel
             what: String,
             cents: Int,
             minutes: Int,
+            /** False for what a check of the home found: a colleague's photos show something else. */
+            withNote: Boolean,
         ) = step("extra", "Sent. The original agreement stands until they approve.") {
             val sent = extraPhotos.paths
             // What a colleague photographed goes with it, unless there are newer ones.
-            val photos = sent.ifEmpty { state.value.loaded?.extraNote?.photos.orEmpty().map { it.path } }
+            val noted = state.value.loaded?.extraNote?.takeIf { withNote }?.photos.orEmpty()
+            val photos = sent.ifEmpty { noted.map { it.path } }
             repository.proposeExtra(id, CrewDayExtraBody(what.trim(), cents, minutes, photos.ifEmpty { null })).also(::cleared)
         }
 
@@ -471,6 +542,7 @@ class CrewDayHomeViewModel
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
+            const val SCOPE = "scope"
             const val DONE = "done"
             const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
