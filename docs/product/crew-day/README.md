@@ -75,6 +75,15 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
     Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
     that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
+    Once a day goes ahead, a home that moves to another date gives its place back: the next in line gets it, the crew's count and
+    projected money are without that home, and it can come back only while a place is there. Before that every home counts. A day
+    that moves as a whole keeps the homes that go with it, and one that had left before stays away
+    (`backend/services/crewDay/moved.js`; the database counts by the same rule).
+    Off (`CREW_DAY_MIXED_LENGTHS`): short and long homes on one day. The day keeps which mixes of its kinds fit, each home in one
+    free stretch, and the database lets nobody in beyond them. Then a free place goes to the first in line whom it fits; a home that
+    needs a longer one keeps its rank, reads why at 9 AM or 5 PM, and comes before anybody new (`backend/services/crewDay/lengths.js`).
+    On such a day a home that moves away gives its time back, so it comes back, or joins others of the day on a rain date, only
+    while the time is there: the server says so before anybody agrees, and the database looks at every new date and new hours.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
@@ -119,6 +128,14 @@ There is no switch: once merged and released it is available, and it does nothin
    What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
    one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
    asked the same (`services/crewDay/paymentYes.js`, `does`).
+   So is a move to another open day of the same crew, still switched off: the page has a yes for each of those days, about that
+   day, its hours, whether it is certain, the total and what happens with the card (`anotherDay.js`).
+   A visit with a credit stays on its day, for which the money was put aside. One that a bank account pays moves only to a day
+   that goes ahead whoever else books.
+   Its hold stays only where 42 hours are left after the visit, as for any new date, and staff see from that moment on how much it has to spare.
+   Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
+   all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
+   missing is written then, or that yes is shut out for good. It never counts as done because it had begun.
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
@@ -143,6 +160,41 @@ There is no switch: once merged and released it is available, and it does nothin
     the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
     where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
     `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
+25. **A day belongs to one team, and nothing is in two places.** Off (`routes_at_once`), and a business without teams does what it did.
+    A team has its people, vehicles and equipment, the work it is qualified for and until when, its hours, its area and how far apart its
+    homes may be (200, 400 or 800 m; 1,600 m only with Pantopus's yes for that team). All it brings is held in the calendar that
+    appointments use, and the database refuses whoever comes second. The minutes from one street to the next are the crew's own number,
+    and so are the minutes around a river or a closed bridge that it draws; a home across such a line is outside the day. When a crew
+    says yes to an offer, only that team's other offers over those hours close. What changes later cancels nothing: homes keep their
+    visits, the crew reads what to do, and nobody new gets a place that the team can't serve. Homes never read a team
+    (`backend/services/crewDay/teams.js`, `travel.js`).
+26. **A calendar outside Pantopus says only when somebody is busy.** Off (`calendar_sync`), and only together with teams. A person
+    connects their own Google or Outlook calendar, an owner or editor one for a team. Kept is from when to when, never what, where or
+    with whom, and nothing is written there. Those hours take no new visit and no new date; they cancel nothing. Before a day opens, an
+    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When that fails, the last known
+    hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
+    about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
+    any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
+    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. There is no account and no
+    key at Google or Microsoft: it speaks to a stand-in on the same machine alone (`calendars.js`, `calendarProviders.js`).
+
+## Packages
+
+A crew can offer two fixed packages of a kind of work instead of its own list of prices: gutters, driveways, windows or yard work, each behind a
+switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, the same for every crew).
+
+- A day has packages or own prices, never both. Beside the packages there is always a private price. The crew says the prices, the minutes of the
+  work and of the way, and what it can do; Pantopus fills in none of it.
+- A home answers a few questions. Its answers alone choose the package: nothing is concluded from a photo, from another answer or from what is known
+  about the property. "Not sure", and an app that doesn't ask, lead to the private price.
+- Answers hold for the home they were given for: a new note keeps them, another home or address starts without any.
+- Another answer before reserving is a new price with a new yes. An agreed price never moves by itself: what the crew finds at the door becomes a
+  proposal for extra work, which the home decides on.
+- The report says which photo shows what, for driveways, windows and yards also from before the work. Without one the crew says why, and the home reads it.
+  For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
+- For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
+  yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
+- The answers stand beside the price, and no invoice carries them.
 
 ## What every app must do
 
@@ -182,6 +234,8 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - Texts to phones need a provider (`backend/services/smsService.js` has none), so a guest gives an email address, not a mobile number.
 - A real card hold, charge, refund and payout in production.
 - `IOS_CHECKOUT_LINKS`, once most people have the iPhone build with Crew Day, so that an invitation opens the app.
+
+More rules, for what is built and still off: [credits, sponsors and other ways to pay](credits-and-ways-to-pay.md).
 
 ## Known limits
 

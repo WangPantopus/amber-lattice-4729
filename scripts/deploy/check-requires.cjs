@@ -35,6 +35,9 @@ const OPTIONAL = new Set([
   'services/dispatch/payments.js ./goods',
   // The same module answers a read of an item between two people; until it is merged there are none to read.
   'services/dispatch/views.js ./goods',
+  // Crew Day packages for driveways, windows and yards (off): a home's sales tax is looked up by the money lane's module. Until that
+  // is merged no such home can reserve: the answer is that the tax isn't known yet, and no card is used.
+  'services/crewDay/workTax.js ../businessMoney/visitTax',
 ]);
 
 // A require inside a comment isn't one.

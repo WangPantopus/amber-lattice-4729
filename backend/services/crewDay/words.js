@@ -123,6 +123,9 @@ function endedText(b) {
 function household(b, day, crewName, { closing = false, paid = null } = {}) {
   const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body, who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
+  if (b.bank_debit?.hidden && !['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open') {
+    return state('bank_pays', 'info', 'Payment is waiting', 'Pantopus needs to check the payment before it can go ahead.');
+  }
   const waiting = !day.confirmed_at && day.commitment === 'conditional';
   const minimum = `${count(day.min_homes || 0, 'home')} by ${rules.formatDeadline(day.decide_by, day.timezone)}`;
   switch (b.status) {
@@ -177,6 +180,10 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
+      if (require('./debits').cantAsk(b.bank_debit)) return state('bank_pays', 'warn', 'Your bank account can\'t pay this visit', 'Nothing is charged. Go back to your card, and it pays for the work.', 'you');
+      if (require('./debits').waiting(b.bank_debit)) return state('bank_pays', 'info', 'Your payment is waiting', "Your card won't be charged while the bank payment waits.", null);
+      if (require('./debits').waitsForStaff(b.bank_debit)) return state('bank_pays', 'info', 'Your bank took its payment back', 'Nothing is charged right now. Pantopus looks at it and writes to you.', null);
+      if (require('./debits').busy(b.bank_debit)) return state('bank_pays', 'info', 'Your bank payment is on its way', `${m(b.bank_debit.cents)} from ${cards.label({ card_brand: b.bank_debit.bank_name, card_last4: b.bank_debit.bank_last4 })}. That can take until ${rules.formatDay(b.bank_debit.expected_on)}. Your card isn't charged meanwhile.`, null);
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
       if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
@@ -190,7 +197,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (require('./giveBack').pending(b)) return problemState(b, day, state, '');
       return state('paid', 'good', `Paid ${rules.formatReceipt(b.price_cents)}`, b.refunded_cents ? `${rules.formatReceipt(b.refunded_cents)} of it was refunded.` : 'Your receipt is ready.', null);
     case 'refunded':
-      return state('refunded', 'neutral', `Refunded ${rules.formatReceipt(b.refunded_cents)}`, 'All of it went back to your card. Your bank can take a few days to show it.', null);
+      return state('refunded', 'neutral', `Refunded ${rules.formatReceipt(b.refunded_cents)}`, `All of it went back to your ${rules.backTo(b)}. Your bank can take a few days to show it.`, null);
     case 'declined':
       return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${b.cancel_reason} ` : ''}You owe nothing.`, null);
     default:
@@ -303,12 +310,12 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
     if (!b.started_at) out.push(leave);
   }
-  if (b.status === 'done' && !again.checking(b) && (b.problem_status !== 'open' || rules.lateReport(b))) out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
+  if (b.status === 'done' && !require('./debits').pausesCard(b) && !again.checking(b) && (b.problem_status !== 'open' || rules.lateReport(b))) out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
   if (b.status === 'payment_failed' && b.problem_status !== 'open' && !again.checking(b)) out.push(act('fix_card', again.waits(b) || again.bankAsks(b) ? 'Review and pay' : 'Pay with another card', 'primary'));
   if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'Open card receipt'));
   if (b.problem_status === 'open') out.push(act('add_to_report', 'Add a note or photo'));
   else if (reportable && !b.missed_at) out.push(act('report', 'Something\'s wrong', b.status === 'done' ? 'secondary' : 'quiet'));
-  return out;
+  return b.bank_debit?.hidden ? out.filter(a => ['report', 'add_to_report', 'gate_ready', 'access', 'leave'].includes(a.key)) : out;
 }
 
 /** The crew set this price itself, for this home (not from its list). */
@@ -359,6 +366,9 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       return state('ready', b.gate_ready_at ? 'Gate is ready' : 'On the way', 'good', `Told ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}`);
     case 'done':
       if (b.problem_status === 'open') return crewProblem(b, day, state, 'Payment is paused for this home only.', canEdit);
+      if (require('./debits').waiting(b.bank_debit)) return state('reported', 'Payment is waiting', 'info', 'The bank payment has not gone through yet.');
+      if (require('./debits').waitsForStaff(b.bank_debit)) return state('reported', 'Payment is looked at', 'info', 'The household\'s bank payment didn\'t stay. Pantopus is looking at it.');
+      if (require('./debits').busy(b.bank_debit)) return state('reported', 'Payment on its way', 'info', `From the household's bank, until ${rules.formatDay(b.bank_debit.expected_on)}. It counts once it has arrived.`);
       if (!b.charge_due_at) return state('reported', 'In review', 'info', 'We\'re telling the household. Its 24 hours to look start then.');
       if (!again.chargesItself(b)) return state('reported', 'In review', 'info', 'Payment comes after the household has looked.');
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);
@@ -433,6 +443,7 @@ const outcomeText = (b, note) => {
 
 /** What another card does the moment it is given: pays finished work, takes over the hold, or waits for the hold to come. */
 function cardChange(b) {
+  if (require('./debits').pausesCard(b)) return 'Your card stays on file while your bank payment waits.';
   const total = rules.formatMoney(rules.basePart(b).price_cents);
   if (b.status === 'payment_failed') return `${rules.formatMoney(rules.dueCents(b))}, charged now for finished work.`;
   return b.hold_state === 'placed' || b.hold_state === 'failed' ? `${total}, held now, charged after the work.`
@@ -441,7 +452,7 @@ function cardChange(b) {
 
 /** Where a whole day stands, for its crew. */
 function crewDay(day, rows, { onRoute = false } = {}) {
-  const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  const committed = rows.filter((b) => require('./moved').holds(b, day)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
@@ -468,30 +479,39 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');
   }
+  // The title names the homes a crew can count on, as its button does (./sure.js); one whose card was refused is said beside them.
+  // A home that already moved to another date is no question for this day's title.
+  const { fixing: refused, fixing_text: fixing } = require('./sure').sureHomes(day, rows.filter((b) => b.service_date === day.service_date));
+  const sure = Math.max(0, committed - refused);
+  const beside = fixing ? `${fixing} ` : '';
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
-    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`);
+    const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
+    if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };
     if (rules.byHeldCards(day)) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       // What the bar under it counts: the same as its title.
-      const progress = { done: Math.min(near ? held : committed, day.min_homes), of: day.min_homes };
-      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
-        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
+      const progress = { done: Math.min(near ? held : sure, day.min_homes), of: day.min_homes };
+      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${sure} of ${day.min_homes} homes committed`,
+        `${near ? '' : beside}Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
     }
-    return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`);
+    return { ...state('forming', 'Forming', 'info', `${sure} of ${day.min_homes} homes committed`, `${beside}${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`), ...bar };
   }
   if (day.status === 'in_progress') {
-    const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
+    const still = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+    // Those that moved to another date only once the day's own are done.
+    const todo = still.filter((b) => !require('./moved').later(b, day)).length || still.length;
     if (todo) return state('in_progress', 'Under way', 'good', onRoute ? 'You\'re on the route' : 'The crew is on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
-        ? 'Each household has 24 hours to look before its card is charged.' : 'The route is finished.');
+        ? (rows.some(require('./debits').pausesCard)
+          ? 'Households can review the work. Some payments are waiting.' : 'Each household has 24 hours to look before its card is charged.') : 'The route is finished.');
   }
   const left = require('./places').leftOf(day, committed);
-  return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
-    pilot.takesNone(day) ? 'It takes no new homes. Every reservation stands.' : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
+  return state('open', 'Confirmed', 'good', sure ? `Confirmed with ${count(sure, 'home')}` : 'You\'re committed to this day',
+    beside + (pilot.takesNone(day) ? 'It takes no new homes. Every reservation stands.' : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.'));
 }
 
 /** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. `money` false: no amounts. */
@@ -515,6 +535,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'date_agreed': return `${the} can come ${require('./askDate').timeText(d.to)}.`;
     case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
     case 'date_kept': return `${them} kept the visit as it is.`;
+    case 'other_day_moved': return `${them} moved the visit to ${rules.formatDay(d.to.date)}.`;
     case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
     case 'date_waits': return `The visit is to move to ${require('./askDate').timeText(d.to)}. We're finishing it.`;
     case 'date_ask_ended': return d.by === 'bank' ? 'Moving the visit couldn\'t be finished in time. It stays as it is.' : d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';

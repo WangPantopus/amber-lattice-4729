@@ -343,9 +343,12 @@ router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asy
   res.status(201).json({ eventType: data });
 }));
 
+const readEventType = id => supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
+
 // One access check per request: a route that changes the event type asks for that level here.
 async function loadOwnedEventType(req, level = 'view') {
-  const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', req.params.id).maybeSingle();
+  const { data, error } = await readEventType(req.params.id);
+  if (error) throw Object.assign(new Error('We could not check this service. Try again.'), { statusCode: 503 });
   if (!data) {
     const err = new Error('Event type not found.');
     err.statusCode = 404;
@@ -2222,7 +2225,11 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
   const now = new Date().toISOString();
   const manages = await canManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
-  const columns = manages ? '*' : 'id, event_type_id, status, created_at, desired_from, desired_to';
+  // Keep private consent and offer details out of the host's list.
+  const summary = 'id, event_type_id, status, created_at, desired_from, desired_to';
+  const columns = manages
+    ? `${summary}, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, notified_at`
+    : summary;
   const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
     .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
     .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
@@ -2231,17 +2238,61 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   res.json({ waitlist });
 }));
 
-router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (req, res) => {
+// Review and send use the same live calendar. An invitation is never a reservation.
+const openingTimes = {
+  start_at: Joi.string().isoDate().required(),
+  end_at: Joi.string().isoDate().required(),
+};
+const requestedOpening = Joi.object(openingTimes).strict();
+const reviewedOpening = Joi.object({
+  event_type_id: Joi.string().uuid().required(),
+  // Older clients reviewed the time and price without the assignment mode.
+  assignment_mode: Joi.string().valid('one_on_one', 'collective', 'round_robin', 'group'),
+  ...openingTimes,
+  price_cents: Joi.number().integer().min(0).required(),
+  currency: Joi.string().valid('USD').required(),
+  service_name: Joi.string().required(),
+  timezone: Joi.string().required(),
+}).strict();
+
+async function checkWaitlistOpening(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  const expected = req.method === 'POST' ? req.body?.opening : undefined;
+  // The roster is a single occurrence. Never substitute a different class
+  // when this one is full or outside the customer's requested time window.
+  const { start_at, end_at } = req.query;
+  const occurrence = req.method === 'GET' && (start_at !== undefined || end_at !== undefined)
+    ? { start_at, end_at } : undefined;
+  if ((expected !== undefined && reviewedOpening.validate(expected).error)
+    || (occurrence && requestedOpening.validate(occurrence).error)) {
+    return res.status(400).json({ error: 'BAD_OPENING', message: 'Check the opening again.' });
+  }
   const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   const unavailable = () => res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This request is no longer available.' });
+  // Older clients sent just the entry ID. Honor an explicit calendar on every client.
+  if (req.params.homeId || req.body?.owner_type || req.query.owner_type) {
+    const { ownerType, ownerId } = resolveOwner(req);
+    if (entry.owner_type !== ownerType || entry.owner_id !== ownerId) return unavailable();
+  }
   const now = Date.now();
-  if (entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+  if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
-  const et = await bookingService.getEventTypeById(entry.event_type_id);
-  if (!et?.is_active || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  // A lookup failure must stop the queue. Only a confirmed no-fit may skip a customer.
+  const { data: et, error: serviceError } = await readEventType(entry.event_type_id);
+  if (serviceError) {
+    return res.status(503).json({ error: 'SERVICE_CHECK_FAILED', message: 'We could not check this service. Try again.' });
+  }
+  // The ordinary customer picker lists only public services. Preserve a
+  // waiting request if the host has since taken that service off the page.
+  if (!et?.is_active || et.visibility !== 'public' || isVisitType(et)
+    || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  if ((occurrence && et.assignment_mode !== 'group')
+    || (expected?.assignment_mode !== undefined && expected.assignment_mode !== et.assignment_mode)) {
+    return res.status(409).json({ error: 'OPENING_CHANGED', message: 'This service changed. Check the opening again.' });
+  }
   const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
     .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
@@ -2258,26 +2309,6 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (re
     throw err;
   }
 
-  // A notice invites the customer to choose. It never reserves the opening.
-  const lengths = waitlistLengths(et);
-  // An individual opening can always fit the shortest length. Class seats
-  // can require a specific duration to join an existing session.
-  let available = false;
-  for (const durationMin of et.assignment_mode === 'group' ? lengths : lengths.slice(0, 1)) {
-    const slots = await availabilityService.computeSlots({
-      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
-      from: entry.desired_from || new Date(now).toISOString(),
-      to: entry.desired_to || new Date(now + (et.max_horizon_days || 60) * 86400000).toISOString(),
-    });
-    if (slots.length) {
-      available = true;
-      break;
-    }
-  }
-  if (!available) {
-    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
-  }
-
   if (!entry.invitee_user_id) {
     if (!entry.invitee_email) return unavailable();
     const { data: suppressed, error: suppressionError } = await supabaseAdmin.from('EmailSuppression')
@@ -2286,14 +2317,118 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (re
     if (suppressionError) throw suppressionError;
     if (suppressed) return unavailable();
   }
-  const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
-  // Two operators may see the same opening. Only one may send this notice.
+  // Keep the request waiting without disclosing this customer's other bookings.
+  try {
+    await bookingService.assertWaitlistInvitee(et, { user_id: entry.invitee_user_id, email: entry.invitee_email });
+  } catch (err) {
+    if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
+    throw err;
+  }
+  const terms = {
+    event_type_id: et.id,
+    service_name: et.name,
+    price_cents: et.price_cents,
+    currency: et.currency?.toUpperCase(),
+    timezone: validTimezone(page.timezone),
+  };
+  if (expected && Object.keys(terms).some(key => expected[key] !== terms[key])) return unavailable();
+  const lengths = waitlistLengths(et);
+  const from = Math.max(now, entry.desired_from ? Date.parse(entry.desired_from) : now);
+  const to = entry.desired_to ? Date.parse(entry.desired_to) : now + (et.max_horizon_days || 60) * 86400000;
+  const exact = expected || occurrence;
+  const start = exact ? Date.parse(exact.start_at) : from;
+  const end = exact ? Date.parse(exact.end_at) : to;
+  const minutes = (end - start) / 60000;
+  if (exact && (start < from || end > to || !lengths.includes(minutes))) return unavailable();
+
+  // The service-wide list may look for the next available duration. A
+  // specific occurrence or a reviewed offer must fit in its entirety.
+  const durations = exact ? [minutes]
+    : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
+  let opening;
+  for (const durationMin of durations) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
+      from: new Date(start).toISOString(),
+      to: new Date(end).toISOString(),
+    });
+    const match = slots.find(slot => !exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end));
+    if (match) {
+      opening = { ...terms, assignment_mode: et.assignment_mode, start_at: match.start, end_at: match.end };
+      break;
+    }
+  }
+  if (!opening || Date.parse(opening.start_at) <= Date.now()) {
+    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
+  }
+  if (entry.invitee_user_id && et.owner_type === 'business') {
+    // A class can have spare seats after this customer books. Match bookOnce's
+    // account, service and start without recovering a payment or treating a
+    // shared email as proof of identity. Recheck on both review and send.
+    const { data: booked, error: bookingError } = await supabaseAdmin.from('Booking')
+      .select('id').eq('owner_type', 'business').eq('owner_id', et.owner_id)
+      .eq('event_type_id', et.id).eq('invitee_user_id', entry.invitee_user_id)
+      .eq('start_at', opening.start_at).in('status', ['pending', 'confirmed'])
+      .is('cohost_of_booking_id', null).limit(1).maybeSingle();
+    if (bookingError) throw bookingError;
+    if (booked) return unavailable();
+  }
+  await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
+  if (req.method !== 'POST') {
+    if (reviewedOpening.validate(opening).error) return unavailable();
+    return res.json({ opening });
+  }
+  res.locals.waitlist = { entry, page, et, opening, reviewed: expected ? opening : null };
+  next();
+}
+
+async function claimWaitlistOpening({ entry, et, opening }) {
+  if (et.owner_type === 'business' && entry.invitee_user_id) {
+    // Even a legacy send has a concrete opening. Check for this customer's
+    // booking at that start in the same operation that claims the notice.
+    try {
+      const { data, error } = await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+        p_entry_id: entry.id,
+        p_business_id: et.owner_id,
+        p_event_type_id: et.id,
+        p_invitee_user_id: entry.invitee_user_id,
+        p_invitee_email: entry.invitee_email ?? null,
+        p_desired_from: entry.desired_from ?? null,
+        p_desired_to: entry.desired_to ?? null,
+        p_start_at: opening.start_at,
+        p_end_at: opening.end_at,
+      });
+      return !error && typeof data === 'boolean' ? data : null;
+    } catch {
+      // A lost response may mean the claim already succeeded. Never claim twice.
+      return null;
+    }
+  }
+
+  // Guests and personal waitlists have no matching business account claim.
   const at = new Date().toISOString();
-  const { data: claimed, error } = await supabaseAdmin.from('SchedulingWaitlist')
+  let claim = supabaseAdmin.from('SchedulingWaitlist')
     .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
-    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`).select('id').maybeSingle();
+    .eq('event_type_id', et.id).eq('owner_id', et.owner_id).eq('owner_type', et.owner_type)
+    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`);
+  for (const field of ['invitee_user_id', 'invitee_email', 'desired_from', 'desired_to']) {
+    claim = entry[field] == null ? claim.is(field, null) : claim.eq(field, entry[field]);
+  }
+  const { data: claimed, error } = await claim.select('id').maybeSingle();
   if (error) throw error;
-  if (!claimed) return unavailable();
+  return Boolean(claimed);
+}
+
+router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
+router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
+  const { entry, page, et, reviewed } = res.locals.waitlist;
+  const { title, body, link, html } = waitlistNotice(page.slug, et.slug, reviewed);
+  // Two operators may see the same opening. Only one may send this notice.
+  const claimed = await claimWaitlistOpening(res.locals.waitlist);
+  if (claimed === null) {
+    return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not check this request. Refresh the waitlist.' });
+  }
+  if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
   let sent = false;
