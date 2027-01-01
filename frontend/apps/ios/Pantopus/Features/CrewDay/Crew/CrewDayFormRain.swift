@@ -38,13 +38,23 @@ struct CrewDayFormRain: View {
                         CrewDayTimeBox(label: "Until", time: $model.draft.rainUntil)
                     }
                     CrewDayProblemNote(text: model.rainHoursOutside)
+                    CrewDayFormCheck(read: model.rainCheckNow, identifier: "crewDay.form.rain")
                     CrewDayQuietLine(icon: .clock, text: free)
                 } else {
                     CrewDayWords(text: "Pick the date of the visit first.", isQuiet: true)
                 }
             }
         }
-        .task(id: [model.draft.hasRainDate ? model.draft.rainDate : nil, model.draft.date]) { await model.readRainDate() }
+        .task(id: "\(model.hoursKey(rain, visit)) \(model.teamKey)") { await model.readRainDate() }
+        .task(id: model.rainAsked) { await model.readRainCheck() }
+    }
+
+    private var rain: Date? {
+        model.draft.hasRainDate ? model.draft.rainDate : nil
+    }
+
+    private var visit: Date {
+        model.draft.date ?? .distantPast
     }
 
     private var free: String {

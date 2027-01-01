@@ -13,6 +13,7 @@
  *    readable during a pause and after the end.
  */
 
+const { createHash } = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -34,9 +35,10 @@ const refuse = (status, code, text, extra) => new CrewDayError(status, code, tex
 const bad = (text, field) => refuse(422, 'VALIDATION', text, { field });
 
 /**
- * `source` is set by whoever bills the plan:
- *   of(businessId) → [{ location_id, label, status: active | paused | ending | ended, tier, price_cents, next_bill_at, paid_through }]
- *   pause(locationId, { userId }) and resume(locationId, { userId, price_cents }): both safe to repeat
+ * The billing owner supplies an approved r181 snapshot with the entire provider
+ * history, including transfers away, and the locations this actor may manage.
+ * changeIfCurrent must atomically match the actor and exact terms, deduplicate
+ * operationId and expose that id on the new provider version. No connector here.
  */
 const RULES = { source: null };
 const on = () => switches.on('season_plan');
@@ -57,13 +59,57 @@ const cyclesOf = (businessId) => clock.everyRow(() => supabaseAdmin.from('CrewDa
 
 // ── From whoever bills ─────────────────────────────────────────
 
+// The notice identifies a bill. Only the billing owner's verified read can
+// establish the amount paid, the provider version or a subsequent refund.
+const timeKeys = ['starts_at', 'ends_at', 'paid_at', 'refunded_at'];
+const billKeys = ['source', 'ref', 'business_user_id', 'location_id', 'tier', 'price_cents', 'version', 'refunded_cents'];
+const sameBill = (a, b) => billKeys.every(key => a[key] === b[key]) && timeKeys.every(key =>
+  a[key] == null && b[key] == null ? true : Date.parse(a[key]) === Date.parse(b[key]));
+
+function verifiedCycle(notice, receipt, now = Date.now()) {
+  const bill = receipt?.cycle;
+  if (receipt?.verified !== true || receipt.revision !== revision || receipt.currency !== 'usd' || !bill ||
+      !sameBill({ ...notice, refunded_cents: notice.refunded_cents ?? 0 }, bill) ||
+      !/^[a-z_]{2,30}$/.test(bill.source) || typeof bill.ref !== 'string' || !bill.ref.trim() || bill.ref.length > 200 ||
+      !Number.isSafeInteger(bill.version) || bill.version < 0 || !Object.hasOwn(TIERS, bill.tier) ||
+      !Number.isSafeInteger(bill.price_cents) || bill.price_cents <= 0 || !Number.isSafeInteger(bill.refunded_cents) ||
+      bill.refunded_cents < 0 || bill.refunded_cents > bill.price_cents || (bill.refunded_cents === 0) !== (bill.refunded_at == null) ||
+      !timeKeys.every(key => (key === 'refunded_at' && bill[key] == null) ||
+        (typeof bill[key] === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/.test(bill[key]) && Number.isFinite(Date.parse(bill[key])))) ||
+      Date.parse(bill.paid_at) > now || receipt.paidThrough !== Date.parse(bill.ends_at) || Date.parse(bill.starts_at) >= receipt.paidThrough ||
+      (bill.refunded_at && (Date.parse(bill.refunded_at) < Date.parse(bill.paid_at) || Date.parse(bill.refunded_at) > now))) throw stale();
+  return Object.fromEntries([...billKeys, ...timeKeys].map(key => [key, bill[key] ?? null]));
+}
+
+async function readBill(notice) {
+  if (typeof RULES.source?.bill !== 'function') throw notReady();
+  let receipt;
+  try {
+    receipt = await RULES.source.bill({ source: notice.source, ref: notice.ref });
+  } catch {
+    throw notReady();
+  }
+  return verifiedCycle(notice, receipt);
+}
+
 /** A paid month, as its bill says it. Safe to repeat; a newer version tells of an earlier end or of money that went back. */
-async function recordCycle(cycle) {
+async function recordCycle(notice) {
   mustBeOn();
+  const cycle = await readBill(notice);
+  const existing = await funds.read(supabaseAdmin.from('CrewDaySeasonCycle').select('*').eq('source', cycle.source).eq('ref', cycle.ref).maybeSingle(), 'season_existing');
+  if (existing) {
+    if (Date.parse(existing.paid_at) !== Date.parse(cycle.paid_at) || existing.version > cycle.version ||
+        (existing.version === cycle.version && !sameBill(existing, cycle))) throw stale();
+  } else {
+    const location = await funds.read(supabaseAdmin.from('BusinessLocation').select('id').eq('id', cycle.location_id)
+      .eq('business_user_id', cycle.business_user_id).eq('is_active', true).maybeSingle(), 'season_location');
+    if (!location) throw stale();
+  }
   // The same month told twice at one moment can look like a second plan, or the two wait for each other and the database ends one. Nothing is written then, and by the next
   // try the other one stands: it is known, and only another plan is still refused.
   const put = (left) => funds.call('crew_day_season_cycle_put', { p: cycle }).catch((err) => { if (left > 0 && ['PLAN_TWICE', 'UNAVAILABLE'].includes(err.code)) return put(left - 1); throw err; });
   const row = await put(2);
+  if (!row || !sameBill(row, cycle)) throw stale();
   if (row.refunded_cents > 0) await stopFund(row, 'The plan\'s money went back.');
   return row;
 }
@@ -77,7 +123,7 @@ async function stopFund(cycle, reason) {
 // ── Credits for a day ──────────────────────────────────────────
 
 /** The month's fund, made when the crew first gives a credit: never more than the month's price that is really paid. */
-async function openFund(cycle, terms, actor) {
+async function openFund(cycle, terms, actor, verify) {
   const cap = Math.min(terms.cap_cents, cycle.price_cents - cycle.refunded_cents);
   if (cap < terms.home_cents) throw refuse(409, 'FUND_EMPTY', 'This month\'s plan doesn\'t have enough for a credit.');
   let fund = await fundOf(cycle.id);
@@ -86,6 +132,9 @@ async function openFund(cycle, terms, actor) {
     if (error && error.code !== '23505') throw store.unavailable('season_fund', error);
     fund = data || await fundOf(cycle.id);
   }
+  if (!fund || fund.kind !== 'season' || fund.business_user_id !== cycle.business_user_id || fund.home_cents !== terms.home_cents ||
+      fund.crew_cents !== 0 || fund.places * fund.home_cents > cap) throw stale();
+  if (fund.state === 'draft') await verify();
   return fund.state === 'draft' ? funds.move(fund.id, 'funded', fund.places * fund.home_cents, `cycle:${cycle.id}`, { actor }) : fund;
 }
 
@@ -98,20 +147,37 @@ async function setDay(businessId, dayId, userId, body = {}) {
   await require('./days').requireCrew(day, userId, 'profile.edit');
   const { homes } = body;
   if (!Number.isInteger(homes) || homes < 0 || homes > 100) throw bad('Enter a number of homes, from 0 to 100.', 'homes');
+  const plan = await forWrite(businessId, userId, body, day.id);
   const at = DateTime.fromISO(`${day.service_date}T12:00`, { zone: day.timezone || ZONE }).toMillis();
-  const cycle = (await cyclesOf(businessId)).find((c) => Date.parse(c.starts_at) <= at && at < Date.parse(c.ends_at) && (!body.location_id || c.location_id === body.location_id));
+  const cycle = (await cyclesOf(businessId)).find(c => c.id === body.cycle_id && c.location_id === plan.location_id);
+  if (!cycle || plan.status !== 'active' || cycle.refunded_cents !== 0 || cycle.source !== plan.expected.channel ||
+      cycle.ref !== plan.expected.billRef || cycle.version !== plan.expected.billVersion || cycle.price_cents !== plan.price_cents ||
+      cycle.tier !== plan.tier || Date.parse(cycle.ends_at) !== plan.expected.paidThrough ||
+      Date.parse(cycle.starts_at) > Date.now() || !(Date.parse(cycle.starts_at) <= at && at < plan.expected.paidThrough)) {
+    throw refuse(409, 'NO_PAID_MONTH', 'Check the paid month and the location of this Crew Day.');
+  }
+  const verify = async () => {
+    await readBill(cycle);
+    const latest = await store.getDay(day.id, { kind: 'offer' });
+    if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId) throw stale();
+    await forWrite(businessId, userId, body, day.id);
+  };
   if (homes === 0) {
-    // None: in the plan of the one location that was named, or in all of them.
-    const given = await funds.read(supabaseAdmin.from('CrewDayCredit').select('fund_id, fund:fund_id!inner(kind, cycle:cycle_id!inner(location_id))').eq('crew_day_id', day.id).eq('state', 'open').eq('fund.kind', 'season').limit(1000), 'season_given');
-    for (const id of new Set(given.filter((one) => !body.location_id || one.fund.cycle.location_id === body.location_id).map((one) => one.fund_id))) await funds.places(id, day.id, 0, userId); // eslint-disable-line no-await-in-loop -- one or two
+    const existing = await fundOf(cycle.id);
+    if (existing) {
+      await verify();
+      await funds.places(existing.id, day.id, 0, userId);
+    }
     return page(businessId, userId);
   }
   if (!['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
   const terms = settings();
   if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
   if (!funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
-  if (!cycle || cycle.refunded_cents > 0) throw refuse(409, 'NO_PAID_MONTH', 'This Crew Day isn\'t in a paid month of your plan.');
-  const fund = await openFund(cycle, terms, userId);
+  await verify();
+  const fund = await openFund(cycle, terms, userId, verify);
+  if (fund.state !== 'funded' || fund.funded_cents - fund.returned_cents < fund.home_cents * homes) throw stale();
+  await verify();
   await funds.places(fund.id, day.id, homes, userId);
   return page(businessId, userId);
 }
@@ -128,7 +194,63 @@ function planView(one) {
     pause_text: one.status === 'active' ? `Nothing more is billed${one.paid_through ? `. What you paid for lasts until ${long(one.paid_through)}` : ''}. Credits homes were promised stay.` : null,
     resume_text: ['paused', 'ending', 'ended'].includes(one.status) && one.price_cents ? `${m(one.price_cents)} a month, billed when you start it again.` : null };
 }
-async function plansOf(businessId) { return RULES.source ? (await RULES.source.of(businessId)) || [] : []; }
+const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const stale = () => refuse(409, 'PLAN_CHANGED', 'The plan changed. Check the location and price again.');
+const notReady = () => refuse(409, 'PLAN_NOT_READY', 'We can’t verify the plan right now. Check again before making changes.');
+const revision = 181;
+
+// Only project server-owned terms. The shared reader resolves moved contracts,
+// conflicts, trials and expiration. Keep the exact source line for the write.
+function project(location, actor, snapshot, now) {
+  if (snapshot?.approved !== true || snapshot.revision !== revision || snapshot.businessId !== location.business_user_id ||
+      snapshot.actorId !== actor || !Array.isArray(snapshot.terms) || !location.is_active) return null;
+  const { projectLocationPlan } = require('../businessMoney/locationPlan');
+  const { terms } = snapshot;
+  const view = projectLocationPlan(location, { approved: true, terms, now, billing: true });
+  if (view.revision !== revision || view.location_id !== location.id || !['active', 'paused'].includes(view.reason)) return null;
+  const matches = terms.filter(t => t.locationId === location.id && t.businessId === location.business_user_id &&
+    t.state === view.reason && !terms.some(other => other.channel === t.channel && other.contract === t.contract && other.version > t.version));
+  const line = matches[0];
+  if (!line || matches.some(t => t.channel !== line.channel || t.contract !== line.contract) ||
+      !Object.hasOwn(TIERS, line.tier) || line.currency !== 'usd' || !Number.isSafeInteger(line.priceCents) || line.priceCents <= 0 ||
+      !Number.isSafeInteger(line.start) || line.start > now || !Number.isSafeInteger(line.paidThrough) || line.paidThrough <= now ||
+      !Number.isFinite(new Date(line.paidThrough).valueOf()) || typeof line.cancelAtPeriodEnd !== 'boolean') return null;
+  if (!view.paused && (line.channel !== view.billing_owner || line.tier !== view.tier || line.paidThrough !== Date.parse(view.paid_through))) return null;
+  const status = view.paused ? 'paused' : view.cancel_at_period_end ? 'ending' : 'active';
+  const authorized = Array.isArray(snapshot.billingLocations) && snapshot.billingLocations.includes(location.id);
+  const expected = { revision, actor, businessId: location.business_user_id, locationId: location.id, channel: line.channel,
+    contract: line.contract, billRef: line.billRef, billVersion: line.billVersion, version: line.version, state: line.state, status, tier: line.tier, priceCents: line.priceCents, currency: line.currency,
+    start: line.start, paidThrough: line.paidThrough, cancelAtPeriodEnd: line.cancelAtPeriodEnd, nextTier: view.next_tier };
+  return { location_id: location.id, status, tier: line.tier, price_cents: line.priceCents, paid_through: new Date(line.paidThrough).toISOString(),
+    expected, operationId: line.operationId, plan_revision: authorized ? digest(expected) : null };
+}
+
+async function plansOf(businessId, userId, dayId = null) {
+  const source = RULES.source;
+  if (!source) return [];
+  try {
+    const [snapshot, locations] = await Promise.all([source.of(businessId, { userId, dayId }),
+      funds.read(supabaseAdmin.from('BusinessLocation').select('id,business_user_id,is_active').eq('business_user_id', businessId).eq('is_active', true), 'season_locations')]);
+    if (dayId && snapshot?.dayId !== dayId) return [];
+    return locations.filter(location => !dayId || location.id === snapshot.dayLocationId).map(location => project(location, userId, snapshot, Date.now())).filter(Boolean);
+  } catch {
+    throw notReady();
+  }
+}
+
+async function canBill(businessId, userId) {
+  const access = await Promise.all(['profile.edit', 'finance.manage'].map(key => require('./days').crewAccess(businessId, userId, key)));
+  return access.every(one => one.hasAccess);
+}
+
+async function forWrite(businessId, userId, body, dayId = null) {
+  const plan = (await plansOf(businessId, userId, dayId)).find(one => one.location_id === body.location_id);
+  if (!plan) throw RULES.source ? stale() : notReady();
+  if (!plan.plan_revision || !await canBill(businessId, userId)) throw refuse(403, 'NOT_ALLOWED', 'Only someone who manages billing here can change the plan.');
+  if (body.price_cents !== plan.price_cents) throw refuse(409, 'PRICE_CHANGED', 'Check the new monthly price before continuing.');
+  if (body.plan_revision !== plan.plan_revision || Date.now() >= plan.expected.paidThrough) throw stale();
+  return plan;
+}
 
 async function creditView(businessId, cycles, now) {
   const terms = settings();
@@ -162,27 +284,42 @@ async function worthOf(businessId, cycles, now) {
 async function page(businessId, userId, now = Date.now()) {
   mustBeOn();
   await mustSee(businessId, userId);
-  const [plans, cycles, may] = await Promise.all([plansOf(businessId), cyclesOf(businessId), require('./days').crewAccess(businessId, userId, 'profile.edit')]);
-  const views = plans.map(planView);
+  // A billing outage must not take away the statements already earned.
+  const [plans, cycles, may] = await Promise.all([plansOf(businessId, userId).catch(() => []), cyclesOf(businessId), canBill(businessId, userId).catch(() => false)]);
+  const views = plans.map(plan => {
+    const one = planView(plan);
+    const writable = may && Boolean(plan.plan_revision) && typeof RULES.source?.changeIfCurrent === 'function';
+    return { ...one, revision, plan_revision: writable ? plan.plan_revision : null,
+      can: { pause: writable && one.status === 'active', resume: writable && Boolean(one.resume_text), credits: writable && one.status === 'active' && Boolean(plan.expected.billRef) && Number.isSafeInteger(plan.expected.billVersion) && Boolean(settings()) && funds.mayPromise() } };
+  });
+  const eligible = cycles.filter(c => views.some(one => one.can.credits && one.location_id === c.location_id));
   return {
-    plans: views.map((one) => ({ ...one, can: { pause: may.hasAccess && one.status === 'active', resume: may.hasAccess && Boolean(one.resume_text) } })),
-    text: views.length ? null : RULES.source ? 'You have no plan. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
+    plans: views,
+    text: views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
     cycles: cycles.map((c) => cycleView(c, now)), cycles_text: cycles.length ? 'Each paid month has a statement and a file for your accounting. They stay here when you pause.' : null,
-    credits: { ...await creditView(businessId, cycles, now), can_edit: may.hasAccess }, compare: await worthOf(businessId, cycles, now),
+    credits: { ...await creditView(businessId, eligible, now), can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
   };
 }
 
-/** POST /business/:id/season-plan/pause { location_id } and …/resume { location_id, price_cents }. */
+/** Pause and resume both require the displayed price and the actor's current plan_revision. */
 async function act(businessId, userId, what, body = {}) {
   mustBeOn();
   await mustSee(businessId, userId);
-  if (!(await require('./days').crewAccess(businessId, userId, 'profile.edit')).hasAccess) throw refuse(403, 'NOT_ALLOWED', 'Only the business\'s owners and editors can change the plan.');
-  const plan = (await plansOf(businessId)).find((one) => String(one.location_id) === String(body.location_id));
-  if (!plan) throw RULES.source ? refuse(404, 'NOT_FOUND', 'We couldn\'t find a plan for this location.') : refuse(409, 'PLAN_NOT_READY', 'Plans can\'t be bought yet, so there is nothing to change.');
-  if (what === 'pause') { if (plan.status === 'active') await RULES.source.pause(plan.location_id, { userId }); return page(businessId, userId); }
-  if (plan.status === 'active') return page(businessId, userId);
-  if (body.price_cents !== plan.price_cents) throw refuse(409, 'PRICE_CHANGED', `The plan is ${m(plan.price_cents)} a month now. Check it and start it again.`, { price_cents: plan.price_cents });
-  await RULES.source.resume(plan.location_id, { userId, price_cents: plan.price_cents });
+  const plan = await forWrite(businessId, userId, body);
+  if (what === 'pause' ? plan.status !== 'active' : what !== 'resume' || !['paused', 'ending'].includes(plan.status)) throw stale();
+  const source = RULES.source;
+  if (typeof source?.changeIfCurrent !== 'function') throw notReady();
+  const operationId = digest([what, plan.plan_revision]);
+  try {
+    await source.changeIfCurrent({ what, operationId, expected: Object.freeze(plan.expected) });
+  } catch {
+    // A lost reply can mean it was applied. Read once and never issue a second change here.
+  }
+  const latest = (await plansOf(businessId, userId)).find(one => one.location_id === plan.location_id);
+  if (!latest?.plan_revision || latest.operationId !== operationId || latest.expected.version <= plan.expected.version ||
+      latest.status !== (what === 'pause' ? 'paused' : 'active') ||
+      ['channel', 'contract', 'billRef', 'billVersion', 'tier', 'currency', 'priceCents', 'start', 'paidThrough'].some(key => latest.expected[key] !== plan.expected[key]) ||
+      !await canBill(businessId, userId)) throw notReady();
   return page(businessId, userId);
 }
 
@@ -220,4 +357,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { RULES, on, settings, recordCycle, page, act, setDay, statement, run };
+module.exports = { RULES, on, settings, project, verifiedCycle, recordCycle, page, act, setDay, statement, run };

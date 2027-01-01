@@ -364,6 +364,8 @@ function moneyText(booking, side, seesMoney = true) {
   const you = side === 'household';
   const now = rules.formatReceipt(paysNow(booking));
   if (giveBack().pending(booking)) return giveBack().text(booking, side);
+  // Staff reads about the household and the crew, never as one of them.
+  if (side === 'operator' && isOpen(booking) && booking.status === 'paid') return `The household paid ${now}. The crew's payout waits until this is settled.`;
   if (isOpen(booking)) {
     if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : seesMoney ? 'The household paid. Your payout for this home waits until this is settled.' : 'The household paid.';
     if (settledWork(booking)) return you ? 'Nothing is charged until this is settled.' : 'The charge for this home waits until this is settled.';
@@ -402,8 +404,8 @@ const LINES = {
   problem_agreed: (d) => (d.total_cents === undefined ? 'Said it\'s right now. The report is closed.' : `Accepted ${rules.formatReceipt(d.total_cents)}. The report is closed.`),
   problem_help: () => 'Asked Pantopus for help.',
   problem_appealed: (d) => `Appealed the decision. ${d.note}`,
-  operator_note: (d) => d.note,
-  problem_resolved: (d) => `Decided and closed the case.${d.note ? ` ${d.note}` : ''}`,
+  operator_note: (d, day, side) => (side === 'crew' ? `To the household: ${d.note}` : d.note),
+  problem_resolved: (d, day, side) => `Decided and closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`,
   refunded: (d) => `${rules.formatReceipt(d.amount_cents)} went back to the card.`,
   // For staff only.
   case_taken: (d) => `${d.name} took the case.`,
@@ -466,7 +468,7 @@ async function view(booking, day, side, events, reader = {}) {
       finish_done: works && open && visit?.status === 'booked' && visit.date <= rules.todayIn(day.timezone),
     },
     ...(works ? { return_days: returnDays(day) } : {}),
-    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household', showMoney) : null,
+    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side, showMoney) : null,
     original_total_cents: showMoney ? now.original_total_cents ?? booking.price_cents : null,
   };
 }

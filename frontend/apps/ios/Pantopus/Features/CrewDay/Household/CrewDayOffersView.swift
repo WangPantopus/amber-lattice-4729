@@ -10,6 +10,8 @@ import SwiftUI
 
 struct CrewDayOffersView: View {
     @State private var model: CrewDayRequestModel
+    /// The order this home tapped; nil for the page as it stands. It isn't kept.
+    @State private var order: String?
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -71,6 +73,7 @@ struct CrewDayOffersView: View {
                 )
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
+            if let fit = request.fitOrder, !fit.orders.isEmpty { CrewDayOfferOrder(fit: fit, order: $order) }
             CrewDayProblemNote(text: model.problem)
             let running = request.offers.filter { $0.status != "expired" }.count
             if running > 0 { CrewDayAskLine(requestId: request.id, offers: running) }
@@ -104,26 +107,60 @@ struct CrewDayOffersView: View {
 
     /// What stands side by side: nothing where only one offer can be compared.
     private func compared(_ request: CrewDayRequestDTO) -> CrewDayBesideDTO? {
-        request.beside.flatMap { $0.offers.count > 1 ? $0 : nil }
+        guard var beside = request.beside, beside.offers.count > 1 else { return nil }
+        beside.offers = inChosenOrder(beside.offers, of: request)
+        return beside
     }
 
-    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
-        ForEach(Array(offers.enumerated()), id: \.element.id) { index, offer in
+    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from start: Int) -> some View {
+        ForEach(Array(inChosenOrder(offers, of: request).enumerated()), id: \.element.id) { index, offer in
             CrewDayOfferCard(
                 offer: offer,
+                reason: request.fitOrder?.reasons.first { $0.offerId == offer.id },
                 model: model,
                 isClosed: isClosed,
                 isPooled: request.pool != nil,
                 open: open
             )
             // Two across where there is room. Beside a comparison they keep to their own column: else one lands far below it.
-            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, order + index)
+            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, start + index)
+        }
+    }
+
+    /// The server's order for the choice; what it doesn't name (an offer that ended, an open day) keeps its place after those.
+    private func inChosenOrder<Offer: Identifiable<String>>(_ offers: [Offer], of request: CrewDayRequestDTO) -> [Offer] {
+        guard let ids = request.fitOrder?.orders.first(where: { $0.key == order })?.ids else { return offers }
+        let place = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+        return offers.enumerated()
+            .sorted { (place[$0.element.id] ?? ids.count, $0.offset) < (place[$1.element.id] ?? ids.count, $1.offset) }
+            .map(\.element)
+    }
+}
+
+/// The server's orders. None is marked until this home taps one; a tap on the marked one puts the page back as it was.
+private struct CrewDayOfferOrder: View {
+    let fit: CrewDayFitDTO
+    @Binding var order: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ChipPicker(
+                options: fit.orders.map { .init(id: $0.key, label: $0.label) },
+                selection: $order,
+                identifier: "crewDay.offers.order"
+            )
+            if let chosen = fit.orders.first(where: { $0.key == order }), !chosen.text.isEmpty {
+                CrewDayWords(text: chosen.text, isQuiet: true)
+            }
+            if !fit.text.isEmpty { CrewDayWords(text: fit.text, isQuiet: true) }
         }
     }
 }
 
 private struct CrewDayOfferCard: View {
     let offer: CrewDayProposalDTO
+    /// Why it fits this home, or why not; nil where the server says nothing.
+    let reason: CrewDayFitDTO.Reason?
     let model: CrewDayRequestModel
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
@@ -168,11 +205,19 @@ private struct CrewDayOfferCard: View {
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             if saysOwnPrice { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
+            // The same quiet line whether it fits or not: the home may still choose that offer.
+            if let why = reason?.text, !why.isEmpty {
+                CrewDayQuietLine(icon: .home, text: why)
+                    .accessibilityIdentifier("crewDay.offer.reason")
+            }
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-            if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
+            // A reason says it in full.
+            if !offer.fitsMyHome, reason?.text == nil {
+                CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.")
+            }
             if isPooled {
                 CrewDayWorksForMe(offer: offer, model: model, open: open)
             } else {

@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -445,7 +446,8 @@ private fun StepBar(step: Int) {
                 Text(
                     label,
                     color = if (index <= step) palette.text else palette.textSecondary,
-                    fontSize = 12.sp,
+                    // Four names side by side: any larger and "Accepted" breaks in the middle of the word.
+                    fontSize = with(LocalDensity.current) { (12 * fontScale.coerceAtMost(1.35f)).dp.toSp() },
                     fontWeight = if (index == step) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                 )
