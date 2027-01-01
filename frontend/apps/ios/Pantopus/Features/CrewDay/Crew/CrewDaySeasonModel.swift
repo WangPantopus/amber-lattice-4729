@@ -222,9 +222,12 @@ final class CrewDaySeasonModel {
     }
 
     func load() async {
-        guard review == nil, !busy else { return }
+        guard current, review == nil, !busy else { return }
         turn += 1
-        await reload(turn)
+        let asked = turn
+        busy = true
+        defer { if turn == asked { busy = false } }
+        await reload(asked)
     }
 
     private func reload(_ asked: Int) async {
@@ -234,13 +237,17 @@ final class CrewDaySeasonModel {
             guard here(asked) else { return }
             var available: [CrewDayCardDTO] = []
             if page.credits.canEdit == true, !page.credits.cycles.isEmpty {
-                available = await (try? candidates()) ?? []
+                do {
+                    available = try await candidates()
+                } catch {
+                    if CrewDayErrors.deniesAccess(error) { throw error }
+                }
             }
             guard here(asked), review == nil else { return }
             (phase, days) = (.loaded(page), available)
         } catch {
+            if current, CrewDayErrors.deniesAccess(error) { return denied() }
             guard here(asked) else { return }
-            if CrewDayErrors.deniesAccess(error) { return denied() }
             phase = .after(error, showing: .loading)
             days = []
         }
@@ -311,8 +318,8 @@ final class CrewDaySeasonModel {
             phase = .loaded(answer)
             days = dayId == nil ? days : latest
         } catch {
+            if current, CrewDayErrors.deniesAccess(error) { return denied() }
             guard here(asked) else { return }
-            if CrewDayErrors.deniesAccess(error) { return denied() }
             review = nil
             days = []
             problem = CrewDayErrors.message(error)
