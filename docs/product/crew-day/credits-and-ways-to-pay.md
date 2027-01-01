@@ -7,7 +7,8 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    stays as agreed, and the credit goes back to that card after the paid visit. What was promised is kept, also when whoever pays takes the
    money back. Whoever pays is named, gets no address, and moves nobody up in a list.
    A credit is offered only to somebody who can get it. One that a card refuses, also afterwards, isn't sent again, because the bank turns down
-   every later one: a person takes over, and the crew's bonus doesn't wait for it. A bonus is taken back from a crew only where its account has the money.
+   every later one: a person takes over, and the crew's bonus doesn't wait for it. The same where money of the visit went back already and no
+   payment has enough left: the credit stays kept, and staff are told once. One that is still on its way to a bank can't be taken back yet. A bonus is taken back from a crew only where its account has the money.
 2. **A crew's plan sells no access.** Its months, statements and credits stand in `backend/services/crewDay/seasonPlan.js`; who bills it is the
    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
 3. **One sponsor for one day, paid before anything is offered.** Its price has to cover every credit, every bonus, what collecting it cost and
