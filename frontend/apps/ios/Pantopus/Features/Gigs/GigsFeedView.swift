@@ -995,7 +995,7 @@ struct GigRow: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                 if let bidCount = content.bidCount {
                     if bidCount > 0 {
-                        BidPill(count: bidCount, noun: content.hasPostersPrice ? "offers" : "bids")
+                        BidPill(count: bidCount, noun: content.hasPostersPrice ? "offer" : "bid")
                     } else {
                         BeTheFirstPill()
                     }
@@ -1228,7 +1228,7 @@ private struct BidPill: View {
     var body: some View {
         HStack(spacing: Spacing.s1) {
             Icon(.gavel, size: 9, strokeWidth: 2.5, color: Theme.Color.warning)
-            Text("\(count) \(noun)")
+            Text("\(count) \(noun)\(count == 1 ? "" : "s")")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Color.warning)
         }
