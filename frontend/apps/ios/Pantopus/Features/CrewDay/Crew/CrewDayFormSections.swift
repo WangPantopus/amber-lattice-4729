@@ -37,6 +37,7 @@ struct CrewDayFormSections: View {
 
     @ViewBuilder private var prices: some View {
         CrewDayFormPrices(model: model, list: list)
+        if model.tripControls != nil { CrewDayTripFields(model: model) }
         FormFieldGroup("What homes should know") {
             CrewDayFormLines(
                 label: "What's included",

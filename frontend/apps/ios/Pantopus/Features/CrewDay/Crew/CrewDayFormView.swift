@@ -77,7 +77,11 @@ struct CrewDayFormView: View {
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
-        .onChange(of: model.draft) { model.problem = nil }
+        .onChange(of: model.draft) {
+            model.problem = nil
+            model.tripField = nil
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.requireReload() }
         .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
@@ -104,6 +108,7 @@ struct CrewDayFormView: View {
                     CrewDayPanel(identifier: "crewDay.form.asked") { CrewDayWords(text: asked) }.padding(.horizontal, Spacing.s4)
                 }
                 CrewDayFormSections(model: model, list: list)
+                    .disabled(model.busy != nil)
                 if model.step == .preview { summary(list) }
                 if model.editing != nil || model.step == .prices {
                     CrewDayWords(text: cardWords(list), isQuiet: true).padding(.horizontal, Spacing.s4)
@@ -152,7 +157,14 @@ struct CrewDayFormView: View {
                 .formColumnGroup()
         }
         CrewDayPanel(title: "Only you see this") {
-            CrewDayKeeps(offer: model.preview)
+            if model.tripControls != nil, model.draft.conditions.hasTerms {
+                if let minimum = model.draft.conditions.minProceeds, model.draft.conditions.asksProceeds {
+                    CrewDayWords(text: "You want to keep at least \(CrewDayMoney.text(minimum)) after fees and before sales tax.")
+                }
+                CrewDayWords(text: "Only the scheduled decision can confirm the trip. You still check each offer yourself.")
+            } else if model.saved?.hasTripConditions != true {
+                CrewDayKeeps(offer: model.preview)
+            }
             if let tax = model.taxWords { CrewDayWords(text: tax) }
             CrewDayWords(text: "Your other jobs and who books are never on the invitation either.")
             CrewDayQuietLine(
