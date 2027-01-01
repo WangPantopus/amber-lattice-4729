@@ -68,9 +68,36 @@ async function spansOf(businessId, fromMs, toMs) {
  * first. `userIds`: the team named on the day, or null when it takes the whole business. Throws when anything can't be read.
  */
 async function crewDayBusyIntervals(businessId, fromMs, toMs) {
-  // Homes that moved to the same hours are one span.
-  const all = new Map((await spansOf(businessId, fromMs, toMs)).map(({ startMs, endMs, userIds }) => [JSON.stringify([startMs, endMs, userIds]), { startMs, endMs, userIds }]));
-  return [...all.values()];
+  if (!businessId || !Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new TypeError('crewDayBusyIntervals needs a business and two times');
+  if (toMs <= fromMs) return [];
+  // 130150 includes the travel time actually held for each worker. Falling back
+  // to spansOf on an older database could offer a time the worker already owes.
+  try {
+    const args = { p_business_id: businessId, p_from: new Date(fromMs).toISOString(), p_to: new Date(toMs).toISOString() };
+    let total;
+    const rows = await readAllRows(async (from, to) => {
+      const page = await supabaseAdmin.rpc('crew_day_staff_time', args, { count: 'exact' })
+        .order('starts_at').order('ends_at').range(from, to);
+      if (page.error || !Array.isArray(page.data) || !Number.isSafeInteger(page.count) || (total !== undefined && total !== page.count)) throw new Error('Staff times unavailable');
+      total = page.count;
+      return page;
+    });
+    if (rows.length !== total) throw new Error('Incomplete staff times');
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    // Each pair of bounds is unique. Reject pages that repeat or go backwards.
+    let previous;
+    return rows.map(({ starts_at, ends_at, user_ids: userIds }) => {
+      const startMs = Date.parse(starts_at);
+      const endMs = Date.parse(ends_at);
+      if (typeof starts_at !== 'string' || typeof ends_at !== 'string' || !(startMs < endMs && startMs < toMs && endMs > fromMs)
+        || (previous && (startMs < previous.startMs || (startMs === previous.startMs && endMs <= previous.endMs)))
+        || (userIds !== null && (!Array.isArray(userIds) || !userIds.length || !userIds.every((id) => typeof id === 'string' && uuid.test(id))))) throw new Error('Invalid staff time');
+      previous = { startMs, endMs, userIds };
+      return previous;
+    });
+  } catch (err) {
+    throw store.unavailable('busy', err);
+  }
 }
 
 module.exports = { crewDayBusyIntervals, spansOf, spanOf, inside };
