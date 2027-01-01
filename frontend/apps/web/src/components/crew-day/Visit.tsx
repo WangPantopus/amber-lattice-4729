@@ -14,7 +14,7 @@ import { AnotherDayAsked, AskForAnotherDay, ReadAgain, type AskTyped } from './A
 import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
-import CardForm, { BankChoice, READ_AGAIN, approveWithBank, bankReview, withdrawalFor } from './CardForm';
+import CardForm, { BankChoice, READ_AGAIN, UseTypedCard, approveWithBank, bankReview, withdrawalFor } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import { PackageSummary, ProofLabels, answersOf } from './PackageAnswers';
@@ -40,6 +40,24 @@ type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
 const pendingCardText = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
   tap.numbered && became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
+const waitsForBank = ({ state, bank, status, pay }: Visit) => state.key === 'bank_pays' || Boolean(bank && bank.state !== 'can_choose'
+  && !(status === 'payment_failed' && ['failed', 'returned'].includes(bank.state) && pay?.with === 'pay'));
+
+/** A new typed form is for the very same offer, including the server's current permission to change the card. */
+function cardOffer(page: Visit) {
+  const terms = page.yes?.card;
+  const walk = page.walk_up;
+  if (!terms?.shown?.trim() || !terms.text?.trim() || !Number.isSafeInteger(terms.total_cents) || terms.total_cents <= 0 || terms.currency !== 'usd'
+    || !Array.isArray(page.tries) || !page.tries.includes('card') || !page.day?.id || !page.visit?.date
+    || !Array.isArray(page.actions) || !page.actions.some((action) => action.key === 'fix_card')
+    || page.actions.some((action) => action.key === 'approve_extra') || page.problem?.status === 'open' || waitsForBank(page)
+    || !['booked', 'on_the_way', 'payment_failed'].includes(page.status)) return null;
+  if (walk ? walk.state !== 'asking' || page.status !== 'booked' || walk.total_cents !== terms.total_cents : !page.agreement) return null;
+  if (page.pay && (page.pay.with !== 'pay' || page.pay.total_cents !== terms.total_cents)) return null;
+  return JSON.stringify([page.id, page.is_guest, page.day.id, page.status, page.visit.date, page.visit.window_start, page.visit.window_end,
+    terms.shown, terms.total_cents, terms.currency, terms.text, walk?.state, walk?.card_text, page.agreement, page.pay, page.bank]);
+}
+
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
 type Doubt = { tap: SentTap; text: string | null };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
@@ -98,8 +116,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const debit = visit.bank;
   // A saved bank instruction can outlive the ability to start a debit. Even a done visit may
   // still advertise an ordinary card charge. Only an explicit withdrawal changes that choice.
-  const bankWaits = visit.state.key === 'bank_pays' || Boolean(debit && debit.state !== 'can_choose'
-    && !(visit.status === 'payment_failed' && ['failed', 'returned'].includes(debit.state) && visit.pay?.with === 'pay'));
+  const bankWaits = waitsForBank(visit);
   const reconciling = bankWaits && ['done', 'payment_failed'].includes(visit.status)
     && visit.state.key !== 'bank_pays' && visit.problem?.status !== 'open';
   const bankStands = !bankWaits && bank !== null && (busy === 'pay' || sameTerms(bank.before, visit));
@@ -353,6 +370,49 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const [cardTitle, setCardTitle] = useState('');
   // The card sheet stands on the visit as it was when it opened, whatever the page learns meanwhile. Only a refusal brings it the new one.
   const [cardFor, setCardFor] = useState(first);
+  const openedBy = useRef(who);
+  const cardPage = useRef({ visit, cardFor, sheet });
+  cardPage.current = { visit, cardFor, sheet };
+  const cardReady = useCallback((own: string | null = null) => {
+    const page = cardPage.current;
+    return !left.current.signal.aborted && key.current === who && openedBy.current === who && mine() && page.sheet === 'card'
+      && page.visit.id === id && page.visit === page.cardFor && !doubt.current && (lostTap(id, who)?.id ?? null) === own;
+  }, [id, who, mine]);
+  // Read after the direct wallet refusal, and again when the household submits the replacement.
+  // Never reuse the page attached to an error or authorize a new setup from a settlement.
+  const reviewEntry = async (own?: SentTap) => {
+    const current = () => cardReady(own?.id) && cardPage.current.visit === visit && cardPage.current.cardFor === cardFor;
+    const turn = begin();
+    let failure: unknown;
+    try {
+      const { booking } = await askingAs(current)(() => crewDays.readVisit(id, who));
+      if (current() && booking?.id === id && booking.is_guest === cardFor.is_guest && booking.day?.id
+        && booking.visit?.date && booking.state?.key && Array.isArray(booking.actions) && turn.wanted()) {
+        const terms = cardOffer(booking);
+        if (terms && terms === cardOffer(cardFor) && terms === cardOffer(visit)) {
+          if (!own) return true;
+          dropTap(id, own);
+          if (cardReady()) {
+            setVisit(booking);
+            setCardFor(booking);
+            return true;
+          }
+        }
+        setVisit(booking);
+      }
+    } catch (error) { failure = error; }
+    if (current()) {
+      if (own) keepCardStatus({ ...own, statusOnly: 'duplicate' }, CARD_STATUS);
+      else { setSheet(null); setProblem('Check the latest visit before using another card.'); }
+      const gone = goneLink(failure);
+      if ([401, 403, 404, 410].includes(apiError(failure).status ?? 0)) {
+        if (who) onGone?.(gone ?? { why: 'unknown', title: 'Visit unavailable', text: 'Please check your visit link.' });
+        else onReload?.(CARD_STATUS);
+      }
+      showStanding();
+    }
+    return false;
+  };
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
   const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
     const about = cardFor.status === 'payment_failed' ? 'pay' : 'hold';
@@ -439,6 +499,13 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (way === 'card' && apiError(error).code === 'CARD_STATUS_ONLY') {
         const data = (error as { data?: { message?: string; error?: string } }).data;
         throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true);
+      }
+      if (way === 'card' && apiError(error).code === 'WALLET_NOT_HERE') {
+        const { status, message } = apiError(error);
+        if (status !== 422 || !tap.numbered || became?.id !== tap.id || became.outcome !== 'refused'
+          || became.known !== true || became.again !== true) throw await currentCardStatus(null, CARD_STATUS, true);
+        if (await reviewEntry(tap)) throw new UseTypedCard(message);
+        throw new NotKnown();
       }
       if (tap.numbered && pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
       if (cardStatusOnly(tap, became)) throw await currentCardStatus(visitOf(error), became?.text);
@@ -610,7 +677,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       setMissing('Checking your price…');
       setDraft({ ...emptyDraft, answers: visit.package ? answersOf(visit.package) : undefined, typed: visit.address?.line ?? '', address: visit.address, kept: Boolean(visit.address), optionId: visit.request?.option_id ?? '', addOnIds: visit.request?.add_on_ids ?? [], note: visit.request?.note ?? '', share: Boolean(visit.address_shared) });
     }
-    if (next === 'card') setCardFor(visit);
+    if (next === 'card') { openedBy.current = who; setCardFor(visit); }
     if (next === 'access') setNote(visit.access.note ?? '');
     setPressed(false);
     if (next === 'report') { setNote(''); setPhotos([]); setChoice(visit.problem?.status === 'open' && visit.problem.note ? visit.problem.kind : ''); }
@@ -984,8 +1051,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       {sheet === 'debit' && debit && canBank && onReload && <BottomSheet open onClose={closeCard} title={debit.state === 'chosen' ? 'Use my card instead' : 'Pay from a bank account'} tall>
         <BankChoice key={bankReview(visit)} onReload={onReload} visit={visit} mine={mine} onBusy={onCardBusy} onDone={(now) => { setVisit(now); setSheet(null); setBank(null); showStanding(); }} />
       </BottomSheet>}
-      {sheet === 'card' && !statusOnly && <BottomSheet open onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
-        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
+      {sheet === 'card' && !unsure && <BottomSheet open onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
+        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet((open) => open === 'card' ? null : open)} cardReady={cardReady} checkTyped={reviewEntry} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
       </BottomSheet>}
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={closeCard} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>
         {visit.extra && <div className="space-y-4 pb-4"><TimeLeft expiresAt={visit.extra.expires_at} serverNow={visit.extra.server_now} expiresText={visit.extra.expires_text} onOver={() => { setSheet(null); void ours(() => crewDays.readVisit(id, who)).then((r) => setVisit(r.booking)).catch(() => {}); }} />

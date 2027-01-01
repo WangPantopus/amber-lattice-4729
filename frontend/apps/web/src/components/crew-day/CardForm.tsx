@@ -10,6 +10,9 @@ import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
 import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, lostTap, personOf } from './lostTap';
 import { Busy, Card, Choice, Problem, besidePlus, dollars, footBar, primaryButton, secondaryButton } from './parts';
 
+/** Issued only by the visit after the original numbered refusal and a matching authorized read. */
+export class UseTypedCard extends NotKnown {}
+type ChangeChecks = { cardReady?: () => boolean; checkTyped?: () => Promise<boolean> };
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
 
 /** The card itself was refused: only another one helps, and a card form is used once. */
@@ -55,10 +58,12 @@ async function walletsHere(): Promise<crewDays.CrewDayWalletDevice> {
   } catch { return {}; }
 }
 
-function Form({ onBusy, onClose, setupId, payWith, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: {
+function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: ChangeChecks & {
   setupId: string; payWith?: crewDays.CrewDayCardSetup['pay_with']; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onClose?: () => void;
 }) {
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const stripe = useStripe();
   const elements = useElements();
   /* Stripe's own script can be blocked or never arrive, and then nothing at all stands in the card box: say so. */
@@ -93,6 +98,7 @@ function Form({ onBusy, onClose, setupId, payWith, consent, consentIds, permissi
     : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(read ?? (() => crewDays.readVisit(bookingId, who)))) : undefined))).booking);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
+    const current = () => live.current && mine() && cardReady?.();
     if (unticked) {
       setUntouched(true);
       tick.current?.querySelector<HTMLInputElement>('input:not(:checked)')?.focus();
@@ -103,8 +109,13 @@ function Form({ onBusy, onClose, setupId, payWith, consent, consentIds, permissi
     let sent = false;
     let asked = false;
     try {
+      if (cardReady && (!current() || (checkTyped && (!await checkTyped() || !current())))) {
+        if (live.current) onClose?.();
+        return;
+      }
       if (!saved) {
         const { error } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: window.location.href } });
+        if (cardReady && !current()) { if (live.current) onClose?.(); return; }
         if (error) { setProblem(error.message || "Your card couldn't be saved. Try another card."); return; }
         setSaved(true);
       }
@@ -116,7 +127,11 @@ function Form({ onBusy, onClose, setupId, payWith, consent, consentIds, permissi
       await approved(approve, booking);
     } catch (error) {
       // The page behind this sheet says it, and closes the sheet.
-      if (error instanceof NotKnown) { if (error instanceof NotMine) setProblem(error.message); return; }
+      if (error instanceof NotKnown) {
+        if (cardReady && live.current && !(error instanceof UseTypedCard)) onClose?.();
+        else if (error instanceof NotMine) setProblem(error.message);
+        return;
+      }
       // A hold at a server that knows no numbers: the same card and the same terms stay, to be sent once more.
       if (sent && !asked && terms && nobodyKnows(error)) { setProblem(NOT_HEARD); return; }
       const { message, code } = apiError(error);
@@ -165,7 +180,7 @@ function Form({ onBusy, onClose, setupId, payWith, consent, consentIds, permissi
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, setupFor, read, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: {
+export default function CardForm({ bookingId, who, setupFor, read, cardReady, checkTyped, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: ChangeChecks & {
   bookingId: string; who: crewDays.CrewDayHousehold; /** Where there is no visit yet: how a card form is asked for instead. Keep it the same between renders. */ setupFor?: () => Promise<crewDays.CrewDayCardSetup>; /** How whoever opened the form reads the visit before the bank is asked again. */ read?: () => Promise<Result>; consent?: string | null; /** Where the words stand that the tick is for, when they are elsewhere on the page. */ consentIds?: string; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. Whoever opens the form changes them only after a refusal. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
@@ -178,25 +193,35 @@ export default function CardForm({ bookingId, who, setupFor, read, consent = nul
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
   const [cardOnly, setCardOnly] = useState('');
+  const retired = useRef<string | null>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     let live = true;
     setSetup(null);
     setProblem('');
     const person = personOf(who);
     const open = async () => {
+      const current = () => live && isPerson(who, person) && (!cardReady || cardReady());
+      if (cardReady && !current()) throw new NotMine();
       const device: crewDays.CrewDayWalletDevice = cardOnly || setupFor ? {} : await Promise.race([
         walletsHere(), new Promise<crewDays.CrewDayWalletDevice>((resolve) => setTimeout(() => resolve({}), 1200)),
       ]);
-      const made = await askingAs(() => live && isPerson(who, person))(() =>
+      const made = await askingAs(current)(() =>
         setupFor ? setupFor() : crewDays.cardSetup(bookingId, who, Object.keys(device).length ? device : undefined));
+      if (retired.current && (!made.setup_intent_id || made.setup_intent_id === retired.current)) throw new NotKnown();
       const pay = made.pay_with;
       const allowed = pay?.use === 'now' && Array.isArray(pay.wallets) && made.publishable_key === process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
         ? pay.wallets.filter((name) => device[name] === 'now') : [];
       if (live) setSetup({ ...made, pay_with: pay && { ...pay, wallets: allowed } });
     };
-    void open().catch((error) => { if (live) setProblem(apiError(error).message); });
+    void open().catch((error) => {
+      if (!live) return;
+      if (cardReady && (retired.current || error instanceof NotKnown)) { close.current?.(); return; }
+      setProblem(apiError(error).message);
+    });
     return () => { live = false; };
-  }, [bookingId, who, setupFor, round, cardOnly]);
+  }, [bookingId, who, setupFor, round, cardOnly, cardReady]);
   if (problem) {
     return <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={primaryButton} onClick={() => setRound((n) => n + 1)}>Try again</button></div>;
   }
@@ -204,12 +229,17 @@ export default function CardForm({ bookingId, who, setupFor, read, consent = nul
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
       {cardOnly && <Problem>{cardOnly}</Problem>}
-      <Form setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
           } catch (error) {
-            if (apiError(error).code === 'WALLET_NOT_HERE') {
+            if (error instanceof UseTypedCard) {
+              setSetup(null);
+              if (retired.current || !cardReady?.() || !checkTyped) { onClose?.(); throw error; }
+              retired.current = setupId;
+              setCardOnly(error.message);
+            } else if (!cardReady && apiError(error).code === 'WALLET_NOT_HERE') {
               setCardOnly(apiError(error).message);
               setRound((value) => value + 1);
             } else if (REFUSED.includes(String(apiError(error).code))) {
