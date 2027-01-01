@@ -589,4 +589,4 @@ async function crewHomePage(bookingId, userId) {
     thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
-module.exports = { freeOn, rainCheck, bookBy, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf };
+module.exports = { freeOn, rainCheck, bookBy, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf, accessFor };
