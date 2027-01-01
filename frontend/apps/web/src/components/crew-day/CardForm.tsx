@@ -58,8 +58,8 @@ async function walletsHere(): Promise<crewDays.CrewDayWalletDevice> {
   } catch { return {}; }
 }
 
-function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: ChangeChecks & {
-  setupId: string; payWith?: crewDays.CrewDayCardSetup['pay_with']; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
+function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, onlyTyped, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: ChangeChecks & {
+  setupId: string; payWith?: crewDays.CrewDayCardSetup['pay_with']; onlyTyped: boolean; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onClose?: () => void;
 }) {
   const live = useRef(true);
@@ -155,9 +155,9 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consen
   if (bank) return <BankAsks note={bankNote} busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
   const missing = !untouched || !unticked ? '' : permission && !mayArrange ? 'Tick the box that says you may arrange this work.' : 'Tick the box so we may use your card this way.';
   /* The consent below is ours and says exactly what this card is saved for; Stripe's own line speaks of future payments. */
-  const wallets = payWith?.use === 'now' && Array.isArray(payWith.wallets) ? payWith.wallets : [];
-  const card = <PaymentElement options={{ wallets: { applePay: wallets.includes('apple_pay') ? 'auto' : 'never',
-    googlePay: wallets.includes('google_pay') ? 'auto' : 'never', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
+  // Without `pay_with` the server has wallets as they always were: the form shows them by itself. With it, only those it lists, and after a refused wallet none.
+  const shows = (name: crewDays.CrewDayWallet) => !onlyTyped && (!payWith || (payWith.use === 'now' && Array.isArray(payWith.wallets) && payWith.wallets.includes(name))) ? 'auto' as const : 'never' as const;
+  const card = <PaymentElement options={{ wallets: { applePay: shows('apple_pay'), googlePay: shows('google_pay'), link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
   return (
     <form className={page ? 'contents lg:block lg:space-y-4' : 'space-y-4'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       {page ? <Card title="Your card">{card}</Card> : card}
@@ -233,7 +233,7 @@ export default function CardForm({ bookingId, who, setupFor, read, cardReady, ch
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
       {cardOnly && <Problem>{cardOnly}</Problem>}
-      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={typedOnly ? terms?.text ?? null : consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} onlyTyped={Boolean(cardOnly)} consent={typedOnly ? terms?.text ?? null : consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
