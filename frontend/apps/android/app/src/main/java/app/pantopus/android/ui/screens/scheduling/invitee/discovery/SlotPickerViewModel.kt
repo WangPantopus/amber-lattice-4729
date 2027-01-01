@@ -361,6 +361,7 @@ class SlotPickerViewModel
                 timezone = tzId,
                 minimumMinutes = minutes,
                 expectedEventTypeId = service.id?.takeIf { it.isNotBlank() } ?: return null,
+                termsRevision = service.termsRevision,
             )
         }
 

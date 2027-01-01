@@ -65,6 +65,8 @@ data class PublicEventTypeView(
     @Json(name = "where_text") val whereText: String? = null,
     /** It's done at the customer's: booking asks where that is. */
     @Json(name = "address_needed") val addressNeeded: Boolean? = null,
+    /** Opaque revision of the terms shown for a business service, when provided. */
+    @Json(name = "terms_revision") val termsRevision: String? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
@@ -290,6 +292,7 @@ data class PublicWaitlistJoinRequest(
     @Json(name = "account_only") val accountOnly: Boolean? = null,
     @Json(name = "client_request_id") val clientRequestId: String? = null,
     @Json(name = "expected_event_type_id") val expectedEventTypeId: String? = null,
+    @Json(name = "terms_revision") val termsRevision: String? = null,
 )
 
 /** The waitlist row returned by a public join. */

@@ -55,6 +55,7 @@ data class WaitlistJoinArgs(
     val timezone: String,
     val minimumMinutes: Int,
     val expectedEventTypeId: String? = null,
+    val termsRevision: String? = null,
 ) {
     // atZone silently shifts missing times and chooses one offset for repeated times.
     fun instant(time: LocalTime): Instant? {
@@ -124,6 +125,7 @@ data class WaitlistJoinUiState(
             desiredTo = to.toString(),
             clientRequestId = clientRequestId ?: UUID.randomUUID().toString(),
             expectedEventTypeId = service.expectedEventTypeId,
+            termsRevision = service.termsRevision,
         )
     }
 }
