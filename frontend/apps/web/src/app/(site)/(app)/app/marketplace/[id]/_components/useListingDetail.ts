@@ -12,6 +12,8 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { handoverOf } from '@/components/deals/items/useHandover';
 import { useNotices } from '@/components/deals/useNotices';
 import { changeListingStatus } from '@/lib/listingStatus';
+import { askBeforeEndingTrade } from '@/components/trades/endsTrade';
+import { TRADES_KEY } from '@/components/trades/useTrades';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
 import type { ListingOffer } from '@pantopus/api';
@@ -288,8 +290,11 @@ export function useListingDetail() {
   };
 
   const handleStatusChange = async (status: string) => {
+    // During a trade, any of these ends it, so that is what is asked.
+    const trade = await askBeforeEndingTrade(listingId, status, () => { void queryClient.invalidateQueries({ queryKey: TRADES_KEY }); });
+    if (trade === 'no') return;
     // Sold and archived take the listing off the marketplace (browse lists active listings only), so ask first.
-    if (status === 'sold' || status === 'archived') {
+    if (trade === 'none' && (status === 'sold' || status === 'archived')) {
       const yes = await confirmStore.open({
         title: status === 'sold' ? 'Mark this listing sold?' : 'Archive this listing?',
         description: 'It comes off the marketplace and stops taking offers.',
@@ -302,6 +307,7 @@ export function useListingDetail() {
       if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       // With the offers: a sale's card above says that it is off sale, or whom it is kept for, and that may be over now.
       await refreshOffer();
+      void queryClient.invalidateQueries({ queryKey: TRADES_KEY });
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : 'Failed to update status.');
@@ -392,6 +398,8 @@ export function useListingDetail() {
     loadError,
     viewerError,
     retryLoad,
+    /** The item read again in place: nothing on the page is taken down while it loads. */
+    reread: fetchListing,
     listingId,
     isOwner,
     questions,
