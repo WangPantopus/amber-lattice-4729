@@ -145,7 +145,7 @@ const watchDay = named('watch_day', async (userId, id) => {
     return { ...base, crew: typed(pages[0].day?.crew?.name), role: 'home', visits: pages.map((p, i) => ({ id: live[i].id, state: live[i].status, title: p.state?.title || null, until: until(p.state?.deadline_at, p.state?.deadline_line) })), by_hand: live.map(visitWay) };
   }
   const open = day.status === 'open';
-  const taken = reads().committedIn(rows);
+  const taken = reads().committedIn(rows, day);
   const waits = rows.filter((b) => b.status === 'waitlisted').length;
   const moving = day.proposed_dates ? rows.filter((b) => b.proposal?.id === day.proposed_dates.id) : [];
   const silent = moving.filter((b) => b.status === 'new_dates').length;
