@@ -92,6 +92,17 @@ private fun CallManager(phone: CrewDayPhoneDto?) {
     )
 }
 
+/** A stop's card says to call the manager. Where this phone has no number for them, it says that, so nobody looks for one. */
+@Composable
+private fun StopManager(phone: CrewDayPhoneDto?) {
+    if (!phone?.number.isNullOrBlank()) return CallManager(phone)
+    Text(
+        "No number for them is kept here. Call them the way you usually do.",
+        style = PantopusTextStyle.small,
+        color = PantopusColors.appTextStrong,
+    )
+}
+
 @Composable
 internal fun StopWorkSheet(
     step: String,
@@ -126,7 +137,7 @@ private fun StopReason.choice() = StopChoice(key, title, detail, icon)
 internal fun CrewDayMorningHome.stopChoices(): List<StopChoice> =
     onDay.stop.filter { it.beforeStart || started }.map { reason ->
         StopReason.entries.firstOrNull { it.key == reason.key }?.choice() ?: StopChoice(reason.key, reason.text)
-    }
+    }.filter { it.title.isNotBlank() }
 
 @Composable
 @Suppress("LongParameterList")
@@ -258,7 +269,7 @@ internal fun UnsentStop(
                     if (stop.isHurt) CrewDayButtonStyle.Danger else CrewDayButtonStyle.Secondary,
                     PantopusIcon.Phone,
                 )
-                CallManager(stop.manager)
+                StopManager(stop.manager)
                 Text(
                     "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
                     style = PantopusTextStyle.small,
@@ -326,7 +337,7 @@ private fun StopRefused(
                 PantopusIcon.Phone,
             )
         }
-        CallManager(stop.manager)
+        StopManager(stop.manager)
         Text(
             listOfNotNull("${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}.", stop.problem, "Nobody was told by this phone.")
                 .joinToString(" "),

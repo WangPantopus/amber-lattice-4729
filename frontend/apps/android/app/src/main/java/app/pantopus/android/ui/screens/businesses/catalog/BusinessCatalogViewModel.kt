@@ -6,10 +6,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
-import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
@@ -90,6 +90,14 @@ class BusinessCatalogViewModel
 
         private val _toast = MutableStateFlow<BusinessCatalogToast?>(null)
         val toast: StateFlow<BusinessCatalogToast?> = _toast.asStateFlow()
+
+        /** The item's count as it is now, where a save was refused because it had moved; the form takes it once. */
+        private val _countNow = MutableStateFlow<CatalogCountNow?>(null)
+        internal val countNow: StateFlow<CatalogCountNow?> = _countNow.asStateFlow()
+
+        internal fun countTaken() {
+            _countNow.value = null
+        }
 
         private val _access = MutableStateFlow(BusinessCatalogAccess(isChecking = true))
         val access: StateFlow<BusinessCatalogAccess> = _access.asStateFlow()
@@ -223,15 +231,16 @@ class BusinessCatalogViewModel
             }
         }
 
-        /** One tap: sold out, or back in stock, on the page, the map and the live Moments. */
+        /** One tap: sold out, or back in stock, on the page, the map and the live Moments; with [option], only that size or extra. */
         fun setInStock(
             itemId: String,
             inStock: Boolean,
+            option: ItemOptionRef? = null,
         ) {
             if (itemId in _stockWorking.value) return
             _stockWorking.update { it + itemId }
             viewModelScope.launch {
-                when (val result = orders.setInStock(businessId, itemId, inStock)) {
+                when (val result = orders.setInStock(businessId, itemId, inStock, option)) {
                     is NetworkResult.Success -> {
                         val loaded = _state.value as? BusinessCatalogUiState.Loaded
                         loaded?.let {
@@ -242,7 +251,8 @@ class BusinessCatalogViewModel
                                         row
                                     } else {
                                         row.copy(
-                                            inStock = now.inStock ?: inStock,
+                                            inStock = now.inStock ?: row.inStock,
+                                            options = now.modifiers ?: row.options,
                                             stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
                                         )
                                     }
@@ -254,6 +264,27 @@ class BusinessCatalogViewModel
                         _toast.value = BusinessCatalogToast(message(result.error), BusinessCatalogToastKind.Error)
                 }
                 _stockWorking.update { it - itemId }
+            }
+        }
+
+        /** Writes how many there are of each, unless something was sold since they looked; then the catalog says the number it is. */
+        fun keepCounts(counts: List<Pair<BusinessCatalogItemRow, Int>>) {
+            val open = counts.filter { (row, _) -> row.stockLeft != null && row.id !in _stockWorking.value }
+            if (open.isEmpty()) return
+            _stockWorking.update { it + open.map { (row, _) -> row.id } }
+            viewModelScope.launch {
+                var problem: String? = null
+                var kept = 0
+                open.forEach { (row, count) ->
+                    when (val result = orders.keepCount(businessId, row.id, count, row.stockLeft ?: 0)) {
+                        is NetworkResult.Success -> kept += 1
+                        is NetworkResult.Failure -> problem = message(result.error)
+                    }
+                    _stockWorking.update { it - row.id }
+                }
+                val kind = if (problem == null) BusinessCatalogToastKind.Success else BusinessCatalogToastKind.Error
+                _toast.value = BusinessCatalogToast(keptWords(open, kept, problem), kind)
+                fetch()
             }
         }
 
@@ -281,7 +312,7 @@ class BusinessCatalogViewModel
             when (itemsResult) {
                 is NetworkResult.Failure -> _state.value = BusinessCatalogUiState.Error(message(itemsResult.error))
                 is NetworkResult.Success -> {
-                    val rows = itemsResult.data.items.map(::row)
+                    val rows = itemsResult.data.items.map { it.asRow() }
                     _state.value =
                         if (rows.isEmpty()) {
                             loadArchived()
@@ -328,7 +359,10 @@ class BusinessCatalogViewModel
                 onDone(false)
                 return
             }
-            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) { repo.updateItem(businessId, itemId, draft.asRequest()) }
+            _countNow.value = null
+            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) {
+                repo.updateItem(businessId, itemId, draft.asRequest()).also { _countNow.value = countNowOf(itemId, it) }
+            }
         }
 
         /** `DELETE …/catalog/items/:itemId` — archives the item. */
@@ -376,7 +410,7 @@ class BusinessCatalogViewModel
             viewModelScope.launch {
                 _archived.value =
                     when (val result = repo.items(businessId, BusinessCatalogStatus.Archived.wire)) {
-                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map(::row))
+                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map { it.asRow() })
                         is NetworkResult.Failure -> BusinessCatalogArchive.Failed(message(result.error))
                     }
             }
@@ -523,32 +557,4 @@ class BusinessCatalogViewModel
                 NetworkError.NotFound -> "This business no longer exists."
                 else -> error.message
             }
-
-        private fun row(dto: BusinessCatalogManagedItemDto): BusinessCatalogItemRow =
-            BusinessCatalogItemRow(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                kind = BusinessCatalogKind.from(dto.kind),
-                status = BusinessCatalogStatus.from(dto.status),
-                priceCents = dto.priceCents,
-                priceMaxCents = dto.priceMaxCents,
-                priceUnit = dto.priceUnit,
-                durationMinutes = dto.durationMinutes,
-                isFeatured = dto.isFeatured == true,
-                taxDeductible = dto.taxDeductible == true,
-                suggestedAmounts = dto.suggestedAmounts.orEmpty(),
-                categoryId = dto.categoryId,
-                categoryName = dto.category?.name,
-                booksOnline = dto.booking?.on == true,
-                orderable = dto.isOrderable,
-                inStock = dto.inStock != false,
-                stockLeft = dto.stockQuantity.takeIf { dto.trackInventory == true },
-                syncedBy = dto.externalProvider,
-                imageUrl = dto.imageUrl,
-                imageFileId = dto.imageFileId,
-                prepMinutes = dto.prepMinutes,
-                options = dto.modifiers.orEmpty(),
-                soldAt = dto.soldAt.orEmpty(),
-            )
     }

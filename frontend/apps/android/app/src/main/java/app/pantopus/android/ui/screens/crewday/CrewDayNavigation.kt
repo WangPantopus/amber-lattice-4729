@@ -8,6 +8,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.crewday.CrewDayVia
+import app.pantopus.android.data.ideas.AskWords
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardSheet
@@ -27,6 +28,8 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDayStatementScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewScheduleScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewTeamsScreen
 import app.pantopus.android.ui.screens.crewday.invite.AskCrew
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationActions
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
@@ -103,6 +106,10 @@ object CrewDayRoutes {
     /** What can still be done for the coming days. */
     const val GROW = "businesses/{$BUSINESS}/crew-days/grow"
 
+    /** The crew's teams, and each one's time. */
+    const val TEAMS = "businesses/{$BUSINESS}/crew-days/teams"
+    const val SCHEDULE = "businesses/{$BUSINESS}/crew-days/schedule"
+
     /** Every dollar of one day, by home. */
     const val STATEMENT = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/statement"
 
@@ -142,6 +149,10 @@ object CrewDayRoutes {
     ): String = "businesses/${Uri.encode(businessId)}/crew-days/results?$DAY=${Uri.encode(dayId.orEmpty())}"
 
     fun grow(businessId: String): String = crewList(businessId) + "/grow"
+
+    fun teams(businessId: String): String = crewList(businessId) + "/teams"
+
+    fun schedule(businessId: String): String = crewList(businessId) + "/schedule"
 
     fun statement(
         businessId: String,
@@ -202,6 +213,8 @@ data class CrewDayExternalRoutes(
     val openPayouts: (businessId: String) -> Unit,
     /** The crew's chat with words in the message box, not sent. */
     val askCrew: AskCrew? = null,
+    /** Ask Pantopus about what the context names, with the words handed over ([AskWords]) in its box. */
+    val askPantopus: AskPantopus? = null,
     /** The person's own profile, to change it. */
     val openEditProfile: (() -> Unit)? = null,
 )
@@ -275,6 +288,7 @@ fun crewDaysTabActions(
     onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
     onResults = { businessId -> nav.navigate(CrewDayRoutes.results(businessId)) },
     onGrow = { businessId -> nav.navigate(CrewDayRoutes.grow(businessId)) },
+    onTeams = { businessId -> nav.navigate(CrewDayRoutes.teams(businessId)) },
 )
 
 private fun NavHostController.openCrewDayReport(
@@ -288,7 +302,7 @@ fun NavGraphBuilder.crewDayRoutes(
     external: CrewDayExternalRoutes,
 ) {
     householdPages(nav, external)
-    crewPages(nav)
+    crewPages(nav, external.askPantopus)
     crewLists(nav, external)
     moneyPages(nav)
 }
@@ -306,6 +320,7 @@ private fun NavGraphBuilder.householdPages(
                 onOpenDay = { businessId, dayId -> nav.navigate(CrewDayRoutes.board(businessId, dayId)) },
                 onOpenBusiness = external.openBusiness,
                 onAskCrew = external.askCrew,
+                onAskPantopus = external.askPantopus,
             ),
         )
     }
@@ -320,6 +335,7 @@ private fun NavGraphBuilder.householdPages(
                 onOpenBusiness = external.openBusiness,
                 onEditProfile = external.openEditProfile,
                 onAskCrew = external.askCrew,
+                onAskPantopus = external.askPantopus,
             ),
             review = entry.arguments?.getBoolean(CrewDayVisitViewModel.REVIEW_KEY) == true,
         )
@@ -340,6 +356,8 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRequestScreen(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
+            onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
+            onAskPantopus = external.askPantopus,
         )
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
@@ -357,7 +375,11 @@ private fun NavGraphBuilder.householdPages(
     }
 }
 
-private fun NavGraphBuilder.crewPages(nav: NavHostController) {
+@Suppress("LongMethod")
+private fun NavGraphBuilder.crewPages(
+    nav: NavHostController,
+    askPantopus: AskPantopus?,
+) {
     val back: () -> Unit = { nav.popBackStack() }
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     val day = CrewDayBoardViewModel.DAY_ID_KEY
@@ -374,6 +396,7 @@ private fun NavGraphBuilder.crewPages(nav: NavHostController) {
                 onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onStatement = { nav.navigate(CrewDayRoutes.statement(businessId, dayId)) },
+                onAskPantopus = askPantopus,
             ),
             first = entry.openedFor(),
         )
@@ -452,6 +475,21 @@ private fun NavGraphBuilder.crewLists(
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     composable(CrewDayRoutes.CREW_LIST, CrewDayRoutes.words(business)) {
         CrewDaysTab(crewDaysTabActions(nav, external, onBack = { nav.popBackStack() }))
+    }
+    composable(CrewDayRoutes.TEAMS, CrewDayRoutes.words(business)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewTeamsScreen(
+            onBack = { nav.popBackStack() },
+            onOpenDay = { nav.navigate(CrewDayRoutes.board(businessId, it)) },
+            onSchedule = { nav.navigate(CrewDayRoutes.schedule(businessId)) },
+        )
+    }
+    composable(CrewDayRoutes.SCHEDULE, CrewDayRoutes.words(business)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewScheduleScreen(
+            onBack = { nav.popBackStack() },
+            onOpenDay = { nav.navigate(CrewDayRoutes.board(businessId, it)) },
+        )
     }
     composable(CrewDayRoutes.GROW, CrewDayRoutes.words(business)) { entry ->
         val businessId = entry.arguments?.getString(business).orEmpty()

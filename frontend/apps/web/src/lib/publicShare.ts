@@ -270,15 +270,16 @@ export const fetchPublicSupportTrain = cache(async (id: string): Promise<PublicF
 });
 
 // ── Calendarly public booking reads (mirror fetchPublicSupportTrain) ──
-// The page/manage/poll SHELL is fetched server-side here (cache() +
-// revalidate:60 via fetchPublicJson) for SEO + generateMetadata. Slots are
-// fetched CLIENT-SIDE with no-store (see SlotPicker) so availability is fresh.
+// Read the current business offer and intake details on each review. React's
+// cache() still shares each read between metadata and the page in one render.
+// Slot availability is checked separately by the client.
 
 export const fetchPublicBooking = cache(
   async (slug: string, tz?: string): Promise<PublicFetchResult<any>> => {
     const qs = tz ? `?tz=${encodeURIComponent(tz)}` : '';
     const result = await fetchPublicJson<any>(
-      `/api/public/book/${encodeURIComponent(slug)}${qs}`
+      `/api/public/book/${encodeURIComponent(slug)}${qs}`,
+      { noStore: true }
     );
     return { data: result.data ?? null, status: result.status };
   }
@@ -298,7 +299,8 @@ export const fetchPublicPackage = cache(
 export const fetchPublicEventType = cache(
   async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
     const result = await fetchPublicJson<any>(
-      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`
+      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`,
+      { noStore: true }
     );
     const service = result.data?.eventType;
     return { data: service ? { ...service, hosts: result.data.hosts ?? [] } : null, status: result.status };

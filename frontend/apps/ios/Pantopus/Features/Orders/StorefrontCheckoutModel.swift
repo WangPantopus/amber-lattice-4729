@@ -28,8 +28,10 @@ final class StorefrontCheckoutModel {
     let places: [Storefront.Place]
     /// The locations of each item that isn't sold at all of them.
     let soldAt: [String: [String]]
-    /// It can be picked up at a time the buyer chooses (Phase C1).
-    let takesSchedule: Bool
+    /// The shop takes orders for a time the buyer chooses (Phase C1).
+    let offersLater: Bool
+    /// The items that are offered as a batch, as the page knew them (`+When`).
+    let batches: [String: ItemBatchDTO]
     let times: PickupTimes
     var preview: StorefrontPreviewDTO?
     private(set) var isPricing = false
@@ -86,6 +88,7 @@ final class StorefrontCheckoutModel {
         soldAt: [String: [String]] = [:],
         startsWith mode: StorefrontPaymentMode = .prepaid,
         takesSchedule: Bool = false,
+        batches: [String: ItemBatchDTO] = [:],
         pickupAt: Date? = nil,
         api: APIClient = .shared,
         bags: StorefrontBags = .shared,
@@ -96,7 +99,8 @@ final class StorefrontCheckoutModel {
         self.places = places
         self.soldAt = soldAt
         self.mode = mode
-        self.takesSchedule = takesSchedule
+        offersLater = takesSchedule
+        self.batches = batches
         wantedPickup = pickupAt
         times = PickupTimes(businessId: businessId, api: api)
         self.api = api
@@ -110,7 +114,7 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil, !needsTime, !asksForNewTotal, linesNotHere.isEmpty else { return false }
+        guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, linesNotHere.isEmpty else { return false }
         return preview.valid && problem == nil && !isPricing && !isPlacing
     }
 
@@ -168,6 +172,8 @@ final class StorefrontCheckoutModel {
             closedChoseSchedule = false
             isScheduling = false
         }
+        // The other place has hours of its own.
+        if bag?.owesTime == true, takesSchedule { (isScheduling, timeLost) = (true, "Choose your pickup time again.") }
         changed()
     }
 
@@ -251,8 +257,8 @@ final class StorefrontCheckoutModel {
             couponCode: mode == .prepaid && bag.coupon?.deliveryId == nil ? bag.coupon?.code : nil,
             offerDeliveryId: mode == .prepaid ? bag.coupon?.deliveryId : nil,
             wayIn: bag.wayIn,
-            scheduledForAt: bag.pickup?.startAt,
-            pickupWindowEndAt: bag.pickup?.endAt,
+            scheduledForAt: timeGone ? nil : bag.pickup?.startAt,
+            pickupWindowEndAt: timeGone ? nil : bag.pickup?.endAt,
             appliesReward: mode == .prepaid ? bag.usesReward : nil,
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
@@ -330,7 +336,10 @@ final class StorefrontCheckoutModel {
             notice = said
         }
         takeGiftCard(answer)
-        problem = answer.warnings.first.map {
+        // What is wrong with the bag itself comes before the shop's being closed, which a later time gets around.
+        let codes: [StorefrontRefusalCode] = [.noSharedPickupTime, .outOfStock]
+        let first = codes.lazy.compactMap { code in answer.warnings.first { $0.code == code.rawValue } }.first ?? answer.warnings.first
+        problem = first.map {
             StorefrontProblem.reading(
                 code: $0.code,
                 message: $0.message,

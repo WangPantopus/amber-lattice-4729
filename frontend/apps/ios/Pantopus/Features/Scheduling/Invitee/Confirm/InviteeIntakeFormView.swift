@@ -30,9 +30,7 @@ struct InviteeIntakeFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .onAppear {
-                // D2's "Pick another time" unwind (slot taken): keep popping so
-                // the booker lands back on the C6 picker, which consumes the
-                // relay entry and shows the taken-slot treatment.
+                // Skip stale intake after the review requested a new choice.
                 if viewModel.shouldUnwindForSlotTaken { dismiss() }
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -52,6 +50,18 @@ struct InviteeIntakeFormView: View {
 
     @ViewBuilder
     private var content: some View {
+        if !viewModel.attempt.current {
+            unavailable(
+                title: "Check your booking details again",
+                message: "The booking or sign-in changed. Go back and choose a time again."
+            )
+        } else {
+            intake
+        }
+    }
+
+    @ViewBuilder
+    private var intake: some View {
         switch viewModel.state {
         case .loading:
             loadingScroll

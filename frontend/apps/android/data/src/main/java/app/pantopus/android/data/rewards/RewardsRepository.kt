@@ -5,7 +5,10 @@ import app.pantopus.android.data.api.models.rewards.BuyGiftCardRequest
 import app.pantopus.android.data.api.models.rewards.BuyGiftCardResponse
 import app.pantopus.android.data.api.models.rewards.ClaimGiftCardRequest
 import app.pantopus.android.data.api.models.rewards.GiftCardDto
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderDto
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderRequest
 import app.pantopus.android.data.api.models.rewards.GiftCardResponse
+import app.pantopus.android.data.api.models.rewards.GiftCardsResponse
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyProgramRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -77,6 +80,12 @@ open class RewardsRepository
 
         /** The gift cards the person holds; [Offered.No] while gift cards are off for them. */
         open suspend fun myGiftCards(): Offered<List<GiftCardDto>> = safeApiCall { api.myGiftCards() }.offered { it.giftCards.orEmpty() }
+
+        /** The same, with what stands beside them: where they work, and the reminder when one gets low. */
+        open suspend fun myGiftCardList(): Offered<GiftCardsResponse> = safeApiCall { api.myGiftCards() }.offered { it }
+
+        open suspend fun setGiftCardReminder(on: Boolean): NetworkResult<GiftCardReminderDto> =
+            safeApiCall { api.setGiftCardReminder(GiftCardReminderRequest(on)).lowBalance }
 
         open suspend fun buyGiftCard(
             businessId: String,

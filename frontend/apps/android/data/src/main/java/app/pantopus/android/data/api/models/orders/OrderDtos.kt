@@ -182,6 +182,8 @@ data class OrderExternalSyncDto(
     val provider: String? = null,
     @Json(name = "external_order_id") val externalOrderId: String? = null,
     val error: String? = null,
+    /** The order ended, and somebody has to cancel it in the register too. */
+    val todo: String? = null,
 )
 
 /** An order in the business's queue (`GET /api/businesses/:businessId/orders`). */
@@ -370,6 +372,16 @@ data class RefundOrderRequest(
 data class ItemStockRequest(
     @Json(name = "in_stock") val inStock: Boolean,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    val option: ItemOptionRef? = null,
+    /** The number they saw: refused (409 `COUNT_CHANGED`) when something was sold since. */
+    @Json(name = "seen_quantity") val seenQuantity: Int? = null,
+)
+
+/** One size or extra of an item, where only that is sold out or back. */
+@JsonClass(generateAdapter = true)
+data class ItemOptionRef(
+    @Json(name = "group_id") val groupId: String,
+    @Json(name = "option_id") val optionId: String,
 )
 
 /** The item as the stock switch answers it (the count is the team's only). */
@@ -381,6 +393,8 @@ data class ItemStockDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     @Json(name = "track_inventory") val trackInventory: Boolean? = null,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    /** Its choices, as they are marked now; null from an older server. */
+    val modifiers: List<CatalogModifierGroupDto>? = null,
 )
 
 /** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */

@@ -23,7 +23,7 @@ import { dealAgentOn, findingThingsOn, itemDealsOn, takenCareOfOn } from '@/lib/
 // "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
 // the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
 // "deals" (with `deal_agent` on as well): "Find work for me" is a page here (/app/deals/find-work).
-// "idea" (with `finding_things` on as well): one idea nearby, or the question of where they are (findingThings/IdeaCard).
+// "idea" and "order" use IdeaCard for nearby suggestions, pickup orders and the location question.
 const BASE_CARDS = [
   'pickup_schedule',
   'action',
@@ -72,8 +72,9 @@ function messagesFromHistory(items: AIHistoryItem[]): AIChatMessage[] {
     }
     const current: AIChatMessage = reply;
     if (item.text) current.content = current.content ? `${current.content}\n\n${item.text}` : item.text;
-    // An idea that isn't true any more (the café has closed) doesn't come back.
-    const passed = item.draft?.type === 'idea' && ideaIsOver(item.draft.draft as IdeaAnswer);
+    // Keep expired suggestions, prices and pickup times out of restored conversations.
+    const passed = (item.draft?.type === 'idea' || item.draft?.type === 'order')
+      && ideaIsOver(item.draft.draft as IdeaAnswer);
     if (item.draft && !passed) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
     if (item.links?.length) current.links = [...(current.links || []), ...item.links];
   });
