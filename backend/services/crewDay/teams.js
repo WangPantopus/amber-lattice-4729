@@ -519,6 +519,28 @@ async function remove(what, businessUserId, userId, id) {
 
 // ── Barriers on a day ──────────────────────────────────────────
 
+// Reservations can predate an open day. Check the proposed team and
+// complete business lines, not just the lines of a different open day.
+async function groupArea(offer, request) {
+  const { business_user_id: business, radius_m: meters } = offer;
+  if (!business || !Number.isInteger(meters) || !Array.isArray(request.pilot?.barriers ?? [])) return null;
+  const area = { center: { latitude: request.center_latitude, longitude: request.center_longitude },
+    radius_m: meters, barriers: (request.pilot?.barriers || []).map(line => ({ line })) };
+  if (!on()) return offer.team_id || meters > 400 ? null : area;
+  try {
+    const team = await pick(business, { team_id: offer.team_id || null });
+    if (!team && meters > 400) return null;
+    if (team) await mustFit({ ...offer, ...team, service: request.service, center_latitude: request.center_latitude, center_longitude: request.center_longitude });
+  } catch (err) {
+    if (err instanceof CrewDayError && err.status < 500) return null;
+    throw err;
+  }
+  const lines = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBarrier')
+    .select('id,line').eq('business_user_id', business), 'group_barriers');
+  area.barriers.push(...lines);
+  return area;
+}
+
 /** The barriers near a day's homes, as the day keeps them: a home on the other side is outside its area (./rules.js, inArea). [] when there is none. */
 function near(day, barriers) {
   const center = pointOf(day);
@@ -619,4 +641,4 @@ async function setFar(teamId, operatorId, { allowed, note } = {}) {
   return { team: data };
 }
 
-module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, bookingOverlap, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
+module.exports = { on, groupArea, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, bookingOverlap, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
