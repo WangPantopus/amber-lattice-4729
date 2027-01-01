@@ -77,11 +77,16 @@ const untilSettled = (late, held) => {
   return `${m(held)} waits until ${what} ${both ? 'are' : 'is'} settled. What goes out depends on how ${both ? 'they end' : 'it ends'}.`;
 };
 
+/**
+ * Whose money is in the sums: the homes that paid, and before any has (`estimate`) every one with a price that is still of this day. The page, the
+ * spreadsheet and the results (./results.js, ./worth.js) all take it from here, so one that moved to another date (./moved.js) is in none of them.
+ */
+const inSums = (homes, estimate) => homes.filter((one) => (estimate ? one.net_cents !== null && !one.moved_text : one.counted));
+
 /** Pure: the statement of `homes`, as they come from homeOf. */
 function statementOf(day, homes) {
   const nobodyPaid = !homes.some((one) => one.counted);
-  const priced = homes.filter((one) => one.net_cents !== null && !one.moved_text);
-  const counted = nobodyPaid ? priced : homes.filter((one) => one.counted);
+  const counted = inSums(homes, nobodyPaid);
   const late = counted.filter((one) => DELAYED.includes(one.payout.key) && one.net_cents > 0);
   const held = add(late, 'net_cents');
   const net = add(counted, 'net_cents') - held;
@@ -150,9 +155,10 @@ function csvOf({ day, statement }) {
   const rows = [['Home', 'Visit', 'State', 'Paid', 'Went back', 'Pantopus fee', 'Card fee', 'You get', 'Sales tax inside', 'Payout', 'Estimate'],
     ...statement.homes.map((one) => [one.label, one.visit_text, one.state, dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.net_cents), dollars(one.tax_cents), one.payout.text, one.final ? '' : 'yes'])];
   const estimate = statement.state.key === 'estimate';
-  const counted = statement.homes.filter((one) => (estimate ? one.net_cents !== null : one.counted));
-  rows.push([estimate ? 'All homes, estimated' : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
+  const counted = inSums(statement.homes, estimate);
+  const moved = estimate ? statement.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;
+  rows.push([estimate ? `All homes, estimated${moved ? `, without ${homesText(moved)} that moved to another day` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, of, mustSeeMoney, statementOf, csvOf };
+module.exports = { read, of, mustSeeMoney, statementOf, csvOf, inSums };

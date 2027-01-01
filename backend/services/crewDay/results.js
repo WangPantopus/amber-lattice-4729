@@ -93,7 +93,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const net = statement.state.amount_cents;
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
   const waits = new Set(statement.delayed?.homes || []);
-  const inside = statement.homes.filter((h) => (estimate ? h.net_cents !== null : h.counted) && !waits.has(h.id));
+  const inside = require('./statement').inSums(statement.homes, estimate).filter((h) => !waits.has(h.id));
   const tax = inside.reduce((sum, h) => sum + (h.tax_cents || 0), 0);
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
@@ -101,7 +101,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const minutes = costs?.minutes ?? worth.measured(rows, day);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
-  const paid = statement.homes.filter((h) => h.counted).length;
+  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text).length;
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
     statement.delayed?.text,
@@ -110,7 +110,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   ].filter(Boolean);
   return {
     id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
-    homes: paid || statement.homes.length, homes_text: countText(paid || statement.homes.length, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
+    homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
     net_cents: net, tax_cents: tax, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
