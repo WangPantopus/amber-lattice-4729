@@ -96,6 +96,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const [problem, setProblem] = useState('');
   /** Said to a screen reader after a tap that has no words of its own. */
   const [news, setNews] = useState('');
+  // Counts the steps taken here: each can take away the button that was pressed.
+  const [acted, setActed] = useState(0);
   /** The last message that asked for something not yet filled in. It goes, or changes, as that is filled. */
   const [asked, setAsked] = useState('');
   const [cents, setCents] = useState<number | null>(null);
@@ -114,7 +116,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const unread = useRef(false);
   const load = useCallback(() => {
     const turn = begin();
-    crewDays.readHome(homeId).then((r) => { if (turn.show(r.home) && unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
+    return crewDays.readHome(homeId).then((r) => { if (turn.show(r.home) && unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
   }, [homeId, begin]);
   useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first, setHome]);
   // Opened beside the list, it says which home it is; on a phone the sheet does.
@@ -126,6 +128,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const askIsOver = (step === 'agree_date' || step === 'date_no') && Boolean(home) && !home?.asks?.some((ask) => ask.kind === 'date' && ask.state === 'open');
   useEffect(() => { if (askIsOver) setStep(null); }, [askIsOver]);
 
+  // Focus left on the page itself goes to the home's name, not to the top.
+  useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
     if (busy) return;
     setBusy(key);
@@ -137,6 +141,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       if (step) drafts.current.delete(step);
       typed.current = {};
       setStep(null);
+      setActed((count) => count + 1);
       top.current?.scrollIntoView({ block: 'nearest' });
       if (done) toast.success(done); else setNews([next.state.label, next.state.line].filter(Boolean).join('. '));
       onChanged();
@@ -145,7 +150,16 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       // Nothing went wrong: the new time is outside the hours this home agreed to, so it was asked first.
       if (apiError(error).code === 'HOME_ASKED') { toast.info(apiError(error).message, 8000); setStep(null); load(); onChanged(); setBusy(''); return; }
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
-      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN', 'OUTSIDE_WINDOW'].includes(String(apiError(error).code))) load();
+      if (['agree_date', 'date_no', 'new_time', 'finish'].includes(key) && apiError(error).code !== 'INVALID') {
+        // The home and the day may both have changed, including after a lost reply.
+        // While a fresh read is missing, don't put the old offer back on screen.
+        if (step === 'finish') drafts.current.set(step, { text, cents, minutes, photos, when });
+        if (key === 'agree_date' && home) agreeing.current = { ask: openDateAsk(home.asks)?.id, note: agreeing.current.note, picked: '' };
+        setStep(null);
+        setHome(null);
+        onChanged();
+        await load();
+      } else if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN', 'OUTSIDE_WINDOW'].includes(String(apiError(error).code))) load();
     }
     setBusy('');
   };
@@ -157,7 +171,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
         onStuck={home?.actions.some((a) => a.key === 'cant_get_in') ? () => { setProblem(''); setText(OUTSIDE); setStep('cant_get_in'); } : null} />}
     </BottomSheet>
   );
-  if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{(step !== 'stop' && problem) || 'Opening this home…'}{step !== 'stop' && problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
+  if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{(!busy && step !== 'stop' && problem) || 'Opening this home…'}{!busy && step !== 'stop' && problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
 
   const comeBack = home.problem?.return_days;
   const usual = boundBy(pilot);
@@ -222,7 +236,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   return (
     <><div key="home" className="space-y-4">
       <div ref={top} className="flex scroll-mt-20 items-start justify-between gap-3"><div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="text-xl font-bold leading-7 text-app-text outline-none">{home.address?.line ?? home.label}</h2>
-        <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
+        <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p>{home.moved_text && home.moved_text !== home.state.label && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}</div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
       {home.state.line && <p className="text-sm leading-5 text-app-text-strong">{home.state.line}</p>}
       {home.started_text && !home.photos.length && <p className="text-sm leading-5 text-app-text-secondary">{home.started_text}</p>}
       {home.report_by_text && <p role="status" className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${home.report_late ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}>{home.report_by_text}</p>}

@@ -107,6 +107,7 @@ export interface CrewDayResult {
 /** Settled days of one season together. */
 export interface CrewDaySeason { key: string; label: string; days: number; homes: number; result_cents: number; per_hour_cents: number | null; text: string }
 export interface CrewDayStatementHome {
+  /** "Moved to Tue, Jan 12", or null. */ moved_text?: string | null;
   id: string; /** "Home A": never a name or an address. */ label: string; visit_text: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
   /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
 }
@@ -186,7 +187,7 @@ export interface CrewDayVisitCard {
 }
 export interface CrewDayRequest {
   id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; status: string; status_text: string;
-  answer_note: string | null; created_at: string; crew: CrewDayCrew | null; offer: { crew_day_id: string; code: string; title: string } | null;
+  answer_note: string | null; created_at: string; crew: CrewDayCrew | null; offer: { crew_day_id: string; code: string; title: string; /** This home has reserved on it: its own visit. */ booking_id?: string | null } | null;
   /** What else this home can do while no offer fits it, best first. A key that isn't known is left out. */ alternatives?: { key: string; title: string; text: string; code?: string; date?: string }[];
   /** When it hears again, in words; null: nothing is said about a time. */ next_word?: { by: string; text: string } | null;
   // Below: left out by a server from before homes could compare offers.
@@ -419,6 +420,7 @@ export interface CrewDayRouteTime {
   /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
 }
 export interface CrewDayHome {
+  /** "Moved to Tue, Jan 12": this home left the day. Null or left out otherwise. */ moved_text?: string | null;
   /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
@@ -445,6 +447,7 @@ export interface CrewDayHomePage extends CrewDayHome {
 /** What of one home's total isn't the crew's, and why it is that much. */
 export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
+  /** Homes that moved to another date, outside the sums until their work is done. */ moved?: { homes: number; text: string } | null;
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
@@ -457,6 +460,8 @@ export interface CrewDayPilot {
   on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null; /** What the pilot's next paid day has to be, or null when nothing is asked of it. `open: false`: a day can be saved and not opened. */ next_route?: { open: boolean; text: string | null; commitment: 'guaranteed' | 'conditional' | null; capacity: number | null; min_homes: number | null } | null; /** Which hours count from when on: to begin with, never to refuse. */ hours?: { first: string | null; last: string | null; from: string; to: string }[];
 }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
+  /** The button to go ahead early, its sheet, and the number that goes back with the tap: the homes that are sure. Null when none is; left out by an older server. */
+  confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;
   /** Why the day takes fewer homes than its crew set, for whoever may change it. Null when it doesn't; left out by an older server. */ places?: { wanted: number; now: number; text: string } | null;
@@ -548,7 +553,8 @@ export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew
 export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
 export const openDay = (dayId: string, data: { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
 export const setWalkUps = (dayId: string, data: { on: boolean; spare_minutes?: number }) => put<Day>(`${day(dayId)}/walk-ups`, data);
-export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, {});
+/** `homes`: `confirm_with.homes` as it was shown; refused (HOMES_CHANGED) when fewer are sure by now. */
+export const confirmDay = (dayId: string, homes?: number) => post<Day>(`${day(dayId)}/confirm`, homes === undefined ? {} : { homes });
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
 export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);
 export const messageAll = (dayId: string, text: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text });
