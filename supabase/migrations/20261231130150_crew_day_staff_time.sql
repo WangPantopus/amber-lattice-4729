@@ -1,21 +1,20 @@
 -- D22. Apply after 20261231130140 and 20261231101900. Backwards compatible:
--- same signatures, callers, grants and lock order. No tables, triggers or data changes.
--- To roll back, restore the two original function definitions with CREATE OR REPLACE
--- from 20261229401020 and 20261231101900 while team scheduling is paused.
+-- the existing signatures, callers, grants and lock order stand. No table or data changes.
+-- Roll back the reader first. With team scheduling paused, restore the two original
+-- functions from 20261229401020 and 20261231101900, then drop crew_day_staff_time.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- The booking trigger asks in a fresh statement after the business lock.
--- Keep whole route windows (including the jobs already counted against capacity).
--- Also count actual staff claims. Never infer travel minutes from today's team settings.
-CREATE OR REPLACE FUNCTION public.crew_day_busy(p_business_id uuid, p_from timestamptz, p_to timestamptz, p_user_id uuid DEFAULT NULL)
-RETURNS boolean
+-- One snapshot for the anonymous availability read and the locked booking decision.
+-- A null selector means the whole business. Team and equipment units are never staff.
+CREATE FUNCTION public.crew_day_staff_time(p_business_id uuid, p_from timestamptz, p_to timestamptz)
+RETURNS TABLE (starts_at timestamptz, ends_at timestamptz, user_ids uuid[])
 LANGUAGE plpgsql
 STABLE
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-  -- A local date is never more than one away from the UTC one.
   first date := (p_from AT TIME ZONE 'UTC')::date - 1;
   last date := (p_to AT TIME ZONE 'UTC')::date + 1;
 BEGIN
@@ -23,38 +22,54 @@ BEGIN
     RAISE EXCEPTION 'crew_day_busy needs a business and two times' USING ERRCODE = '22004';
   END IF;
   IF p_to <= p_from THEN
-    RETURN false;
+    RETURN;
   END IF;
-  p_user_id := nullif(p_user_id, p_business_id);
-  RETURN EXISTS (
-    SELECT FROM public."BusinessResourceClaim" c
-      JOIN public."CrewDay" d ON d.id = c.crew_day_id AND d.business_user_id = c.business_id
-      WHERE c.business_id = p_business_id AND c.released_at IS NULL
-        AND c.unit_id = ANY (d.assigned_user_ids) AND (p_user_id IS NULL OR p_user_id = c.unit_id)
-        AND c.guard_start < p_to AND c.guard_end > p_from
-  ) OR EXISTS (
-    SELECT FROM (
-      SELECT d.service_date + d.window_start AS starts, d.service_date + d.window_end AS ends, d.timezone, d.assigned_user_ids AS team
+
+  RETURN QUERY
+    WITH windows AS (
+      SELECT public.crew_day_span(d.service_date, d.window_start, d.window_end, d.timezone) AS span, d.assigned_user_ids AS people
         FROM public."CrewDay" d
         WHERE d.business_user_id = p_business_id AND d.kind = 'offer' AND d.status IN ('open', 'in_progress') AND d.service_date BETWEEN first AND last
       UNION ALL
-      SELECT b.service_date + b.window_start, b.service_date + b.window_end, d.timezone, d.assigned_user_ids
+      SELECT public.crew_day_span(b.service_date, b.window_start, b.window_end, d.timezone), d.assigned_user_ids
         FROM public."CrewDayBooking" b JOIN public."CrewDay" d ON d.id = b.crew_day_id
         WHERE d.business_user_id = p_business_id AND b.status IN ('booked', 'on_the_way') AND b.service_date BETWEEN first AND last
           AND NOT (b.service_date = d.service_date AND b.window_start >= d.window_start AND b.window_end <= d.window_end)
-    ) one
-    CROSS JOIN LATERAL (
-      -- The hour the clocks go through twice counts both times, the one they skip not at all.
-      SELECT min(real.at) AS starts_at, max(real.at) AS ends_at
-        FROM (VALUES (one.starts), (one.ends)) wall(clock)
-        CROSS JOIN LATERAL (SELECT wall.clock AT TIME ZONE one.timezone AS at) plain
-        CROSS JOIN LATERAL (VALUES (plain.at), (plain.at - interval '1 hour'), (plain.at + interval '1 hour')) near(maybe)
-        CROSS JOIN LATERAL (SELECT near.maybe AS at WHERE near.maybe = plain.at OR near.maybe AT TIME ZONE one.timezone = wall.clock) real
-    ) span
-    WHERE (cardinality(one.team) = 0 OR p_user_id IS NULL OR p_user_id = ANY (one.team))
-      AND span.starts_at < span.ends_at AND span.starts_at < p_to AND span.ends_at > p_from
-  );
+      UNION ALL
+      -- Keep actual claims only. A team changing its travel estimate grants no extra time.
+      SELECT tstzrange(c.guard_start, c.guard_end, '[)'), ARRAY[c.unit_id]
+        FROM public."BusinessResourceClaim" c JOIN public."CrewDay" d ON d.id = c.crew_day_id AND d.business_user_id = c.business_id
+        WHERE c.business_id = p_business_id AND c.released_at IS NULL AND c.unit_id = ANY (d.assigned_user_ids)
+          AND c.guard_start < p_to AND c.guard_end > p_from
+    ), held AS (
+      SELECT worker, range_agg(span) AS occupied
+        FROM windows LEFT JOIN LATERAL unnest(people) worker ON true
+        WHERE span && tstzrange(p_from, p_to, '[)')
+        GROUP BY worker
+    ), distinct_times AS (
+      SELECT worker, unnest(CASE WHEN worker IS NULL THEN occupied
+        ELSE occupied - coalesce((SELECT occupied FROM held WHERE worker IS NULL), '{}') END) AS part
+        FROM held
+    )
+    SELECT lower(part), upper(part), CASE WHEN count(worker) = 0 THEN NULL ELSE array_agg(worker ORDER BY worker) END
+      FROM distinct_times WHERE part && tstzrange(p_from, p_to, '[)')
+      GROUP BY part;
 END;
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_staff_time(uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crew_day_staff_time(uuid, timestamptz, timestamptz) TO service_role;
+
+-- The booking trigger asks in a fresh statement after the business lock.
+CREATE OR REPLACE FUNCTION public.crew_day_busy(p_business_id uuid, p_from timestamptz, p_to timestamptz, p_user_id uuid DEFAULT NULL)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT FROM public.crew_day_staff_time(p_business_id, p_from, p_to) h
+      WHERE h.user_ids IS NULL OR nullif(p_user_id, p_business_id) IS NULL OR p_user_id = ANY (h.user_ids)
+  )
 $$;
 
 -- What a team's day holds now, written over what it held: its window without the crew's own other jobs, with the minutes to the next street after
@@ -73,6 +88,7 @@ DECLARE
   day public."CrewDay"%rowtype;
   between_streets interval := '0';
   own tstzrange;
+  opening tstzmultirange := '{}';
   held tstzmultirange := '{}';
   units uuid[] := '{}';
   who uuid[] := '{}';
@@ -117,15 +133,22 @@ BEGIN
   END IF;
   -- Both calling triggers hold booking-selection for this business. Read after
   -- waiting, without locking the appointment or waiting on any more route rows.
-  -- BP.3: prior appointments inside the original window reduce places. A moved
-  -- visit outside it and a new transfer interval must fit in their own right.
+  -- BP.3: only at initial opening can existing work inside the original window
+  -- reduce places. A new assignment, extension or move must fit in its own right.
+  IF day.status = 'open' AND own IS NOT NULL
+    AND NOT EXISTS (SELECT FROM public."BusinessResourceClaim" c WHERE c.crew_day_id = day.id)
+    AND NOT EXISTS (SELECT FROM public."CrewDayBooking" b WHERE b.crew_day_id = day.id
+      AND b.status IN ('booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed')) THEN
+    opening := tstzmultirange(own);
+  END IF;
+
   -- Subtract what was already held so a retry or a release cannot be blocked
   -- by an older overlap, even when two stretches split or join.
   IF EXISTS (
     SELECT FROM unnest(who, since, until) w(u, starts, ends)
       CROSS JOIN LATERAL (
         SELECT tstzmultirange(tstzrange(w.starts, w.ends, '[)'))
-          - coalesce(tstzmultirange(own), '{}')
+          - opening
           - coalesce(range_agg(tstzrange(c.guard_start, c.guard_end, '[)')), '{}') AS added
           FROM public."BusinessResourceClaim" c
           WHERE c.crew_day_id = day.id AND c.business_id = day.business_user_id
