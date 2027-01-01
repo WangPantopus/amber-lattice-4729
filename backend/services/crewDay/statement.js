@@ -155,10 +155,12 @@ async function of(day, rows) {
  * of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
  */
 const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted', 'payout'];
+const WHOLE = ['title', 'visit_text', 'state', 'lines', 'tax', 'open', 'payout_note'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
-const sumsOnly = (statement) => ({ ...statement, homes_open: false,
-  delayed: statement.delayed && { ...statement.delayed, homes: [] },
-  homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...Object.fromEntries(SUMS.map((key) => [key, one[key]])),
+const only = (keys, from) => Object.fromEntries(keys.map((key) => [key, from[key]]));
+const sumsOnly = (statement) => ({ ...only(WHOLE, statement), homes_open: false,
+  delayed: statement.delayed && { ...only(['amount_cents', 'text'], statement.delayed), homes: [] },
+  homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
     state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })) });
 
 async function read(dayId, userId) {
