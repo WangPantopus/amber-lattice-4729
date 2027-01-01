@@ -33,7 +33,11 @@ const CHARGED = `It's charged after the work, ${cards.WHEN}`;
 /** When a card is held that isn't yet: now, or as soon as enough homes are in (./cards.js, consentText). */
 const from = (day) => (day.confirmed_at ? 'now' : 'as soon as enough homes are in, which can be now');
 
-/** What a new date does to the card a visit has, with the sum and, where it is known, the date. The words of the owner of payments (./cards.js, MOVES). */
+/**
+ * What a new date does to the card a visit has, with the sum and, where it is known, the date. The words of the owner of payments (./cards.js, MOVES). `does` is what becomes of the hold, and part of the
+ * code of the yes (facts), so a yes to one is never a yes to another, also where only our rule has changed and nothing on the visit: `keep` it stays, `replace` it goes first and a new one is
+ * requested, `hold` one is held for the first time, `wait` the bank is still asked about an earlier one.
+ */
 function moves(b, day, to) {
   const cents = b.price_cents;
   const card = cards.label(b);
@@ -41,13 +45,13 @@ function moves(b, day, to) {
   const start = on ? 'Pantopus' : 'For the new date Pantopus';
   const charged = `It's charged after the work, ${cards.WHEN}`;
   // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
-  if (asksBank(b)) return { does: 'move', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
+  if (asksBank(b)) return { does: 'wait', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
   // Extra work with a hold of its own, on this card or another: every one of them goes, and the whole is held as one.
   const old = require('./words').replaced(b);
-  if (old) return { does: 'move', cents, text: `${on}${start} cancels the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text} before requesting ${m(cents)} on ${old.same ? 'the same card' : card}${on ? ' for that date' : ''}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.` };
-  if (b.hold_state !== 'placed') return { does: 'move', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
-  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day, { spare: rules.MOVED_SPARE_HOURS }) && !rules.extraHolds(b).length) return { does: 'move', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
-  return { does: 'move', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
+  if (old) return { does: 'replace', cents, text: `${on}${start} cancels the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text} before requesting ${m(cents)} on ${old.same ? 'the same card' : card}${on ? ' for that date' : ''}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.` };
+  if (b.hold_state !== 'placed') return { does: 'hold', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
+  if (to && require('./money').goesAlong({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day)) return { does: 'keep', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
+  return { does: 'replace', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
 }
 
 /** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. A way is added here with its first caller. */
@@ -104,10 +108,8 @@ async function together(bookingId) {
   return { now, yeses, full: yeses.length >= MOST_YESES };
 }
 /** For the page: { shown, total_cents, currency, text }, or null while this way isn't offered. `to`: the date it is about, where one is known; `on`: that other day itself. */
-function offer(way, booking, day, count, to = null, on = null) {
-  const now = WAYS[way](booking, day, to, on);
-  return now && { shown: codeOf(facts(way, booking, now, count, to)), total_cents: now.cents, currency: CURRENCY, text: now.text };
-}
+const offer = (way, booking, day, count, to = null, on = null) => asOffer(way, booking, WAYS[way](booking, day, to, on), count, to);
+const asOffer = (way, booking, now, count, to) => now && { shown: codeOf(facts(way, booking, now, count, to)), total_cents: now.cents, currency: CURRENCY, text: now.text };
 /** All of them that are offered right now, by their key. `new_date` has one for each of the crew's dates, by its date. */
 async function page(booking, day) {
   const askDate = require('./askDate');
@@ -189,7 +191,10 @@ async function take(way, { booking, day, who, card = null, body, to = null, on =
     }
     const own = yeses.find((one) => one.id === id);
     const others = yeses.filter((one) => one.id !== id);
-    const offered = offer(way, now, day, others.length, to, on);
+    const what = WAYS[way](now, day, to, on);
+    const offered = asOffer(way, now, what, others.length, to);
+    // What becomes of the hold by a yes to a date is kept with it. A yes to a card has no such word.
+    const kept = way === 'card' ? {} : { does: what?.does };
     const same = offered?.shown === said.shown && offered.total_cents === said.total_cents;
     // A card is being asked or charged this moment: nothing is written in between.
     const busy = require('./money').claimLive(now.hold_claimed_at) || require('./money').claimLive(now.charge_claimed_at) || (own && again.checking(now));
@@ -205,7 +210,7 @@ async function take(way, { booking, day, who, card = null, body, to = null, on =
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
     }
     const record = { way, shown: offered.shown, text: offered.text, total_cents: offered.total_cents, price_cents: now.price_cents, tax_cents: now.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: now.quote_no,
-      date: now.service_date, ...(to ? { to } : {}), earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
+      date: now.service_date, ...(to ? { to } : {}), ...kept, earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
       payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 };
     if (!own) {
       // Not a line in a log: without this record nobody could show what the home said yes to, so the card isn't asked either.
@@ -221,7 +226,7 @@ async function take(way, { booking, day, who, card = null, body, to = null, on =
       if (unturned) throw store.unavailable('card_yes_turn', unturned);
       // The tap that is running has had its turn, and with a card of its own the visit gets that one (./tries.js).
       await require('./tries').tell(now.id, () => ({ turn: ours.hold_attempts, ...(card ? { card: card.payment_method_id } : {}) }));
-      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours };
+      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours, ...kept };
     }
     /* eslint-enable no-await-in-loop */
   }
@@ -229,31 +234,37 @@ async function take(way, { booking, day, who, card = null, body, to = null, on =
 }
 
 /** What a yes to a date keeps on the visit, for the moment it moves (stillCovers). */
-const terms = ({ booking, total_cents, payment_method_id }, to = null) => ({ total_cents, payment_method_id, turn: booking.hold_attempts, items: require('./askDate').itemsOf(booking), words: TERMS, at: new Date().toISOString(), ...(to ? { to } : {}), ...(booking.hold_state === 'placed' ? { hold_until: booking.hold_expires_at } : {}) });
+const terms = ({ booking, total_cents, payment_method_id, does }, to = null) => ({ total_cents, payment_method_id, does, turn: booking.hold_attempts, items: require('./askDate').itemsOf(booking), words: TERMS, at: new Date().toISOString(), ...(to ? { to } : {}), ...(booking.hold_state === 'placed' ? { hold_until: booking.hold_expires_at } : {}) });
+
+/**
+ * Whether a yes that said `said` about the hold allows what would become of it now. A hold that stands goes only where the yes said so. A yes to one that stays allows no new one. And one that stays
+ * asks the bank for nothing: a yes from before any date was known allows that too, a yes to a very date only if it said so. A replacement that has begun waits, then holds anew: that is the same one.
+ */
+const allows = (said, now, exact) => ({ replace: said === 'replace', keep: said === 'keep' || !exact }[now] ?? said !== 'keep');
 
 /**
  * Whether the home's earlier yes still allows its visit to move to `to` { date, window_start, window_end } with a new hold in place of the old one: { ok, why }. For the
  * moment right before that happens, with the visit as it was just read. Whether the old hold is gone only the bank knows, and is asked before this. `why`:
  *  - `none`: no yes to a date is on record;
- *  - `words`: its words don't say that the hold is replaced: those of the reservation, or those beside a yes to this very date;
+ *  - `words`: its words don't say that the hold is replaced: those of the reservation, or those beside a yes to this very date. Or it doesn't say what becomes of the hold (`does`), as from an older server;
  *  - `over`: it is older than a day, or the hold it named has ended;
- *  - `changed`: the card, the sum, its parts, or the date and hours are others by now, or another yes of this home had its turn since (`turn`): another card above all, also when the first
+ *  - `changed`: something else would become of the hold (`allows`); the card, the sum, its parts, or the date and hours are others by now, or another yes of this home had its turn since (`turn`): another card above all, also when the first
  *    one is back. A hold that the clock places, or a bank that can't be reached, raises the visit's number too and is no yes: it ends nothing. One without a `turn` covers nothing.
  * Whoever goes on after this writes only on the visit as it was read (./money.js, asRead): a yes that has its turn in between makes that write fail.
  */
-async function stillCovers(booking, _day, to, now = Date.now()) {
+async function stillCovers(booking, day, to, now = Date.now()) {
   const { askOf, itemsOf, inPart, YES_HOURS } = require('./askDate');
   const no = (why) => ({ ok: false, why });
   const { terms: yes, dates = [] } = askOf(booking) || {};
   if (!yes) return no('none');
   const hours = (one) => [one.date, rules.hhmm(one.window_start), rules.hhmm(one.window_end)].join(' ');
   const exact = Boolean(yes.to) && hours(yes.to) === hours(to);
-  if (yes.words !== TERMS || !(exact || String(booking.consent_text || '').includes(cards.MOVES))) return no('words');
+  if (!yes.does || yes.words !== TERMS || !(exact || String(booking.consent_text || '').includes(cards.MOVES))) return no('words');
   if (!(now - Date.parse(yes.at) <= YES_HOURS * 60 * 60 * 1000) || (yes.hold_until && Date.parse(yes.hold_until) <= now)) return no('over');
   const named = yes.to ? exact : dates.some((d) => d.date === to.date && inPart(d.part, rules.hhmm(to.window_start)));
   // Extra work with a hold of its own: on the new date the whole is one hold, and that is another yes.
   const same = Number.isInteger(yes.turn) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
-  return named && same && !(await turnsAfter(booking.id, yes.turn)).length ? { ok: true, why: null } : no('changed');
+  return named && same && allows(yes.does, moves(booking, day, to).does, exact) && !(await turnsAfter(booking.id, yes.turn)).length ? { ok: true, why: null } : no('changed');
 }
 
 module.exports = { TERMS, CURRENCY, together, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };

@@ -104,8 +104,12 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
-   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
-   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
    So is a move to another open day of the same crew, still switched off: the page has a yes for each of those days, about that
    day, its hours, whether it is certain, the total and what happens with the card (`anotherDay.js`).
    Its hold stays only where 42 hours are left after the visit, as for any new date, and staff see from that moment on how much it has to spare.
@@ -130,6 +134,12 @@ There is no switch: once merged and released it is available, and it does nothin
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
     Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
     called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
+24. **What fits a home is what it said, with the reason beside it.** A home that compares offers can put them by fit, by day or as they
+    came; the page's own order stays. Fit goes by its months, its kind of day, its area and whether a price is listed for a home like
+    it. Never by the price, a rating, what neighbors say or what a crew pays, and no offer is recommended. A person with more than one home on
+    the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
+    where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
+    `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
 
 ## What every app must do
 

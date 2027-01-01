@@ -350,4 +350,4 @@ async function forDay(day) {
   return Promise.all(Object.keys(day.pilot?.duty || {}).sort().map(async (date) => view(day, date, await reservedOn(day.id, date))));
 }
 
-module.exports = { want, must, mayMove, write, handOver, act, callOff, run, list, forDay };
+module.exports = { returnsOn, want, must, mayMove, write, handOver, act, callOff, run, list, forDay };
