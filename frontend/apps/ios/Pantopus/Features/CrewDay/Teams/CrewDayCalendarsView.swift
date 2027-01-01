@@ -153,13 +153,17 @@ extension CrewDayCalendarsView {
             let page: CrewDayCalendarsDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: session)
             show(page)
         } catch {
-            failure(error)
+            failure(error, gone: "That calendar isn't connected any more.")
         }
     }
 
-    private func failure(_ error: any Error) {
+    private func failure(_ error: any Error, gone: String) {
         // Any other refusal says why, like a permission that took too long. The page stays.
-        if CrewDayErrors.deniesAccess(error) {
+        if CrewDayErrors.isGone(error) {
+            // One calendar, or the page: its own read decides.
+            problem = gone
+            Task { await load() }
+        } else if CrewDayErrors.deniesAccess(error) {
             phase = .gone
         } else {
             problem = CrewDayErrors.message(error)
@@ -202,7 +206,7 @@ extension CrewDayCalendarsView {
         } catch is ASWebAuthenticationSessionError {
             problem = "Nothing was connected."
         } catch {
-            failure(error)
+            failure(error, gone: "Nothing was connected.")
         }
     }
 }

@@ -419,6 +419,8 @@ extension CrewDayFormModel {
     }
 
     func denyTeamAccess() {
+        // The question can name somebody of the team.
+        calendarReview.answer(false)
         phase = .gone
     }
 

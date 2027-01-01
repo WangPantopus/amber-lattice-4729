@@ -279,6 +279,30 @@ extension CrewDayHomeModel {
         return true
     }
 
+    /// For what a sheet over this page sends by itself: a refusal takes the home away, also when no read follows.
+    /// A 404 can be about one thing in it, like a photo somebody took out meanwhile. Then the home's own read decides, and
+    /// without an answer it closes. True: it closed.
+    @discardableResult
+    func heardNo(_ error: any Error) async -> Bool {
+        guard CrewDayErrors.deniesAccess(error), page != nil else { return page == nil }
+        if CrewDayErrors.isGone(error), await readHome() { return false }
+        if page != nil { _ = denied(error) }
+        return true
+    }
+
+    /// What a package's questions say of this home. It saves nothing. Nil where the page went on meanwhile.
+    func check(_ package: CrewDayPackageDTO, _ answers: CrewDayFit) async throws -> CrewDayPackageFit? {
+        do {
+            let found: CrewDayPackageFit = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.scope(home: homeId, answers: answers), expectedSessionGeneration: session
+            )
+            return !Task.isCancelled && sheet == .scope && page?.home.package == package ? found : nil
+        } catch {
+            if await heardNo(error) { return nil }
+            throw error
+        }
+    }
+
     func closeIfAffected(_ refusal: CrewDayAccessLoss) {
         switch refusal {
         case let .day(id), let .route(id): guard phase.value?.day.id == id else { return }
@@ -356,6 +380,15 @@ extension CrewDayHomeModel {
             toast = ToastMessage(text: "Photo taken out.", kind: .success)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            if CrewDayErrors.isGone(error) {
+                // The photo, or the home: the read says which.
+                forgetPhotoReview()
+                Task {
+                    guard await !self.heardNo(error) else { return }
+                    self.toast = ToastMessage(text: "That photo isn't in the report any more.", kind: .error)
+                }
+                return
+            }
             guard !denied(error), stillHere() else { return }
             // A listed survivor might no longer be readable. A new review must then include a replacement.
             if CrewDayErrors.code(error) == "LAST_PHOTO" {

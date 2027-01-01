@@ -66,8 +66,7 @@ struct CrewDayScopeSheet: View {
         checking = true
         defer { checking = false }
         do {
-            let found: CrewDayPackageFit = try await APIClient.shared.request(CrewDayCrewEndpoints.scope(home: home.id, answers: answers))
-            guard !Task.isCancelled, model.page?.home.package == package else { return }
+            guard let found = try await model.check(package, answers) else { return }
             result = found
         } catch {
             problem = CrewDayErrors.message(error)
