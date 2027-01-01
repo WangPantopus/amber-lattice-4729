@@ -25,6 +25,9 @@ const extraCard = (b, hold) => (b.status === 'payment_failed' || again.payOf(b)?
 const extraCardText = (b, hold) => { const card = extraCard(b, hold); return card ? cards.label(card) : again.payOf(b) ? 'your card' : 'an earlier card'; };
 /** Whether a hold with this end can't be called certain: its time is over, or its end is missing or can't be read. */
 const ranOut = (at) => !(Date.parse(at) > Date.now());
+/** Beside a hold whose end is known and has passed. Whether anything of it still stands only its bank knows, so nobody says that it is gone. */
+const OVER = ' (its time is over)';
+const timeOver = (at) => Date.parse(at) <= Date.now();
 /**
  * What is held for this visit and on which card, the visit's own first: [{ label, card, what, cents, ended }]. Extra work can be on another card: approved with it, or left there when the
  * visit got a new one. Two parts are one only where they are on the very same card: two cards can have the same brand and last four. `ended`: its time is over, or nobody can
@@ -64,15 +67,16 @@ function cardLine(b) {
 }
 /**
  * The holds that a new date takes the place of, where extra work is held apart: on the new date the whole is one hold on the visit's card (./money.js, moveVisit). { text, count, same } or null when
- * there is only the visit's own. Each as its bank has it, "$217.60 on Visa ending 4242 and $30.00 on Visa ending 1881"; `same`: all of them are on the very card the visit has.
+ * there is only the visit's own. Each as its bank has it, "$217.60 on Visa ending 4242 and $30.00 on Visa ending 1881 (its time is over)"; `same`: all of them are on the very card the visit has.
  */
 function replaced(b) {
   const extras = rules.extraHolds(b).filter((hold) => !hold.paid);
   if (!extras.length) return null;
   const sum = rules.formatReceipt;
-  const all = [...(b.hold_state === 'placed' ? [[rules.basePart(b).price_cents, cards.label(b)]] : []), ...extras.map((hold) => [hold.amount_cents, extraCardText(b, hold)])];
+  const all = [...(b.hold_state === 'placed' ? [[rules.basePart(b).price_cents, cards.label(b), b.hold_expires_at]] : []), ...extras.map((hold) => [hold.amount_cents, extraCardText(b, hold), hold.expires_at])]
+    .map(([cents, label, until]) => [sum(cents), label, timeOver(until) ? OVER : '']);
   const same = Boolean(b.payment_method_id) && extras.every((hold) => extraCard(b, hold)?.payment_method_id === b.payment_method_id);
-  return { text: same ? `${inOne(all.map(([cents]) => sum(cents)))} on ${cards.label(b)}` : inOne(all.map(([cents, label]) => `${sum(cents)} on ${label}`)), count: all.length, same };
+  return { text: same ? `${inOne(all.map(([held, , over]) => `${held}${over}`))} on ${cards.label(b)}` : inOne(all.map(([held, label, over]) => `${held} on ${label}${over}`)), count: all.length, same };
 }
 /** Whether the visit has holds to speak of, certain or not: one that was charged, or that its bank is being asked about, has words of its own. */
 const hasHolds = (b) => b.hold_state === 'placed' && !['paid', 'refunded'].includes(b.status) && !again.asksBank(b);
@@ -560,4 +564,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
