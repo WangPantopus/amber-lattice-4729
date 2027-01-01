@@ -11,7 +11,7 @@ import { placeName } from '@/components/business/shared/placeNames';
 import { toast } from '@/components/ui/toast-store';
 import { addToBag, bagOf, emptyBag, goneOf, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
 import { keepShown } from './originMark';
-import { batchOf } from './batch';
+import { batchOf, whyNot } from './batch';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import ShopNotice from './ShopNotice';
@@ -391,10 +391,12 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     else if (item && link.order) setGone(item.name);
   }, [businessId, catalog, commerce, isTeam, onOrderLink, open, openHanded, unread]);
 
+  // Closed or not, what has a pickup time of its own can still be ordered for it: the page's line says so (storeWords).
+  const batchOpen = catalog.some((item) => item.is_orderable && batchOf(item) && !whyNot(item));
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
-    businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
+    businessId, businessName: business.name, username, signedIn, commerce: batchOpen ? { ...commerce, batch_open: true } : commerce, catalog, places, place, bag, lines, add,
     openItem: setChoosing, openBag: () => setBagOpen(true), refresh, optionOut,
-  } : null), [open, commerce, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+  } : null), [open, commerce, batchOpen, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
 
   const value = isTeam ? null : shop;
   // Said here for a page drawn while it still took orders.

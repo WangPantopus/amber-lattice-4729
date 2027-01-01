@@ -21,12 +21,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
+import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -55,6 +57,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -68,15 +73,43 @@ class CrewDaysTabViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val reports: CrewDayReports,
+        private val teams: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
+
+        private val _teamNames = MutableStateFlow<Map<String, String>?>(null)
+
+        /** Null: teams aren't open here, or it isn't known yet. */
+        val teamNames: StateFlow<Map<String, String>?> = _teamNames.asStateFlow()
+
+        private var askedForTeams = false
+
+        /**
+         * Asked once: most businesses have one crew, and nothing else here waits for the answer. Where there are teams the
+         * names are read again each time the list is, since one may have been made or renamed meanwhile.
+         */
+        private fun lookForTeams() {
+            if (askedForTeams && _teamNames.value == null) return
+            askedForTeams = true
+            viewModelScope.launch {
+                when (val result = teams.teams(businessId)) {
+                    is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
+                    // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
+                    is NetworkResult.Failure ->
+                        if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
+                }
+            }
+        }
 
         override suspend fun read(): NetworkResult<CrewDayListDto> {
             val asked = reports.beforeReading()
             return repository.list(businessId).also { read ->
                 when (read) {
-                    is NetworkResult.Success -> read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                    is NetworkResult.Success -> {
+                        read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                        if (read.data.canEdit) lookForTeams()
+                    }
                     // Refused: whether this person is still on the team is said by their own list alone.
                     is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
                 }
@@ -140,6 +173,8 @@ data class CrewDaysTabActions(
     val onResults: (businessId: String) -> Unit,
     /** What can still be done for the coming ones. */
     val onGrow: (businessId: String) -> Unit,
+    /** Who and what each team has; shown only where a business may run several. */
+    val onTeams: (businessId: String) -> Unit,
 )
 
 @Composable
@@ -149,6 +184,7 @@ fun CrewDaysTab(
     viewModel: CrewDaysTabViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val teamNames by viewModel.teamNames.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -205,6 +241,7 @@ fun CrewDaysTab(
                         MyOffer(
                             request,
                             busy,
+                            teamNames,
                             onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
                             onWithdraw = { id -> withdraw(request, id, { takingBack = it }, viewModel::withdrawOffer) },
@@ -229,6 +266,7 @@ fun CrewDaysTab(
             if (canCreate && empty) FirstDay(businessId, actions)
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
+            TeamsDoor(teamNames) { actions.onTeams(businessId) }
             PastDays(list, open) { actions.onResults(businessId) }
             Templates(list, busy, viewModel::deleteTemplate)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
@@ -278,6 +316,24 @@ private fun OpenDays(
 }
 
 /** Finished days, and the way to how they went. */
+@Composable
+private fun TeamsDoor(
+    teamNames: Map<String, String>?,
+    onOpen: () -> Unit,
+) {
+    if (teamNames == null) return
+    CrewDayButton("Teams", onOpen, Modifier.testTag("crewDay.teams.enter"), CrewDayButtonStyle.Secondary, PantopusIcon.Users)
+}
+
+@Composable
+private fun OfferTeam(
+    offer: CrewDayMyOfferDto,
+    teamNames: Map<String, String>?,
+) {
+    val team = offer.teamId?.let { teamNames?.get(it) } ?: return
+    CrewDayQuiet("${offer.dateText}, ${offer.windowText}, $team")
+}
+
 @Composable
 private fun PastDays(
     list: CrewDayListDto,
@@ -352,6 +408,8 @@ private fun AskingStreet(
 private fun MyOffer(
     request: CrewDayRequestDto,
     busy: String?,
+    /** Where there is more than one crew, the team an offer was made for is named. */
+    teamNames: Map<String, String>?,
     onOffer: (() -> Unit)?,
     onCalendar: (String) -> Unit,
     onWithdraw: (String) -> Unit,
@@ -369,6 +427,7 @@ private fun MyOffer(
             offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
+        OfferTeam(offer, teamNames)
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         // Where homes answer for themselves it would be read as their yeses.
         offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
@@ -480,7 +539,7 @@ private fun DayRow(
 ) {
     CrewDayRowCard({ onOpen(day) }, Modifier.testTag("crewDays.day.${day.id}")) {
         Text("${day.dateText}, ${day.streetLabel}", style = semibold, color = PantopusColors.appText)
-        CrewDayQuiet("${day.title}, ${day.windowText}")
+        CrewDayQuiet(listOfNotNull(day.title, day.windowText, day.teamName).joinToString(", "))
         Text(
             if (day.state.key == "open") "${day.committed} of ${day.capacity} homes reserved" else day.state.title,
             style = PantopusTextStyle.small,

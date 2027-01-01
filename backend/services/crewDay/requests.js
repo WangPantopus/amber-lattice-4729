@@ -777,13 +777,13 @@ async function alternativesFor(request, { point, userId, months, whole, offers }
   return out;
 }
 
-/** This person's own visits on these days: Map of day id → visit id. */
+/** This person's own visits on these days, those whose work was done for free too: Map of day id → visit id. */
 async function visitsOn(dayIds, userId) {
   const ids = [...new Set(dayIds.filter(Boolean))];
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id').eq('household_user_id', userId).in('crew_day_id', ids).in('status', rules.COMMITTED);
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, done_at, cancel_reason').eq('household_user_id', userId).in('crew_day_id', ids);
   if (error) throw store.unavailable('pool_visits', error);
-  return new Map(data.map((b) => [String(b.crew_day_id), b.id]));
+  return new Map(data.filter((b) => rules.COMMITTED.includes(b.status) || rules.workDone(b)).map((b) => [String(b.crew_day_id), b.id]));
 }
 async function pages(list, userId) {
   const offersOf = require('./offers');
@@ -799,6 +799,9 @@ async function pages(list, userId) {
     pools.set(String(r.id), { viewer: userId, homes: await pool().homesOf(all, userId), yeses: await pool().yesesTo(theirs.map((o) => o.id)), dayOfOffer: await store.daysById(theirs.map((o) => o.crew_day_id)), visits: await visitsOn(theirs.map((o) => o.crew_day_id), userId) });
     /* eslint-enable no-await-in-loop */
   }
+  const opened = require('./opened');
+  for (const one of list) if (!pools.has(String(one.id))) offers.set(String(one.id), opened.offersFor(one, dayOf.get(String(one.fulfilled_by)), offers.get(String(one.id))));
+  const visitOn = await visitsOn(list.map((one) => one.fulfilled_by), userId);
   // Each request as this person reads it: crews across a block, and what they offered, aren't there.
   const everyOffer = [...offers.values()].flat();
   const blocks = await streetBlocks.between([...streetBlocks.peopleOf(everyOffer, [...rows.values()].flat(), userId), ...[...pools.values()].flatMap((one) => [...one.yeses.values()].flat().map((yes) => yes.user_id))], [...everyOffer.map((o) => o.business_user_id), ...[...dayOf.values()].map((day) => day.business_user_id), ...[...stories.values()].flatMap((story) => [...story.told, ...story.passed, ...story.started.keys()])]);
@@ -825,11 +828,12 @@ async function pages(list, userId) {
     const reasons = require('./reasons').of(r, shown, street.offers, starter ? { months: r.request_months, fit, latitude: r.center_latitude, longitude: r.center_longitude } : own_[0] || null,
       { several: new Set([...(starter ? [keys.get(id) || null] : []), ...own_.map((row) => row.address_key), ...(pools.get(id)?.homes || []).map((home) => home.address_key)]).size > 1 });
     if (reasons) whole.fit_order = reasons;
-    if (starter) return [id, whole];
+    const visit = visitOn.get(String(r.fulfilled_by));
+    if (starter) return [id, opened.withVisit(whole, visit)];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
-    return [id, { ...theirs, answer_note: r.status !== 'requested' ? null : !pools.has(id) && !street.busy && shown.some((o) => o.status === 'pending') && !shown.some((o) => o.status === 'chosen' || o.can.choose)
-      ? `${street.lifted || street.story.again ? AGAIN : ''}Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: pools.get(id)?.visits.size ? 'You joined this street' : 'Nothing is booked' })) }];
+    return [id, opened.withVisit({ ...theirs, answer_note: r.status !== 'requested' ? null : !pools.has(id) && !street.busy && shown.some((o) => o.status === 'pending') && !shown.some((o) => o.status === 'chosen' || o.can.choose)
+      ? `${street.lifted || street.story.again ? AGAIN : ''}Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: pools.get(id)?.visits.size || visit ? 'You joined this street' : 'Nothing is booked' })) }, visit)];
   })));
 }
 
