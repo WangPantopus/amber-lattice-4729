@@ -62,6 +62,7 @@ function checkedSlots(res: PublicSlotsResponse, service: PublicEventType, tz: st
   const current = res.eventType;
   if (res.status !== "active" || res.timezone !== tz || current?.id !== service.id
     || current.name !== service.name || current.default_duration !== service.default_duration
+    || current.terms_revision !== service.terms_revision
     || current.currency !== service.currency || current.price_cents !== service.price_cents
     || current.price_text !== service.price_text || current.pay_text !== service.pay_text
     || current.pay_now_cents !== service.pay_now_cents) {
@@ -191,6 +192,7 @@ export default function PublicSlotPicker({
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
       client_request_id,
       expected_event_type_id: eventType.id,
+      ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
       email,
       ...(accountOnly ? { account_only: true } : {}),
       name: name || null,
