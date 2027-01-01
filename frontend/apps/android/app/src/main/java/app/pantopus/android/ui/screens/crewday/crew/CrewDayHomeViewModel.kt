@@ -1,5 +1,8 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
@@ -10,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
@@ -98,6 +102,7 @@ class CrewDayHomeViewModel
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
             val asked = reports.beforeReading()
             return repository.home(id).also {
+                photosReadable = it is NetworkResult.Success
                 keptAhead(it, asked)
                 lookForLengths((it as? NetworkResult.Success)?.data)
             }
@@ -216,10 +221,63 @@ class CrewDayHomeViewModel
                 max = 1,
             ) { repository.uploadWorkPhoto(id, it, purpose = "done") }
 
-        fun takePhotoOut(path: String) =
-            step("photo_out", "Photo taken out.") {
-                repository.takePhotoOut(id, path, insteadPhotos.paths).also { if (it is NetworkResult.Success) insteadPhotos.clear() }
+        private var photosReadable by mutableStateOf(false)
+        private var checkingPhoto: String? = null
+
+        /** No action on a missing or inconsistent list. A report with just one path always needs a replacement. */
+        internal fun permittedPhotos(home: CrewDayHomeDto): CrewDayPhotoOutDto? {
+            if (!photosReadable || home.id != id) return null
+            val out = home.photoOut ?: return null
+            val only = out.only ?: return null
+            val complete = out.paths.isNotEmpty() && out.paths.none(String::isBlank) && only.all { it in out.paths }
+            return out.takeIf { complete && (out.paths.distinct().size > 1 || only == out.paths) }
+        }
+
+        fun cancelPhotoCheck() {
+            checkingPhoto = null
+        }
+
+        fun takePhotoOut(path: String) {
+            if (busy.value != null) return
+            val out = state.value.loaded?.let(::permittedPhotos)?.takeIf { path in it.paths } ?: return
+            val instead = insteadPhotos.paths.singleOrNull()?.takeIf { it.isNotBlank() && it !in out.paths }
+            val only = path in out.only.orEmpty()
+            if (only && instead == null) return say("Add another photo before taking this one out.")
+            clearProblem()
+            working(PHOTO_OUT)
+            checkingPhoto = path
+            viewModelScope.launch {
+                val fresh = repository.home(id)
+                if (checkingPhoto != path) return@launch working(null)
+                checkingPhoto = null
+                if (fresh is NetworkResult.Failure) return@launch rejectedPhoto(fresh)
+                val home = (fresh as NetworkResult.Success).data
+                val stillChosen = !only || insteadPhotos.paths.singleOrNull() == instead
+                if (permittedPhotos(home) != out || !stillChosen) {
+                    insteadPhotos.clear()
+                    working(null)
+                    if (home.id == id) show(home) else photosReadable = false
+                    return@launch say("The report changed. Check the photos again.")
+                }
+                val replacement = if (only) listOfNotNull(instead) else emptyList()
+                when (val answer = repository.takePhotoOut(id, path, replacement)) {
+                    is NetworkResult.Failure -> rejectedPhoto(answer)
+                    is NetworkResult.Success -> {
+                        insteadPhotos.clear()
+                        show(answer.data)
+                        working(null)
+                        finish(PHOTO_OUT, "Photo taken out.")
+                    }
+                }
             }
+        }
+
+        private suspend fun rejectedPhoto(answer: NetworkResult.Failure) {
+            photosReadable = false
+            insteadPhotos.clear()
+            working(null)
+            refused(answer.error)
+        }
 
         override fun onCleared() {
             insteadPhotos.clear()
@@ -319,6 +377,7 @@ class CrewDayHomeViewModel
         suspend fun beginReport(home: CrewDayHomeDto) = reports.begin(home, businessId, home.agreedWork(home.included))
 
         companion object {
+            private const val PHOTO_OUT = "photo_out"
             const val HOME_ID_KEY = "homeId"
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */

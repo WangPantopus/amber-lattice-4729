@@ -313,7 +313,7 @@ internal fun CrewDayPhotoOutSheet(
             Modifier.testTag("crewDay.photoOut.take"),
             CrewDayButtonStyle.Danger,
             busy = working,
-            enabled = !only || photos.any { it.path != null },
+            enabled = !only || !photos.singleOrNull()?.path.isNullOrBlank(),
         )
     }
 }

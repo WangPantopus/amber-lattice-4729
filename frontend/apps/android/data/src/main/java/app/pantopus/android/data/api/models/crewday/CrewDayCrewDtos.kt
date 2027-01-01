@@ -781,7 +781,8 @@ data class CrewDayAskedDateAnswerBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayPhotoOutDto(
     val paths: List<String> = emptyList(),
-    val only: List<String> = emptyList(),
+    /** An omitted list leaves the replacement requirement unknown. */
+    val only: List<String>? = null,
 )
 
 /** One photo to take out of a sent report; [photoPaths]: the one that takes its place, or none. */
