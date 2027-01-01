@@ -350,13 +350,13 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
   return { trade: updated };
 }
 
-/** Items that are attached to a Home count toward its inventory cap until they are sold (routes/listings.js). Never throws. */
-async function givePlacesBack(listingIds) {
-  const { data, error } = await supabaseAdmin.from('Listing').select('id, home_id, layer').in('id', listingIds).eq('is_address_attached', true).not('home_id', 'is', null);
-  if (error) logger.warn('trade.complete.slot_read_error', { error: error.message, listingIds });
+/** Items that are attached to a Home count toward its inventory cap until they are sold or put away (routes/listings.js). For items that just were, by a trade or an offer. Never throws. */
+async function givePlacesBack(listingIds, context = 'trade_completed') {
+  const { data, error } = await supabaseAdmin.from('Listing').select('id, home_id, layer').in('id', listingIds).eq('is_address_attached', true).not('home_id', 'is', null).in('status', ['sold', 'archived']);
+  if (error) logger.warn('marketplace.slot_read_error', { error: error.message, listingIds, context });
   for (const one of data || []) {
     const { error: slotErr } = await supabaseAdmin.rpc('release_inventory_slot', { p_home_id: one.home_id, p_layer: one.layer });
-    if (slotErr) logger.warn('marketplace.slot_release_error', { error: slotErr.message, listingId: one.id, context: 'trade_completed' });
+    if (slotErr) logger.warn('marketplace.slot_release_error', { error: slotErr.message, listingId: one.id, context });
   }
 }
 
@@ -496,4 +496,5 @@ module.exports = {
   completeTrade,
   cancelTrade,
   endTradesOf,
+  givePlacesBack,
 };
