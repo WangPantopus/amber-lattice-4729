@@ -85,7 +85,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
   // would take that, somebody's home for one, and this page shows the other.
   const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
-  const commerce = store ? commerceAt(store.commerce, location) : undefined;
+  // An older response can omit the branch's hours. It has no more information than a null answer.
+  const pickupLocation = location && { ...location, is_open_now: location.is_open_now ?? null };
+  const commerce = store ? commerceAt(store.commerce, pickupLocation) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
 
@@ -611,7 +613,14 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && (open.open || batches.length > 0)) && (
-              <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+              open.open && location && location.is_open_now == null ? (
+                <p className="flex items-start gap-2 text-app-text-secondary">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  Pickup hours are unavailable. Check with the shop before you go.
+                </p>
+              ) : (
+                <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+              )
             )}
             {places.length > 1 && location && (
               <label className="flex items-center gap-2 font-medium text-app-text">
