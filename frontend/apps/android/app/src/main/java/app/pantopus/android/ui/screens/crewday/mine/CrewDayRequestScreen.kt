@@ -189,6 +189,8 @@ fun CrewDayRequestScreen(
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var answering by rememberSaveable { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
+    // The order of the offers this home tapped. It isn't sent or kept.
+    var order by rememberSaveable { mutableStateOf<String?>(null) }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
@@ -212,6 +214,7 @@ fun CrewDayRequestScreen(
         toast = toast,
     ) { page ->
         val request = page.request
+        val ordering = CrewDayOfferOrdering(request.fitOrder, order) { order = it }
         val can = request.can
         // The offer whose sheet was open ran out or was taken back, before or with the tap: its sheet is gone, and the page says so.
         val lost = choosing != null && request.offers.none { it.id == choosing }
@@ -256,7 +259,7 @@ fun CrewDayRequestScreen(
             }
             if (request.pool != null) {
                 val wrong = at?.let { id -> problem?.let { id to it } }
-                EachAnswers(request, busy, wrong, viewModel::sayWorks, onOpenInvitation, onOpenVisit)
+                EachAnswers(request, ordering, busy, wrong, viewModel::sayWorks, onOpenInvitation, onOpenVisit)
             } else if (request.offers.isNotEmpty()) {
                 CrewDayPaused(page.paidRoutes)
                 // One that ran out stays readable, but nobody comes for it.
@@ -269,9 +272,12 @@ fun CrewDayRequestScreen(
                     },
                 )
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
-                OffersBeside(request.beside)
+                ordering.Choices()
+                OffersBeside(ordering.sorted(request.beside))
                 val taking = page.paidRoutes?.open != false
-                request.offers.forEach { offer -> OfferToChoose(offer, taking, busy, viewModel) { choosing = offer.id } }
+                ordering.sorted(request.offers) { it.id }.forEach { offer ->
+                    OfferToChoose(offer, taking, busy, viewModel, ordering.reason(offer.id)) { choosing = offer.id }
+                }
                 val running = request.offers.count { it.status in RUNNING }
                 if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             }

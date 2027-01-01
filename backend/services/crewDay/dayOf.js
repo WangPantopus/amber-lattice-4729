@@ -304,14 +304,16 @@ async function markDone(bookingId, userId, body = {}) {
   // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
-    done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
+    done_note: require('./extras').inReport(booking, summary), photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
   (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}), ...shown }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {
     await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
-    await notices.workLate(day, updated).catch(() => {});
+    const told = await notices.workLate(day, updated).catch(() => null);
+    // Staff reads whether the household heard. A guest's email is on its way, which the crew doesn't wait for.
+    Promise.resolve(told?.mailed).then((mailed) => mailed === true || store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'review_not_told', visibleTo: 'operator' })).catch(() => {});
     return updated;
   }
   const telling = require('./review').tell(day, updated.id);
