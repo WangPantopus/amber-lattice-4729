@@ -3,6 +3,25 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- An older worker writes the crew's yes directly. Returning no row makes it
+-- reread and report a changed day. Keep the scheduled minimum decision intact.
+CREATE OR REPLACE FUNCTION public.crew_day_guard_private_confirmation()
+RETURNS trigger LANGUAGE plpgsql
+SET search_path = public, pg_temp AS $$
+BEGIN
+  IF OLD.kind = 'offer' AND OLD.confirmed_at IS NULL AND NEW.confirmed_at IS NOT NULL
+    AND NEW.confirmed_by = 'crew' AND (OLD.worth <> '{}'::jsonb OR NEW.worth <> '{}'::jsonb) THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_guard_private_confirmation() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER crew_day_guard_private_confirmation
+  BEFORE UPDATE OF confirmed_at, confirmed_by ON public."CrewDay"
+  FOR EACH ROW EXECUTE FUNCTION public.crew_day_guard_private_confirmation();
+
 CREATE OR REPLACE FUNCTION public.crew_day_confirm_early(p_day_id uuid, p_homes integer)
 RETURNS text
 LANGUAGE plpgsql
