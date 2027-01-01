@@ -198,6 +198,8 @@ struct CrewDayGoingDTO: Decodable, Hashable {
 
 /// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
 struct CrewDayInvitationDTO: Decodable, Hashable {
+    let credit: CrewDayCreditDTO?
+
     struct Viewer: Decodable, Hashable {
         /// `crew`, `household` or `none`.
         @Kept var role: String
@@ -232,7 +234,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let byItself: CrewDayByItselfDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer, today, packages
+        case availability, viewer, today, packages, credit
         case byItself = "by_itself"
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
@@ -245,6 +247,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
+        credit = try? container.decodeIfPresent(CrewDayCreditDTO.self, forKey: .credit)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
         byItself = try? container.decodeIfPresent(CrewDayByItselfDTO.self, forKey: .byItself)
         // Where nothing paid is taken nobody is told that a visit fits.
@@ -379,5 +382,19 @@ struct CrewDayDatesDTO: Decodable, Hashable {
         case id, note, dates
         case cardText = "card_text"
         case deadlineText = "deadline_text"
+    }
+}
+
+/// A credit never changes the quoted or agreed price. Use only the notice written for this reader.
+struct CrewDayCreditDTO: Decodable, Hashable {
+    let text: String
+    let note: String?
+    let payerName: String?
+    let crewCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case text, note
+        case payerName = "payer_name"
+        case crewCents = "crew_cents"
     }
 }

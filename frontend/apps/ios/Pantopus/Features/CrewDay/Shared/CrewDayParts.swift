@@ -442,3 +442,24 @@ struct CrewDayProblemNote: View {
         }
     }
 }
+
+struct CrewDayCreditNotice: View {
+    let credit: CrewDayCreditDTO
+    var showsBonus = false
+
+    var body: some View {
+        if !credit.text.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                CrewDayWords(text: credit.text)
+                if let payer = credit.payerName, !payer.isEmpty, !credit.text.contains(payer) {
+                    CrewDayWords(text: "Sponsored by \(payer)", isQuiet: true)
+                }
+                if let note = credit.note, !note.isEmpty, credit.crewCents == nil || showsBonus {
+                    CrewDayWords(text: note, isQuiet: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("crewDay.credit")
+        }
+    }
+}
