@@ -26,6 +26,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const { getBusinessIdsWithPermissions } = require('../../utils/businessPermissions');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const store = require('./store');
 const streetBlocks = require('./streetBlocks');
 const crews = require('./crews');
@@ -788,7 +789,7 @@ async function alternativesFor(request, { point, userId, months, whole, offers }
   if (request.status !== 'requested' || request.fulfilled_by || offers.some((o) => ['pending', 'chosen'].includes(o.status) && o.fits_my_home)) return [];
   const near = request.service === 'other' ? [] : await require('./reads').nearby([point], userId, { limit: 3, service: request.service });
   const out = near.map((day) => ({ key: 'day', code: day.code, date: day.service_date, title: `${day.crew?.name || 'A crew'} comes on ${rules.formatDay(day.service_date)}`,
-    text: `${interest.wants(months, day.service_date) ? '' : 'Not a month you asked for. '}${day.commitment === 'guaranteed' ? 'It goes ahead in any case, so you don\'t wait for your street.' : `It goes ahead with ${day.min_homes} homes.`} See your price.` }));
+    text: `${interest.wants(months, day.service_date) ? '' : 'Not a month you asked for. '}${day.commitment === 'guaranteed' ? 'It goes ahead in any case, so you don\'t wait for your street.' : worthwhile.byProceeds(day) ? worthwhile.forHome(day.worth) : `It goes ahead with ${day.min_homes} homes.`} See your price.` }));
   if (months?.length && !months.includes('any')) out.push({ key: 'months', title: 'Take any month', text: 'More crews can come when the month is open.' });
   if (whole.can.show_neighbors && !whole.neighbors) out.push({ key: 'neighbors', title: 'Let neighbors count themselves in', text: 'Several homes are worth a trip sooner. They see the street and the work, never who asked.' });
   if (whole.can.ask_others) out.push({ key: 'ask_others', title: 'Ask other local crews too', text: 'The one you asked keeps your request.' });

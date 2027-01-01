@@ -9,6 +9,7 @@
 const { DateTime } = require('luxon');
 
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const again = require('./again');
 const access = require('./access');
 const words = require('./words');
@@ -41,7 +42,7 @@ function card(booking, day) {
       : soon ? `We save your card. As soon as enough homes are in, which can be right away, we hold ${total} on it. If your card can't, we ask you to fix it.` : 'We save your card. Nothing is held.', 'next'),
     ...(day.confirmed_at || rules.byHeldCards(day) ? [] : [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day needs ${day.min_homes} homes by then. If it falls short, you pay nothing.`, 'next')]),
     ...(when && !soon ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
-    ...(!day.confirmed_at && rules.byHeldCards(day) ? [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day goes ahead if ${day.min_homes} homes' cards hold by then. If not, any hold is let go and you pay nothing.`, 'next')] : []),
+    ...(!day.confirmed_at && rules.byHeldCards(day) ? [step('decide', rules.formatDeadline(day.decide_by, day.timezone), worthwhile.byProceeds(day) ? `${worthwhile.forHome(day.worth)} Only cards that hold count. If it falls short, you pay nothing.` : `The day goes ahead if ${day.min_homes} homes' cards hold by then. If not, any hold is let go and you pay nothing.`, 'next')] : []),
     step('look', 'After the work', 'You get photos and 24 hours to look.', 'next'),
     step('charge', 'Then', `We charge ${total}, unless you report a problem.`, 'next'),
   ];
@@ -115,7 +116,7 @@ function visit(booking, day) {
 }
 
 /** Of a trip that isn't sure yet, for a home that has a visit on it: what decides it, and until when. */
-const unsure = (day) => (!day.min_homes || !day.decide_by ? 'It isn\'t certain yet.' : rules.byHeldCards(day) ? `It goes ahead if ${day.min_homes} homes' cards hold by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`
+const unsure = (day) => (worthwhile.byProceeds(day) ? worthwhile.forHome(day.worth) : !day.min_homes || !day.decide_by ? 'It isn\'t certain yet.' : rules.byHeldCards(day) ? `It goes ahead if ${day.min_homes} homes' cards hold by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`
   : `It goes ahead with ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`);
 
 module.exports = { unsure, PERMISSION, card, whoSees, visit };

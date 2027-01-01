@@ -67,7 +67,7 @@ async function factsOf(day, rows, crew, paid, now, compared) {
     code: day.share_code, url: rules.webUrl(`/crew-day/${day.share_code}`), title: city ? `${offer.service_label} in ${city}` : offer.service_label, service: offer.service, service_label: offer.service_label, city, region: /^[\p{L} ]{2,40}$/u.test(day.state || '') ? day.state : null,
     date: day.service_date, date_text: offer.date_text, window_text: offer.window_text, timezone: day.timezone, tax_included: offer.tax_included,
     price_from: lowest ? { label: labelOf(lowest, day.service), price_cents: lowest.price_cents } : null, compare: both.compare, by_itself: both.by_itself && { kind: both.by_itself.kind, label: both.by_itself.label, path: both.by_itself.path, total_cents: both.by_itself.total_cents },
-    status: publicly.forNew(day, rows, now), min_homes: goes ? null : day.min_homes, decide_by_text: goes ? null : offer.decide_by_text, book_by_line: paid.open ? reads.bookBy(day, goes) : null,
+    status: publicly.forNew(day, rows, now), min_homes: goes ? null : offer.min_homes, decide_by_text: goes ? null : offer.decide_by_text, book_by_line: paid.open ? reads.bookBy(day, goes) : null,
     crew: { business_user_id: crew.business_user_id, name: crew.name, username: crew.username }, paid_open: paid.open, read_at: new Date(now).toISOString(), until: untilOf(day, now),
   };
 }

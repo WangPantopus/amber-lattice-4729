@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
 const store = require('./store');
+const worthwhile = require('./worthwhile');
 const { count } = require('./words');
 
 /** The homes a crew can count on, and those whose card was refused: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
@@ -25,6 +26,7 @@ function sureHomes(day, rows, { noCount = false } = {}) {
 }
 /** What the crew's button to go ahead early says, its sheet, and what goes back with the tap (`homes`). Null when no home is sure. */
 function confirmWith(day, rows) {
+  if (worthwhile.specified(day)) return null;
   const { homes, fixing, fixing_text: text } = sureHomes(day, rows);
   return homes ? { homes, button: `Confirm with ${count(homes, 'home')}`, title: `Go ahead with ${count(homes, 'home')}?`, fixing, fixing_text: text } : null;
 }
@@ -35,6 +37,7 @@ const rowsOf = async (day) => (await store.bookingsByDay([day.id])).get(String(d
 
 /** Confirms the day for the homes its crew was shown (`homes`, null from an app that doesn't say), and answers with it as it stands then. */
 async function confirm(day, homes) {
+  if (worthwhile.specified(day)) throw new CrewDayError(409, 'DAY_NOT_OPEN', 'This trip needs the scheduled check before it can go ahead.');
   if (homes !== null && !(Number.isInteger(homes) && homes >= 0 && homes <= rules.CAPACITY.max)) throw new CrewDayError(400, 'INVALID', 'Refresh this page and try again.', { field: 'homes' });
   let answer = null;
   // A home that is being changed this very moment, for example by its bank: asked again shortly, a few times.

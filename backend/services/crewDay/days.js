@@ -26,6 +26,8 @@ const pilot = require('./pilot');
 const compare = require('./compare');
 const lengths = require('./lengths');
 const packages = require('./packages');
+const switches = require('./switches');
+const worthwhile = require('./worthwhile');
 const places = require('./places');
 const teams = require('./teams');
 const calendars = require('./calendars');
@@ -202,12 +204,42 @@ function parseRainDate(raw, serviceDate, windowStart, windowEnd) {
   return { date, window_start: start, window_end: end };
 }
 
+// Only the crew editor reads or writes these terms. Missing controls on an
+// older server or in the pilot give no permission to start a conditional trip.
+function worthControls() {
+  const least = switches.on('least_proceeds');
+  const accepts = switches.on('accepts_itself');
+  return least || accepts ? { worth_controls: { least_proceeds: least, accepts_itself: accepts } } : {};
+}
+function privateWorth(row) {
+  if (!worthwhile.specified(row)) return {};
+  const labels = Object.fromEntries((row.price_options || []).map((o) => [o.id, o.label]));
+  return { worth: Object.fromEntries(worthwhile.FIELDS.filter((k) => Object.hasOwn(row.worth, k)).map((k) => [k, row.worth[k]])),
+    worth_text: [...worthwhile.forCrew({ ...row.worth, accepts_itself: false }, labels), ...(row.worth.accepts_itself ? ['You still need to confirm this offer.'] : [])] };
+}
+function readWorth(input, options) {
+  const controls = worthControls().worth_controls;
+  if (!controls || (input?.min_proceeds_cents != null && !controls.least_proceeds) || (input?.accepts_itself && !controls.accepts_itself)) {
+    throw new CrewDayError(409, 'WORTH_UNAVAILABLE', 'These trip conditions are unavailable. No changes were made.', { field: 'worth' });
+  }
+  const worth = worthwhile.fromForm(input, options);
+  if (worth.stories) {
+    const prices = options.options.filter((o) => o.price_cents && (!worth.packages || worth.packages.includes(o.id)));
+    const covers = (story) => require('./scopes').isAnswer(options.service, 'stories', story) && prices.some((o) => {
+      const takes = require('./fits').takesOf(o, options.service);
+      return !takes?.stories || takes.stories.includes(story);
+    });
+    if (!worth.stories.every(covers)) throw invalid('Pick stories covered by these prices.', 'worth.stories');
+  }
+  return worth;
+}
+
 /**
  * The whole New Crew Day form, merged over the stored day for an edit, checked as one: a day is always complete, so
  * a draft can be opened at any time. `checkTiming` (off for an open day, whose date and window can't change) refuses a
  * date in the past or a booking window that closes within the hour.
  */
-function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = {}) {
+function parseForm(input, base = {}, { now = new Date(), checkTiming = true, offer = false } = {}) {
   const pick = (key) => (input[key] !== undefined ? input[key] : base[key]);
   const service = pick('service');
   if (!rules.SERVICE_KEYS.includes(service)) throw invalid('Pick a service.', 'service');
@@ -251,7 +283,13 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const commitment = pick('commitment') || 'guaranteed';
   if (!['guaranteed', 'conditional'].includes(commitment)) throw invalid('Choose a guaranteed day or a group minimum.', 'commitment');
   const conditional = commitment === 'conditional';
-  const minHomes = conditional ? integer(pick('min_homes'), { field: 'min_homes', label: 'The minimum', min: 2, max: capacity }) : null;
+  const worth = input.worth !== undefined || worthwhile.specified(base) ? readWorth(pick('worth'), {
+    service, raw: input.worth === undefined ? null : input.price_options, options: priceOptions, capacity, minutes: freeMinutes(windowStart, windowEnd, busy), offer,
+  }) : null;
+  const proceeds = Boolean(worth?.min_proceeds_cents);
+  if (proceeds && !conditional) throw invalid('Use a conditional day for minimum proceeds.', 'worth.min_proceeds_cents');
+  const minHomes = conditional && !(proceeds && pick('min_homes') == null) ? integer(pick('min_homes'), { field: 'min_homes', label: 'The minimum', min: 2, max: capacity }) : null;
+  if (worth?.max_stops && minHomes > worth.max_stops) throw invalid('The minimum needs more stops than the trip allows.', 'worth.max_stops');
   // Else a few long homes could take the time, and the day never reach its minimum.
   if (minHomes && minutesPerHome && lengths.on()) {
     const always = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
@@ -269,7 +307,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     throw invalid('Booking needs to stay open a while. Pick a later date or a later closing time.', 'booking_closes_at');
   }
   let decideBy = null;
-  if (conditional && rules.byHeldCards({ commitment, pilot: base.pilot })) decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
+  if (conditional && (proceeds || rules.byHeldCards({ commitment, pilot: base.pilot }))) decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
   else if (conditional) {
     const latest = startsAt.minus({ hours: rules.DECIDE_BEFORE_HOURS });
     const raw = input.decide_by !== undefined ? input.decide_by : (input.service_date !== undefined || input.window_start !== undefined ? null : base.decide_by);
@@ -308,7 +346,8 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     commitment,
     min_homes: minHomes,
     decide_by: decideBy?.toISO() || null,
-    show_count: conditional && Boolean(pick('show_count')),
+    ...(worth ? { worth } : {}),
+    show_count: conditional && !proceeds && Boolean(pick('show_count')),
     discoverable: Boolean(pick('discoverable')),
     minutes_per_home: minutesPerHome,
     busy,
@@ -321,7 +360,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     price_options: priceOptions,
     add_ons: addOns,
     // `not_taxed`: the crew's own word that this work isn't taxed. A rate of 0 alone says nothing.
-    pilot: { ...(base.pilot || {}), rain_date: rainDate, not_taxed: notTaxed && taxRate === 0 },
+    pilot: { ...(base.pilot || {}), ...(proceeds ? rules.holdRule(commitment) : {}), rain_date: rainDate, not_taxed: notTaxed && taxRate === 0 },
   };
 }
 
@@ -387,7 +426,7 @@ const OPEN_STATES = { draft: 1, declined: 1, pending_review: 1, awaiting_crew: 1
 const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons'];
 
 function editableFields(day) {
-  if (['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status)) return FORM_FIELDS;
+  if (['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status)) return worthControls().worth_controls ? [...FORM_FIELDS, 'worth'] : FORM_FIELDS;
   if (['open', 'in_progress'].includes(day.status)) return OPEN_EDITABLE;
   return [];
 }
@@ -465,7 +504,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
   // Everything above was asked for the date that was read first.
-  if (newest?.service_date !== day.service_date) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
+  if (newest?.service_date !== day.service_date || ((worthwhile.specified(day) || worthwhile.specified(newest)) && newest.updated_at !== day.updated_at)) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
   const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
@@ -493,6 +532,7 @@ async function editorOf(businessUserId, userId) {
 async function create(userId, body = {}, { operatorId = null, from = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
+  if (operatorId && body.worth !== undefined) throw invalid('Only the crew can set trip conditions.', 'worth');
   const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
   form.price_options = await compare.withUsualPrices(businessUserId, form.price_options, form);
   let repeatOf = null;
@@ -552,7 +592,7 @@ async function teamOnly(businessUserId, ids) {
 async function edit(dayId, userId, body = {}) {
   const day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
-  const asked = FORM_FIELDS.filter((field) => body[field] !== undefined);
+  const asked = [...FORM_FIELDS, 'worth'].filter((field) => body[field] !== undefined);
   // Its team, its people or what it brings: they go together.
   const its = ['team_id', 'equipment_ids', 'assigned_user_ids'].some((key) => body[key] !== undefined) && (day.team_id || body.team_id) ? await teams.pick(day.business_user_id, body, day) : null;
   if (its && !Object.keys(OPEN_STATES).includes(day.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This Crew Day can't be changed any more.", { fields: ['team_id'] });
@@ -592,8 +632,8 @@ async function edit(dayId, userId, body = {}) {
     if (form.minutes_per_home && ['open', 'in_progress'].includes(day.status)) form.minutes_per_home = Math.max(form.minutes_per_home, ...committed.map((b) => lengths.saidFor(b) || 0));
     form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
-      booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
-      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], minutes_per_home: ['minutes_per_home', 'price_options'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
+      booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start', 'worth'],
+      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment', 'worth'], minutes_per_home: ['minutes_per_home', 'price_options'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed', 'worth'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
     // The day's number alone, from an app that knows no other: the kinds follow it.
     if (asked.includes('minutes_per_home') && [...day.price_options, ...form.price_options].some((o) => o.minutes)) changes.price_options = form.price_options;
@@ -738,7 +778,7 @@ function keptRain(raw) {
 }
 const sayRain = (rain) => (rain ? { days_after: rain.days_after, window_start: rain.window_start || null, window_end: rain.window_end || null,
   text: `${rain.days_after === 1 ? 'The day after' : `${rain.days_after} days later`}, ${rain.window_start ? rules.formatWindow(rain.window_start, rain.window_end) : 'at the same hours'}` } : null);
-const templateView = (row) => ({ rain: sayRain(keptRain(row.rain)), service: row.service, service_label: rules.SERVICES[row.service]?.label || row.service, updated_at: row.updated_at, ...Object.fromEntries(TEMPLATE_FIELDS.map((key) => [key, row[key]])) });
+const templateView = (row) => ({ ...privateWorth(row), rain: sayRain(keptRain(row.rain)), service: row.service, service_label: rules.SERVICES[row.service]?.label || row.service, updated_at: row.updated_at, ...Object.fromEntries(TEMPLATE_FIELDS.map((key) => [key, row[key]])) });
 
 // Whether the database has the column yet. Once seen it stays; a missing one is looked for again after a minute. Until then a template has no rain date.
 const NO_COLUMN = ['42703', 'PGRST204'];
@@ -781,6 +821,13 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
     // the rest is saved all the same.
     ...(rain !== undefined && await hasRain() ? { rain } : {}),
   };
+  if (body.worth !== undefined) row.worth = readWorth(body.worth, { service, raw: body.price_options, options, capacity: row.capacity, minutes: 24 * 60 - 1 });
+  else if (worthControls().worth_controls) {
+    // A template gets fresh option ids on replacement. Never leave an older
+    // app's new prices bound to the previous list of allowed options.
+    const before = (await templatesOf(businessUserId, userId)).find((one) => one.service === service);
+    if (worthwhile.specified(before)) throw invalid('Check the trip conditions with the new prices.', 'worth');
+  }
   const { data, error } = await supabaseAdmin.from('CrewDayTemplate').upsert(row, { onConflict: 'business_user_id,service' }).select('*').single();
   if (error) throw store.unavailable('template_save', error);
   return templateView(data);
@@ -929,6 +976,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, privateWorth, worthControls, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };

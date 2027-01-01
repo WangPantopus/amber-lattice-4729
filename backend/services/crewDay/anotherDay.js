@@ -24,6 +24,7 @@ const cards = require('./cards');
 const money = require('./money');
 const pilot = require('./pilot');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const store = require('./store');
 const switches = require('./switches');
 
@@ -142,6 +143,7 @@ const hasRoom = async (there, rows) => placesLeft(there, rows) > await require('
 /** Whether that day goes ahead, and what it means for this home if it doesn't: it would give up a visit for it. */
 function certainText(there) {
   if (there.confirmed_at) return 'This day goes ahead.';
+  if (worthwhile.byProceeds(there)) return `${worthwhile.forHome(there.worth)} If it falls short, you pay nothing, but you have no visit.`;
   if (!there.min_homes || !there.decide_by) return 'This day isn\'t certain yet. If it doesn\'t go ahead, you pay nothing, but you have no visit.';
   if (rules.byHeldCards(there)) return `This day isn't certain yet. It goes ahead if ${there.min_homes} homes' cards hold by ${rules.formatDeadline(there.decide_by, there.timezone)}. If not, you pay nothing, but you have no visit.`;
   return `This day isn't certain yet. It needs ${there.min_homes} ${there.min_homes === 1 ? 'home' : 'homes'} by ${rules.formatDeadline(there.decide_by, there.timezone)}. If it falls short, you pay nothing, but you have no visit.`;

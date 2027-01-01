@@ -11,6 +11,7 @@
 const { DateTime } = require('luxon');
 
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const cards = require('./cards');
 const again = require('./again');
 const asks = require('./asks');
@@ -124,7 +125,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
   const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body, who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
   const waiting = !day.confirmed_at && day.commitment === 'conditional';
-  const minimum = `${count(day.min_homes || 0, 'home')} by ${rules.formatDeadline(day.decide_by, day.timezone)}`;
+  const minimum = `${worthwhile.byProceeds(day) ? 'enough work booked on this street' : count(day.min_homes || 0, 'home')} by ${rules.formatDeadline(day.decide_by, day.timezone)}`;
   switch (b.status) {
     case 'question':
       return state('question', 'info', b.last_crew_message_at ? `${crewName} answered` : `${crewName} has your question`,
@@ -474,6 +475,7 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   const sure = Math.max(0, committed - refused);
   const beside = fixing ? `${fixing} ` : '';
   if (!day.confirmed_at) {
+    if (worthwhile.specified(day)) return state('forming', 'Forming', 'info', 'Waiting for the scheduled decision', `${beside}Decided ${at(day.decide_by)}, by cards that hold. If it falls short, nobody pays.`);
     const more = Math.max(0, day.min_homes - committed);
     const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
     if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };

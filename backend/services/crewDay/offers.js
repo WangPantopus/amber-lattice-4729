@@ -26,6 +26,7 @@ const store = require('./store');
 const clock = require('./clock');
 const streetBlocks = require('./streetBlocks');
 const days = require('./days');
+const worthwhile = require('./worthwhile');
 const interest = require('./interest');
 const requests = require('./requests');
 const notices = require('./notices');
@@ -168,8 +169,8 @@ function terms(offer, request) {
   const { timezone } = request;
   return {
     id: offer.id, request_id: offer.request_id, status: standing(offer), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
-    date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), commitment: offer.commitment, min_homes: offer.min_homes,
-    needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
+    date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), commitment: offer.commitment, min_homes: worthwhile.byProceeds(offer) ? null : offer.min_homes,
+    needs_text: worthwhile.byProceeds(offer) ? worthwhile.forHome(offer.worth) : offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
     price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
     rain_date: rainOf(offer),
     expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
@@ -282,8 +283,8 @@ async function worksFor(offers, paid) {
     const waits = lacksDuty(offer, request);
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { clash, late } = await check(offer, request);
-    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
-      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : waits ? 'Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : [needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like.',
+    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: !worthwhile.byProceeds(offer) && homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
+      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : waits ? 'Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : worthwhile.byProceeds(offer) ? 'Only cards that hold count at the decision time.' : [needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like.',
         bands.size ? 'Homes that reserved this day are on it at once. The others hear it and confirm for themselves.' : needs ? null : 'Each home then confirms for itself.'].filter(Boolean).join(' ') });
   }
   return out;
@@ -329,7 +330,7 @@ async function tellOthers(request, day) {
 }
 
 function forItsCrew(offer, request, given) {
-  const said = saidToItsCrew(offer, request, given);
+  const said = { ...saidToItsCrew(offer, request, given), ...days.privateWorth(offer), min_homes: offer.min_homes };
   return teams.on() ? { ...said, team_id: offer.team_id || null } : said;
 }
 function saidToItsCrew(offer, request, { answered = null } = {}) {
@@ -384,7 +385,7 @@ async function send(requestId, userId, body = {}) {
   const latest = pooled ? expires : confirmBy(expires.toJSDate(), request.timezone);
   if (!fits(wanted, request.timezone, latest)) throw refuse('TOO_LITTLE_TIME', `Pick ${rules.formatDay(earliest(request, commitment, latest))} or later. That covers the offer, your calendar check and the time homes need to book.`,
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
-  const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
+  const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone }, { offer: true });
   days.mustSayTax(form, 'offer');
   await require('./packages').mayBeSeen(form);
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
@@ -394,6 +395,7 @@ async function send(requestId, userId, body = {}) {
   if (its || require('./places').inPilot(businessUserId)) require('./places').mustSayMinutes(form);
   if (its) await teams.mustFit({ ...form, business_user_id: businessUserId, ...its });
   const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
+  if (form.worth) row.worth = form.worth;
   // An offer whose time passed is no longer live, whatever the clock's last run says.
   await end({ business: businessUserId, request: request.id });
   const before = (await rowsOf([request.id])).get(String(request.id)).filter((o) => String(o.business_user_id) === businessUserId).pop();
@@ -649,6 +651,7 @@ async function confirm(offerId, userId, body = {}) {
   await calendars.mustRead(await dayThatGoes(offer, request), { checked: body.calendar_checked, userId });
   if (!pooled && await liftBlocked([offer], new Map([[String(request.id), request]]))) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   const fewer = group && await tripGroups().mustBeRead(offer, request, body);
+  if (fewer && worthwhile.specified(offer)) throw refuse('CHANGED', 'This group no longer meets the trip conditions.');
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
@@ -693,6 +696,8 @@ async function untaxedOf(offers) {
 async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null, calendar_checked: checked = false } = {}) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
+    // Advance permission never carries over to another offer or day.
+    ...(worthwhile.specified(offer) ? { worth: { ...offer.worth, accepts_itself: false } } : {}),
     capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
     decide_by: offer.commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, price_options: offer.price_options, add_ons: offer.add_ons, included: offer.included, excluded: offer.excluded,
     outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true, ...(teamId || offer.team_id ? { team_id: teamId || offer.team_id } : {}) }, { from: offer });

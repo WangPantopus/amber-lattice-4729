@@ -16,6 +16,7 @@ const { DateTime } = require('luxon');
 const lengths = require('./lengths');
 const pilot = require('./pilot');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 
 const HOURS = [9, 17];
 const NEIGHBORS = 2;
@@ -41,6 +42,7 @@ const LABELS = { gathering: 'Gathering interest', almost: 'Almost ready', ready:
 function standing(day, rows, now = Date.now()) {
   const at = lastTime(day.timezone, now);
   if (goesAhead(day, at)) return { key: 'open', label: LABELS.open, text: 'This day goes ahead.' };
+  if (worthwhile.byProceeds(day)) return { key: 'gathering', label: LABELS.gathering, text: worthwhile.forHome(day.worth) };
   const homes = reservedAt(rows, at, day);
   const needs = day.min_homes || 0;
   const key = homes >= needs ? 'ready' : homes >= NEIGHBORS && homes * 2 >= needs ? 'almost' : 'gathering';

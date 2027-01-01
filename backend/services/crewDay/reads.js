@@ -11,6 +11,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const teams = require('./teams');
 const linkEnd = require('./linkEnd');
 const walkUp = require('./walkUp');
@@ -85,7 +86,7 @@ function offer(day, seen = null) {
     region: day.state, timezone: day.timezone, service_date: day.service_date, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end),
     date_text: rules.formatDay(day.service_date, { long: true }), window_text: windowText(day.window_start, day.window_end),
     booking_closes_at: day.booking_closes_at, booking_closes_text: rules.formatDeadline(day.booking_closes_at, day.timezone),
-    commitment: day.commitment, confirmed: Boolean(day.confirmed_at), min_homes: day.min_homes, decide_by: day.decide_by,
+    commitment: day.commitment, confirmed: Boolean(day.confirmed_at), min_homes: worthwhile.byProceeds(day) ? null : day.min_homes, decide_by: day.decide_by,
     decide_by_text: day.decide_by ? rules.formatDeadline(day.decide_by, day.timezone) : null, decided_by_cards: rules.byHeldCards(day),
     included: day.included || [], excluded: day.excluded || [], outside_only: day.outside_only, prep_note: day.prep_note, reply_hours: day.reply_hours,
     // Only what the crew said itself: false also stands for a crew that said nothing.
@@ -107,7 +108,7 @@ function commitmentCard(day, rows) {
   const now = publicly.standing(day, rows);
   if (now.key === 'open') return { tone: 'good', title: 'The crew is coming', body: 'Your booking is guaranteed, even if no one else joins.', progress: null };
   const by = rules.formatDeadline(day.decide_by, day.timezone);
-  return { tone: 'info', title: now.label, body: `The day goes ahead with ${day.min_homes} homes by ${by}. If it falls short, you pay nothing.`, progress: null };
+  return { tone: 'info', title: now.label, body: worthwhile.byProceeds(day) ? `${now.text} Decided by ${by}. If it falls short, you pay nothing.` : `The day goes ahead with ${day.min_homes} homes by ${by}. If it falls short, you pay nothing.`, progress: null };
 }
 
 const CLOSED_WORDS = {
@@ -217,7 +218,7 @@ function quoteView(booking, day, crewName, both) {
     expires_text: rules.formatDeadline(booking.quote_expires_at, day.timezone),
     ...(both ? { compare: both.compare, ...(both.compare?.certain ? { usual_price_cents: both.compare.by_itself_cents } : {}) } : {}),
     consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), pay_text: cards.payText(day, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
-    if_short_text: day.confirmed_at ? null : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.`,
+    if_short_text: day.confirmed_at ? null : worthwhile.byProceeds(day) ? `${worthwhile.forHome(day.worth)} If it falls short, your request closes and you pay nothing.` : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.`,
     card_steps: steps.card(booking, day), who_sees: steps.whoSees(booking, day, crewName), permission_text: steps.PERMISSION };
 }
 
@@ -540,6 +541,7 @@ async function crewDay(dayId, userId) {
   const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at && Date.parse(day.decide_by) > Date.now() ? require('./sure').confirmWith(day, rows) : null;
   return {
+    ...(reader.canEdit ? days.privateWorth(day) : {}),
     ...offer(day), ...dayCard(day, rows, reader), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
     // Pantopus called this day off: there is nothing left to share, change or call off.
     editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
@@ -595,6 +597,7 @@ async function crewList(businessUserId, userId) {
     return null;
   });
   return {
+    ...(canEdit ? days.worthControls() : {}),
     my_stops: myStops, can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0), ...cardsIn(['done']).filter(require('./reported').waits)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).filter((d) => !require('./reported').waits(d)).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null,

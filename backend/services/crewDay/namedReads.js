@@ -16,6 +16,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const blockService = require('../blockService');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const store = require('./store');
 
 const reads = () => require('./reads');
@@ -154,7 +155,7 @@ const watchDay = named('watch_day', async (userId, id) => {
   return {
     ...base, role: 'crew', state: { key: day.status },
     watch: [
-      { key: 'minimum', on: open && day.commitment === 'conditional' && !day.confirmed_at, text: day.commitment !== 'conditional' ? 'This day goes ahead with any number of homes.' : day.confirmed_at ? 'The minimum was reached.' : `${count(taken, 'home')} of ${day.min_homes}${by ? `, decided by ${by}` : ''}.`,
+      { key: 'minimum', on: open && day.commitment === 'conditional' && !day.confirmed_at, text: day.commitment !== 'conditional' ? 'This day goes ahead with any number of homes.' : day.confirmed_at ? 'The minimum was reached.' : worthwhile.byProceeds(day) ? worthwhile.forHome(day.worth) : `${count(taken, 'home')} of ${day.min_homes}${by ? `, decided by ${by}` : ''}.`,
         until: open && !day.confirmed_at ? until(day.decide_by, by) : null },
       { key: 'rain', on: Boolean(rain) || moving.length > 0, text: moving.length ? `${count(silent, 'home')} of ${moving.length} ${silent === 1 ? 'hasn\'t' : 'haven\'t'} answered about the new date.` : rain ? `Rain can move this day to ${rules.formatDay(rain.date, { long: true })}. Each home answers for itself.` : 'This day has no rain date.',
         until: silent ? until(day.proposed_dates.deadline_at, rules.formatDeadline(day.proposed_dates.deadline_at, day.timezone)) : null },

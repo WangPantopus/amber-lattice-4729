@@ -28,6 +28,29 @@ const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const whole = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null);
 const given = (value) => value !== null && value !== undefined && value !== '';
 
+const specified = (row) => Boolean(row?.worth && Object.keys(row.worth).length);
+const byProceeds = (row) => Object.hasOwn(row?.worth || {}, 'min_proceeds_cents');
+
+// New options get server ids. Match a temporary id in this very submission
+// once, by package name for packages (the parser orders them by tier).
+function fromForm(input, { raw, options, capacity, minutes, offer = false }) {
+  const fixed = options.filter((o) => !o.needs_look && o.price_cents > 0);
+  let value = input;
+  if (Array.isArray(input?.packages) && raw) {
+    const ids = input.packages.map((id) => {
+      if (typeof id !== 'string' || !id || raw.filter((o) => o.id === id).length !== 1) throw invalid('packages', 'Pick each price from this list.');
+      const index = raw.findIndex((o) => o.id === id);
+      const row = raw[index];
+      return (row.package ? options.find((o) => o.package === row.package) : options[index])?.id;
+    });
+    value = { ...input, packages: ids };
+  }
+  const worth = parse(value, { max_stops: Math.min(capacity ?? rules.CAPACITY.max, rules.CAPACITY.max),
+    minutes, packages: fixed.map((o) => o.id) });
+  if (worth.accepts_itself && !offer) throw invalid('accepts_itself', 'Choose this separately for one offer.');
+  return worth;
+}
+
 // ── What a crew may say ────────────────────────────────────────
 
 function number(input, field, { least, most, words }) {
@@ -152,4 +175,4 @@ function forHome(worth, minHomes = null) {
   return minHomes ? `Goes ahead with ${count(minHomes, 'home')}.` : null;
 }
 
-module.exports = { FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };
+module.exports = { specified, byProceeds, fromForm, FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };

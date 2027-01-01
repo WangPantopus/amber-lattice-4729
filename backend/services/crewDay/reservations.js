@@ -28,6 +28,7 @@ const pilot = require('./pilot');
 const pool = require('./pool');
 const publicly = require('./publicly');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const store = require('./store');
 const streetBlocks = require('./streetBlocks');
 const switches = require('./switches');
@@ -138,7 +139,7 @@ function rainFor(offer) {
 const quoteOf = (offer, optionId, addOnIds) => bookings().priceFor(offer, optionId, addOnIds);
 const whenText = (offer) => `${rules.formatDay(offer.service_date, { long: true })}, ${rules.formatWindow(offer.window_start, offer.window_end)}`;
 const nameOf = (facts, offer) => facts.get(String(offer.business_user_id))?.name || 'The crew';
-const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for one home' : offer.min_homes ? `Goes ahead with ${offer.min_homes} homes` : 'Goes ahead once enough work is booked on this street.');
+const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for one home' : worthwhile.byProceeds(offer) ? worthwhile.forHome(offer.worth) : offer.min_homes ? `Goes ahead with ${offer.min_homes} homes` : 'Goes ahead once enough work is booked on this street.');
 
 /** Why this home can't reserve this offer, or null. `kept`: offers it has agreed to whose day is open by now and still takes it. */
 function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() }) {

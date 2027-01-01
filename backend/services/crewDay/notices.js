@@ -16,6 +16,7 @@ const stopMail = require('./stopMail');
 const adminAlerts = require('../adminAlerts');
 const { getBusinessPrimaryOwnerId, getActiveMembership, getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const rules = require('./rules');
+const worthwhile = require('./worthwhile');
 const store = require('./store');
 const guests = require('./guests');
 const linkEnd = require('./linkEnd');
@@ -222,7 +223,7 @@ async function replyLate(day, booking) {
 async function reserved(day, booking) {
   const waiting = !day.confirmed_at;
   await household(day, booking, { type: visit('booked'), title: waiting ? `Your spot is reserved for ${m(booking.price_cents)}` : `You're booked for ${m(booking.price_cents)}`, push: false,
-    body: waiting ? `The day goes ahead with ${day.min_homes} homes by ${by(day.decide_by, day)}. We'll tell you either way, and if it falls short you pay nothing.`
+    body: waiting ? worthwhile.byProceeds(day) ? `${worthwhile.forHome(day.worth)} We'll tell you by ${by(day.decide_by, day)}. If it falls short, you pay nothing.` : `The day goes ahead with ${day.min_homes} homes by ${by(day.decide_by, day)}. We'll tell you either way, and if it falls short you pay nothing.`
       : `${await crewName(day)} is coming ${words.visitText(booking)}.${day.prep_note ? ` ${day.prep_note}` : ''} Cancel free any time before the work starts.`,
     rows: totalRows(booking), button: 'Manage your visit' });
 }
@@ -507,7 +508,7 @@ async function quoteNeeded(day, booking) {
   await crew(day, { type: visit('price_needed'), title: 'A home needs your price', body: `${require('./bookings').detailsLabel(booking)}. Answer by ${by(booking.reply_due_at, day)}.`, booking, mail: true, button: 'Send a private quote' });
 }
 async function homeReserved(day, booking, committed) {
-  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, plain: 'A home reserved', body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
+  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, plain: 'A home reserved', body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : worthwhile.byProceeds(day) ? 'Waiting for the scheduled decision' : `${committed} of ${day.min_homes} homes committed`}.`, booking });
 }
 /** A home that joined at the truck, once its money is held. The page has its address; a notice never does. */
 async function homeJoined(day, booking) {
@@ -616,6 +617,7 @@ async function dayConfirmedForCrew(day, homes) {
 }
 /** 48 hours before a trip that needs a minimum: the reservations are counted, nothing is decided and no card is held yet. */
 async function demandShort(day, homes) {
+  if (worthwhile.specified(day)) return;
   await crew(day, { type: visit('demand_short'), title: `${homes} of ${day.min_homes} homes so far`, body: `${day.title}: nothing is held yet. It's decided ${by(day.decide_by, day)}, by cards that hold. Share your link, or go anyway.`, mail: true, key: `crew-day-demand:${day.id}` });
 }
 async function dayFellThrough(day) {
