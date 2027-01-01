@@ -158,9 +158,18 @@ class CrewDayReportViewModel
          * A report begun before the phone knew which photos this work wants gets their places. Only for one the server turned
          * down: reading the home's page also counts the household's messages as read, for the whole crew.
          */
-        private suspend fun learnNamedPhotos() {
-            val wanted = (repository.home(homeId) as? NetworkResult.Success)?.data?.proofNeeded.orEmpty()
-            if (wanted.isNotEmpty()) edit { it.copy(proofNeeded = wanted) }
+        private suspend fun learnNamedPhotos(begunAt: Long) {
+            when (val reply = repository.home(homeId)) {
+                is NetworkResult.Failure -> if (current) reports.homeRefused(homeId, reply.error)
+                is NetworkResult.Success -> {
+                    val home = reply.data
+                    if (!current || home.id != homeId || home.proofNeeded.isEmpty()) return
+                    if (reports.routeAccess.latest(businessId, homeId, home.day?.id) > reader.losses) return
+                    edit { draft ->
+                        if (draft.begunAt == begunAt && draft.proofNeeded.isEmpty()) draft.copy(proofNeeded = home.proofNeeded) else draft
+                    }
+                }
+            }
         }
 
         fun load() {
@@ -277,12 +286,14 @@ class CrewDayReportViewModel
 
         fun change() {
             if (!available()) return
-            val turnedDown = kept()?.let { it.stage == CrewDayReport.REFUSED && it.proofNeeded.isEmpty() } == true
+            val draft = kept() ?: return
+            if (draft.homeId != homeId || draft.businessId != businessId || draft.accountId != reader.account) return
+            val turnedDown = draft.stage == CrewDayReport.REFUSED && draft.proofNeeded.isEmpty()
             val back = reports.change(homeId)
             if (turnedDown) {
                 viewModelScope.launch {
                     back.join()
-                    if (available()) learnNamedPhotos()
+                    if (available()) learnNamedPhotos(draft.begunAt)
                 }
             }
         }
