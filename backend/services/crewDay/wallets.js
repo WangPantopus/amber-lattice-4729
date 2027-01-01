@@ -26,7 +26,9 @@ function proven(env = process.env) {
   return parts.every(([name, use, ...rest]) => Object.hasOwn(NAMES, name) && USES.includes(use) && !rest.length) ? parts : [];
 }
 /** Pure: which wallets this device may show for a visit that needs `use`. */
-const fitting = (device, use, list) => Object.keys(NAMES).filter((name) => (device?.[name] === use || device?.[name] === 'later' || device?.[name] === 'both') && list.some(([one, does]) => one === name && does === use));
+const fitting = (device, use, list) => Object.keys(NAMES).filter((name) =>
+  USES.includes(use) && Object.hasOwn(device || {}, name) && (device[name] === use || device[name] === 'both') &&
+  list.some(([one, does]) => one === name && does === use));
 
 // A close date alone cannot promise a hold. An ordinary card update can
 // also be a save only, even when the day already has enough homes.
@@ -60,6 +62,8 @@ async function offered(booking, day, body = {}) {
 // claim change the booking timestamp but must not change this agreement.
 function terms(booking, day, use, wallets) {
   return createHash('sha256').update(JSON.stringify([
+    // Earlier offers could count later-only device readiness as immediate.
+    'wallet-use-v2',
     require('./packages').agreement(booking, day), day.updated_at, day.status, day.confirmed_at, use, wallets,
     booking.status, booking.card_customer_id, booking.payment_method_id, booking.hold_state,
     booking.hold_attempts, booking.invoice_id, booking.consent_at, booking.started_at, booking.extra,
