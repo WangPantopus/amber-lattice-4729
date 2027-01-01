@@ -244,14 +244,11 @@ class CrewDayVisitViewModel
         private suspend fun wordOfBank(
             about: String?,
             number: String?,
-            /** It went out before: paid or held by now, or another sum, and nothing is sent. */
-            again: CrewDayApproved? = null,
             stands: () -> Boolean,
         ): NetworkResult<CrewDayVisitResponse>? {
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
             if (!stands()) return null
-            val waits = again == null || now.waitsOn(again)
-            if (about != null && waits && now.asksFor(about)) return repository.checkCard(id, about, number)
+            if (about != null && now.asksFor(about)) return repository.checkCard(id, about, number)
             return if (number == null) NetworkResult.Success(CrewDayVisitResponse(now)) else repository.settleTry(id, number)
         }
 
@@ -1051,7 +1048,10 @@ class CrewDayVisitViewModel
             goesOut()
             viewModelScope.launch {
                 if (!confirmReplacement(typed, version, terms)) return@launch working(null)
-                if (cardTerms.plain != null && !standsAsSent(card, terms)) return@launch
+                val finishing = bank.approved.value
+                if ((cardTerms.plain != null || finishing != null) && !standsAsSent(card, terms, finishing)) return@launch
+                // This card takes its place. What was open about the one before can't block it any more.
+                bank.settled()
                 val seen = visit ?: return@launch working(null)
                 if (cardTerms.plain == card || !seen.numbers(CrewDayPayTap.Card)) {
                     sayPlainYes(card, terms)
@@ -1143,6 +1143,8 @@ class CrewDayVisitViewModel
         private suspend fun standsAsSent(
             card: String,
             terms: CrewDayYesTermsDto?,
+            /** The bank approved another card before this one. If that hold stands by now, this one isn't sent: there are never two. */
+            finishing: CrewDayApproved? = null,
         ): Boolean {
             val seen = visit
             val answer = repository.visit(id)
@@ -1154,7 +1156,8 @@ class CrewDayVisitViewModel
                 return false
             }
             val unchanged = cardTerms.plain != card || cardTerms.plainShown == now.cardTerms?.shown
-            val same = seen != null && unchanged && now.standsAs(seen) && now.cardTerms == terms
+            val waits = finishing == null || now.waitsOn(finishing)
+            val same = seen != null && unchanged && waits && now.standsAs(seen) && now.cardTerms == terms
             show(now)
             if (same) return true
             forgetCard()
@@ -1564,6 +1567,26 @@ class CrewDayVisitViewModel
             }
         }
 
+        /**
+         * Only a refusal with a code is an answer about a hold: a visit that still waits for a card then offers another one beside it. After
+         * silence, 408, 429 or a fault of the server the hold may stand already.
+         */
+        private suspend fun bankRefused(error: NetworkError) {
+            val hold = visit?.holdsAhead == true
+            when {
+                error.missingCardReply -> refresh()
+                hold -> {
+                    if (error.crewDayCode != null) bank.said(answered = true, error.crewDayMessage)
+                    refresh()
+                    if (bank.approved.value?.text == null) say(error.crewDayMessage)
+                }
+                else -> {
+                    bank.settled()
+                    refused(error)
+                }
+            }
+        }
+
         /** No other tap was begun since. */
         private fun CrewDayPayNote?.isLast(): Boolean = notes.of(id).let { it == null || it.isSame(this) }
 
@@ -1610,17 +1633,31 @@ class CrewDayVisitViewModel
 
         /**
          * The bank said yes, and the answer to that word got lost. Nobody can ask for it by a number, and it can take the payment or hold the
-         * card. So it goes out again only on a press, one at a time, and only where the visit, read anew, still waits for that very card and sum.
+         * card. So it goes out again only on a press, one at a time, and only where the visit, read anew, still waits for that very card and
+         * for the sum in [cents], which stood beside the button.
          */
-        fun finishApproved() {
+        fun finishApproved(cents: Int) {
             val again = bank.approved.value ?: return
             if (busy.value != null || _payNote.value != null) return
             clearProblem()
             working(CHECK)
             viewModelScope.launch {
-                val answer = wordOfBank(again.about, number = null, again) { bank.nothingStands }
-                heardOfBank(answer)
-                if (answer == null && bank.nothingStands) say(NOT_ASKED)
+                val now = (repository.visit(id) as? NetworkResult.Success)?.data
+                // Another person, another tap or another approval by now.
+                if (!bank.nothingStands || bank.approved.value?.about != again.about) return@launch look()
+                if (now?.waitsOn(again) == true && now.sumToFinish(again) == cents) {
+                    // Until its answer is there nothing else is offered beside a hold, also after a restart.
+                    bank.said(answered = false)
+                    return@launch heardOfBank(repository.checkCard(id, again.about))
+                }
+                now?.let(::show)
+                now?.let(bank::follow)
+                working(null)
+                when {
+                    now == null -> say(NOT_ASKED)
+                    bank.approved.value == null -> finish(CHECK)
+                    else -> say(SUM_CHANGED)
+                }
             }
         }
 
@@ -1634,13 +1671,7 @@ class CrewDayVisitViewModel
                     if (open) bank.said(answered = true) else bank.settled()
                     if (!open) finish(CHECK)
                 }
-                is NetworkResult.Failure ->
-                    if (answer.error.missingCardReply) {
-                        refresh()
-                    } else {
-                        bank.settled()
-                        refused(answer.error)
-                    }
+                is NetworkResult.Failure -> bankRefused(answer.error)
                 null -> look()
             }
         }
@@ -1725,6 +1756,7 @@ class CrewDayVisitViewModel
 
             /** The server's word when the visit waits for no card any more. */
             private const val NOT_NEEDED = "NOT_EDITABLE"
+            private const val SUM_CHANGED = "The amount changed, so nothing was sent. Look at it before you go on."
             private const val NOT_SENT = "We couldn't read your visit, so nothing was sent. Please try again."
 
             /** The website's words for the same. */
