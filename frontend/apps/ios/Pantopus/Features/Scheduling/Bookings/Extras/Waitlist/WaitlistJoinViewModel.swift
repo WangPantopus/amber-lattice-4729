@@ -354,6 +354,13 @@ final class WaitlistJoinViewModel: Identifiable {
 }
 
 extension PublicEventTypeView {
+    /// A pay-at-visit service reports zero due now. Only its full price belongs on a waitlist request.
+    var waitlistPrice: String? {
+        if let priceText, !priceText.isEmpty { return priceText }
+        guard let cents = priceCents, cents >= 0, cents > 0 || payText == nil, let currency, !currency.isEmpty else { return nil }
+        return EventTypeFormat.price(cents: cents, currency: currency)
+    }
+
     func waitlistMinutes(provider: BookingHostDTO?, roster: [BookingHostDTO]) -> Int? {
         guard let provider else {
             return (durations ?? [defaultDuration].compactMap { $0 }).filter { $0 > 0 }.min()

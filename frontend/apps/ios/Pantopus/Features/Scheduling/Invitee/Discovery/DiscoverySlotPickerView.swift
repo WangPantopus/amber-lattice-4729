@@ -110,6 +110,9 @@ struct DiscoverySlotPickerView: View {
             // day's times on the right; elsewhere one column in this order.
             WideColumns {
                 summaryHeader.schedulingSection(.leading, order: 0)
+                if viewModel.openingChanged {
+                    openingChangedNote.schedulingSection(.leading, order: 1)
+                }
                 if let choice = openingChoice {
                     WaitlistOfferChoice(choice: choice, accent: viewModel.accent, saving: $savingChoice)
                         .id(choice)
@@ -193,6 +196,14 @@ struct DiscoverySlotPickerView: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+    }
+
+    private var openingChangedNote: some View {
+        Text("This opening is no longer available: the person or the service changed. Nothing was booked. Check other times below.")
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.warning)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("scheduling.slotPicker.openingChanged")
     }
 
     private var placeTimesLine: some View {
