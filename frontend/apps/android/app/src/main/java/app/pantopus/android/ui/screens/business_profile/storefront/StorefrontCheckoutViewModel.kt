@@ -102,6 +102,8 @@ data class StorefrontCheckoutUi(
     val giftCards: List<GiftCardDto>? = null,
     /** A gift card's code, typed for this order only: in memory, never saved. */
     val giftCode: String? = null,
+    /** Whether the shop brings orders out to the car (StorefrontCarSide.kt). */
+    val car: CarSideUi = CarSideUi(),
 ) {
     /** Where this bag is picked up. */
     val place: StorefrontPlace? get() = places.placeFor(bag)
@@ -189,7 +191,7 @@ data class StorefrontCheckoutUi(
 
     val canPlace: Boolean
         get() =
-            !couponOut &&
+            !couponOut && !carGone &&
                 preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
                 !pickup.owesTime && !pickup.dropped && !pickup.apart && notHere.isEmpty() &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
@@ -208,6 +210,7 @@ private fun StorefrontCheckoutUi.orderAs(
         expectedTotalCents = preview.totalCents,
         customerNote = bag.note.trim().ifEmpty { null },
         locationId = placeId,
+        fulfillmentMode = fulfillmentMode,
         paymentMode = payMode,
         items = linesOf(here),
         tipCents = preview.tipCents,
@@ -241,6 +244,7 @@ private fun StorefrontCheckoutUi.pricedBy(
                 closedWords(soldOutLines(it.details)) ?: commerceWords(it.code.orEmpty(), it.details, it.message ?: CANT_ORDER)
             },
         warningCode = warning?.code,
+        car = car.after(preview),
         soldOut = preview.warnings.orEmpty().filter { it.code == CommerceCode.OUT_OF_STOCK }.flatMap { soldOutLines(it.details) },
         giftCards = if (lostCard == null) giftCards else giftCards?.filterNot { it.id == lostCard },
     )
@@ -261,6 +265,8 @@ private fun PickupTimeUi.blocks(
 ): Boolean =
     when (warning.code) {
         in CommerceCode.PICKUP_ONLY -> false
+        // Said where the car was chosen, with what to do about it.
+        CommerceCode.CAR_SIDE_OFF -> false
         CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
         // Closed now is no matter to an order for later; its window is still to be chosen.
         CommerceCode.STORE_CLOSED -> !owesTime && !apart
@@ -279,6 +285,9 @@ private fun otherWay(
         !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
         else -> null
     }
+
+/** Refusals of the order that the price says better, where they belong in the bag. */
+private val SAID_BY_THE_PRICE = setOf(CommerceCode.NO_SHARED_TIME, CommerceCode.CAR_SIDE_OFF)
 
 private const val CANT_ORDER = "This can't be ordered right now."
 
@@ -393,6 +402,7 @@ class StorefrontCheckoutViewModel
                             // Until its window is read, a link that asked for one isn't an order for now.
                             .let { time -> if (linked != null) time.owing(storeOffersLater) else time },
                     giftCode = kept?.giftCode,
+                    car = CarSideUi.of(commerce),
                 )
             }
             timesAt = _ui.value.placeId
@@ -615,6 +625,12 @@ class StorefrontCheckoutViewModel
         fun setNote(text: String) {
             _ui.update { it.copy(bag = it.bag.copy(note = text.take(MAX_NOTE))) }
             change { it.copy(note = text.take(MAX_NOTE)) }
+        }
+
+        fun bringToCar(on: Boolean) {
+            // What was said when it was refused isn't so any more.
+            _ui.update { it.copy(notice = null) }
+            change { it.copy(toCar = on) }
         }
 
         fun useCoupon(deliveryId: String?) = change { it.withCoupon(deliveryId = deliveryId) }
@@ -908,7 +924,7 @@ class StorefrontCheckoutViewModel
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
                 null -> refusedWith(if (unheard) LastOrder.MAYBE_PLACED else problem.message)
                 // Its options changed while the bag was up: the price says which line it is.
-                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null || problem.code == CommerceCode.NO_SHARED_TIME)
+                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null || problem.code in SAID_BY_THE_PRICE)
             }
         }
 
@@ -1086,6 +1102,7 @@ private fun previewOf(
     tipCents: Int,
 ) = OrderPreviewRequest(
     locationId = ui.placeId,
+    fulfillmentMode = ui.fulfillmentMode,
     paymentMode = ui.payMode,
     items = linesOf(ui.here),
     tipCents = tipCents,

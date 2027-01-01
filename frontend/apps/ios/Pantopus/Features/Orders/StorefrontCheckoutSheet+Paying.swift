@@ -142,7 +142,7 @@ extension StorefrontCheckoutSheet {
             return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
         }
         let cap = modes.capText.map { " Up to \($0)." } ?? ""
-        return "No card now: pay at the counter when you pick up.\(cap)"
+        return "No card now: pay \(model.goesToCar ? "when they bring it out" : "at the counter when you pick up").\(cap)"
     }
 
     var tips: some View {
@@ -440,7 +440,7 @@ extension StorefrontCheckoutSheet {
 
     var placeTitle: String {
         if model.asksForNewTotal { return "Review the new total to go on" }
-        if !model.linesNotHere.isEmpty || model.hasMarkedLine { return "Fix what\u{2019}s marked above to go on" }
+        if !model.linesNotHere.isEmpty || model.hasMarkedLine || model.carGone { return "Fix what\u{2019}s marked above to go on" }
         if model.isApart || model.noneFits { return "Take one out to go on" }
         if model.timeGone { return "Look at your pickup time to go on" }
         if model.needsTime { return "Choose a pickup time" }

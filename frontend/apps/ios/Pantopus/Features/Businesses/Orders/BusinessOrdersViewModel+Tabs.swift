@@ -25,7 +25,7 @@ extension BusinessOrdersViewModel {
         case .placed: open.filter { $0.status == .placed }
         case .scheduled: open.filter { isToCome($0) }.sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
         case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
-        case .ready: open.filter { $0.status == .ready }
+        case .ready: Self.carsFirst(open.filter { $0.status == .ready })
         case .completed: finished
         case .refundAsks: refundAsks ?? []
         }

@@ -49,6 +49,9 @@ object CommerceCode {
 
     /** Two things in the bag are never picked up at one time. */
     const val NO_SHARED_TIME = "NO_SHARED_PICKUP_TIME"
+
+    /** The shop doesn't bring orders out to the car (any more). */
+    const val CAR_SIDE_OFF = "CAR_SIDE_OFF"
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"

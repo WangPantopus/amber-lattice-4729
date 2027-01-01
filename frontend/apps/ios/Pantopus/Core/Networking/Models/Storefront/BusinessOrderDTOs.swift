@@ -35,6 +35,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let returnedNote: String?
     /// Until when it can't be handed over, after five wrong codes.
     public let pickupCodeLockedUntil: String?
+    /// It goes out to a car; nil for one picked up inside.
+    public let carSide: TicketCarSideDTO?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -123,6 +125,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case refundAsk = "refund_ask"
         case returnedNote = "returned_note"
         case pickupCodeLockedUntil = "pickup_code_locked_until"
+        case carSide = "car_side"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -140,6 +143,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
         pickupCodeLockedUntil = c.lenient(String.self, forKey: .pickupCodeLockedUntil)
+        carSide = c.lenient(TicketCarSideDTO.self, forKey: .carSide)
     }
 }
 

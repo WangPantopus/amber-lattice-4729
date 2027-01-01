@@ -60,6 +60,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     /// With a gift card on the bag: what the buyer was last shown their own card pays. Another amount is refused.
     public var expectedDueCents: Int?
     public var customerNote: String?
+    /// Brought out to the car.
+    public var toCar = false
 
     public init(
         locationId: String? = nil,
@@ -111,7 +113,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(locationId, forKey: .locationId)
-        try c.encode("pickup", forKey: .fulfillmentMode)
+        try c.encode(toCar ? "curbside" : "pickup", forKey: .fulfillmentMode)
         try c.encode(paymentMode, forKey: .paymentMode)
         try c.encode(items, forKey: .items)
         try c.encode(tipCents, forKey: .tipCents)

@@ -32,6 +32,10 @@ final class StorefrontCheckoutModel {
     let offersLater: Bool
     /// The items that are offered as a batch, as the page knew them (`+When`).
     let batches: [String: ItemBatchDTO]
+    /// Where to park, while the shop brings orders out (`+Car`).
+    let parkAt: String?
+    /// The server says it doesn't any more: the page can be minutes old.
+    var carOff = false
     let times: PickupTimes
     var preview: StorefrontPreviewDTO?
     private(set) var isPricing = false
@@ -89,6 +93,7 @@ final class StorefrontCheckoutModel {
         startsWith mode: StorefrontPaymentMode = .prepaid,
         takesSchedule: Bool = false,
         batches: [String: ItemBatchDTO] = [:],
+        parkAt: String? = nil,
         pickupAt: Date? = nil,
         api: APIClient = .shared,
         bags: StorefrontBags = .shared,
@@ -101,6 +106,7 @@ final class StorefrontCheckoutModel {
         self.mode = mode
         offersLater = takesSchedule
         self.batches = batches
+        self.parkAt = parkAt
         wantedPickup = pickupAt
         times = PickupTimes(businessId: businessId, api: api)
         self.api = api
@@ -114,7 +120,7 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, linesNotHere.isEmpty else { return false }
+        guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, !carGone, linesNotHere.isEmpty else { return false }
         return preview.valid && problem == nil && !isPricing && !isPlacing
     }
 
@@ -262,6 +268,7 @@ final class StorefrontCheckoutModel {
             appliesReward: mode == .prepaid ? bag.usesReward : nil,
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
+        body.toCar = goesToCar
         body.originMarks = bag.originMarks
         return body
     }
@@ -338,7 +345,8 @@ final class StorefrontCheckoutModel {
         takeGiftCard(answer)
         // What is wrong with the bag itself comes before the shop's being closed, which a later time gets around.
         let codes: [StorefrontRefusalCode] = [.noSharedPickupTime, .outOfStock]
-        let first = codes.lazy.compactMap { code in answer.warnings.first { $0.code == code.rawValue } }.first ?? answer.warnings.first
+        let warnings = warningsBesideCar(answer)
+        let first = codes.lazy.compactMap { code in warnings.first { $0.code == code.rawValue } }.first ?? warnings.first
         problem = first.map {
             StorefrontProblem.reading(
                 code: $0.code,

@@ -176,7 +176,7 @@ private fun QueueTabs(
         ui.tabs.forEach { tab ->
             val count = ui.count(tab)
             CommerceChip(
-                text = if (count > 0) "${tab.label} ($count)" else tab.label,
+                text = (if (count > 0) "${tab.label} ($count)" else tab.label) + ui.inCarWords(tab),
                 selected = tab == ui.tab,
                 onClick = { onSelect(tab) },
                 modifier = Modifier.testTag("businessOrders.tab.${tab.key}"),

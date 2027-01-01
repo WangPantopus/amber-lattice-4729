@@ -24,6 +24,9 @@ final class OrderTrackerModel {
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
     private(set) var isRenewingCode = false
+    /// "I'm here" is on its way, and why it wasn't taken (`OrderCarSide`).
+    private(set) var isSayingHere = false
+    var hereProblem: String?
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
@@ -172,6 +175,28 @@ final class OrderTrackerModel {
             toast = ToastMessage(text: failure.message(or: "Couldn't get a new code. Try again."), kind: .error)
             await read()
         } catch {}
+    }
+
+    /// "I'm here", at the car, with what they should look for; nil: not there yet. True once the shop has it.
+    @discardableResult
+    func sayHere(_ word: String?) async -> Bool {
+        guard !isSayingHere else { return false }
+        isSayingHere = true
+        hereProblem = nil
+        defer { isSayingHere = false }
+        do {
+            let endpoint = word.map { StorefrontEndpoints.sayHere(orderId: orderId, word: $0) } ?? StorefrontEndpoints
+                .takeBackHere(orderId: orderId)
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(endpoint, api: api)
+            answered(answer.order)
+            return true
+        } catch let failure as StorefrontFailure {
+            await read()
+            // Only the answer may have been lost: then the order says that they have it.
+            if let side = order?.carSide, side.says(word) { return true }
+            hereProblem = failure.message(or: "Couldn't tell them. Try again.")
+        } catch {}
+        return false
     }
 
     /// The business's own chat, over the order.

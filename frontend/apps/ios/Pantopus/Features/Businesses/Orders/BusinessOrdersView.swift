@@ -268,7 +268,7 @@ private extension BusinessOrdersView {
     func unlockCard(_ unlock: BusinessOrdersViewModel.Unlock, _ open: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(alignment: .top) {
-                Text("You just took \(unlock.totalText) at the counter.")
+                Text("You just took \(unlock.totalText).")
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -342,12 +342,7 @@ private extension BusinessOrdersView {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(viewModel.tabs, id: \.self) { tab in
-                    BusinessOrdersChip(
-                        title: Self.title(tab),
-                        number: viewModel.count(tab) ?? 0,
-                        isOn: viewModel.tab == tab,
-                        identifier: "businessOrders.tab.\(tab.rawValue)"
-                    ) { viewModel.tab = tab }
+                    BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
                 }
             }
         }
@@ -385,12 +380,7 @@ private extension BusinessOrdersView {
                 if viewModel.tab.isApart, let first = liveTabs.first { viewModel.tab = first }
             }
             ForEach(viewModel.tabs.filter(\.isApart), id: \.self) { tab in
-                BusinessOrdersChip(
-                    title: Self.title(tab),
-                    number: viewModel.count(tab) ?? 0,
-                    isOn: viewModel.tab == tab,
-                    identifier: "businessOrders.tab.\(tab.rawValue)"
-                ) { viewModel.tab = tab }
+                BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
             }
         }
     }
@@ -399,7 +389,7 @@ private extension BusinessOrdersView {
     func boardStatus(_ tab: BusinessOrdersTab) -> some View {
         let count = number(tab)
         return VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
+            Text((count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab)) + viewModel.inCarWords(tab))
                 .scaledFont(14, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)

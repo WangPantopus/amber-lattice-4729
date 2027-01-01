@@ -274,6 +274,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let refund: ReturnedRefundDTO?
     /// The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice.
     public let pickupCode: String?
+    /// The shop brings it out to the car, and whether they said they are there. Only while it is open.
+    public let carSide: OrderCarSideDTO?
 
     public var id: String {
         core.id
@@ -315,6 +317,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case business, review, card, help, refund
+        case carSide = "car_side"
         case pickupCode = "pickup_code"
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
@@ -333,6 +336,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
+        carSide = c.lenient(OrderCarSideDTO.self, forKey: .carSide)
         pickupCode = c.lenient(String.self, forKey: .pickupCode)
     }
 }

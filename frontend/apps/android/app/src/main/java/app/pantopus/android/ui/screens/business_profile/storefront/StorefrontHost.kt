@@ -95,8 +95,8 @@ internal fun StorefrontCheckoutHost(
         if (verifiesPhone) {
             PhoneVerifySheet(
                 why =
-                    "Then you can pay ${businessName.ifBlank { "the store" }} at the counter. We send you a code; it takes about " +
-                        "30 seconds.",
+                    "Then you can pay ${businessName.ifBlank { "the store" }} ${ui.payAtPickupWhen}. " +
+                        "We send you a code; it takes about 30 seconds.",
                 onDismiss = { verifiesPhone = false },
                 onVerified = {
                     verifiesPhone = false

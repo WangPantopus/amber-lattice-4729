@@ -73,6 +73,8 @@ data class StorefrontBag(
     val locationId: String? = null,
     /** The start of the pickup time they chose, or that a link brought: it stays, also when it is gone, until they say otherwise. */
     val pickupAt: String? = null,
+    /** Brought out to the car, where the shop does that. */
+    val toCar: Boolean = false,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
     val seenCents: Int? = null,
     /** What costs more or less than when it was ordered before ("Order again"), until something in it changes. */
@@ -92,17 +94,20 @@ data class StorefrontBag(
      * gift card and note.
      */
     val contents: String
-        get() =
-            listOf(
-                lines.map { "${it.quantity}x${it.key}" }.sorted(),
-                locationId,
-                offerDeliveryId,
-                couponCode,
-                useReward,
-                giftCardId,
-                note.trim(),
-            )
-                .hashCode().toString()
+        get() {
+            val parts =
+                listOf(
+                    lines.map { "${it.quantity}x${it.key}" }.sorted(),
+                    locationId,
+                    offerDeliveryId,
+                    couponCode,
+                    useReward,
+                    giftCardId,
+                    note.trim(),
+                )
+            // The car is only named when it is chosen, so that an order an app from before this sent is still known by its bag.
+            return (if (toCar) parts + "car" else parts).hashCode().toString()
+        }
 
     fun adding(line: BagLine): StorefrontBag {
         val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null, priceMove = null)
@@ -197,6 +202,7 @@ data class StorefrontBag(
     fun asksTheSame(other: StorefrontBag): Boolean =
         offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
             useReward == other.useReward && giftCardId == other.giftCardId && locationId == other.locationId &&
+            toCar == other.toCar &&
             lines.map { it.key to it.quantity } == other.lines.map { it.key to it.quantity }
 
     companion object {

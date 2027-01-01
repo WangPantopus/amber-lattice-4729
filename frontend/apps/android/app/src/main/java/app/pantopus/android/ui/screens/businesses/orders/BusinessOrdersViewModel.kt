@@ -205,6 +205,7 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
             // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
             OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
+            OrdersQueueTab.Ready -> carsFirst(active.filter { OrdersQueueTab.of(it.status) == tab })
             else -> active.filter { OrdersQueueTab.of(it.status) == tab }
         }
 

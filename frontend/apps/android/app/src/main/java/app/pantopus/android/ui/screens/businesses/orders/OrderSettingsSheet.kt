@@ -54,6 +54,9 @@ internal data class OrderSettingsForm(
     val perWindowText: String,
     /** People may ask for a table. */
     val tables: Boolean = true,
+    /** Orders are brought out to the car, and where to park; drawn only where the server has it. */
+    val car: Boolean = false,
+    val parkAt: String = "",
 ) {
     constructor(saved: CommerceSettingsDto) : this(
         ordering = saved.orderingEnabled,
@@ -73,6 +76,8 @@ internal data class OrderSettingsForm(
         windowMinutes = saved.slotIntervalMinutes ?: DEFAULT_MINUTES,
         perWindowText = saved.maxOrdersPerSlot?.toString().orEmpty(),
         tables = saved.tableRequestsOff != true,
+        car = saved.carSideEnabled == true,
+        parkAt = saved.carSideInstructions.orEmpty(),
     )
 
     val capCents: Int? get() = MoneyText.centsFromDollars(capText)?.takeIf { it in MIN_CAP..MAX_CAP }
@@ -95,8 +100,12 @@ internal data class OrderSettingsForm(
 
     val perWindowWrong: Boolean get() = perWindowText.isNotBlank() && perWindow == null
 
+    val parkMissing: Boolean get() = car && parkAt.isBlank()
+
     val valid: Boolean
-        get() = (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null) && (!scheduling || !perWindowWrong)
+        get() =
+            (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null) && (!scheduling || !perWindowWrong) &&
+                !parkMissing
 
     fun changes(saved: CommerceSettingsDto): Map<String, Any?> {
         val before = OrderSettingsForm(saved)
@@ -120,6 +129,10 @@ internal data class OrderSettingsForm(
                 if (!perWindowWrong && perWindow != saved.maxOrdersPerSlot) put("max_orders_per_slot", perWindow)
             }
             if (saved.tableRequestsOff != null && tables != before.tables) put("table_requests_off", !tables)
+            if (saved.carSideEnabled != null) {
+                if (car != before.car) put("car_side_enabled", car)
+                if (parkAt.trim() != before.parkAt.trim()) put("car_side_instructions", parkAt.trim().ifEmpty { null })
+            }
             if (saved.smsAlertAvailable == true) {
                 if (phoneDigits != before.phoneDigits) put("sms_alert_phone_e164", phoneDigits)
                 if (sms != before.sms) put("sms_alert_enabled", sms)
@@ -301,6 +314,7 @@ internal fun OrderSettingsSheet(
                 fieldTestTag = "businessOrders.settings.tax",
             )
         }
+        if (saved.carSideEnabled != null) CarSideSetting(form, canEdit) { form = it }
         // Here once somebody has turned them off (contract 15, section 6.4).
         if (saved.tableRequestsOff != null) {
             CommerceCard {

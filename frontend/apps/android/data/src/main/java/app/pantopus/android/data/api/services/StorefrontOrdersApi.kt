@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
+import app.pantopus.android.data.api.models.orders.CarSideWordRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsResponse
 import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
@@ -80,6 +81,19 @@ interface StorefrontOrdersApi {
     /** A new pickup code; the one before stops working. */
     @POST("api/orders/{orderId}/pickup-code")
     suspend fun newPickupCode(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    /** At the car, once the order is ready, with what the shop should look for. */
+    @POST("api/orders/{orderId}/here")
+    suspend fun sayHere(
+        @Path("orderId") orderId: String,
+        @Body body: CarSideWordRequest,
+    ): BuyerOrderResponse
+
+    /** Tapped too early. */
+    @POST("api/orders/{orderId}/not-here")
+    suspend fun takeBackHere(
         @Path("orderId") orderId: String,
     ): BuyerOrderResponse
 

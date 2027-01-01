@@ -145,6 +145,8 @@ data class BuyerOrderDto(
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice. */
     @Json(name = "pickup_code") val pickupCode: String? = null,
+    /** The shop brings it out to the car, and whether they said they are there. Only on the order's own read, while it is open. */
+    @Json(name = "car_side") val carSide: BuyerCarSideDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -264,6 +266,8 @@ data class BusinessOrderDto(
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** After five wrong codes: until when it can't be handed over. */
     @Json(name = "pickup_code_locked_until") val pickupCodeLockedUntil: String? = null,
+    /** It goes out to a car; null for one picked up inside. */
+    @Json(name = "car_side") val carSide: TicketCarSideDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -461,6 +465,9 @@ data class CommerceSettingsDto(
     @Json(name = "items_needing_choices") val itemsNeedingChoices: Int? = null,
     /** The address of its public page, which an item's own link starts from; null while it isn't published. */
     @Json(name = "page_url") val pageUrl: String? = null,
+    /** Orders are brought out to the car, and where to park; null from a server without it. */
+    @Json(name = "car_side_enabled") val carSideEnabled: Boolean? = null,
+    @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

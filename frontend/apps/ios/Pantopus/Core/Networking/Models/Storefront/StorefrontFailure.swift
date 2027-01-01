@@ -50,6 +50,8 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case pickupTimeNeeded = "PICKUP_TIME_NEEDED"
     /// Two things in the bag are never picked up at one time.
     case noSharedPickupTime = "NO_SHARED_PICKUP_TIME"
+    /// The shop doesn't bring orders out to the car (any more).
+    case carSideOff = "CAR_SIDE_OFF"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case giftCardInvalid = "GIFT_CARD_INVALID"
     case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"

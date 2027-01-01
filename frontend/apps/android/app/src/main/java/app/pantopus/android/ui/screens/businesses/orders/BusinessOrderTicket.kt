@@ -117,6 +117,7 @@ internal fun BusinessOrderTicket(
             )
         }
         Text(customerLine(order.customer), color = palette.textSecondary, fontSize = 13.5.sp)
+        TicketCarSide(order)
         TicketItems(order)
         order.customerNote?.takeIf { it.isNotBlank() }?.let {
             Text(
@@ -419,7 +420,12 @@ private fun TicketActions(
         }
         order.status == OrderStatus.READY && "completed" in can -> {
             CommerceButton(
-                title = if (order.isPrepaid) "Picked up" else "Picked up & paid at the counter",
+                title =
+                    when {
+                        order.isPrepaid -> "Picked up"
+                        order.carSide != null -> "Picked up & paid"
+                        else -> "Picked up & paid at the counter"
+                    },
                 onClick = { actions.setStatus(OrderStatus.COMPLETED) },
                 loading = working,
                 minHeight = 54.dp,

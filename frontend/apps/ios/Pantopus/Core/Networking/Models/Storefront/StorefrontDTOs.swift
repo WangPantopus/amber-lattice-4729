@@ -31,8 +31,11 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
     public let acceptsAtOnce: Bool
     /// The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell.
     public let catalogUnread: Bool
+    /// The shop brings orders out to the car, and where to park; nil while it doesn't.
+    public let carParkAt: String?
 
     private enum CodingKeys: String, CodingKey {
+        case carParkAt = "car_side_instructions"
         case scheduledPickup = "scheduled_pickup_enabled"
         case maxScheduleDays = "max_schedule_days"
         case leadMinutes = "min_schedule_lead_minutes"
@@ -63,6 +66,7 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         leadMinutes = c.lenient(Int.self, forKey: .leadMinutes)
         acceptsAtOnce = c.lenient(Bool.self, forKey: .acceptsAtOnce) ?? false
         catalogUnread = c.lenient(Bool.self, forKey: .catalogUnread) ?? false
+        carParkAt = c.lenient(String.self, forKey: .carParkAt)
     }
 
     init(
@@ -78,8 +82,10 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         maxScheduleDays: Int? = nil,
         leadMinutes: Int? = nil,
         acceptsAtOnce: Bool = false,
-        catalogUnread: Bool = false
+        catalogUnread: Bool = false,
+        carParkAt: String? = nil
     ) {
+        self.carParkAt = carParkAt
         self.scheduledPickup = scheduledPickup
         self.maxScheduleDays = maxScheduleDays
         self.leadMinutes = leadMinutes
@@ -281,9 +287,13 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let payAtPickupNeeds: String?
     /// The address of its public page, which an item's own link starts from; nil while it isn't published.
     public let pageURL: String?
+    /// Orders are brought out to the car, and where to park; nil from a server without it.
+    public let carSide: CarSideSettings?
 
     private enum CodingKeys: String, CodingKey {
         case pageURL = "page_url"
+        case carSideOn = "car_side_enabled"
+        case carParkAt = "car_side_instructions"
         case orderingEnabled = "ordering_enabled"
         case prepaidEnabled = "prepaid_enabled"
         case payAtPickupEnabled = "pay_at_pickup_enabled"
@@ -336,31 +346,14 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         addressPrivate = c.lenient(Bool.self, forKey: .addressPrivate)
         payAtPickupNeeds = c.lenient(String.self, forKey: .payAtPickupNeeds)
         pageURL = c.lenient(String.self, forKey: .pageURL)
+        carSide = c.lenient(Bool.self, forKey: .carSideOn).map {
+            CarSideSettings(isOn: $0, parkAt: c.lenient(String.self, forKey: .carParkAt) ?? "")
+        }
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.
     public func pausedUntil(now: Date = Date()) -> Date? {
         StorefrontTime.date(pauseOrdersUntil).flatMap { $0 > now ? $0 : nil }
-    }
-}
-
-/// `{ updated, commerce_settings }` from `POST …/catalog/items/orderable`.
-public struct ItemsMadeOrderableResponse: Decodable, Sendable, Hashable {
-    public let updated: Int
-    public let settings: CommerceSettingsDTO
-
-    private enum CodingKeys: String, CodingKey {
-        case updated
-        case settings = "commerce_settings"
-    }
-}
-
-/// `{ commerce_settings }` from `PATCH …/commerce-settings`.
-public struct CommerceSettingsResponse: Decodable, Sendable, Hashable {
-    public let settings: CommerceSettingsDTO
-
-    private enum CodingKeys: String, CodingKey {
-        case settings = "commerce_settings"
     }
 }
 
@@ -389,6 +382,9 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
     public var pause: Pause?
     public var scheduledPickup: ScheduleChange?
     public var tableRequestsOff: Bool?
+    public var carSideOn: Bool?
+    /// An empty string clears it.
+    public var carParkAt: String?
 
     /// Ordering for later as it was and as it should be: only the difference is sent.
     public struct ScheduleChange: Sendable, Hashable {
@@ -418,6 +414,8 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
         case smsAlertPhone = "sms_alert_phone_e164"
         case pauseMinutes = "pause_minutes"
         case tableRequestsOff = "table_requests_off"
+        case carSideOn = "car_side_enabled"
+        case carParkAt = "car_side_instructions"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -432,6 +430,8 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(autoAcceptPrepaid, forKey: .autoAcceptPrepaid)
         try c.encodeIfPresent(smsAlertEnabled, forKey: .smsAlertEnabled)
         try c.encodeIfPresent(tableRequestsOff, forKey: .tableRequestsOff)
+        try c.encodeIfPresent(carSideOn, forKey: .carSideOn)
+        try encodeClearable(carParkAt, forKey: .carParkAt, in: &c)
         try encodeClearable(pickupInstructions, forKey: .pickupInstructions, in: &c)
         try encodeClearable(smsAlertPhone, forKey: .smsAlertPhone, in: &c)
         if let scheduledPickup { try scheduledPickup.to.encodeChanges(from: scheduledPickup.from, to: encoder) }

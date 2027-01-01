@@ -118,6 +118,7 @@ fun OrderTrackerScreen(
                             cancelling = ui.cancelling,
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
+                            car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
                             actions =
                                 OrderTrackerActions(
                                     message = {
@@ -186,6 +187,8 @@ private fun Tracker(
     renewingCode: Boolean,
     actions: OrderTrackerActions,
     help: @Composable () -> Unit = {},
+    /** An order that is brought out to the car. */
+    car: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     var asksCancel by remember { mutableStateOf(false) }
@@ -208,10 +211,12 @@ private fun Tracker(
                 modifier = Modifier.testTag("orderTracker.ended"),
             )
         }
+        car()
         PickupCode(order, renewingCode, actions.newCode)
         if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
-            if (order.isOpen) PickupNote(business)
+            // At the car all there is to know stands above.
+            if (order.isOpen && order.carSide == null) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 if (order.isOpen && business.routable) {
                     CommerceButton(
@@ -354,7 +359,11 @@ private fun Pass(order: BuyerOrderDto) {
             // Only an order still to be picked up is shown to anybody.
             val toShow = order.step != null && order.status != OrderStatus.COMPLETED && order.pickupCodeRequired != true
             Text(
-                if (toShow) "Show at the counter" else "Pickup order",
+                when {
+                    order.carSide != null -> "They bring it to your car"
+                    toShow -> "Show at the counter"
+                    else -> "Pickup order"
+                },
                 color = palette.textSecondary,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -396,7 +405,7 @@ private val BuyerOrderDto.moneyWords: String
             paymentStateText
                 ?: when {
                     back != null -> "Partly refunded"
-                    !isPrepaid -> "Pay at the counter"
+                    !isPrepaid -> if (carSide == null) "Pay at the counter" else "Pay when they bring it"
                     status == OrderStatus.PLACED -> "Card authorized"
                     else -> "Paid by card"
                 }

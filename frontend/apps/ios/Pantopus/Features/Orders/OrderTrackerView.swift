@@ -141,6 +141,7 @@ struct OrderTrackerView: View {
                     // Nobody said that it was picked up: there is no last step to light.
                     if !order.isUnconfirmed { OrderSteps(status: order.status) }
                     standing(order)
+                    if let side = order.carSide { OrderCarSide(order: order, side: side, model: model) }
                     if let code = order.pickupCode {
                         OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }
                     }
@@ -212,7 +213,7 @@ struct OrderTrackerView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text(order.status.isOpen && !order.needsPickupCode ? "Show at the counter" : "Order number")
+                Text(passLabel(order))
                     .scaledFont(12, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Text(order.orderNumber)
@@ -258,6 +259,11 @@ struct OrderTrackerView: View {
                 chip
             }
         }
+    }
+
+    private func passLabel(_ order: StorefrontOrderDTO) -> String {
+        if order.carSide != nil { return "They bring it to your car" }
+        return order.status.isOpen && !order.needsPickupCode ? "Show at the counter" : "Order number"
     }
 
     // MARK: - After
@@ -422,6 +428,10 @@ private extension OrderTrackerView {
         return order.declineReason.flatMap { $0.isEmpty ? nil : $0 } ?? refund.sentence
     }
 
+    private func codeLater(_ order: StorefrontOrderDTO) -> String? {
+        order.needsPickupCode && order.status != .ready ? "Your pickup code shows here once it's ready." : nil
+    }
+
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         if order.isUnconfirmed {
@@ -431,17 +441,19 @@ private extension OrderTrackerView {
         case .pendingPayment:
             return "This usually takes a few seconds."
         case .placed:
-            return card ? OrderMoneyWords.held(order) : "You pay at the counter when you pick up."
+            return card ? OrderMoneyWords.held(order)
+                : order.carSide == nil ? "You pay at the counter when you pick up." : "You pay when they bring it out."
         case .accepted, .preparing, .ready:
+            // At the car everything else there is to know stands under it (`OrderCarSide`).
+            if order.carSide != nil { return codeLater(order) }
             // A business that works from a home keeps its street to itself.
             let noStreet = (order.business.address ?? "").isEmpty
             let note = order.business.pickupInstructions ?? ""
             let street: String? = !noStreet ? nil
                 : note.isEmpty ? "\(order.business.name) hasn't said where to pick this up. Send a message to ask."
                 : "\(order.business.name) keeps its street private. If you need it, send a message to ask."
-            let codeLater = order.needsPickupCode && order.status != .ready ? "Your pickup code shows here once it's ready." : nil
             let isPaid = card || order.paymentState == .collectedAtPickup
-            return [order.business.pickupInstructions, street, isPaid ? nil : "Pay \(order.totalText) at the counter.", codeLater]
+            return [order.business.pickupInstructions, street, isPaid ? nil : "Pay \(order.totalText) at the counter.", codeLater(order)]
                 .compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }
                 .joined(separator: "\n")
                 .nilIfBlank
