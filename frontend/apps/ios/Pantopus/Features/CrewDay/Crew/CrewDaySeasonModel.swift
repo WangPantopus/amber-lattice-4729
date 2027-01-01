@@ -1,0 +1,249 @@
+//
+//  CrewDaySeasonModel.swift
+//  Pantopus
+//
+
+import Foundation
+import Observation
+
+extension CrewDaySeasonDTO {
+    private func named(_ plan: Plan) -> Bool {
+        let names = plans.map { $0.label?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "" }
+        return plans.filter { $0.locationId == plan.locationId } == [plan]
+            && (names.count == 1 || (!names.contains("") && Set(names).count == names.count))
+    }
+
+    func terms(_ plan: Plan) -> CrewDaySeasonChange? {
+        guard named(plan), UUID(uuidString: plan.locationId) != nil, plan.revision == 181,
+              let revision = plan.planRevision, !revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              plan.priceCents > 0, let paid = plan.paidThrough, Self.date(paid) != nil else { return nil }
+        return CrewDaySeasonChange(locationId: plan.locationId, priceCents: plan.priceCents, planRevision: revision)
+    }
+
+    private static func date(_ text: String) -> Date? {
+        (try? Date(text, strategy: .iso8601))
+            ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+    }
+
+    func question(_ plan: Plan) -> String? {
+        guard terms(plan) != nil else { return nil }
+        let words: String?
+        switch plan.status {
+        case "active" where plan.can?.pause == true: words = plan.pauseText
+        case "paused", "ending": words = plan.can?.resume == true ? plan.resumeText : nil
+        default: return nil
+        }
+        return words?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? words : nil
+    }
+
+    /// The list supplies candidate days only. No editor opens until the server explicitly binds the chosen day.
+    func paidMonth(_ credit: Credit) -> (plan: Plan, month: Month)? {
+        guard credits.canEdit == true, UUID(uuidString: credit.cycleId) != nil,
+              credits.cycles.filter({ $0.cycleId == credit.cycleId }) == [credit],
+              let plan = plans.first(where: { $0.locationId == credit.locationId }), terms(plan) != nil,
+              plan.can?.credits == true, plan.status == "active",
+              let paid = plan.paidThrough, let through = Self.date(paid), through > Date(),
+              let month = cycles.first(where: { $0.id == credit.cycleId }),
+              cycles.filter({ $0.id == credit.cycleId }).count == 1, month.locationId == plan.locationId,
+              !month.over, month.refundedCents == 0, month.priceCents == plan.priceCents,
+              month.tier == nil || month.tier == plan.tier,
+              !month.startsOn.isEmpty, month.startsOn <= month.endsOn, month.endsOn == credit.endsOn,
+              credit.homeCents > 0, credit.homesLeft >= 0, credit.text?.isEmpty == false else { return nil }
+        return (plan, month)
+    }
+
+    func candidates(_ days: [CrewDayCardDTO], for credit: Credit) -> [CrewDayCardDTO] {
+        guard let (_, month) = paidMonth(credit) else { return [] }
+        return days.filter { day in
+            guard let date = day.serviceDate, month.startsOn <= date, date <= month.endsOn, UUID(uuidString: day.id) != nil,
+                  days.filter({ $0.id == day.id }).count == 1, !day.title.isEmpty, !day.dateText.isEmpty,
+                  ["draft", "awaiting_crew", "pending_review", "open"].contains(day.status ?? "") else { return false }
+            let existing = credits.cycles.flatMap(\.days).filter { $0.crewDayId == day.id }
+            return existing.isEmpty ? credit.homesLeft > 0 : existing.count == 1 && credit.days.contains(existing[0])
+        }
+    }
+}
+
+struct CrewDaySeasonReview: Identifiable {
+    struct Allocation {
+        let day: CrewDayCardDTO
+        let credit: CrewDaySeasonDTO.Credit
+        let month: CrewDaySeasonDTO.Month
+
+        var current: Int {
+            credit.days.first { $0.crewDayId == day.id }?.homes ?? 0
+        }
+    }
+
+    let id = UUID()
+    let plan: CrewDaySeasonDTO.Plan
+    let text: String
+    var allocation: Allocation?
+
+    func endpoint(_ routes: CrewDaySeasonEndpoints, _ terms: CrewDaySeasonChange, homes: Int?) -> Endpoint? {
+        guard let allocation else { return routes.plan(terms, pause: plan.status == "active") }
+        guard let homes else { return nil }
+        var body = terms
+        body.homes = homes
+        return routes.setCredit(body, dayId: allocation.day.id)
+    }
+
+    func verified(on page: CrewDaySeasonDTO, days: [CrewDayCardDTO]) -> CrewDaySeasonChange? {
+        guard var terms = page.terms(plan) else { return nil }
+        guard let allocation else { return page.question(plan) == text ? terms : nil }
+        let (day, credit) = (allocation.day, allocation.credit)
+        guard let target = page.creditTarget, target.crewDayId == day.id, target.locationId == plan.locationId,
+              target.cycleId == credit.cycleId, let match = page.paidMonth(credit),
+              match.plan == plan, match.month == allocation.month, page.candidates(days, for: credit).contains(day)
+        else { return nil }
+        terms.cycleId = target.cycleId
+        return terms
+    }
+}
+
+/// The list itself has no billing authority. Ask the private page, including for someone who can read statements only.
+@MainActor
+@Observable
+final class CrewDaySeasonEntry {
+    private(set) var allowed = false
+    private let session = AuthManager.shared.requestSessionGeneration
+    private var turn = 0
+
+    func look(_ businessId: String, available: Bool) async {
+        turn += 1
+        let asked = turn
+        guard available, session == AuthManager.shared.requestSessionGeneration else {
+            allowed = false
+            return
+        }
+        let page: CrewDaySeasonDTO? = try? await APIClient.shared.request(
+            CrewDaySeasonEndpoints(businessId: businessId).read(), expectedSessionGeneration: session
+        )
+        guard asked == turn else { return }
+        allowed = page != nil && session == AuthManager.shared.requestSessionGeneration
+    }
+}
+
+@MainActor
+@Observable
+final class CrewDaySeasonModel {
+    private(set) var phase = CrewDayPhase<CrewDaySeasonDTO>.loading
+    private(set) var days: [CrewDayCardDTO] = []
+    private(set) var busy = false
+    private(set) var problem: String?
+    var review: CrewDaySeasonReview?
+    let routes: CrewDaySeasonEndpoints
+    private let session = AuthManager.shared.requestSessionGeneration
+    private var turn = 0
+
+    init(businessId: String) {
+        routes = CrewDaySeasonEndpoints(businessId: businessId)
+    }
+
+    private func here(_ requested: Int) -> Bool {
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return !Task.isCancelled && session == AuthManager.shared.requestSessionGeneration && turn == requested
+    }
+
+    func clear() {
+        turn += 1
+        phase = .loading
+        days = []
+        review = nil
+        problem = nil
+        busy = false
+    }
+
+    func load() async {
+        guard review == nil, !busy else { return }
+        turn += 1
+        await reload(turn)
+    }
+
+    private func reload(_ asked: Int) async {
+        guard here(asked) else { return }
+        do {
+            let page: CrewDaySeasonDTO = try await APIClient.shared.request(routes.read(), expectedSessionGeneration: session)
+            guard here(asked) else { return }
+            var available: [CrewDayCardDTO] = []
+            if page.credits.canEdit == true, !page.credits.cycles.isEmpty {
+                available = await (try? candidates()) ?? []
+            }
+            guard here(asked), review == nil else { return }
+            (phase, days) = (.loaded(page), available)
+        } catch {
+            guard here(asked) else { return }
+            phase = .after(error, showing: .loading)
+            days = []
+        }
+    }
+
+    private func candidates() async throws -> [CrewDayCardDTO] {
+        let list: CrewDayListDTO = try await APIClient.shared.request(
+            CrewDayCrewEndpoints.list(businessId: routes.businessId), expectedSessionGeneration: session
+        )
+        guard list.canEdit else { return [] }
+        return list.needsYou + list.active + list.drafts
+    }
+
+    func ask(_ plan: CrewDaySeasonDTO.Plan) {
+        guard here(turn), !busy, review == nil, let text = phase.value?.question(plan) else { return }
+        turn += 1
+        problem = nil
+        review = CrewDaySeasonReview(plan: plan, text: text)
+    }
+
+    func choose(_ day: CrewDayCardDTO, in credit: CrewDaySeasonDTO.Credit) async {
+        guard !busy, review == nil, let page = phase.value, let (plan, month) = page.paidMonth(credit),
+              let text = credit.text, page.candidates(days, for: credit).contains(day) else { return }
+        await proceed(CrewDaySeasonReview(plan: plan, text: text, allocation: .init(day: day, credit: credit, month: month)), homes: nil)
+    }
+
+    func save(_ choice: CrewDaySeasonReview, homes: Int?) async {
+        guard !busy, review?.id == choice.id else { return }
+        if let allocation = choice.allocation {
+            guard let homes, (0...100).contains(homes), allocation.current != homes else { return }
+        }
+        await proceed(choice, homes: homes)
+    }
+
+    /// The same read protects opening a day and sending its new allocation. A refusal consumes the old choice.
+    private func proceed(_ choice: CrewDaySeasonReview, homes: Int?) async {
+        turn += 1
+        let asked = turn
+        guard here(asked) else { return }
+        busy = true
+        problem = nil
+        defer { if turn == asked { busy = false } }
+        let dayId = choice.allocation?.day.id
+        do {
+            let latest = dayId == nil ? [] : try await candidates()
+            guard here(asked) else { return }
+            let current: CrewDaySeasonDTO = try await APIClient.shared.request(
+                routes.read(dayId: dayId), expectedSessionGeneration: session
+            )
+            guard here(asked) else { return }
+            guard let body = choice.verified(on: current, days: latest) else {
+                throw CrewDayNotStarted(words: "The plan or day changed. Check the current terms and choose again.")
+            }
+            guard let endpoint = choice.endpoint(routes, body, homes: homes) else {
+                review = choice
+                return
+            }
+            guard review?.id == choice.id else { return }
+            let answer: CrewDaySeasonDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: session)
+            guard here(asked) else { return }
+            review = nil
+            phase = .loaded(answer)
+            days = dayId == nil ? days : latest
+        } catch {
+            guard here(asked) else { return }
+            review = nil
+            days = []
+            problem = CrewDayErrors.message(error)
+            phase = .after(error, showing: .loading)
+            if case .forbidden = error as? APIError { return }
+            if !CrewDayErrors.isGone(error) { await reload(asked) }
+        }
+    }
+}
