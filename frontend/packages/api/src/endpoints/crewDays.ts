@@ -170,7 +170,7 @@ export interface CrewDayOtherDay {
   code: string; date: string; date_text: string; window_start: string; window_end: string; window_text: string;
   total_cents: number; price_text: string; same_price: boolean;
   hold: 'kept' | 'again' | 'now' | 'later'; card_text: string;
-  card_ok: { total_cents: number; card_last4: string | null } | null;
+  /** What the home agrees to with this day: the same words as `card_text`. */ yes: CrewDayYesTerms;
   text: string;
 }
 /** A household's own page. */
@@ -357,10 +357,8 @@ export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => po
 /** `yes`: the terms that stood beside this very date. */
 export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null, yes?: CrewDayYes, tryId?: string) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice, ...(yes ? { yes } : {}), ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
 export const takeOtherDay = (bookingId: string, day: CrewDayOtherDay, who: CrewDayHousehold, tryId?: string) => post<CardResult>(`${visit(bookingId)}/instead`, {
-  code: day.code,
-  consent: { date: day.date, window_start: day.window_start, window_end: day.window_end, total_cents: day.total_cents, hold: day.hold, card_text: day.card_text },
-  ...(day.card_ok ? { card_ok: day.card_ok } : {}), ...numbered(tryId),
-}, as(who));
+  code: day.code, yes: { shown: day.yes.shown, total_cents: day.yes.total_cents }, ...numbered(tryId),
+}, { ...as(who), timeout: BANK_MS });
 export const hideOtherDay = (bookingId: string, code: string, who: CrewDayHousehold) => post<Page>(`${visit(bookingId)}/instead-no`, { code }, as(who));
 export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/extra-answer`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
 export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk, tryId?: string) => post<Page>(`${visit(bookingId)}/looks-good`, { ...(chargeOk ? { charge_ok: chargeOk } : {}), ...numbered(tryId) }, as(who));

@@ -17,7 +17,8 @@ export function otherDaysOf(visit: crewDays.CrewDayVisit) {
     && item.total_cents === agreement.total_cents && item.total_cents > 0 && item.text && item.card_text && item.price_text
     && item.date && item.date_text && item.window_start && item.window_end && item.window_text
     && ['kept', 'again', 'now', 'later'].includes(item.hold)
-    && (item.hold === 'again' ? item.card_ok?.total_cents === item.total_cents : item.card_ok === null));
+    // Its yes has to be to the very sum and words that stand here.
+    && Boolean(item.yes?.shown) && item.yes.total_cents === item.total_cents && item.yes.text === item.card_text);
 }
 
 /**
