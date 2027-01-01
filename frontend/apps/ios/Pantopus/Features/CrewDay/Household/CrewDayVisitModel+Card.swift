@@ -80,36 +80,41 @@ extension CrewDayVisitModel {
         guard identity.isCurrent, sheet == .card, isFree, visit?.mayChangeCard == true,
               !cardTerms.isReading, !cardTerms.isOld, !cardTerms.isShut else { return }
         let (visitId, wasAsking, isDue) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
-        // A hold is noted where the server takes its number. An older one takes the same tap once more.
-        let pays = isDue || visit?.tries?.contains("card") == true
-        guard !pays || unsure == nil else { return }
+        // Keep the note before sending, including on servers that do not yet take its number.
+        let key = isDue ? "card" : "hold"
+        guard unsure == nil, noted == nil else { return }
         cardTerms.cardNow = nil
         let presented = visit
         let isWanted: @MainActor () -> Bool = {
             self.identity.isCurrent && self.sheet == .card && self.visit == presented && presented?.id == visitId
         }
-        let bank = pays ? bank(isDue ? "card" : "hold") : nil
+        let bank = isDue || visit?.tries?.contains("card") == true ? bank(key) : nil
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
-            return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
+            let request = try self.noted(key, tap)
+            self.card.sentChange(setupId)
+            return try await self.told(APIClient.shared.request(request, expectedSessionGeneration: self.identity.session))
         }
-        if card.refusal == "CARD_STATUS_ONLY" {
-            return await cardStatusOnly(visible: isWanted())
-        }
-        if let error = card.lastError, denied(error) {
-            if pays, leavesOpen(error) { return await lost(error) }
-            if pays { refused(error) }
+        guard identity.isCurrent else {
+            noted = nil
             return
         }
+        if let error = card.lastError, denied(error) {
+            noted = nil
+            return
+        }
+        if let error = card.lastError, needsCardStatus(error) {
+            return await cardStatusOnly(visible: isWanted())
+        }
         let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
-        if pays, isOpen {
+        if isOpen {
             // No second try stands beside those words.
             cardTerms.isShut = true
             await lost(card.lastError)
             sheet = nil
             return
         }
-        if pays { if let error = card.lastError { refused(error) } else { ended(came) } }
+        if let error = card.lastError { refused(error) } else { ended(came) }
         if card.lastError is CrewDayNotStarted, card.problem == nil {
             // The server had heard of the bank's yes before this page was back: the visit says how it stands.
             await readAgain()
@@ -117,7 +122,7 @@ extension CrewDayVisitModel {
             stepped += 1
         } else if let booking {
             took(booking, done: nil)
-            problem = card.problem ?? (pays ? words(of: came) : nil)
+            problem = card.problem ?? words(of: came)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
             cardTerms.cardNow = card.lastError.flatMap(Self.cardNow)
@@ -126,6 +131,13 @@ extension CrewDayVisitModel {
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
         }
+    }
+
+    private func needsCardStatus(_ error: any Error) -> Bool {
+        guard let mark = noted, mark.isCardChange else { return false }
+        if ["CARD_STATUS_ONLY", "WALLET_NOT_HERE"].contains(card.refusal ?? "") { return true }
+        guard mark.isNumbered, let attempt = CrewDayTryDTO.from(error), attempt.isOf(mark.id) else { return false }
+        return attempt.known && attempt.outcome == "refused" && !attempt.again
     }
 
     /// The refusal of a tap that another card overtook carries the visit as it is now: the sheet covers the page, so it

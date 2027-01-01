@@ -47,6 +47,14 @@ final class CrewDayCardFlow {
     typealias Bank = @MainActor (_ visit: CrewDayVisitDTO, _ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
     private var saved: (visitId: String, setupId: String)?
+    /// The server may already have seen a change. Its setup cannot be used again in this visit.
+    private var usedSetups = Set<String>()
+
+    func sentChange(_ setupId: String) {
+        usedSetups.insert(setupId)
+        (saved, walletNote) = (nil, nil)
+    }
+
     /// Closing a sheet invalidates every response still in flight for that opening, even if the same sheet reopens.
     private var opening = 0
     private var cardOnly = false
@@ -159,6 +167,9 @@ final class CrewDayCardFlow {
             expectedSessionGeneration: session
         )
         guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
+        guard !setup.setupIntentId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !setup.clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !usedSetups.contains(setup.setupIntentId) else { throw CrewDayNotStarted.overtaken }
         walletNote = setup.payWith?.text
         let offered = setup.payWith?.use == "now" && setup.payWith?.wallets.contains("apple_pay") == true
         let outcome = await sheet.presentAddCard(

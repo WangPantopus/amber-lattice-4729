@@ -109,10 +109,15 @@ struct CrewDayUnsure: Codable, Equatable {
         !isApproval && (key == "card" || key == "hold")
     }
 
+    /// A payment or an action elsewhere cannot answer an unresolved change of card.
+    var needsCardStatus: Bool {
+        isCardChange && (statusOnly || !isOver)
+    }
+
     static let cardStatus = "We can't confirm this card change. Check the visit before doing anything else."
 
     var title: String {
-        if statusOnly || (isCardChange && isOver && !waitsForPage) { return "Check this visit" }
+        if needsCardStatus || (isCardChange && isOver && !waitsForPage) { return "Check this visit" }
         return switch key {
         case "approve_extra": "Check before you approve it again"
         case "hold": "Check before you try again"
@@ -141,7 +146,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// The server's sentence, where there is one. How a tap ended doesn't say why there is no button yet: that comes after it.
     func saying(_ text: String?) -> String {
-        if statusOnly { return Self.cardStatus }
+        if needsCardStatus { return Self.cardStatus }
         if isCardChange, isOver, !waitsForPage, let text { return text }
         guard let text else { return words }
         return isOver ? "\(text) \(words)" : text
@@ -295,7 +300,7 @@ struct CrewDayUnsure: Codable, Equatable {
     /// What became of it, on its own note alone. A late answer never touches the note of another tap or another person.
     func update(for visit: String) {
         Self.change { notes in
-            guard isSame(notes[visit]) else { return false }
+            guard isSame(notes[visit]), statusOnly || notes[visit]?.statusOnly != true else { return false }
             notes[visit] = self
             return true
         }
@@ -303,7 +308,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     func forget(for visit: String) {
         Self.change { notes in
-            guard isSame(notes[visit]) else { return false }
+            guard isSame(notes[visit]), notes[visit]?.statusOnly != true else { return false }
             notes[visit] = nil
             return true
         }
