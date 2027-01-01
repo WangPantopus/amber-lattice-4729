@@ -114,6 +114,9 @@ struct CrewDayStatementView: View {
                     CrewDayWords(text: state, isQuiet: true).frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
+            if let moved = home.movedText, !moved.isEmpty, moved != home.state {
+                CrewDayWords(text: moved).accessibilityIdentifier("crewDay.statement.moved")
+            }
             if let rows = Self.rows(home) { CrewDayRows(rows: rows) }
             CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true)
         }

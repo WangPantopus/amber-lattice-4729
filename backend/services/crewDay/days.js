@@ -740,8 +740,10 @@ async function homeZone(businessUserId) {
  *
  * `before` is on a job only where the two clocks differ: the hours it was counted with until this went by the street's clock, or null when it wasn't seen at all
  * (./places.js keeps the places of a day that opened then).
+ *
+ * `also`: visits on their way to a time, counted as if they stood there (./sameTime.js).
  */
-async function jobsFor(businessUserId, date, street = null) {
+async function jobsFor(businessUserId, date, street = null, also = []) {
   const main = await homeZone(businessUserId);
   const zone = street && DateTime.now().setZone(street).isValid ? street : main;
   const from = DateTime.fromISO(date, { zone });
@@ -750,7 +752,7 @@ async function jobsFor(businessUserId, date, street = null) {
   const near = [-1, 0, 1].map((n) => DateTime.fromISO(date).plus({ days: n }).toISODate());
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
-  const [bookings, asked, days, visits] = await Promise.all([
+  const [bookings, asked, days, stand] = await Promise.all([
     // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
     every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
@@ -763,6 +765,8 @@ async function jobsFor(businessUserId, date, street = null) {
       .in('service_date', near).in('status', ['booked', 'on_the_way'])),
   ]);
   const busy = require('./busy');
+  const spot = (b) => [b.id, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end)].join(' ');
+  const visits = [...stand, ...also.filter((b) => !stand.some((one) => spot(one) === spot(b)))];
   // Its own clock says the very hours it was opened with, also where they are cut nowhere.
   const placed = (row, theirs) => {
     if (theirs === zone) return row.service_date === date ? { start: rules.hhmm(row.window_start), end: rules.hhmm(row.window_end) } : null;

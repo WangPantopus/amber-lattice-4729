@@ -46,7 +46,7 @@ struct StorefrontWatchItem<Choices: View>: View {
 
     /// The first location that sells it, as "How you can get it" says.
     private var place: Storefront.Place? {
-        shop.storefront.places.first { item.soldAt?.contains($0.id) ?? true }
+        shop.place(for: item)
     }
 
     private var mine: [ShopWatchDTO] {
