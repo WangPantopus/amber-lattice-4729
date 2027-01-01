@@ -158,6 +158,24 @@ async function postCredits(source, plan, day, cycle, terms, homes) {
 
 const openForCredits = day => ['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status);
 
+// Mirror crew_day_season_places before the first deposit and after it.
+// An old fund still belongs on the statement when it cannot give more.
+function allocation(cycle, terms, fund) {
+  if (!terms || cycle.refunded_cents !== 0 || cycle.refunded_at != null) return null;
+  const home = terms.home_cents;
+  const places = Math.min(500, Math.floor(Math.min(terms.cap_cents, cycle.price_cents) / home));
+  if (!Number.isSafeInteger(places) || places < 1) return null;
+  const cap = places * home;
+  if (fund && (fund.kind !== 'season' || fund.business_user_id !== cycle.business_user_id || fund.cycle_id !== cycle.id ||
+      fund.crew_day_id != null || fund.crew_cents !== 0 || fund.home_cents !== home || fund.places !== places ||
+      fund.terms?.home_cents !== home || fund.terms.cap_cents !== terms.cap_cents || Object.keys(fund.terms).length !== 2 ||
+      !['draft', 'funded'].includes(fund.state) || fund.returned_cents !== 0 ||
+      fund.funded_cents !== (fund.state === 'draft' ? 0 : cap))) return null;
+  const available = fund ? cap + fund.covered_cents - fund.cost_cents - fund.held_cents - fund.used_cents : cap;
+  if (!Number.isSafeInteger(available) || available < 0) return null;
+  return { home_cents: home, cap_cents: cap, places, remaining: Math.floor(available / home) };
+}
+
 // Neither the first location nor the first paid month is a default. The
 // provider must bind this actor and this day to one current, paid bill.
 function creditCycle(day, plan, cycles, now) {
@@ -186,6 +204,7 @@ async function creditTarget(businessId, userId, dayId, views, cycles) {
   const cycle = creditCycle(day, plan, cycles, Date.now());
   if (!cycle) return null;
   await readBill(cycle);
+  if (!allocation(cycle, settings(), await fundOf(cycle.id))) return null;
   const latest = await store.getDay(day.id, { kind: 'offer' });
   if (!latest || latest.updated_at !== day.updated_at || !await canBill(businessId, userId) || Date.now() >= plan.expected.paidThrough) return null;
   return { crew_day_id: day.id, location_id: plan.location_id, cycle_id: cycle.id };
@@ -305,12 +324,13 @@ async function creditView(businessId, cycles, now) {
   const none = !ready ? 'Credits can\'t be given yet.' : current.length ? null : 'Credits come with a paid month of the plan.';
   const list = await Promise.all(current.map(async (cycle) => {
     const fund = await fundOf(cycle.id);
-    const cap = fund ? fund.home_cents * fund.places : terms ? Math.floor(Math.min(terms.cap_cents, cycle.price_cents - cycle.refunded_cents) / terms.home_cents) * terms.home_cents : 0;
+    const budget = allocation(cycle, terms, fund);
+    const cap = fund ? fund.home_cents * fund.places : budget?.cap_cents || 0;
     const each = fund?.home_cents || terms?.home_cents || 0;
     const rows = fund ? await funds.read(supabaseAdmin.from('CrewDayCredit').select('crew_day_id, state, day:crew_day_id(title, service_date)').eq('fund_id', fund.id).neq('state', 'released'), 'season_credit_days') : [];
     const days = new Map();
     for (const row of rows) { const one = days.get(row.crew_day_id) || { crew_day_id: row.crew_day_id, title: row.day?.title || null, date_text: row.day ? rules.formatDay(row.day.service_date) : null, homes: 0, taken: 0, used: 0 }; one.homes += 1; if (row.state !== 'open') one.taken += 1; if (row.state === 'used') one.used += 1; days.set(row.crew_day_id, one); }
-    const left = each && fund?.state !== 'stopped' && cycle.refunded_cents === 0 ? Math.max(0, Math.floor(cap / each) - rows.length) : 0;
+    const left = budget ? Math.max(0, Math.min(budget.places - rows.length, budget.remaining)) : 0;
     return { cycle_id: cycle.id, location_id: cycle.location_id, home_cents: each, cap_cents: cap, homes_left: left, ends_on: cycleView(cycle).ends_on, days: [...days.values()],
       text: each ? `${m(each)} back for a home, ${m(cap)} for this month. ${left ? `${left} ${left === 1 ? 'home' : 'homes'} left` : 'None left'}. What isn't used by ${cycleView(cycle).label.split(' to ')[1]} ends then.` : null };
   }));
