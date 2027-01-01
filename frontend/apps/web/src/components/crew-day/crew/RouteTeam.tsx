@@ -163,7 +163,7 @@ export function RouteTeam({ route, change, pressed }: { route: Route; change: ()
       </Field>}
       {team?.needs.map((text, i) => <p key={i} className="rounded-xl bg-app-warning-bg p-3 text-sm text-app-text">{text}</p>)}
       {!offer && (team || !teams.length) && <>
-        <fieldset className="space-y-1"><legend className="text-sm font-semibold text-app-text">Who works this route{team ? '' : ' (optional)'}</legend>
+        <fieldset className="space-y-1"><legend className={route.page ? 'text-sm font-semibold text-app-text' : 'sr-only'}>Who works this route{team ? '' : ' (optional)'}</legend>
           {people.map((p) => <Choice key={p.id} crew type="checkbox" title={p.name} checked={ids.includes(p.id)} onChange={() => select({ team_id: team?.id, assigned_user_ids: toggle(ids, p.id), equipment_ids: things })} />)}
         </fieldset>
         {equipment.length > 0 && <fieldset className="space-y-1"><legend className="text-sm font-semibold text-app-text">Vehicles and equipment</legend>
