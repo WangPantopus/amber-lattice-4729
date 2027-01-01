@@ -15,11 +15,12 @@ type Offered = crewDays.CrewDayOffered;
  * The offers to a street that is one pool. Each home says for itself which ones work, as many as suit, and may star one.
  * A yes books nothing: when a crew opens its day, the home confirms the day, the work and the total there itself.
  */
-export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve, held = null }: { /** This home has a reservation: it waits, or a crew is checking it. */ held?: 'open' | 'assigned' | null; /** Where this home may reserve before the crew's yes. */ onReserve?: (offer: Offered) => void; offers: Offered[]; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
+export default function PoolOffers({ offers, reasons, busy, onWorks, onFirst, onReserve, held = null }: { /** This home has a reservation: it waits, or a crew is checking it. */ held?: 'open' | 'assigned' | null; /** Where this home may reserve before the crew's yes. */ onReserve?: (offer: Offered) => void; offers: Offered[]; reasons?: crewDays.CrewDayFitOrder['reasons']; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {offers.map((offer) => {
         const { works } = offer;
+        const reason = reasons?.find((one) => one.offer_id === offer.id)?.text;
         const name = offer.crew?.name ?? 'this crew';
         const which = `${name}, ${offer.date_text}`;
         const listed = offer.price_options.flatMap((o) => (o.price_cents === null ? [] : [o.price_cents]));
@@ -38,6 +39,7 @@ export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve, 
               {fits && !open?.booking_id && <p className="text-sm leading-5 text-app-text-secondary">For a home like yours: {fits}</p>}
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
+            {reason && <p className="break-words text-sm leading-5 text-app-text">{reason}</p>}
             <OfferTerms offer={offer} noPrices={Boolean(open?.booking_id)} />
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}

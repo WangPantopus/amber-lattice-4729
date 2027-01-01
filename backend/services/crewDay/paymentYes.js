@@ -47,12 +47,16 @@ function moves(b, day, to) {
   // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
   if (asksBank(b)) return { does: 'wait', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
   // Extra work with a hold of its own, on this card or another: every one of them goes, and the whole is held as one.
-  const old = require('./words').replaced(b);
+  const words = require('./words');
+  const old = words.replaced(b);
   if (old) return { does: 'replace', cents, text: `${on}${start} cancels the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text} before requesting ${m(cents)} on ${old.same ? 'the same card' : card}${on ? ' for that date' : ''}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.` };
   if (b.hold_state !== 'placed') return { does: 'hold', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
   if (to && require('./money').goesAlong({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day)) return { does: 'keep', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
-  return { does: 'replace', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
+  return { does: 'replace', cents, text: `${on}${start} cancels the hold on ${card}${words.timeOver(b.hold_expires_at) ? words.OVER : ''} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
 }
+
+/** The holds of extra work that stay where they are when the visit gets another card, each with its own. One whose time is over isn't named: nobody can say that it stays. */
+const staying = (b) => { const words = require('./words'); return rules.extraHolds(b).filter((hold) => !hold.paid && !words.timeOver(hold.expires_at)).map((hold) => ({ bill: hold.invoice_id, cents: hold.amount_cents, label: words.extraCardText(b, hold) })); };
 
 /** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. A way is added here with its first caller. */
 /** Whether this is still one of the dates the crew sent, and the time to pick one hasn't passed. */
@@ -71,7 +75,11 @@ const WAYS = {
     if (rules.asking(b)) return { does: 'hold', cents: b.price_cents, text: `Hold ${m(b.price_cents)} on this card now. ${CHARGED}` };
     if (![...rules.ON_ROUTE, 'new_dates'].includes(b.status)) return null;
     const { price_cents: cents } = rules.basePart(b);
-    if (b.hold_state === 'placed') return b.status !== 'booked' || b.started_at ? null : { does: 'swap', cents, text: `Hold ${m(cents)} on this card. The hold on ${cards.label(b)} is let go first. ${CHARGED}` };
+    if (b.hold_state === 'placed') {
+      if (b.status !== 'booked' || b.started_at) return null;
+      const stay = staying(b);
+      return { does: 'swap', cents, stay, text: `Hold ${m(cents)} on this card. The hold ${stay.length ? `of ${m(cents)} ` : ''}on ${cards.label(b)} is let go first. ${stay.map((one) => `The hold of ${m(one.cents)} on ${one.label} for extra work stays. `).join('')}${CHARGED}` };
+    }
     if (b.status === 'on_the_way' || b.started_at) return { does: 'hold', cents, text: `Hold ${m(cents)} on this card now. ${CHARGED}` };
     if (b.status === 'booked' && near(b, day)) return { does: 'hold', cents, text: `Hold ${m(cents)} on this card ${from(day)}. ${CHARGED}` };
     return { does: 'save', cents, text: `Save this card. We hold ${m(cents)} on it before the visit. ${CHARGED}` };
@@ -82,17 +90,28 @@ const WAYS = {
   new_date: (b, day, to) => (b.status !== 'new_dates' || !b.payment_method_id || !to || !stillSent(b, to) ? null : moves(b, day, to)),
 };
 
+/** The holds whose time is over, by their bills, for the code of a yes to a date (facts). None: nothing is added, and the code is what it was. */
+function overs(b) {
+  const { timeOver } = require('./words');
+  const all = [...(b.hold_state === 'placed' ? [[b.invoice_id, b.hold_expires_at]] : []), ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => [hold.invoice_id, hold.expires_at])];
+  const over = all.filter(([, until]) => timeOver(until)).map(([bill]) => bill);
+  return over.length ? [['over', ...over]] : [];
+}
 /**
  * Everything a yes is about, as the visit stands. Whatever is different by the time of the tap makes another code. Its card is in it, and `count`: how many yeses to a card are on record. That only
  * goes up, so a tap that was held up on its way never puts an earlier card back, also when the visit has the card again that it had when the tap was made.
  */
-const facts = (way, b, { does, cents }, count, to) => [way, does, question(way, b), to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY, b.payment_method_id || null, count,
+const facts = (way, b, { does, cents, stay = [] }, count, to) => [way, does, question(way, b), to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY, b.payment_method_id || null, count,
   (b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]),
   // A yes to a date names the card of each hold that goes for it (moves).
   rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid), ...(way === 'card' ? [] : [h.invoice_id, (h.on || h.card)?.payment_method_id || null])]),
   b.quote_no, TERMS, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end), b.hold_state === 'placed' ? [b.invoice_id, b.hold_expires_at] : null,
   // A card that was refused has used its yes up: trying again is another one.
-  b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null];
+  b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null,
+  // Whose time is over by now is part of what a yes to a date says (moves), and it comes by itself, with nothing written on the visit.
+  ...(way === 'card' ? [] : overs(b)),
+  // Which hold stays, and on what card, is part of what a yes to another card says. None: nothing is added, and the code is what it was.
+  ...(stay.length ? [['stay', ...stay.map((one) => [one.bill, one.label])]] : [])];
 const codeOf = (list) => `y1.${crypto.createHash('sha256').update(JSON.stringify(list)).digest('base64url').slice(0, 32)}`;
 
 // Of the yeses of one visit at most so many are read. The database cuts a longer answer off without a word (./store.js, MOST_ROWS), far above this; here it is refused instead of miscounted.
