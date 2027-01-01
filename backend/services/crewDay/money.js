@@ -732,7 +732,7 @@ async function allEnded(booking, held = null) {
   // Each of them, also where one has to wait for a person: money that was taken for the first never keeps another hold on the card.
   for (const { invoice_id: id } of lostHolds.remembered(booking.proposal)) {
     // eslint-disable-next-line no-await-in-loop -- one, as a rule
-    const gone = await (held ? cancelPrivateHold(id, held) : endedAtBank(id, booking)).catch((err) => {
+    const gone = await (held ? cancelPrivateHold(id, held, booking.proposal.letting_go.since) : endedAtBank(id, booking)).catch((err) => {
       logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, invoiceId: id, error: err.message });
       open.push({ invoice_id: id, taken_cents: err.taken_cents || null });
       return null;
@@ -753,13 +753,16 @@ async function withoutEnded(booking, ended) {
  */
 async function finishLost(booking, day = null) {
   day = day || await shortDay(booking);
+  // Older rails ignore unknown options. Never send them a private cancellation.
+  if (day && stripeService().crewHoldCancellationVersion !== 1) return { booking, gone: false };
   const held = day && await releasePayment(day, booking);
   if (day && !held) return { booking, gone: false };
   // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   const { gone, ended, open } = await allEnded(booking, held);
   if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
-  const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
+  const guard = day ? (q) => deadlineRelease(booking, q, true) : asRead(booking);
+  const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, guard);
   return free && { booking: free, gone };
 }
 /**
@@ -1563,12 +1566,18 @@ function deadlineBusy(b, releasing = false) {
 
 // endHomes reads again after the decision. Check the same visit in the
 // write too: a bank claim can change without moving updated_at.
-function deadlineRelease(b, q) {
-  if (deadlineBusy(b)) throw busyNow();
+function deadlineRelease(b, q, releasing = false) {
+  if (deadlineBusy(b, releasing)) throw busyNow();
   const current = asRead(b)(q.eq('crew_day_id', b.crew_day_id).eq('status', b.status)
     .is('started_at', null).is('extra->claim', null).is('proposal->claim', null)
-    .is('proposal->letting_go', null).is('proposal->late_holds', null)
-    .is('hold_claimed_at', null).is('charge_claimed_at', null));
+    .is('proposal->late_holds', null).is('hold_claimed_at', null).is('charge_claimed_at', null));
+  // A new release instruction can arrive while the bank answers.
+  if (releasing) {
+    current.eq('cancelled_by', 'system').eq('cancel_reason', 'minimum_not_met')
+      .eq('proposal->letting_go->>invoice_id', b.proposal.letting_go.invoice_id)
+      .eq('proposal->letting_go->>since', b.proposal.letting_go.since)
+      .eq('proposal->letting_go->lost', 'true').is('proposal->letting_go->also', null);
+  } else current.is('proposal->letting_go', null);
   const same = ['invoice_id', 'hold_state', 'hold_expires_at'].reduce((query, key) =>
     b[key] == null ? query.is(key, null) : query.eq(key, b[key]), current);
   return b.extra?.holds == null ? same.is('extra->holds', null) : same.eq('extra->holds', '[]');
@@ -1590,7 +1599,7 @@ async function releasePayment(day, b) {
       day.status !== 'cancelled' || day.confirmed_at || day.cancelled_by !== 'system' || day.cancel_reason !== 'minimum_not_met' ||
       !current || current.status !== 'cancelled' || current.cancelled_by !== 'system' || current.cancel_reason !== 'minimum_not_met' ||
       current.updated_at !== b.updated_at || current.hold_attempts !== b.hold_attempts || deadlineBusy(current, true) ||
-      mark?.lost !== true || !mark.invoice_id || !Number.isFinite(Date.parse(mark.since)) || Object.hasOwn(mark, 'also') ||
+      mark?.lost !== true || !mark.invoice_id || typeof mark.since !== 'string' || !Number.isFinite(Date.parse(mark.since)) || Object.hasOwn(mark, 'also') ||
       mark.invoice_id !== b.proposal?.letting_go?.invoice_id || mark.since !== b.proposal.letting_go.since) return null;
   const visit = { ...current, invoice_id: mark.invoice_id };
   const held = (await paymentsOf([visit], { decision: day })).get(String(b.id));
@@ -1604,18 +1613,18 @@ async function releasePayment(day, b) {
   return clear.every(Boolean) ? payment : null;
 }
 
-// Never undo a payment here. A capture racing the cancellation needs review,
-// not an automatic refund. Only close the verified bill after bank confirmation.
-async function cancelPrivateHold(invoiceId, payment) {
+// Only the shared rail can confirm both the cancellation and closure of
+// this exact invoice. A lost reply leaves the same instruction for retry.
+async function cancelPrivateHold(invoiceId, payment, since) {
   if (invoiceId !== payment.sold_id) return false;
-  const result = await stripeService().cancelAuthorization(payment.id, { askStripe: true });
-  if (result?.success !== true) return false;
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' })
-    .eq('id', invoiceId).eq('payment_id', payment.id).eq('total_cents', payment.amount_total).is('paid_at', null)
-    .eq('crew_day_booking_id', payment.metadata.crew_day_booking_id).eq('business_user_id', payment.payee_id)
-    .eq('stripe_payment_intent_id', payment.stripe_payment_intent_id)
-    .in('status', ['sent', 'viewed', 'overdue', 'void']).select('id').maybeSingle();
-  return !error && Boolean(data);
+  const result = await stripeService().cancelAuthorization(payment.id, {
+    askStripe: true,
+    expectedCrewHold: {
+      invoiceId, intentId: payment.stripe_payment_intent_id, bookingId: payment.metadata.crew_day_booking_id,
+      businessId: payment.payee_id, amountCents: payment.amount_total, since,
+    },
+  });
+  return result?.success === true && result.invoiceVoided === true;
 }
 
 // Before asking for holds, project only the exact accepted terms. A projection
