@@ -180,8 +180,10 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   // As it is by now: it can sell out while its sheet is open, or have sold out since the page was drawn.
   const choosing = picked && (catalog.find((item) => item.id === picked.id) ?? picked);
   const searchAt = picked?.searchAt;
-  const foundPlace = searchAt && choosing?.is_orderable && !whyNot(choosing) && soldAt(choosing, searchAt)
+  const resultPlace = searchAt && choosing?.is_orderable && !whyNot(choosing) && soldAt(choosing, searchAt)
     ? places.find((one) => one.id === searchAt) : null;
+  // Older answers omit unknown hours. Keep that branch orderable on the same terms as an explicit null.
+  const foundPlace = resultPlace && { ...resultPlace, is_open_now: resultPlace.is_open_now ?? null };
   const pickup = foundPlace && commerce ? commerceAt(commerce, foundPlace) : null;
   const unavailable = searchAt && (!pickup || pausedNow(pickup)
     || (!pickup.open_for_orders_now && !pickup.scheduled_pickup_enabled && !(choosing && batchOf(choosing))));
