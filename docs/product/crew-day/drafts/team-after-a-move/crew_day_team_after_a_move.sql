@@ -1,9 +1,8 @@
--- Backwards compatible: yes. One function is replaced and its trigger also hears of `crew_day_id`. No table, no column and no row is touched, and nothing
--- changes for a day without a team. Way back: run the function and the trigger of 20261231101900 again.
--- DRAFT, without a number. It belongs behind 20261231101900 (teams) and 20261231130000 (the guarded move).
+-- Backwards compatible: yes. Apply after 20261231101900 and 20261231130000. One function is replaced and its trigger also hears of crew_day_id. No table, column or
+-- row is touched, and a day without a team is as before. Way back: put the function and the trigger back as 20261231101900 has them.
 --
--- A home that stands outside its day's own hours keeps that day's team, people and equipment busy at its own time. When it moves to another open day,
--- only the day it came to was looked at, so the day it left went on holding them until something else changed there. Now that day is looked at too.
+-- A home that stands outside its day's own hours keeps that day's team, people and equipment busy at its own time. When it moves to another open day, only the day
+-- it came to was looked at, so the day it left went on holding them until something else changed there. Now the day it left is looked at in the same transaction.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

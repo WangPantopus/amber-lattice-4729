@@ -28,6 +28,10 @@ const about = (credit) => ({ purpose: PURPOSE, credit_id: credit.id, fund_id: cr
 const group = (credit) => `${PURPOSE}_${credit.id}`;
 
 const uncertain = () => Object.assign(new Error('The credit needs another check before anything can be sent.'), { code: 'CREDIT_UNCERTAIN' });
+// Its refund is on the way: neither sent nor not sent, until its bank answers.
+const onItsWay = () => Object.assign(new Error('The refund of this credit is still on its way.'), { code: 'CREDIT_PENDING' });
+// Nothing was sent, and no payment of the visit has as much left.
+const noRoom = () => Object.assign(new Error('No payment has enough left for this credit.'), { code: 'CREDIT_NO_ROOM' });
 const idOf = value => typeof value === 'string' ? value : value?.id;
 
 // An incomplete page, a mismatched result or two results never mean "nothing
@@ -73,14 +77,14 @@ async function priorTransfer(credit, accountId) {
 /** Only a completed refund counts when reversing a credit. */
 async function look(credit, payments) {
   const [home, crew] = await Promise.all([priorRefund(credit, payments), credit.crew_cents ? priorTransfer(credit) : null]);
-  if (home && !failed(home) && home.status !== 'succeeded') throw uncertain();
+  if (home && !failed(home) && home.status !== 'succeeded') throw onItsWay();
   return { home: home?.status === 'succeeded' ? home.id : null, crew: crew?.id || null };
 }
 
 async function toHome(credit, payment, payments) {
   const there = await priorRefund(credit, payments);
   if (there) return failed(there) ? null : there.id;
-  if (!payment) throw uncertain();
+  if (!payment) throw noRoom();
   const intent = payment.stripe_payment_intent_id;
   try {
     const result = await bank().refunds.create({ payment_intent: intent, amount: credit.home_cents, metadata: about(credit) }, { idempotencyKey: `${group(credit)}_home` });

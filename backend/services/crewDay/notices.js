@@ -936,6 +936,6 @@ async function bankWaits(day, booking, debit, { canSwitch }) {
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
 }
 Object.assign(module.exports, { bankWithoutVisit, bankTookBack, bankWaits });
-/** Staff: a home's bank didn't take a credit back. A card then takes no later one either (./creditBank.js). */
-const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again. Ask the home how it wants the money.` });
+/** Staff: a credit that stays kept. Its home's bank didn't take it, and then takes no later one either (./creditBank.js), or no payment has enough left for it. */
+const creditNotTaken = (day, credit, { noRoom = false } = {}) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `${noRoom ? `Money of a visit on ${day.title} went back already, so no payment has enough left for its ${rules.formatReceipt(credit.home_cents)} credit. It stays kept.` : `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again.`} Ask the home how it wants the money.` });
 Object.assign(module.exports, { creditNotTaken });
