@@ -339,10 +339,10 @@ struct CrewDayCalendarCheckView: View {
         }
     }
 
-    /// A yes to the group that is on the page, or to coming although too few are left.
+    /// A yes to the group that is on the page, or to coming although too few are left. What is in its way stands with the calendar.
     @ViewBuilder
-    private func groupButtons(_ group: CrewDayGroupDTO) -> some View {
-        if group.can?.accept == true || group.can?.guarantee == true {
+    private func groupButtons(_ group: CrewDayGroupDTO, canConfirm: Bool) -> some View {
+        if canConfirm, group.can?.accept == true || group.can?.guarantee == true {
             CrewDayWords(
                 text: "Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.",
                 isQuiet: true
@@ -376,7 +376,11 @@ struct CrewDayCalendarCheckView: View {
         CrewDayDock {
             answered
             if let group = check.offer.group {
-                if model.hasChanged { CrewDayGroupReadAgain(group: group) { model.readsGroupAgain($0) } } else { groupButtons(group) }
+                if model.hasChanged {
+                    CrewDayGroupReadAgain(group: group) { model.readsGroupAgain($0) }
+                } else {
+                    groupButtons(group, canConfirm: check.canConfirm)
+                }
             } else if isPooled { pooledSteps(check) } else if check.offer.can?.withdraw == true {
                 GhostButton(title: "Take it back", isLoading: model.busy == "withdraw", isEnabled: model.busy == nil) {
                     await model.withdraw()

@@ -40,6 +40,8 @@ final class CrewDayReservationModel {
 
     private(set) var mode = Mode.thisCrew
     private(set) var homeId: String?
+    /// The home whose offers are on the page.
+    private var readHome: String?
     private(set) var picks: [String: Pick] = [:]
     /// What was picked for a day that was let go: tapped again it comes back with its work and extras.
     private var letGo: [String: Pick] = [:]
@@ -130,19 +132,23 @@ final class CrewDayReservationModel {
     func load() async {
         guard isCurrent else { return forget() }
         guard busy == nil, unsure == nil else { return }
+        let asked = homeId
         do {
             // Without a home the server answers for the one that has a reservation.
             let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
                 CrewDayEndpoints.reservation(request: requestId, homeId: homeId), expectedSessionGeneration: session
             )
-            guard busy == nil else { return }
+            // Another home was picked meanwhile: its own read is on the way.
+            guard busy == nil, asked == homeId else { return }
             let before = page?.mine
             phase = .loaded(answer.reservation)
             if !hasStarted { start(answer.reservation) } else { keepWhatStands(before: before) }
             keepWhatIsThere()
+            readHome = homeId
         } catch is CancellationError {
             return
         } catch {
+            guard asked == homeId else { return }
             if CrewDayErrors.deniesAccess(error) { forget() }
             phase = .after(error, showing: phase)
         }
@@ -187,10 +193,15 @@ final class CrewDayReservationModel {
     }
 
     func use(home id: String) async {
-        guard id != homeId else { return }
+        guard id != homeId, busy == nil, unsure == nil else { return }
         homeId = id
         (picks, letGo, first) = ([:], [:], nil)
+        problem = nil
         await load()
+        // Without its answer the offers on the page are still the other home's.
+        guard homeId == id, readHome != id, page != nil else { return }
+        homeId = readHome
+        problem = "We couldn't look up that home. Check your connection and pick it again."
     }
 
     /// Picks an offer or lets it go. With one crew the new one takes the other's place.
@@ -245,14 +256,6 @@ final class CrewDayReservationModel {
     /// Nothing changes: the page shows what stands.
     func stopChanging() {
         (isPicking, preview, hasAgreed, problem) = (page?.mine == nil, nil, false, nil)
-    }
-
-    var isBackToMine: Bool {
-        isPicking && page?.mine != nil
-    }
-
-    func backToPicking() {
-        (preview, hasAgreed) = (nil, false)
     }
 
     // MARK: The words, the card and the yes
@@ -436,6 +439,14 @@ extension CrewDayReservationModel {
 }
 
 extension CrewDayReservationModel {
+    var isBackToMine: Bool {
+        isPicking && page?.mine != nil
+    }
+
+    func backToPicking() {
+        (preview, hasAgreed) = (nil, false)
+    }
+
     func use(option: String, for offerId: String) {
         picks[offerId]?.optionId = option
     }
