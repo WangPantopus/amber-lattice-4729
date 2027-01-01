@@ -901,8 +901,14 @@ class StripeService {
    * @returns {Promise<number>} - Fee percentage (0-100)
    */
   async getEffectiveFeeRate(businessUserId, requireProfile = false) {
+    return (await this._businessFeeTerms(businessUserId, requireProfile)).rate;
+  }
+
+  // A visit's founding benefit and approved override must come from the same
+  // profile read. Other payment paths keep their existing fallback.
+  async _businessFeeTerms(businessUserId, requireProfile) {
     if (!businessUserId && requireProfile) throw new Error('Missing business fee terms');
-    if (!businessUserId) return DEFAULT_PLATFORM_FEE_PCT;
+    if (!businessUserId) return { rate: DEFAULT_PLATFORM_FEE_PCT };
     try {
       const { data: profile, error } = await supabaseAdmin
         .from('BusinessProfile')
@@ -911,23 +917,24 @@ class StripeService {
         .maybeSingle();
       if (error) throw error;
       if (requireProfile && !profile) throw new Error('Missing business fee terms');
-      const ceiling = requireProfile && hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
+      const founding = hasFoundingCap(profile);
+      const ceiling = requireProfile && founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
       if (profile && profile.fee_override_pct !== null && profile.fee_override_pct !== undefined) {
         const rate = Number(profile.fee_override_pct);
         if (requireProfile && (!Number.isFinite(rate) || rate < 0 || rate > 100)) throw new Error('Invalid business fee terms');
         if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) {
-          return requireProfile && hasFoundingCap(profile) ? Math.min(rate, ceiling) : rate;
+          return { founding, rate: requireProfile ? Math.min(rate, ceiling) : rate };
         }
-        return hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
+        return { founding, rate: founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT };
       }
-      return ceiling;
+      return { founding, rate: ceiling };
     } catch (err) {
       if (requireProfile) throw err;
       logger.warn('getEffectiveFeeRate: failed to fetch override, using default', {
         businessUserId, error: err.message,
       });
     }
-    return DEFAULT_PLATFORM_FEE_PCT;
+    return { rate: DEFAULT_PLATFORM_FEE_PCT };
   }
 
   /** What a thing that this person or business sells costs them: { pct, fixed_cents }. Throws when nobody can say: a fee is never guessed. */
@@ -1038,8 +1045,9 @@ class StripeService {
     } else if (tipKind) {
       feePct = 0;
     } else {
-      const businessRate = visit ? await this.getEffectiveFeeRate(businessUserId, true) : await this.getEffectiveFeeRate(businessUserId);
-      const founding = feeBasis === 'own' && priced && await this._inFoundingYear(businessUserId);
+      const terms = visit ? await this._businessFeeTerms(businessUserId, true) : null;
+      const businessRate = terms ? terms.rate : await this.getEffectiveFeeRate(businessUserId);
+      const founding = feeBasis === 'own' && priced && (terms ? terms.founding : await this._inFoundingYear(businessUserId));
       ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
 
@@ -1363,9 +1371,9 @@ class StripeService {
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
-          // Where Pantopus pays the card fee the estimate is today's; where the business does, the rounded one until
-          // the charge reports its real fee.
-          estimatedStripeFee: priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
+          // For a visit use the same whole-cent estimate for either fee bearer.
+          // Reconcile the actual charge before transfer.
+          estimatedStripeFee: visitAmounts?.card_fee_cents ?? priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
         };
         // Where the business pays the card fee (all of it, or a tip's share), its share is fixed once the charge
         // reports that fee (contract K9).
@@ -1429,6 +1437,15 @@ class StripeService {
         piParams.metadata.off_session = 'true';
       }
 
+      // Customer lookup can outlive the original quote. Re-read the accepted
+      // invoice and its current payer and fee basis just before either attempt.
+      const checkVisit = async () => {
+        const terms = await require('../services/businessMoney/visitTax').paymentTerms({
+          sale, metadata, feeRateSubjectId, amount, paymentMethodId, payerId, guest,
+        }, sale[acceptedVisit]);
+        if (!terms) throw conflict('Visit terms changed before authorization');
+      };
+      if (visitAmounts) await checkVisit();
       let paymentIntent;
       try {
         paymentIntent = idempotencyKey
@@ -1440,6 +1457,7 @@ class StripeService {
         if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
         logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
         delete piParams.statement_descriptor_suffix;
+        if (visitAmounts) await checkVisit();
         paymentIntent = idempotencyKey
           ? await stripe.paymentIntents.create(piParams, { idempotencyKey: `${idempotencyKey}:nodesc` })
           : await stripe.paymentIntents.create(piParams);

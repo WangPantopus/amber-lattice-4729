@@ -126,7 +126,7 @@ function remainingVisit(quote, remainingCents, { captured, processingCents } = {
 // The invoice owns the quote. Read it again instead of accepting prices or
 // a determination from the payment caller. Only the single agreed option is
 // supported. The Crew Day verifier has no live resolver by default.
-async function paymentTerms(input) {
+async function paymentTerms(input, expected) {
   const { sale, metadata, feeRateSubjectId, amount, paymentMethodId, payerId, guest } = input;
   if (sale?.soldType !== 'invoice' || !isUuid(sale.soldId) || sale.soldId !== metadata?.invoice_id
     || metadata.type !== 'invoice_payment' || metadata.way_in !== 'crew_day'
@@ -138,7 +138,7 @@ async function paymentTerms(input) {
     .eq('crew_day_booking_id', metadata.crew_day_booking_id).is('payment_id', null)
     .is('stripe_payment_intent_id', null).in('status', ['sent', 'viewed']).maybeSingle();
   const t = invoice?.crew_visit_terms;
-  if (error || t?.v !== 1 || t.booking_id !== invoice.crew_day_booking_id || !isUuid(t.day_id)
+  if (error || t?.v !== 1 || (expected && !isDeepStrictEqual(t, expected)) || t.booking_id !== invoice.crew_day_booking_id || !isUuid(t.day_id)
     || metadata.business_user_id !== invoice.business_user_id || invoice.total_cents !== amount
     || sale.basis !== t.fee_basis || sale.basis !== invoice.fee_basis || sale.taxCents !== invoice.tax_cents
     || invoice.currency !== 'usd' || invoice.tips_on || invoice.tip_cents || invoice.discount_cents
@@ -161,6 +161,15 @@ async function paymentTerms(input) {
     || share.fee_cents - share.card_fee_cents !== invoice.fee_cents
     || t.tax.pretax_cents !== invoice.subtotal_cents || t.tax.tax_cents !== sale.taxCents
     || t.tax.total_cents !== amount || !collector(t.tax.tax_collected_by)) return null;
+  // The first invoice already exists. Reading its saved basis alone would
+  // miss a completed sale or a refund between quoting and authorization.
+  // Use the original guest identity even if the guest has since signed up.
+  const viewer = guest ? { guest: { email: await require('../crewDay/links').firstAddress(booking) } } : { id: payerId };
+  if (guest && (typeof viewer.guest.email !== 'string' || !viewer.guest.email.trim())) return null;
+  const prior = await require('./crewDayLinks').paidBefore({
+    business_user_id: day.business_user_id, crew_day_link_id: 'none', crew_day_booking_id: booking.id,
+  }, viewer);
+  if (t.fee_basis !== (prior ? 'own' : 'pantopus')) return null;
   return t;
 }
 
@@ -171,6 +180,8 @@ function paymentMetadata(t, priced) {
     || priced.taxCollectedBy !== t.tax.tax_collected_by || priced.chargeCents !== t.tax.total_cents
     || priced.amountToPayeeCents < 0) return null;
   return {
+    visit_fee_check: 1, card_fee_source: 'estimate', card_fee_cents: priced.wholeCardFeeCents,
+    business_card_fee_cents: priced.businessCardFeeCents,
     pretax_cents: t.tax.pretax_cents, tax_cents: t.tax.tax_cents, tax_rate_bp: t.tax.tax_rate_bp,
     tax_collected_by: t.tax.tax_collected_by, card_fee_by: t.card_fee_by,
   };
@@ -193,7 +204,7 @@ async function mayCapturePayment(payment) {
   const crew = require('../crewDay/money');
   const t = invoice.crew_visit_terms;
   if (t == null) return meta.tax_collected_by == null && await crew.mayCapture(invoice) === true;
-  if (t.v !== 1 || typeof crew.mayCaptureVisit !== 'function' || t.booking_id !== invoice.crew_day_booking_id
+  if (t.v !== 1 || meta.visit_fee_check !== 1 || typeof crew.mayCaptureVisit !== 'function' || t.booking_id !== invoice.crew_day_booking_id
     || payment.payee_id !== invoice.business_user_id || payment.amount_platform_fee !== invoice.fee_cents
     || (invoice.guest_token_hash ? payment.payer_id != null || meta.guest_ref !== invoice.guest_token_hash.slice(0, 32)
       : !payment.payer_id || payment.payer_id !== invoice.recipient_user_id || meta.guest_ref != null)
