@@ -840,8 +840,10 @@ export interface CrewDayRequest { beside?: CrewDayBeside | null }
 
 // ── A crew's plan for the season (off unless the server's season_plan switch is on: every route answers 404) ──
 export interface CrewDaySeasonPlanRow {
+  /** Only the current actor's private page may supply a writable revision. */
+  revision?: number; plan_revision?: string | null; paid_through?: string | null; next_bill_at?: string | null;
   location_id: string; label: string | null; status: 'active' | 'paused' | 'ending' | 'ended'; tier_text: string | null; price_cents: number; text: string;
-  /** Shown before a pause, and before a start. */ pause_text: string | null; resume_text: string | null; can: { pause: boolean; resume: boolean };
+  /** Shown before a pause, and before a start. */ pause_text: string | null; resume_text: string | null; can: { pause: boolean; resume: boolean; credits?: boolean };
 }
 export interface CrewDaySeasonCycle { id: string; location_id: string; label: string; tier_text: string | null; starts_on: string; ends_on: string; price_cents: number; refunded_cents: number; over: boolean }
 export interface CrewDaySeasonCredit {
@@ -849,6 +851,8 @@ export interface CrewDaySeasonCredit {
   days: { crew_day_id: string; title: string | null; date_text: string | null; homes: number; taken: number; used: number }[];
 }
 export interface CrewDaySeasonPage {
+  /** A positive match for one requested day only. Missing and null both leave it read-only. */
+  credit_target?: { crew_day_id: string; location_id: string; cycle_id: string } | null;
   plans: CrewDaySeasonPlanRow[]; /** When there is no plan. */ text: string | null; never_sold: string; cycles: CrewDaySeasonCycle[]; cycles_text: string | null;
   credits: { available: boolean; text: string | null; can_edit: boolean; cycles: CrewDaySeasonCredit[] };
   compare: {
@@ -862,11 +866,14 @@ export interface CrewDaySeasonStatement {
   entries: { date: string; date_text: string; kind: string; label: string; crew_day_id: string | null; day_title: string | null; home: string | null; amount_cents: number }[];
 }
 const season = (businessId: string) => `${base}/business/${id(businessId)}/season-plan`;
-export const readSeasonPlan = (businessId: string) => get<CrewDaySeasonPage>(season(businessId));
-export const pauseSeasonPlan = (businessId: string, location_id: string) => post<CrewDaySeasonPage>(`${season(businessId)}/pause`, { location_id });
-export const resumeSeasonPlan = (businessId: string, location_id: string, price_cents: number) => post<CrewDaySeasonPage>(`${season(businessId)}/resume`, { location_id, price_cents });
-/** The number the day should have, not one to add. */
-export const setSeasonCredit = (businessId: string, dayId: string, homes: number) => put<CrewDaySeasonPage>(`${season(businessId)}/days/${id(dayId)}`, { homes });
+export const readSeasonPlan = (businessId: string, dayId?: string) =>
+  get<CrewDaySeasonPage>(season(businessId), dayId ? { day_id: dayId } : undefined);
+export interface CrewDaySeasonChange { location_id: string; price_cents: number; plan_revision: string }
+export const pauseSeasonPlan = (businessId: string, data: CrewDaySeasonChange) => post<CrewDaySeasonPage>(`${season(businessId)}/pause`, data);
+export const resumeSeasonPlan = (businessId: string, data: CrewDaySeasonChange) => post<CrewDaySeasonPage>(`${season(businessId)}/resume`, data);
+/** Including zero, for this paid cycle and location only. */
+export const setSeasonCredit = (businessId: string, dayId: string, data: CrewDaySeasonChange & { cycle_id: string; homes: number }) =>
+  put<CrewDaySeasonPage>(`${season(businessId)}/days/${id(dayId)}`, data);
 export const readSeasonStatement = (businessId: string, cycleId: string) => get<{ statement: CrewDaySeasonStatement }>(`${season(businessId)}/cycles/${id(cycleId)}`);
 export const seasonStatementCsvPath = (businessId: string, cycleId: string) => `${season(businessId)}/cycles/${id(cycleId)}/statement.csv`;
 

@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Download } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
+import { askingAs, isPerson, personOf } from '../lostTap';
 import { Busy, Card, Field, Problem, Rows, TextInput, besideRound, crewButton, inputClass, quietButton, secondaryButton } from '../parts';
 
 type Page = crewDays.CrewDaySeasonPage;
@@ -19,36 +20,90 @@ const money = (cents: number) => MONEY.format(cents / 100).replace('-', '−');
 const OPEN = ['draft', 'awaiting_crew', 'pending_review', 'open'];
 const note = 'text-sm leading-5 text-app-text-secondary';
 
+type Action = 'pause' | 'resume' | 'credits';
+type Change = { plan: Plan; what: 'pause' | 'resume' } | { plan: Plan; what: 'credits'; credit: Credit; dayId: string; homes?: number };
+
+function terms(page: Page, plan: Plan, what: Action): crewDays.CrewDaySeasonChange | null {
+  const { location_id, price_cents, plan_revision } = plan;
+  if (plan.revision !== 181 || !location_id || typeof plan_revision !== 'string' || !plan_revision.trim()
+    || !Number.isSafeInteger(price_cents) || price_cents <= 0 || !Number.isFinite(Date.parse(plan.paid_through ?? ''))
+    || page.plans.filter((row) => row.location_id === location_id).length !== 1 || plan.can?.[what] !== true) return null;
+  if (page.plans.length > 1 && (!plan.label?.trim() || page.plans.filter((row) => row.label?.trim() === plan.label?.trim()).length !== 1)) return null;
+  if (what === 'resume' ? (!['paused', 'ending'].includes(plan.status) || !plan.resume_text?.trim()) : plan.status !== 'active') return null;
+  if (what === 'pause' && !plan.pause_text?.trim()) return null;
+  return { location_id, price_cents, plan_revision };
+}
+
+/** No first-location fallback, even when taking a day's allocation back to zero. */
+function paidMonth(page: Page, credit: Credit) {
+  const plan = page.plans.find((row) => row.location_id === credit.location_id);
+  const month = page.cycles.find((row) => row.id === credit.cycle_id);
+  if (!plan || !terms(page, plan, 'credits') || page.credits.can_edit !== true || !month || !credit.cycle_id
+    || page.cycles.filter((one) => one.id === credit.cycle_id).length !== 1
+    || page.credits.cycles.filter((one) => one.cycle_id === credit.cycle_id).length !== 1
+    || month.location_id !== credit.location_id || month.price_cents !== plan.price_cents || month.refunded_cents !== 0
+    || month.over !== false || month.ends_on !== credit.ends_on || !month.starts_on || !month.ends_on) return null;
+  return { plan, month };
+}
+
+function daysFor(page: Page, credit: Credit, days: Day[]) {
+  const current = paidMonth(page, credit);
+  if (!current) return [];
+  return days.filter((day) => {
+    if (day.service_date < current.month.starts_on || day.service_date > current.month.ends_on) return false;
+    const owners = page.credits.cycles.filter((row) => row.days.some((one) => one.crew_day_id === day.id));
+    if (owners.length && (owners.length !== 1 || owners[0].cycle_id !== credit.cycle_id)) return false;
+    return OPEN.includes(day.status);
+  });
+}
+
+function reviewed(page: Page, change: Change) {
+  const plan = page.plans.find((row) => row.location_id === change.plan.location_id);
+  if (!plan || JSON.stringify(plan) !== JSON.stringify(change.plan) || Date.parse(plan.paid_through ?? '') <= Date.now()) return null;
+  if (change.what === 'credits') {
+    const credit = page.credits.cycles.find((row) => row.cycle_id === change.credit.cycle_id);
+    const target = page.credit_target;
+    if (!credit || JSON.stringify(credit) !== JSON.stringify(change.credit) || !paidMonth(page, credit)
+      || !target || target.crew_day_id !== change.dayId || target.location_id !== plan.location_id
+      || target.cycle_id !== credit.cycle_id) return null;
+  }
+  return terms(page, plan, change.what);
+}
+
 /** One day's number of homes with a credit: what it should have, not one to add. */
 function Homes({ day, now, saving, onSave }: { /** Said aloud: which day this box is for. */ day: string; now: number; saving: boolean; onSave: (homes: number) => void }) {
   // Given `key={now}`, so what is typed starts again from the server's number when that changes.
   const [typed, setTyped] = useState(String(now));
   const value = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : null;
   return (
-    <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (value !== null) onSave(value); }}>
+    <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (!saving && value !== null && value <= 100 && value !== now) onSave(value); }}>
       <div className="w-24"><Field label="Homes">{(p) => <TextInput {...p} aria-label={`Homes with money back, ${day}`} inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value)} />}</Field></div>
-      <button type="submit" aria-label={`Save homes for ${day}`} className={`${secondaryButton} !w-auto`} disabled={saving || value === null || value === now}><Busy on={saving}>Save</Busy></button>
+      <button type="submit" aria-label={`Save homes for ${day}`} className={`${secondaryButton} !w-auto`} disabled={saving || value === null || value > 100 || value === now}><Busy on={saving}>Save</Busy></button>
     </form>
   );
 }
 
-function Credits({ credit, days, canEdit, busy, onSave }: { credit: Credit; days: Day[]; canEdit: boolean; busy: string; onSave: (dayId: string, homes: number) => void }) {
-  const [adding, setAdding] = useState('');
+function Credits({ credit, days, canEdit, busy, chosen, onChoose, onSave }: {
+  credit: Credit; days: Day[]; canEdit: boolean; busy: string; chosen: string;
+  onChoose: (dayId: string) => void; onSave: (dayId: string, homes: number) => void;
+}) {
   const has = new Set(credit.days.map((one) => one.crew_day_id));
-  const picked = has.has(adding) ? '' : adding;
-  const choices = days.filter((day) => OPEN.includes(day.status) && day.service_date <= credit.ends_on && !has.has(day.id));
+  const choices = days.filter((day) => OPEN.includes(day.status) && !has.has(day.id));
+  const picked = choices.some((day) => day.id === chosen) ? chosen : '';
   return (
     <div className="space-y-3">
       {credit.text && <p className={note}>{credit.text}</p>}
       {credit.days.length > 0 && <ul className="divide-y divide-app-border-subtle">{credit.days.map((one) => (
         <li key={one.crew_day_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
           <span className="min-w-0"><span className="block font-semibold text-app-text">{one.title ?? 'A Crew Day'}</span><span className={`block ${note}`}>{[one.date_text, days.find((day) => day.id === one.crew_day_id)?.window_text, `${one.taken} of ${one.homes} taken`, one.used ? `${one.used} used` : null].filter(Boolean).join(', ')}</span></span>
-          {canEdit && <Homes key={one.homes} day={[one.title ?? 'a Crew Day', one.date_text].filter(Boolean).join(', ')} now={one.homes} saving={busy === one.crew_day_id} onSave={(homes) => onSave(one.crew_day_id, homes)} />}
+          {canEdit && days.some((day) => day.id === one.crew_day_id) && (chosen === one.crew_day_id
+            ? <Homes key={one.homes} day={[one.title ?? 'a Crew Day', one.date_text].filter(Boolean).join(', ')} now={one.homes} saving={Boolean(busy)} onSave={(homes) => onSave(one.crew_day_id, homes)} />
+            : <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => onChoose(one.crew_day_id)}>Change homes</button>)}
         </li>))}</ul>}
       {canEdit && choices.length > 0 && credit.homes_left > 0 && (
         <div className="flex flex-wrap items-end gap-2 border-t border-app-border-subtle pt-3">
           <div className="min-w-[12rem] flex-1"><Field label={credit.days.length ? 'Give credits on another day' : 'Give credits on a day'}>{(p) => (
-            <select {...p} className={inputClass} value={picked} onChange={(e) => setAdding(e.target.value)}>
+            <select {...p} disabled={Boolean(busy)} className={inputClass} value={picked} onChange={(e) => onChoose(e.target.value)}>
               <option value="">Choose a day</option>
               {choices.map((day) => <option key={day.id} value={day.id}>{day.title}, {day.date_text}, {day.window_text}</option>)}
             </select>)}</Field></div>
@@ -94,6 +149,17 @@ function Month({ businessId, cycle }: { businessId: string; cycle: crewDays.Crew
 
 /** A crew's plan for the season: what it is, what it gives, what its months came to. Every word and sum is the server's. */
 export default function SeasonPlanPage({ businessId }: { businessId: string }) {
+  return <Season key={businessId} businessId={businessId} />;
+}
+
+function Season({ businessId }: { businessId: string }) {
+  const [person] = useState(() => personOf(null));
+  const [readOnly, setReadOnly] = useState(false);
+  const [chosen, setChosen] = useState<Page['credit_target']>(null);
+  const [generation, setGeneration] = useState(0);
+  const inFlight = useRef(false);
+  const active = useRef(false);
+  const mine = useCallback(() => active.current && isPerson(null, person), [person]);
   const [page, setPage] = useState<Page | null>(null);
   const [days, setDays] = useState<Day[]>([]);
   const [problem, setProblem] = useState('');
@@ -104,36 +170,114 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
   // The button that paused or started the plan goes with it: focus stays on that plan's card.
   const [acted, setActed] = useState<{ plan: string } | null>(null);
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>(`[data-plan="${acted.plan}"]`)?.focus(); }, [acted]);
-  const load = useCallback(() => crewDays.readSeasonPlan(businessId).then(setPage).catch((error) => setProblem(apiError(error).message)), [businessId]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { crewDays.crewList(businessId).then((list) => setDays([...list.needs_you, ...list.active, ...list.drafts])).catch(() => {}); }, [businessId]);
-  const run = async (key: string, call: () => Promise<Page>) => {
-    if (busy) return;
-    setBusy(key);
+  const load = useCallback(async () => {
+    try {
+      const current = await askingAs(mine)(() => crewDays.readSeasonPlan(businessId));
+      setPage(current);
+      setGeneration((value) => value + 1);
+    } catch (error) {
+      setPage(null);
+      setProblem(apiError(error).message);
+    }
+  }, [businessId, mine]);
+  useEffect(() => {
+    active.current = true;
+    let live = true;
+    const first = askingAs(() => live && mine());
+    void first(() => crewDays.readSeasonPlan(businessId)).then(setPage).catch((error) => {
+      if (live) setProblem(apiError(error).message);
+    });
+    void first(() => crewDays.crewList(businessId))
+      .then((list) => setDays([...list.needs_you, ...list.active, ...list.drafts])).catch(() => {});
+    const changed = () => {
+      if (mine()) return;
+      setAsk(null);
+      setPage(null);
+      setDays([]);
+      setReadOnly(true);
+      setProblem('Your sign-in changed. Reload this page to check your access.');
+    };
+    window.addEventListener('storage', changed);
+    window.addEventListener('focus', changed);
+    return () => {
+      live = false;
+      active.current = false;
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('focus', changed);
+    };
+  }, [businessId, mine]);
+  const run = async (change: Change) => {
+    if (inFlight.current || !page || readOnly) return;
+    if (change.what === 'credits' && change.homes !== undefined
+      && (!chosen || chosen.crew_day_id !== change.dayId || chosen.location_id !== change.plan.location_id
+        || chosen.cycle_id !== change.credit.cycle_id)) return;
+    setChosen(null);
+    inFlight.current = true;
+    setBusy(change.what === 'credits' ? change.dayId : 'plan');
     setProblem('');
     setRefused('');
-    try { setPage(await call()); setAsk(null); if (ask) setActed({ plan: ask.plan.location_id }); } catch (error) {
-      const { code, message } = apiError(error);
-      // The price moved since it was shown: read it again, and keep the words.
-      if (code === 'PRICE_CHANGED') { await load(); setAsk(null); }
-      (key === 'plan' ? setProblem : setRefused)(message);
+    const ours = askingAs(mine);
+    const stale = new Error('The plan or this month changed. Review the new terms before making another choice.');
+    try {
+      const list = change.what === 'credits' && change.homes !== undefined ? await ours(() => crewDays.crewList(businessId)) : null;
+      const latest = await ours(() => crewDays.readSeasonPlan(businessId, change.what === 'credits' ? change.dayId : undefined));
+      const data = reviewed(latest, change);
+      if (!data) {
+        if (change.what === 'credits') throw new Error('We could not confirm this day for this location and paid month. Review the plan and choose a day again.');
+        throw stale;
+      }
+      let saved: Page;
+      if (change.what === 'credits') {
+        const { credit, dayId, homes } = change;
+        if (homes === undefined) {
+          setChosen(latest.credit_target);
+          return;
+        }
+        if (!list) throw stale;
+        const current = daysFor(latest, credit, [...list.needs_you, ...list.active, ...list.drafts]).find((day) => day.id === dayId);
+        const previous = daysFor(page, credit, days).find((day) => day.id === dayId);
+        if (!current || !previous || !OPEN.includes(current.status) || current.service_date !== previous.service_date
+          || current.title !== previous.title || current.window_text !== previous.window_text) throw stale;
+        saved = await ours(() => crewDays.setSeasonCredit(businessId, dayId, { ...data, cycle_id: credit.cycle_id, homes }));
+      } else {
+        saved = await ours(() => change.what === 'resume' ? crewDays.resumeSeasonPlan(businessId, data) : crewDays.pauseSeasonPlan(businessId, data));
+        setActed({ plan: change.plan.location_id });
+      }
+      setPage(saved);
+      setGeneration((value) => value + 1);
+    } catch (error) {
+      // Never repeat a change on an unknown outcome. A new choice needs a fresh page.
+      const { status, message } = apiError(error);
+      if (!active.current) return;
+      if (status === 403 || !mine()) setReadOnly(true);
+      setPage(null);
+      setAsk(null);
+      (change.what === 'credits' ? setRefused : setProblem)(message);
+      if (mine()) await load();
+      else setProblem('Your sign-in changed. Reload this page to check your access.');
+    } finally {
+      setAsk(null);
+      setBusy('');
+      inFlight.current = false;
     }
-    setBusy('');
   };
   const back = <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>;
   if (!page) return <div className="mx-auto max-w-2xl px-4 py-6">{back}{problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={() => { setProblem(''); void load(); }}>Try again</button></Card> : <p role="status" className={`py-8 text-center ${note}`}>Loading the season plan…</p>}</div>;
   const { credits, compare } = page;
+  const ambiguous = page.plans.length > 1 && page.plans.some((plan) => !plan.label?.trim()
+    || page.plans.filter((row) => row.label?.trim() === plan.label?.trim()).length !== 1);
   return (
     <div className={`mx-auto max-w-2xl space-y-5 px-4 py-4 ${besideRound}`}>
       {back}
       <div><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">Season plan</h1><p className={`mt-1 ${note}`}>{page.never_sold}</p></div>
       <Problem>{ask ? '' : problem}</Problem>
+      {ambiguous && <p className={note}>A separate location name is needed to change each plan.</p>}
       {page.plans.map((plan) => (
         <div key={plan.location_id} data-plan={plan.location_id} tabIndex={-1} className="rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-business"><Card title={plan.label ?? plan.tier_text ?? 'Your plan'}>
           <p className="text-sm leading-5 text-app-text-strong">{[plan.label ? plan.tier_text : null, `${money(plan.price_cents)} a month`].filter(Boolean).join(', ')}</p>
           <p className={`mt-1 ${note}`}>{plan.text}</p>
-          {plan.can.pause && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'pause' }); }}>Pause the plan</button>}
-          {plan.can.resume && <button type="button" className={`${crewButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'resume' }); }}>Start it again</button>}
+          {!readOnly && terms(page, plan, 'pause') && <button disabled={Boolean(busy)} type="button" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'pause' }); }}>Pause the plan</button>}
+          {!readOnly && terms(page, plan, 'resume') && <button disabled={Boolean(busy)} type="button" className={`${crewButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'resume' }); }}>Start it again</button>}
         </Card></div>
       ))}
       {page.text && <Card><p className="text-sm leading-5 text-app-text-strong">{page.text}</p></Card>}
@@ -150,7 +294,21 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
       <Card title="Credits for homes">
         {credits.text && <p className={note}>{credits.text}</p>}
         <Problem>{refused}</Problem>
-        {credits.cycles.map((credit) => <Credits key={credit.cycle_id} credit={credit} days={days} canEdit={credits.can_edit} busy={busy} onSave={(dayId, homes) => void run(dayId, () => crewDays.setSeasonCredit(businessId, dayId, homes))} />)}
+        {busy && busy !== 'plan' && <p className={note} role="status">Checking the day, location and paid month…</p>}
+        {credits.cycles.map((credit) => {
+          const current = paidMonth(page, credit);
+          const eligible = daysFor(page, credit, days);
+          return <div key={`${credit.cycle_id}-${generation}`} className="mt-3 space-y-2">
+            {current && <p className="text-sm font-semibold text-app-text">{[current.plan.label, current.month.label, money(current.plan.price_cents)].filter(Boolean).join(', ')}</p>}
+            <Credits credit={credit} days={eligible} canEdit={Boolean(current && !readOnly)} busy={busy}
+              chosen={chosen && chosen.cycle_id === credit.cycle_id && chosen.location_id === credit.location_id ? chosen.crew_day_id : ''}
+              onChoose={(dayId) => {
+                if (current && dayId) void run({ what: 'credits', plan: current.plan, credit, dayId });
+                else setChosen(null);
+              }}
+              onSave={(dayId, homes) => { if (current) void run({ what: 'credits', plan: current.plan, credit, dayId, homes }); }} />
+          </div>;
+        })}
       </Card>
       {page.cycles.length > 0 && (
         <Card title="Your months">
@@ -158,12 +316,13 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
           <ul className="mt-2 divide-y divide-app-border-subtle">{page.cycles.map((cycle) => <Month key={cycle.id} businessId={businessId} cycle={cycle} />)}</ul>
         </Card>
       )}
-      <BottomSheet open={Boolean(ask)} onClose={() => setAsk(null)} title={ask?.what === 'resume' ? 'Start the plan again?' : 'Pause the plan?'}>
+      <BottomSheet open={Boolean(ask)} onClose={() => { if (!busy) setAsk(null); }} title={ask?.what === 'resume' ? 'Start the plan again?' : 'Pause the plan?'}>
         {ask && <div className="space-y-4 pb-4">
+          <p className="font-semibold text-app-text">{[ask.plan.label, ask.plan.tier_text, `${money(ask.plan.price_cents)} a month`].filter(Boolean).join(', ')}</p>
           <p className="text-sm leading-5 text-app-text-strong">{ask.what === 'resume' ? ask.plan.resume_text : ask.plan.pause_text}</p>
           <Problem>{problem}</Problem>
-          <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('plan', () => (ask.what === 'resume' ? crewDays.resumeSeasonPlan(businessId, ask.plan.location_id, ask.plan.price_cents) : crewDays.pauseSeasonPlan(businessId, ask.plan.location_id)))}><Busy on={busy === 'plan'}>{ask.what === 'resume' ? 'Start it again' : 'Pause the plan'}</Busy></button>
-          <button type="button" className={secondaryButton} onClick={() => setAsk(null)}>{ask.what === 'resume' ? 'Not now' : 'Keep it running'}</button>
+          <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run(ask)}><Busy on={busy === 'plan'}>{ask.what === 'resume' ? 'Start it again' : 'Pause the plan'}</Busy></button>
+          <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setAsk(null)}>{ask.what === 'resume' ? 'Not now' : 'Keep it running'}</button>
         </div>}
       </BottomSheet>
     </div>
