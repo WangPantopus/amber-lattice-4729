@@ -394,7 +394,7 @@ class CrewDayEditorViewModel
             if (at != null) kept[STEP_KEY] = WORK
         }
 
-        private val access = CrewDayEditorAccess(reports, kept, businessId, crews, requestId, offering)
+        private val access = CrewDayEditorAccess(reports, kept, businessId, crews, requestId, offering) { dayId ?: repeatOf }
 
         private fun currentReader(): Boolean {
             if (access.current()) return true
@@ -1069,6 +1069,7 @@ private class CrewDayEditorAccess(
     private val crews: CrewTeamsRepository,
     private val requestId: String?,
     private val offering: Boolean,
+    private val dayId: () -> String?,
 ) {
     private val reader = reports.beforeReading()
     val account = reader.account
@@ -1096,7 +1097,9 @@ private class CrewDayEditorAccess(
         val now = reports.beforeReading()
         val owner = kept.get<String>(OWNER_KEY)
         val signedIn = account != null && account == now.account && now.session == reader.session
-        return !closed && signedIn && (owner == null || owner == now.account)
+        val sameOwner = owner == null || owner == now.account
+        if (closed || !signedIn || !sameOwner) return false
+        return reports.routeAccess.latest(businessId, "", dayId()) <= reader.losses
     }
 
     fun restore(
@@ -1141,6 +1144,7 @@ private class CrewDayEditorAccess(
                 }
             }
         }
+        if (turn != requested || !current()) return NetworkResult.Failure(NetworkError.Forbidden)
         return result
     }
 
@@ -1287,6 +1291,7 @@ private class CrewDayEditorAccess(
     ): NetworkResult<CrewDayEditorRead>? {
         val teams = crews.teams(businessId)
         if (turn != requested) return null
+        if (!current()) return NetworkResult.Failure(NetworkError.Forbidden)
         if (teams is NetworkResult.Failure && teams.error.code in EDITOR_DENIED && teams.error != NetworkError.NotFound) return teams
         val choices = noteRoster((teams as? NetworkResult.Success)?.data)
         return NetworkResult.Success(CrewDayEditorRead(page, detail, choices))
