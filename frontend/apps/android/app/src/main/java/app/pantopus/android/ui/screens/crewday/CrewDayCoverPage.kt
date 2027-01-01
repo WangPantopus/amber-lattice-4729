@@ -228,6 +228,9 @@ private fun Moves(
 ) = FlowRow(
     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Covered part $number" },
     horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
+    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    // Moving, then size and taking it off: never one button left alone in a row.
+    maxItemsInEachRow = MOVES,
 ) {
     CrewDayPhotoStep(PantopusIcon.ArrowLeft, "Move left", enabled) { onChange { it.changed(x = -STEP) } }
     CrewDayPhotoStep(PantopusIcon.ArrowRight, "Move right", enabled) { onChange { it.changed(x = STEP) } }
@@ -261,6 +264,7 @@ private fun Rect.box(
 private fun Float.part(): String = "${(this * 100).roundToInt()}%"
 
 private const val STEP = 0.02f
+private const val MOVES = 4
 private val MIDDLE = CrewDayCover(0.4f, 0.4f, 0.2f, 0.2f)
 private val PICKED_LINE = 2.dp
 

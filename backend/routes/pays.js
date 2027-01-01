@@ -8,6 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
@@ -372,6 +373,9 @@ async function assertNotBeingHeld(offer) {
 }
 
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
+  // The shared intent endpoint also serves Tasks. Gate only a new listing checkout, before reading the offer.
+  if (!isLaunchFeatureEnabled('marketplace')) throw paymentRouteError(404, 'Offer not found');
+
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
     .select('*') // (Its newest columns are read only where they are there.)

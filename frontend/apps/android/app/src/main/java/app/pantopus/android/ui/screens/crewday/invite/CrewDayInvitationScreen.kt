@@ -153,7 +153,8 @@ fun CrewDayOfferView(
             day.joining?.untilText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            day.priceFrom?.let { price -> price.priceCents?.let { Price(day, price, it) } }
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            day.priceFrom?.takeUnless { day.viewer?.reserved == true }?.let { price -> price.priceCents?.let { Price(day, price, it) } }
             // The crew is coming anyway: said beside the price. A day that needs homes, or is full or off, says so in a box.
             day.card?.takeIf { it.tone == "good" && day.joining == null }?.let {
                 Text(listOfNotNull("${it.title}.", it.body).joinToString(" "), style = smallBold, color = PantopusColors.appText)
@@ -198,7 +199,7 @@ private fun PayingAndPrivacy(day: CrewDayOfferDto) =
         }
         CrewDayNamed(
             "Paying",
-            (if (day.joins) JOINING_PAY else USUAL_PAY) + "It's charged after the work, " +
+            (if (day.joins) JOINING_PAY else day.holdText?.let { "$it " } ?: USUAL_PAY) + "It's charged after the work, " +
                 "once you say it looks good, or a day later if nothing's wrong.",
         )
         CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")

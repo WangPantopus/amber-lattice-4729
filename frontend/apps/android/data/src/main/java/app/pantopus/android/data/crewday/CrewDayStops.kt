@@ -24,6 +24,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,8 +46,15 @@ data class CrewDayKeptStop(
     val problem: String? = null,
     /** The crew's manager, kept with the stop: it is needed most where there is no signal to ask for it. */
     val manager: CrewDayPhoneDto? = null,
+    /** When its day ends, by the server; null where that wasn't said. */
+    val until: String? = null,
 ) {
     val isHurt: Boolean get() = reason == HURT
+
+    fun end(): Instant = dayEnd(until, pressedAt)
+
+    /** Once its day is over the manager's number goes. What the worker wrote, and why, stay until it is sent. */
+    fun asOf(now: Instant): CrewDayKeptStop = if (manager == null || now.isBefore(end())) this else copy(manager = null)
 
     companion object {
         const val HURT = "hurt"
@@ -140,6 +148,9 @@ class CrewDayStops
         /** By home. */
         val kept: StateFlow<Map<String, CrewDayKeptStop>> = _kept.asStateFlow()
 
+        /** Homes and crews that stopped being this person's while the app ran. A stop written for one of them holds no number. */
+        private val lost = ConcurrentHashMap.newKeySet<String>()
+
         private val _heard = MutableStateFlow<Map<String, String>>(emptyMap())
 
         /** Homes whose stop arrived since the app was opened: what became of it, in the server's words. */
@@ -158,11 +169,47 @@ class CrewDayStops
             stop: CrewDayKeptStop,
             allowed: () -> Boolean = { true },
         ) = disk.withLock {
-            if (!allowed()) return@withLock
-            _kept.update { it + (stop.homeId to stop) }
-            withContext(Dispatchers.IO) { runCatching { store.save(stop) } }
+            if (allowed()) write(stop)
+        }
+
+        internal suspend fun dayEnded(now: Instant) =
+            disk.withLock {
+                _kept.value.values.filter { it.asOf(now) != it }.forEach { write(it) }
+            }
+
+        fun isLost(
+            homeId: String,
+            businessId: String,
+        ): Boolean = homeId in lost || businessId in lost
+
+        /** The number goes at once from the stops of [ids], homes or crews, and no write brings it back. All else stays. */
+        internal suspend fun withoutNumber(ids: Set<String>) =
+            disk.withLock {
+                lost += ids
+                _kept.value.values.filter { it.manager != null && isLost(it.homeId, it.businessId) }.forEach { write(it) }
+            }
+
+        /** A read asked since the loss says that they are this person's. [allowed] is asked under the lock: another loss may have come. */
+        internal suspend fun theirsAgain(
+            ids: Set<String>,
+            allowed: () -> Boolean,
+        ) = disk.withLock { if (allowed()) lost -= ids }
+
+        /** Refused for good: said on its card, without the number. Only of the stop that was sent, and as it stands now. */
+        private suspend fun refused(
+            sent: CrewDayKeptStop,
+            why: String,
+        ) = disk.withLock {
+            val now = _kept.value[sent.homeId]?.takeIf { it.pressedAt == sent.pressedAt } ?: return@withLock
+            write(now.copy(problem = why, manager = null))
+        }
+
+        /** Under [disk]. Also a try that began before midnight, or before a loss, writes only what may still be kept. */
+        private suspend fun write(stop: CrewDayKeptStop) {
+            val kept = stop.asOf(Instant.now()).let { if (isLost(it.homeId, it.businessId)) it.copy(manager = null) else it }
+            _kept.update { it + (kept.homeId to kept) }
+            withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
                 .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
-            Unit
         }
 
         internal suspend fun remove(homeId: String) =
@@ -177,6 +224,7 @@ class CrewDayStops
             disk.withLock {
                 _kept.value = emptyMap()
                 _heard.value = emptyMap()
+                lost.clear()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
             }
 
@@ -197,7 +245,7 @@ class CrewDayStops
                 is NetworkResult.Failure -> {
                     val code = sent.error.code
                     if (code != null && code !in CrewDayReports.WAIT && code < CrewDayReports.SERVER_FAULT) {
-                        keep(stop.copy(problem = sent.error.crewDayMessage))
+                        refused(stop, sent.error.crewDayMessage)
                     }
                     false
                 }

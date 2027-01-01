@@ -338,6 +338,50 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
   }
 }
 
+// Policy dates in WA L&I are local calendar days. Reject impossible dates as
+// well as timestamps: normalizing February 30 into March would extend a policy.
+function policyDay(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(day);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
+/**
+ * Internal insurance check for a paid Washington visit. The public trust
+ * lines also use related records and catalog copies. Only the business's own
+ * linked policy counts here. Trade, identity and service checks stay separate.
+ */
+async function insuranceForDay(businessUserId, serviceDate) {
+  const today = dayOf(new Date(), 'WA');
+  if (typeof businessUserId !== 'string' || !/^[0-9a-f-]{36}$/i.test(businessUserId)
+      || !policyDay(serviceDate) || serviceDate < today || !db.available()) return false;
+  const source = 'wa_lni_contractor';
+  try {
+    // Unchanged rows retain their original fetched_at. A successful nightly
+    // load checks those rows too, while a partial import cannot refresh them.
+    const confirmedAt = await state.lastConfirmedAt(source);
+    const age = Date.now() - Date.parse(confirmedAt);
+    if (!(age >= 0 && age < config.STOPPED_AFTER_DAYS * 86400000)) return false;
+    const rows = await db.read('insurance_for_day', `
+      SELECT facts->'insurance'->>'status' AS status,
+             facts->'insurance'->>'effective' AS effective,
+             facts->'insurance'->>'expires' AS expires,
+             facts->'insurance'->>'cancelled' AS cancelled
+        FROM public."PublicBusinessRecord"
+       WHERE business_user_id = $1 AND source = $2 AND kind = 'contractor_licence'
+         AND linked_at IS NOT NULL AND link_method IS NOT NULL AND gone_at IS NULL
+         AND fetched_at <= $3::timestamptz AND NOT (facts->'insurance' ? 'impaired')`, [businessUserId, source, confirmedAt]);
+    // The WA loader counts the expiry day itself, but not the cancellation day.
+    return rows.some(({ status, effective, expires, cancelled }) =>
+      status === 'current' && policyDay(effective) && effective <= today
+      && policyDay(expires) && expires >= serviceDate
+      && (cancelled === null || (policyDay(cancelled) && cancelled > serviceDate)));
+  } catch (error) {
+    unavailable('insuranceForDay', error);
+    return false;
+  }
+}
+
 /** One record for server code: phone and street included, private_people never. Null when unknown. */
 async function getRecord(id) {
   if (!db.available() || !/^[0-9a-f-]{36}$/i.test(String(id || ''))) return null;
@@ -613,6 +657,7 @@ module.exports = {
   principalNamesMatch,
   trustLinesFor,
   trustLinesForRecord,
+  insuranceForDay,
   nonprofitByEin,
   sourceLabel,
   phoneHint,

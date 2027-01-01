@@ -79,6 +79,9 @@ fun CrewDayEditorScreen(
                                 !steps ->
                                     "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. " +
                                         "Homes that reserved keep their prices."
+                                viewModel.offerDaysOf(ui) != null ->
+                                    "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You " +
+                                        "read when several do, and open your day when you like. Other crews never see it."
                                 viewModel.offering ->
                                     "The homes compare it with other crews' offers. It opens nothing and doesn't block your " +
                                         "calendar: if they choose you, you check your calendar first."
@@ -96,8 +99,7 @@ fun CrewDayEditorScreen(
                     CrewDayFormFields(ui, viewModel, at.takeIf { steps })
                     if (!steps || at == CrewDayEditorViewModel.PRICES) {
                         CrewDayQuiet(
-                            "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and " +
-                                "charged after they've seen the work.",
+                            "Homes can cancel free any time before you start the work. " + ui.whenHeld(),
                         )
                     }
                 }
@@ -187,4 +189,11 @@ internal fun CrewDayCreateSteps(
             }
         }
     }
+}
+
+/** When the homes' cards are held, in the server's words for the way this day goes ahead. An older server has one time for all. */
+private fun CrewDayEditorUi.whenHeld(): String {
+    val said = list.holdTexts?.let { if (form.conditional) it.conditional else it.guaranteed }
+    return said?.let { "$it Cards are charged after the homes have seen the work." }
+        ?: "Their card is held 24 to 48 hours before, and charged after they've seen the work."
 }

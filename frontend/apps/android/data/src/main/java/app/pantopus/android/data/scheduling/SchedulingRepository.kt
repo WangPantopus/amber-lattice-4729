@@ -646,7 +646,8 @@ open class SchedulingRepository
             to: String,
             tz: String? = null,
             asked: String? = null,
-        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked) }
+            durationMin: Int? = null,
+        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked, durationMin) }
 
         open suspend fun publicCreateBooking(
             slug: String,
