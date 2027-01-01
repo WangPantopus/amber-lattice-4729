@@ -520,17 +520,12 @@ async function offerOf(attempt) {
 /** An attempt nobody is working on any more, and nobody wrote what became of it. */
 async function recover(attempt, now) {
   const offer = await offerOf(attempt);
-  let intent;
-  try { intent = await itemHold.find(attempt); } catch (err) {
+  let said;
+  try { said = await itemHold.find(attempt); } catch (err) {
     if (now - Date.parse(attempt.reserved_at) > AGAIN_MS) await tellUnknown(offer);
     throw err;
   }
-  if (intent) {
-    const said = itemHold.read(intent);
-    // It is there and nobody has said no: the bank may still be thinking about it.
-    if (said.state === 'refused' && intent.status !== 'canceled' && !intent.last_payment_error && now - intent.created * 1000 < 2 * 60 * 1000) return 'unknown';
-    return finish(offer, attempt, said);
-  }
+  if (said) return finish(offer, attempt, said);
   // Stripe has nothing: it is sent again, after everything was asked again. Too late for that, or no: then nothing can come under its key any more.
   if (now - Date.parse(attempt.reserved_at) < AGAIN_MS) {
     const again = await askDatabase(attempt.watch_id, offer, attempt.terms_snapshot.card);
@@ -682,4 +677,4 @@ async function turnedUp(intent) {
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { afterChange, pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };
+module.exports = { approvedBefore, idlePages, afterChange, pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };

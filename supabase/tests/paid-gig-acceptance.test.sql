@@ -672,7 +672,7 @@ BEGIN
  END LOOP;
 END $$;
 
--- Existing Home maintenance contract and atomic completion history.
+-- Completion is private even for a verified adult editor. Preserve earlier shared history.
 RESET ROLE;
 INSERT INTO auth.users(id,email) SELECT ('aafa0000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
  'completion-history-'||n||'@example.invalid' FROM generate_series(1,3)n;
@@ -694,6 +694,17 @@ BEGIN
  SELECT to_jsonb(x) INTO terms FROM public."Gig" x WHERE id=g.id;
  r:=public.confirm_gig_completion(g.id,owner_id,terms,5,'Reviewed');
  IF r->'gig'->>'owner_confirmed_at' IS NULL THEN RAISE EXCEPTION 'Home completion failed: %',r; END IF;
+ IF EXISTS(SELECT FROM public."HomeMaintenanceLog" WHERE home_id=fixture_home) THEN
+  RAISE EXCEPTION 'Confirming work shared a private receipt'; END IF;
+ r:=public.confirm_gig_completion(g.id,owner_id,terms,NULL,NULL);
+ IF r->>'reused' IS DISTINCT FROM 'true' OR EXISTS(SELECT FROM public."HomeMaintenanceLog" WHERE home_id=fixture_home) THEN
+  RAISE EXCEPTION 'Confirmation retry shared a private receipt'; END IF;
+
+ -- Seed a previously shared row to keep testing immutability, deletion and replay.
+ PERFORM set_config('app.completed_gig_history','on',true);
+ INSERT INTO public."HomeMaintenanceLog"(home_id,task,performed_at,performed_by,cost,gig_id,status,recurrence,created_by)
+ VALUES(fixture_home,g.title,(r->'gig'->>'owner_confirmed_at')::timestamptz,g.accepted_by,g.price,g.id,'completed','one_time',owner_id);
+ PERFORM set_config('app.completed_gig_history','off',true);
  SELECT * INTO h FROM public."HomeMaintenanceLog" WHERE gig_id=g.id;
  IF h.id IS NULL OR h.home_id<>fixture_home OR h.task<>g.title OR h.cost<>g.price OR h.performed_by<>g.accepted_by
   OR h.created_by<>owner_id OR h.performed_at<>(r->'gig'->>'owner_confirmed_at')::timestamptz
@@ -735,7 +746,11 @@ BEGIN
  VALUES('aafa0000-0000-4000-8000-000000000108',owner_id,owner_id,'Retained history','Synthetic',0,'completed',
  'aafa0000-0000-4000-8000-000000000002',clock_timestamp(),fixture_home) RETURNING * INTO g;
  SELECT to_jsonb(x) INTO terms FROM public."Gig" x WHERE id=g.id;
- PERFORM public.confirm_gig_completion(g.id,owner_id,terms,NULL,NULL);
+ r:=public.confirm_gig_completion(g.id,owner_id,terms,NULL,NULL);
+ PERFORM set_config('app.completed_gig_history','on',true);
+ INSERT INTO public."HomeMaintenanceLog"(home_id,task,performed_at,performed_by,cost,gig_id,status,recurrence,created_by)
+ VALUES(fixture_home,g.title,(r->'gig'->>'owner_confirmed_at')::timestamptz,g.accepted_by,g.price,g.id,'completed','one_time',owner_id);
+ PERFORM set_config('app.completed_gig_history','off',true);
  DELETE FROM public."User" WHERE id=g.accepted_by;
  IF NOT EXISTS(SELECT FROM public."HomeMaintenanceLog" WHERE gig_id=g.id AND performed_by IS NULL) THEN RAISE EXCEPTION 'Worker deletion did not erase historical identity'; END IF;
  SELECT * INTO h FROM public."HomeMaintenanceLog" WHERE gig_id=g.id;
