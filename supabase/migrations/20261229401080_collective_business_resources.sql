@@ -138,6 +138,18 @@ begin
       raise exception 'Cannot transfer a linked appointment' using errcode = '23514';
     end if;
   end if;
+  -- ON DELETE SET NULL: the account of a host, or of a person on the team, was deleted.
+  -- Nothing else moved, so the appointment keeps its units until the business decides.
+  if tg_op = 'UPDATE' and old.host_user_id is not null and new.host_user_id is null
+     and new.status in ('pending','confirmed')
+     and not exists (select from public."User" u where u.id = old.host_user_id)
+     and (old.event_type_id,old.owner_id,old.owner_type,old.status,old.start_at,old.end_at,old.guard_start,old.guard_end,
+          old.buffer_before_min,old.buffer_after_min,old.enforce_exclusive,old.cohost_of_booking_id,old.resource_id)
+       is not distinct from
+         (new.event_type_id,new.owner_id,new.owner_type,new.status,new.start_at,new.end_at,new.guard_start,new.guard_end,
+          new.buffer_before_min,new.buffer_after_min,new.enforce_exclusive,new.cohost_of_booking_id,new.resource_id) then
+    return new;
+  end if;
   -- One primary owns the units. A cohost blocks only that person's time.
   -- A multi-row INSERT is visible in full when its AFTER triggers run.
   if new.cohost_of_booking_id is not null or (tg_op = 'UPDATE' and old.cohost_of_booking_id is not null) then
