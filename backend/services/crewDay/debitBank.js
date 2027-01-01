@@ -7,17 +7,14 @@
  *  - Before anything is asked a second time the bank is asked what it has: a lost answer, a repeated run and two servers never take money twice.
  *  - Only a debit that arrived becomes a payment of the visit, priced by the same code as a card's (record).
  *
- * `agreed` is false until the owner of payments has agreed to `record`, which writes a payment that their code didn't start. Until then no bank account
- * can be chosen or asked.
+ * The shared invoice rail must own both the initial request and its settlement. No adapter is configured.
  */
 
-const supabaseAdmin = require('../../config/supabaseAdmin');
 const cards = require('./cards');
 const store = require('./store');
 
 const RULES = { agreed: false };
 const PURPOSE = 'crew_day_debit';
-const HOLD_MS = 48 * 60 * 60 * 1000;
 
 const bank = () => {
   if (!RULES.agreed) throw Object.assign(new Error('Bank debits are not agreed with payments yet'), { code: 'DEBITS_NOT_READY' });
@@ -25,10 +22,20 @@ const bank = () => {
 };
 const stripeService = () => require('../../stripe/stripeService');
 const rail = () => require('../businessMoney/invoicePayments');
+// Nobody can choose this, and no bank is asked, before all three are there. The shared rail makes the request and the payment, both from the
+// visit's own verified terms (money.invoiceTerms, which comes with the invoices' terms).
+const ready = () => RULES.agreed && typeof rail().crewVisitDebit?.start === 'function' && typeof rail().crewVisitDebit?.record === 'function' &&
+  typeof require('./money').invoiceTerms === 'function';
+const uncertain = () => Object.assign(new Error('The bank payment needs to be checked first.'), { code: 'DEBIT_UNCERTAIN' });
 const idOf = (one) => (typeof one === 'string' ? one : one?.id || null);
-/** The bank said no, as opposed to saying nothing. */
-const refused = (err) => ['StripeInvalidRequestError', 'StripeCardError'].includes(err?.type);
-const mine = (one, debit) => one.metadata?.purpose === PURPOSE && one.metadata?.debit_id === debit.id;
+function verified(intent, debit) {
+  if (!intent?.id || (debit.intent_id && intent.id !== debit.intent_id) || intent.metadata?.purpose !== PURPOSE ||
+      intent.metadata.debit_id !== debit.id || (debit.booking_id && intent.metadata.crew_day_booking_id !== debit.booking_id) ||
+      (debit.household_user_id && intent.metadata.payer_id !== debit.household_user_id) ||
+      idOf(intent.customer) !== debit.customer_id || idOf(intent.payment_method) !== debit.payment_method_id ||
+      intent.amount !== debit.cents || intent.currency !== 'usd' || (intent.status === 'succeeded' && intent.amount_received !== debit.cents)) throw uncertain();
+  return intent;
+}
 
 /** What the bank's own form opens with. The app takes the mandate there, in the words of `text`. */
 async function setup(booking, { cents, text }) {
@@ -54,65 +61,68 @@ async function lost(debit) {
   return idOf(method.customer) === debit.customer_id ? null : 'account_removed';
 }
 
-/** The debit the bank has for this, also where its answer never came. */
-async function find(debit) {
-  if (debit.intent_id) return bank().paymentIntents.retrieve(debit.intent_id, { expand: ['latest_charge'] });
-  const { data } = await bank().paymentIntents.list({ customer: debit.customer_id, created: { gte: Math.floor(Date.parse(debit.asked_at) / 1000) - 60 }, limit: 100 });
-  const there = data.find((one) => mine(one, debit));
-  return there ? bank().paymentIntents.retrieve(there.id, { expand: ['latest_charge'] }) : null;
+// Missing and ambiguous histories never establish that the card can be charged.
+function matchingId(page, debit) {
+  if (page?.has_more !== false || !Array.isArray(page.data)) throw uncertain();
+  const found = page.data.filter(one => one.metadata?.debit_id === debit.id);
+  if (found.length > 1) throw uncertain();
+  return found.length ? verified(found[0], debit).id : null;
 }
-/** Asks for it, once. */
+async function find(debit) {
+  const provider = bank();
+  const id = debit.intent_id || matchingId(await provider.paymentIntents.list({ customer: debit.customer_id,
+    created: { gte: Math.floor(Date.parse(debit.asked_at) / 1000) - 60 }, limit: 100 }), debit);
+  return id ? verified(await provider.paymentIntents.retrieve(id, { expand: ['latest_charge'] }), debit) : null;
+}
+
+// The same immutable debit id is used for the request and its payment. Only
+// the shared adapter may create either. Never make a legacy debit directly.
 async function ask(debit) {
+  if (!ready() || debit.state !== 'asked' || !debit.booking_id) throw uncertain();
   const there = await find(debit);
   if (there) return there;
-  // Who pays and who is paid stand on it, as on every payment: a refund looks for both.
-  const { data: visit, error } = await supabaseAdmin.from('CrewDayBooking').select('day:crew_day_id!inner(business_user_id)').eq('id', debit.booking_id).single();
-  if (error) throw store.unavailable('debit_payee', error);
-  return bank().paymentIntents.create({ amount: debit.cents, currency: 'usd', customer: debit.customer_id, payment_method: debit.payment_method_id, payment_method_types: ['us_bank_account'], mandate: debit.mandate_id,
-    confirm: true, off_session: true, metadata: { purpose: PURPOSE, debit_id: debit.id, crew_day_booking_id: debit.booking_id, payer_id: debit.household_user_id, payee_id: visit.day.business_user_id } }, { idempotencyKey: `${PURPOSE}_${debit.id}` });
-}
-/** Pure: what the bank's word means here. Anything it wants from the home first counts as failed: the card pays. */
-const meaning = (intent) => ({ processing: 'pending', succeeded: 'settled', canceled: 'failed', requires_payment_method: 'failed', requires_action: 'failed', requires_confirmation: 'failed' }[intent.status] || null);
-/** Ends one that waits for something, so that it can't be taken later beside the card. */
-async function end(intent) {
-  if (!['canceled', 'processing', 'succeeded'].includes(intent.status)) await bank().paymentIntents.cancel(intent.id);
+  const money = require('./money');
+  const booking = await money.readBooking(debit.booking_id);
+  if (!booking || booking.household_user_id !== debit.household_user_id || booking.price_cents !== debit.cents ||
+      booking.status !== 'done' || booking.problem_status === 'open' || !money.claimLive(booking.charge_claimed_at) ||
+      !require('./debits').mayChoose() || debit.cents > require('./debits').most() ||
+      debit.agreed_text !== require('./debits').words(booking) || !require('./again').held(booking)) throw uncertain();
+  const day = await store.getDay(booking.crew_day_id);
+  if (!day || day.commitment !== 'guaranteed' || await lost(debit)) throw uncertain();
+  const { terms } = await money.invoiceTerms(day, booking);
+  return verified(await rail().crewVisitDebit.start({ debit, terms, attemptKey: `${PURPOSE}_${debit.id}` }), debit);
 }
 
-/**
- * Money that arrived becomes the visit's payment: a bill, a payment that is taken, and the rail's own word that it is paid. Whoever calls has the visit's claim to charge.
- * Each step finds what an earlier try did. The fee, the tax and the crew's share come from the same code as a card's.
- */
+// Neither a missing reply nor a request for action is proof of cancellation.
+const meaning = intent => ({ processing: 'pending', succeeded: 'settled', canceled: 'failed' }[intent?.status] || null);
+
 async function record(day, booking, debit) {
-  const money = require('./money');
-  const intent = await find(debit);
-  if (intent?.status !== 'succeeded') throw new Error('the bank doesn\'t have this money');
   const id = rail().uuidFrom(`crew-day-debit:${debit.id}`);
   const there = await rail().readInvoice(id);
-  if (there?.status === 'paid') return there;
-  // Its bank can take it back at once, and says so nowhere but on the charge: the debit still reads as succeeded.
-  if (intent.latest_charge?.disputed) throw Object.assign(new Error('the bank took it back before it was written down'), { code: 'TAKEN_BACK' });
-  const invoice = there || await money.makeInvoice(day, booking, { id });
-  if (invoice.id !== id) throw new Error('its bill is being made by somebody else');
-  if (invoice.status === 'paid') return invoice;
-  if (invoice.total_cents !== debit.cents || intent.amount_received !== debit.cents) throw new Error('the debit and the visit differ');
-  let payment = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
-  if (payment.error) throw store.unavailable('debit_payment', payment.error);
-  if (!payment.data) {
-    const sale = await stripeService().priceSale({ businessUserId: invoice.business_user_id, soldType: 'invoice', amountCents: invoice.total_cents - invoice.tax_cents, basis: invoice.fee_basis, tipCents: 0, taxCents: invoice.tax_cents });
-    const at = debit.settled_at;
-    payment = await supabaseAdmin.from('Payment').insert({ payer_id: booking.household_user_id, payee_id: await rail().payeeFor(invoice), stripe_payment_intent_id: intent.id, stripe_customer_id: debit.customer_id, stripe_payment_method_id: debit.payment_method_id,
-      stripe_charge_id: idOf(intent.latest_charge), payment_method_type: 'us_bank_account', payment_method_brand: debit.bank_name, payment_method_last4: debit.bank_last4, amount_total: debit.cents, currency: 'USD', amount_subtotal: debit.cents,
-      amount_platform_fee: sale.platformFeeCents, amount_to_payee: sale.amountToPayeeCents, amount_processing_fee: sale.cardFeeEstimateCents ?? 0, payment_status: 'captured_hold', payment_type: 'gig_payment', is_escrowed: true,
-      payment_attempted_at: debit.asked_at, payment_succeeded_at: at, captured_at: at, cooling_off_ends_at: new Date(Date.parse(at) + HOLD_MS).toISOString(), sold_type: 'invoice', sold_id: invoice.id, fee_pct: sale.feePct, fee_basis: sale.feeBasis,
-      metadata: { type: 'invoice_payment', invoice_id: invoice.id, business_user_id: invoice.business_user_id, way_in: 'invoice', crew_day_booking_id: booking.id, crew_day_debit_id: debit.id, ...(invoice.tax_cents ? { tax_cents: invoice.tax_cents } : {}),
-        ...(sale.cardFeeBorneBy === 'business' ? { card_fee_by: 'business' } : {}) } }).select('id').maybeSingle();
-    if (payment.error) throw store.unavailable('debit_payment_new', payment.error);
+  if (debit.booking_id !== booking.id || debit.household_user_id !== booking.household_user_id ||
+      debit.cents !== booking.price_cents || !debit.intent_id) throw uncertain();
+  if (there && (there.recipient_user_id !== booking.household_user_id || there.crew_day_booking_id !== booking.id || there.business_user_id !== day.business_user_id ||
+      there.total_cents !== debit.cents || (there.stripe_payment_intent_id && there.stripe_payment_intent_id !== debit.intent_id))) throw uncertain();
+  if (there?.status === 'paid') {
+    if (!there.payment_id || there.stripe_payment_intent_id !== debit.intent_id) throw uncertain();
+    const payment = await rail().readPayment(there.payment_id);
+    if (!payment || payment.sold_type !== 'invoice' || payment.sold_id !== id || payment.stripe_payment_intent_id !== debit.intent_id ||
+        payment.payer_id !== booking.household_user_id || payment.amount_total !== debit.cents || payment.currency !== 'USD' ||
+        payment.payment_method_type !== 'us_bank_account' || payment.metadata?.crew_day_debit_id !== debit.id) throw uncertain();
+    return there;
   }
-  const { data: named, error } = await supabaseAdmin.from('BusinessInvoice').update({ payment_id: payment.data.id, stripe_payment_intent_id: intent.id }).eq('id', id).in('status', ['sent', 'viewed']).select('id');
-  if (error || !named.length) throw store.unavailable('debit_bill', error || new Error('its bill is closed'));
-  const done = await rail().finalize(id, { source: 'crew_day_debit' });
-  if (done.outcome !== 'paid') throw new Error(`its bill is ${done.outcome}`);
-  return done.invoice;
+  const intent = await find(debit);
+  if (intent?.status !== 'succeeded' || !intent.latest_charge || typeof intent.latest_charge !== 'object' ||
+      intent.metadata.payee_id !== day.business_user_id) throw uncertain();
+  if (intent.latest_charge.disputed) throw Object.assign(uncertain(), { code: 'TAKEN_BACK' });
+  if (!ready()) throw uncertain();
+  const { terms } = await require('./money').invoiceTerms(day, booking);
+  const invoice = await rail().crewVisitDebit.record({ debit, intent, terms, invoiceId: id });
+  if (invoice?.id !== id || invoice.status !== 'paid' || invoice.stripe_payment_intent_id !== debit.intent_id ||
+      invoice.business_user_id !== day.business_user_id || invoice.recipient_user_id !== booking.household_user_id ||
+      !invoice.payment_id || invoice.crew_day_booking_id !== booking.id || invoice.total_cents !== debit.cents) throw uncertain();
+  return invoice;
 }
 
-module.exports = { RULES, PURPOSE, refused, setup, saved, lost, find, ask, meaning, end, record, label: (debit) => cards.label({ card_brand: debit.bank_name, card_last4: debit.bank_last4 }) };
+module.exports = { RULES, PURPOSE, ready, verified, matchingId, setup, saved, lost, find, ask, meaning, record,
+  label: (debit) => cards.label({ card_brand: debit.bank_name, card_last4: debit.bank_last4 }) };
