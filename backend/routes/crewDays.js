@@ -29,6 +29,7 @@ const myStops = require('../services/crewDay/myStops');
 const prices = require('../services/crewDay/prices');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
+const photoOut = require('../services/crewDay/photoOut');
 const askDate = require('../services/crewDay/askDate');
 const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
@@ -328,6 +329,8 @@ router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => d
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
 router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+// A face seen too late: one photo of a report that was sent. The same for staff in ./adminCrewDays.js.
+router.post('/homes/:id/photos/take-out', verifyToken, home('photo_out', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId); return photoOut.takeOut(day, booking, { userId, side: 'crew' }, body); }));
 router.post('/homes/:id/uploads/left-out', verifyToken, answer('home_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { crewUserId: req.user.id, path: req.body?.path })));
 router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
