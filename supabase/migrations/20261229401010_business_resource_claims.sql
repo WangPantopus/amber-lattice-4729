@@ -15,7 +15,7 @@ create table public."BusinessResourceClaim" (
   booking_id uuid references public."Booking"(id) on delete cascade,
   crew_day_id uuid references public."CrewDay"(id) on delete cascade,
   unit_id uuid not null,
-  business_id uuid not null references public."User"(id),
+  business_id uuid not null references public."User"(id) on delete cascade,
   guard_start timestamptz not null,
   guard_end timestamptz not null,
   released_at timestamptz,
@@ -54,6 +54,10 @@ begin
     if tg_op = 'UPDATE' and old.business_user_id <> new.business_user_id and prior is not null then
       raise exception 'Cannot transfer linked resources' using errcode = '23514';
     end if;
+  end if;
+  -- The account itself is being deleted. Its services and appointments go with it.
+  if tg_op = 'DELETE' and not exists (select from public."User" u where u.id = old.business_user_id) then
+    return old;
   end if;
   if prior is not distinct from config then return coalesce(new,old); end if;
   if config is not null and (jsonb_typeof(config->'services') is distinct from 'object'
@@ -155,6 +159,18 @@ begin
          is distinct from (new.event_type_id,new.owner_id,new.owner_type) then
       raise exception 'Cannot transfer a linked appointment' using errcode = '23514';
     end if;
+  end if;
+  -- ON DELETE SET NULL: a host's account was deleted. Nothing else moved, so the
+  -- appointment keeps its units until the business chooses another host.
+  if previous is not null and old.host_user_id is not null and new.host_user_id is null
+     and new.status in ('pending','confirmed')
+     and not exists (select from public."User" u where u.id = old.host_user_id)
+     and (old.status,old.start_at,old.end_at,old.guard_start,old.guard_end,old.buffer_before_min,
+          old.buffer_after_min,old.enforce_exclusive,old.cohost_of_booking_id,old.resource_id)
+       is not distinct from
+         (new.status,new.start_at,new.end_at,new.guard_start,new.guard_end,new.buffer_before_min,
+          new.buffer_after_min,new.enforce_exclusive,new.cohost_of_booking_id,new.resource_id) then
+    return new;
   end if;
   if new.status not in ('pending','confirmed') then
     if previous is not null then
