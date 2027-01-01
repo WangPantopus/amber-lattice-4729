@@ -12,7 +12,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from '../AskLine';
 import { useShown } from '../newest';
-import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing } from '../parts';
+import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { DayPrices, AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
@@ -287,6 +287,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {day.walk_ups && (day.walk_ups.can_change || (day.can_edit && day.walk_ups.why && onDay)) && <WalkUps day={{ ...day, walk_ups: day.walk_ups }} onDay={setDay} />}
           {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
+          {day.credits && day.credits.length > 0 && <Card title="Money back for homes"><div className="space-y-3">{day.credits.map((credit, i) => <CreditLine key={i} credit={credit} />)}</div></Card>}
           {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, /* For the crew alone. */ ...day.price_options.filter((one) => one.minutes).map((one) => ({ label: `Time for ${one.label}`, value: `${one.minutes} minutes` })), ...(day.public_standing ? [{ label: 'Homes read', value: day.public_standing.label }] : []), ...(day.status === 'cancelled' || ['called_off', 'moving'].includes(state.key) ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}{day.can_edit && <SavingsWaiting prices={day.price_options} />}</Card>}
           {['open', 'in_progress'].includes(day.status) && <AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question={day.money ? 'What\'s missing, and is it worth it?' : 'What is this day waiting for?'} page={`/app/businesses/${businessId}/crew-days/d/${day.id}`} className="-ml-3" />}
           {tools.length > 0 && (

@@ -16,7 +16,7 @@ import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
 import { useShown } from './newest';
-import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
+import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 /** On the day itself an opening is offered this long after the last answer, and no longer. */
@@ -231,6 +231,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
                 ) : isOpen && !reserved && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
                 {isOpen && !reserved && <BothWays price={price} of={several ? price?.label : null} />}
+                {!reserved && day.credit && <CreditLine credit={day.credit} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
               {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}
