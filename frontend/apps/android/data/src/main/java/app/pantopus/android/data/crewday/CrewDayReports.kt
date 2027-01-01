@@ -38,6 +38,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Refused at a home, and about its whole day: this person is no longer one of those who work the route. */
+internal const val NOT_ON_ROUTE_TEAM = "NOT_ON_ROUTE_TEAM"
+
 // The phone's own words on a report that waits or was turned down.
 private const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
 private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
@@ -345,6 +348,22 @@ class CrewDayRouteAccess internal constructor() {
         return affected
     }
 
+    /**
+     * The day and crew that a refusal at [home] closes: off the route is the server's word about the whole day, and a visit
+     * never changes its day. Null: it is about this home only, or this phone doesn't know its day.
+     */
+    internal fun dayLost(
+        home: String,
+        error: NetworkError,
+        draft: CrewDayReport?,
+        mornings: List<CrewDayMorningHome>,
+    ): Pair<String, String>? {
+        if (error.crewDayCode != NOT_ON_ROUTE_TEAM) return null
+        val kept = mornings.firstOrNull { it.homeId == home }
+        val day = (draft?.dayId ?: days[home] ?: kept?.dayId)?.takeIf(String::isNotBlank) ?: return null
+        return day to (draft?.businessId ?: businesses[home] ?: kept?.businessId).orEmpty()
+    }
+
     internal fun crewHomes(crew: String?): Set<String> = businesses.filterValues { it == crew }.keys
 
     fun current(
@@ -352,7 +371,9 @@ class CrewDayRouteAccess internal constructor() {
         now: CrewDayReadTicket,
         business: String,
         home: String,
-    ): Boolean = now.account != null && then.account == now.account && then.session == now.session && latest(business, home) <= then.losses
+        day: String? = days[home],
+    ): Boolean =
+        now.account != null && then.account == now.account && then.session == now.session && latest(business, home, day) <= then.losses
 
     internal fun revoke(
         keys: Set<String>,
@@ -552,7 +573,7 @@ class CrewDayReports
             dayId: String,
             businessId: String,
             error: NetworkError,
-            asked: CrewDayReadTicket,
+            asked: CrewDayReadTicket = beforeReading(),
         ) = onDenial(error, asked) {
             val homes = routeAccess.refusedHomes(dayId, businessId, all.value, ahead.kept.value)
             lost(homes, day = dayId)
@@ -562,10 +583,7 @@ class CrewDayReports
         suspend fun homeRefused(
             homeId: String,
             error: NetworkError,
-        ) = onDenial(error) {
-            lost(setOf(homeId))
-            forgetMorning(homeId)
-        }
+        ) = onDenial(error) { notTheirs(homeId, error) }
 
         /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
         private suspend fun forgetMorning(homeId: String) = forgetMornings { it.homeId == homeId }
@@ -937,7 +955,7 @@ class CrewDayReports
             _sending.update { it + stop.homeId }
             return try {
                 // Heard, or refused for good: either way the server has spoken about this home since it was kept.
-                halts.send(stop).also { if (it || mine(stop.homeId)?.problem != null) forgetMorning(stop.homeId) }
+                halts.send(stop, ::notTheirs).also { if (it || mine(stop.homeId)?.problem != null) forgetMorning(stop.homeId) }
             } finally {
                 _sending.update { it - stop.homeId }
             }
@@ -992,8 +1010,7 @@ class CrewDayReports
                 is NetworkResult.Failure ->
                     when {
                         answer.error.code == NOT_THERE -> byItsPage(report, asked)
-                        answer.error is NetworkError.Forbidden && answer.error.crewDayCode == "NOT_ON_ROUTE_TEAM" ->
-                            failed(report.homeId, answer.error)
+                        answer.error.crewDayCode == NOT_ON_ROUTE_TEAM -> failed(report.homeId, answer.error)
                         else -> Delivery.LATER
                     }
             }
@@ -1117,11 +1134,15 @@ class CrewDayReports
             val code = error.code
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
             // Not this person's any more, or the visit moved or was canceled: what was written stays, the kept home goes.
-            if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) notTheirs(homeId)
+            if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) notTheirs(homeId, error)
             return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
         }
 
-        private suspend fun notTheirs(homeId: String) {
+        private suspend fun notTheirs(
+            homeId: String,
+            error: NetworkError = NetworkError.Forbidden,
+        ) {
+            routeAccess.dayLost(homeId, error, all.value[homeId], ahead.kept.value)?.let { return dayRefused(it.first, it.second, error) }
             // The loss first: a late answer that is waiting for the disk then writes nothing after the removal.
             lost(setOf(homeId))
             forgetMorning(homeId)

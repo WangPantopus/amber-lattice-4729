@@ -3,6 +3,7 @@ package app.pantopus.android.data.crewday
 import android.content.Context
 import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.storage.ChatFileCipher
 import com.squareup.moshi.JsonClass
@@ -296,7 +297,10 @@ class CrewDayStops
         }
 
         /** True once the server has it. No answer: it stays and is tried again. A refusal is final: it is said until the person has read it. */
-        internal suspend fun send(stop: CrewDayKeptStop): Boolean {
+        internal suspend fun send(
+            stop: CrewDayKeptStop,
+            offRoute: suspend (String, NetworkError) -> Unit,
+        ): Boolean {
             val body = CrewDayStopBody(stop.reason, stop.note.trim().ifEmpty { null }, Instant.ofEpochMilli(stop.pressedAt).toString())
             return when (val sent = repository.stopWork(stop.homeId, body)) {
                 is NetworkResult.Success -> {
@@ -313,6 +317,7 @@ class CrewDayStops
                     val code = sent.error.code
                     if (code != null && code !in CrewDayReports.WAIT && code < CrewDayReports.SERVER_FAULT) {
                         refused(stop, sent.error.crewDayMessage)
+                        if (sent.error.crewDayCode == NOT_ON_ROUTE_TEAM) offRoute(stop.homeId, sent.error)
                     }
                     false
                 }
