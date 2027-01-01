@@ -1,15 +1,19 @@
 'use client';
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { confirmStore, type ConfirmState } from '@/components/ui/confirm-store';
 import { onTokenChange } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { askingAs, isPerson, personOf } from '../lostTap';
 
+export type CrewScope = { current: () => boolean; revoke: () => void };
+
 /** A private board or visit belongs to the signed-in person at mount. A refusal closes it even
  * if a poll or an earlier action is still in flight. Only a new mount can start over. */
-export function useCrewAccess(onDenied: () => void) {
+export function useCrewAccess(onDenied: () => void, boardCurrent?: () => boolean) {
   const [actor] = useState(() => personOf(null));
   const live = useRef(false);
+  const modal = useRef<ConfirmState | null>(null);
   const denied = useRef(false);
   const revoke = useCallback(() => {
     if (!live.current || denied.current) return;
@@ -18,10 +22,11 @@ export function useCrewAccess(onDenied: () => void) {
   }, [onDenied]);
   const current = useCallback(() => {
     if (!live.current || denied.current) return false;
+    if (boardCurrent && !boardCurrent()) return false;
     if (isPerson(null, actor)) return true;
     revoke();
     return false;
-  }, [actor, revoke]);
+  }, [actor, revoke, boardCurrent]);
   useLayoutEffect(() => {
     live.current = true;
     const changed = () => { current(); };
@@ -30,18 +35,29 @@ export function useCrewAccess(onDenied: () => void) {
     document.addEventListener('visibilitychange', changed);
     return () => {
       live.current = false;
+      if (modal.current && modal.current === confirmStore.getSnapshot()) confirmStore.close(false);
+      modal.current = null;
       unsubscribe();
       window.removeEventListener('storage', changed);
       document.removeEventListener('visibilitychange', changed);
     };
   }, [current]);
-  const ask = useCallback(async <T,>(call: () => Promise<T>) => {
+  // The prompt may be global. Retire only the one opened by this stop or visit.
+  const prompt = async (open: () => Promise<boolean>) => {
+    if (!current()) return false;
+    const before = confirmStore.getSnapshot();
+    const result = open();
+    const shown = confirmStore.getSnapshot();
+    if (before !== shown) modal.current = shown;
+    return await result && current();
+  };
+  const ask = useCallback(async <T,>(call: () => Promise<T>, missingEndpoint?: (error: unknown) => boolean) => {
     try { return await askingAs(current)(call); }
     catch (error) {
       const { status } = apiError(error);
-      if (status === 401 || status === 403 || status === 404 || status === 410) revoke();
+      if (status === 401 || status === 403 || (status === 404 && !missingEndpoint?.(error)) || status === 410) revoke();
       throw error;
     }
   }, [current, revoke]);
-  return { ask, current, revoke };
+  return { ask, current, revoke, prompt };
 }

@@ -7,10 +7,12 @@ import { toast } from '@/components/ui/toast-store';
 import { printQrCard } from '@/components/money/printQrCard';
 import { StateCard, crewButton, dollars, secondaryButton, ENOUGH_WORK, publicMinimum } from '../parts';
 import { shareInvitation } from '../share';
+import { useCrewAccess, type CrewScope } from './useCrewAccess';
 import PastCustomers from './PastCustomers';
 
 /** The invitation to hand out: one link and code for every home, and a card with it to print. Never a private link, a price quote or a home. */
-export default function ShareCard({ day, choose, onDay }: { day: crewDays.CrewDayDetail; /** Opened to choose who of its past customers hears. */ choose: boolean; onDay: (day: crewDays.CrewDayDetail) => void }) {
+export default function ShareCard({ day, choose, board, refresh }: { board: CrewScope; day: crewDays.CrewDayDetail; /** Opened to choose who of its past customers hears. */ choose: boolean; refresh: () => Promise<crewDays.CrewDayDetail | null> }) {
+  const { current } = useCrewAccess(board.revoke, board.current);
   const prices = day.price_options.filter((o) => !o.needs_look && o.price_cents);
   const lowest = prices.length ? Math.min(...prices.map((o) => o.price_cents ?? 0)) : null;
   const crewName = day.crew?.name ?? 'The crew';
@@ -23,7 +25,11 @@ export default function ShareCard({ day, choose, onDay }: { day: crewDays.CrewDa
     ...(lowest ? [`${day.price_options.length > 1 ? 'From ' : ''}${dollars(lowest)}${day.tax_included ? ' including tax' : ''}`] : [])];
   const below = ['Scan to check your price. No account needed.', link, going, 'Booked and paid through Pantopus'];
   const full = day.committed >= day.capacity;
-  const copy = () => void navigator.clipboard.writeText(day.share_url).then(() => toast.success('Link copied.')).catch(() => toast.info(day.share_url, 15_000));
+  const copy = async () => {
+    if (!current()) return;
+    try { await navigator.clipboard.writeText(day.share_url); if (current()) toast.success('Link copied.'); }
+    catch { if (current()) toast.info(day.share_url, 15_000); }
+  };
   return (
     <div className="space-y-5 pb-4">
       {full && <StateCard tone="neutral" title="The day is full" body="The link keeps working: a home that opens it can join the waitlist." />}
@@ -36,7 +42,8 @@ export default function ShareCard({ day, choose, onDay }: { day: crewDays.CrewDa
         <div className="flex gap-2.5"><button type="button" className={secondaryButton} onClick={() => { printQrCard({ codeId: 'crew-day-qr', title: crewName, above, below }); }}><Printer className="h-4 w-4 flex-none" aria-hidden />Print a card</button>
           <a className={secondaryButton} href={day.share_url} target="_blank" rel="noreferrer"><Eye className="h-4 w-4 flex-none" aria-hidden />Preview<span className="sr-only">, opens in a new window</span></a></div>
       </section>
-      {day.can_edit && day.status === 'open' && !full && <PastCustomers dayId={day.id} choose={choose} onDay={onDay} />}
+      {day.can_edit === true && day.can.share === true && day.status === 'open' && !full &&
+        <PastCustomers dayId={day.id} businessId={day.business_user_id} choose={choose} board={board} refresh={refresh} />}
       <section className="space-y-3" aria-labelledby="crew-day-printed">
         <h3 id="crew-day-printed" className="text-base font-bold leading-6 text-app-text">The printed card</h3>
         <div className="rounded-2xl border border-app-border bg-white p-5 text-center text-[#132e46]">
