@@ -38,6 +38,10 @@ data class CrewDayTeammate(
     val name: String,
 )
 
+/** A day can identify a draft even if this home has no morning left to keep. */
+internal fun CrewDayDetailDto.reportDays(): Map<String, String> =
+    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).associate { it.id to id }
+
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
 @HiltViewModel
 @Suppress("TooManyFunctions")
@@ -95,10 +99,7 @@ class CrewDayBoardViewModel
             asked: CrewDayReadTicket,
         ) {
             if (accessLost || day.id != dayId) return
-            if (day.canEdit || day.onRoute) {
-                val homes = day.routes.flatMap { it.stops + it.offRoute } + day.groups.flatMap { it.homes }
-                return reports.rememberDays(businessId, homes.associate { it.id to dayId }, asked)
-            }
+            if (day.canEdit || day.onRoute) return reports.rememberDays(businessId, day.reportDays(), asked)
             val summary =
                 CrewDayDetailDto(
                     id = day.id,
