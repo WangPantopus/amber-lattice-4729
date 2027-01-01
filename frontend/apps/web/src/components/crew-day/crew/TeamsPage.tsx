@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
@@ -15,11 +15,19 @@ type Item = { kind: crewDays.CrewResource; id: string; name?: string; remove?: b
 const titles = { teams: 'team', equipment: 'vehicle or equipment', barriers: 'barrier' };
 
 export default function TeamsPage({ businessId }: { businessId: string }) {
-  const { page, error, loading, refresh } = useCrewTeams(businessId);
+  const { page, error, loading, refresh, recheck } = useCrewTeams(businessId);
   const [selected, setSelected] = useState<Item | null>(null);
   const [problem, setProblem] = useState('');
   const [used, setUsed] = useState<crewDays.CrewTeamDay[]>([]);
   const [busy, setBusy] = useState(false);
+  // Back on the page. A form or a sheet that is open stands as it is, and goes only with the right to see it.
+  const open = useRef(false);
+  useLayoutEffect(() => { open.current = selected !== null; }, [selected]);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') void recheck(() => open.current).then((refused) => { if (refused) { setSelected(null); setUsed([]); setProblem(''); } }); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [recheck]);
   const path = `/app/businesses/${businessId}/crew-days`;
   const choose = (next: Item | null) => {
     if (busy) return;

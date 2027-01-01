@@ -11,6 +11,7 @@ import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
 import { NotMine } from '../lostTap';
+import { useShown } from '../newest';
 import { Busy, Card, Choice, Field, Problem, TextArea, TextInput, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton } from '../parts';
 import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
 import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
@@ -102,7 +103,7 @@ function TemplateForm({ businessId, service, list, ask, current, onClosed, onDon
 
 /** One template for each kind of work. A new day and an offer start from it. */
 export default function TemplatesPage({ businessId }: { businessId: string }) {
-  const [list, setList] = useState<crewDays.CrewDayList | null>(null);
+  const [list, setList, begin] = useShown<crewDays.CrewDayList | null>(null);
   const [problem, setProblem] = useState('');
   const router = useRouter();
   const editing = useSearchParams().get('work');
@@ -112,11 +113,22 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   // Refused, out of the business, or somebody else signed in: the prices go, and only opening the page again starts over.
   const [closed, setClosed] = useState(false);
-  const denied = useCallback(() => { setClosed(true); setList(null); setRemoving(null); setProblem(CLOSED); }, []);
+  const denied = useCallback(() => { setClosed(true); setList(null); setRemoving(null); setProblem(CLOSED); }, [setList]);
   const { ask, current } = useCrewAccess(denied);
   const failed = useCallback((error: unknown) => { if (!(error instanceof NotMine)) setProblem(apiError(error).message); }, []);
-  const load = useCallback(() => { setProblem(''); ask(() => crewDays.crewList(businessId), isServerBehind).then(setList).catch(failed); }, [businessId, ask, failed]);
-  useEffect(load, [load]);
+  const load = useCallback(() => {
+    if (!current()) return;
+    setProblem('');
+    const turn = begin();
+    ask(() => crewDays.crewList(businessId), isServerBehind).then(turn.show).catch((error) => { if (!current() || turn.wanted()) failed(error); });
+  }, [businessId, ask, current, begin, failed]);
+  // Read again when somebody comes back. A form that is open keeps what was typed: it took the list's prices when it opened.
+  useEffect(() => {
+    load();
+    const back = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [load]);
   const home = `/app/businesses/${businessId}/crew-days/templates`;
   const show = (key: string | null) => router.push(key ? `${home}?work=${key}` : home);
   useEffect(() => { if (came.current === editing) return; came.current = editing; window.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, [editing]);
