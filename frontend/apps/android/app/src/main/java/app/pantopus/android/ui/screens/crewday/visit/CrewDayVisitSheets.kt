@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -157,6 +158,7 @@ private fun ReserveSheet(
                 lined = true,
             )
             TaxInside(quote)
+            CrewDayCredit(visit.credit)
         }
         CrewDayPackageCard(visit.pack)
         quote.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
