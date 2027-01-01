@@ -20,6 +20,8 @@ DECLARE
   bill public."BusinessInvoice";
   pay public."Payment";
   revision text;
+  marker jsonb;
+  iso_stamp constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{3}Z$';
 BEGIN
   IF p_confirmed IS NULL OR (p_confirmed AND p_revision IS NULL)
      OR coalesce(btrim(p_since), '') = '' OR coalesce(btrim(p_intent_id), '') = ''
@@ -40,11 +42,26 @@ BEGIN
     AND invoice_id IS NULL AND hold_state IS NULL AND hold_expires_at IS NULL
     AND hold_claimed_at IS NULL AND charge_claimed_at IS NULL AND refunded_cents = 0
     AND started_at IS NULL AND done_at IS NULL AND paid_at IS NULL AND price_cents = p_amount_cents
-    AND proposal->'letting_go' = jsonb_build_object('invoice_id', p_invoice_id, 'since', p_since, 'lost', true)
     AND NOT (proposal ?| ARRAY['claim','late_holds'])
     AND (extra ? 'claim') IS NOT TRUE AND coalesce(extra->'holds','[]'::jsonb) = '[]'::jsonb
     FOR SHARE NOWAIT;
   IF NOT FOUND THEN RETURN NULL; END IF;
+
+  -- An alert sent after thirty minutes of silence records only told_at.
+  -- Never discard evidence of money taken, another hold or another claim.
+  -- The visit revision below includes this word even if updated_at did not move.
+  marker := visit.proposal->'letting_go';
+  IF jsonb_typeof(marker) IS DISTINCT FROM 'object' THEN RETURN NULL; END IF;
+  IF (marker - 'told_at') IS DISTINCT FROM jsonb_build_object('invoice_id', p_invoice_id, 'since', p_since, 'lost', true)
+    OR p_since !~ iso_stamp OR NOT pg_input_is_valid(p_since, 'timestamptz')
+  THEN RETURN NULL; END IF;
+  IF marker ? 'told_at' THEN
+    IF jsonb_typeof(marker->'told_at') IS DISTINCT FROM 'string'
+      OR marker->>'told_at' !~ iso_stamp OR NOT pg_input_is_valid(marker->>'told_at', 'timestamptz')
+    THEN RETURN NULL; END IF;
+    IF (marker->>'told_at')::timestamptz < p_since::timestamptz + interval '30 minutes'
+       OR (marker->>'told_at')::timestamptz > clock_timestamp() THEN RETURN NULL; END IF;
+  END IF;
 
   SELECT * INTO bill FROM public."BusinessInvoice"
     WHERE id = p_invoice_id AND payment_id = p_payment_id AND crew_day_booking_id = p_booking_id
