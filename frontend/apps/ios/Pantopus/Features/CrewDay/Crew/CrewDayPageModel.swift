@@ -49,6 +49,7 @@ final class CrewDayPageModel {
 
     var opened: Opened?
     var isStopping = false
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -154,6 +155,12 @@ final class CrewDayPageModel {
         await run("confirm", step) { _ in "The day is confirmed." }
     }
 
+    /// Going ahead early is always a fresh tap: no calendar question repeats it.
+    private func send(_ endpoint: Endpoint, asksCalendar: Bool) async throws -> CrewDayDetailAnswer {
+        if asksCalendar { return try await calendarReview.request(endpoint) }
+        return try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+    }
+
     /// Runs one step about the day; `said` gives its confirmation from how many homes it reached.
     func run(
         _ key: String,
@@ -168,7 +175,7 @@ final class CrewDayPageModel {
         problemAt = nil
         var isOutdated = false
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+            let answer = try await send(endpoint, asksCalendar: key != "confirm")
             guard number == readNumber, currentReader else { throw CancellationError() }
             guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
             if !answer.crewDay.hasRouteAccess {
@@ -402,6 +409,7 @@ extension CrewDayPageModel {
 
     func clearPage() {
         readNumber += 1
+        calendarReview.answer(false)
         phase = .gone
         workStart.moved()
         opened = nil

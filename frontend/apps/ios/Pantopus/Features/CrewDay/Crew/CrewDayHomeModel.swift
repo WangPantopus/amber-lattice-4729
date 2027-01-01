@@ -50,6 +50,7 @@ final class CrewDayHomeModel {
     let workStart = CrewDayWorkStart()
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The code of the last refusal, where more than its words helps.
     private(set) var problemCode: String?
@@ -185,7 +186,7 @@ final class CrewDayHomeModel {
         problemCode = nil
         defer { busy = nil }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: session)
+            let answer: CrewDayHomeAnswer = try await calendarReview.request(endpoint)
             guard number == readNumber, session == CrewDayReports.shared.asked.session else { return }
             guard answer.home.id == homeId else { throw APIError.notFound }
             guard canShow(answer.home), page != nil else { throw CancellationError() }
@@ -295,6 +296,7 @@ extension CrewDayHomeModel {
         sheet = nil
         problem = nil
         opening = nil
+        calendarReview.answer(false)
     }
 
     private var isReviewingPhoto: Bool {
