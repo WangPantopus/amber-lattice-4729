@@ -123,6 +123,9 @@ function endedText(b) {
 function household(b, day, crewName, { closing = false, paid = null } = {}) {
   const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body, who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
+  if (b.bank_debit?.hidden && !['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open') {
+    return state('bank_pays', 'info', 'Payment is waiting', 'Pantopus needs to check the payment before it can go ahead.');
+  }
   const waiting = !day.confirmed_at && day.commitment === 'conditional';
   const minimum = `${count(day.min_homes || 0, 'home')} by ${rules.formatDeadline(day.decide_by, day.timezone)}`;
   switch (b.status) {
@@ -312,7 +315,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'Open card receipt'));
   if (b.problem_status === 'open') out.push(act('add_to_report', 'Add a note or photo'));
   else if (reportable && !b.missed_at) out.push(act('report', 'Something\'s wrong', b.status === 'done' ? 'secondary' : 'quiet'));
-  return out;
+  return b.bank_debit?.hidden ? out.filter(a => ['report', 'add_to_report', 'gate_ready', 'access', 'leave'].includes(a.key)) : out;
 }
 
 /** The crew set this price itself, for this home (not from its list). */
