@@ -29,7 +29,8 @@ private extension CrewDaySeasonPlanDTO.Credit {
 extension CrewDaySeasonPlanDTO {
     private func named(_ plan: Plan) -> Bool {
         let names = plans.map { plan in
-            (plan.label ?? "")
+            let visible = (plan.label ?? "").unicodeScalars.filter { $0.properties.generalCategory != .format }
+            return String(String.UnicodeScalarView(visible))
                 .split(whereSeparator: \.isWhitespace)
                 .joined(separator: " ")
                 .folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
