@@ -16,6 +16,7 @@ import DutyList, { needsSomebody } from './AdminDuty';
 import AdminLine from './AdminLine';
 import AdminSponsors from './AdminSponsors';
 import { dayOf } from './adminWords';
+import { askingAs, isPerson, personOf } from './lostTap';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
