@@ -392,7 +392,7 @@ class SlotPickerViewModel
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
             // A notice that named a provider belongs to somebody on that list already. A plain link with a time doesn't.
-            val named = args.opening?.openingRevision != null
+            val named = args.waitsForProvider && args.opening?.openingRevision != null
             val canWaitlist = waitlistAvailable && !named && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
@@ -421,6 +421,7 @@ class SlotPickerViewModel
                     selectedHostId = selectedHostId,
                     showsPlaceTimes = showsPlaceTimes(),
                     canWaitlist = canWaitlist,
+                    waitsForProvider = args.waitsForProvider,
                     offer = if (slotsLoading) null else args.waitlistOffer(selectedHostId, selectedSlotStart ?: takenSlotStart),
                     waitlist =
                         if (canWaitlist && daySlots.none { it.start != takenSlotStart }) {
@@ -568,6 +569,7 @@ sealed interface SlotPickerUiState {
         /** Null: anyone. */
         val selectedHostId: String? = null,
         val canWaitlist: Boolean = false,
+        val waitsForProvider: Boolean = false,
         val waitlist: WaitlistJoinArgs? = null,
         val offer: WaitlistOfferQuery? = null,
     ) : SlotPickerUiState
@@ -582,7 +584,7 @@ private fun providerChoice(
     id: String,
     hosts: List<BookableHostDto>,
 ): WaitlistProvider? {
-    val service = args.waitlistService ?: return null
+    val service = args.waitlistService?.takeIf { args.waitsForProvider } ?: return null
     val person = hosts.singleOrNull { it.id == id }?.takeIf { it.name.isNotBlank() }
     val actor = args.waitlistActor
     val minutes = args.durationMin
@@ -597,7 +599,7 @@ private fun SlotPickerArgs.waitlistOffer(
     selected: String?,
     selectedTime: String?,
 ): WaitlistOfferQuery? {
-    val linked = opening ?: return null
+    val linked = opening?.takeIf { waitsForProvider } ?: return null
     val revision = linked.openingRevision ?: return null
     if (selected == null || selected != linked.initialHostId || waitlistActor.isNullOrBlank()) return null
     val sameTime = runCatching { Instant.parse(selectedTime) == Instant.parse(wantedStart) }.getOrDefault(false)

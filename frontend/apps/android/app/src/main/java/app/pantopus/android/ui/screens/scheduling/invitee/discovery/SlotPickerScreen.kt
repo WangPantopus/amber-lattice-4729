@@ -232,14 +232,7 @@ private fun SlotPickerLoaded(
                         modifier = Modifier.fillMaxWidth().testTag("slotPicker.joinWaitlist"),
                     )
                 } else {
-                    val message =
-                        when {
-                            state.selectedHostId != null ->
-                                "A notice for this person isn't available here. Choose Anyone for other providers."
-                            state.selectedDay == null -> "Choose a day on the calendar to join the waitlist."
-                            else -> "The waitlist isn't available for this service."
-                        }
-                    Text(text = message, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                    Text(text = state.noWaitlistMessage(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
                 }
             }
         }
@@ -259,6 +252,15 @@ private fun SlotPickerLoaded(
         }
     }
 }
+
+/** Why no button for the waitlist stands under a full day. */
+private fun SlotPickerUiState.Content.noWaitlistMessage(): String =
+    when {
+        selectedHostId != null && !waitsForProvider -> "To get notices for any worker, choose Anyone first."
+        selectedHostId != null -> "A notice for this person isn't available here. Choose Anyone for other providers."
+        selectedDay == null -> "Choose a day on the calendar to join the waitlist."
+        else -> "The waitlist isn't available for this service."
+    }
 
 @Composable
 private fun OpeningChoice(

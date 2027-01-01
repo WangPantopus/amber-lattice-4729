@@ -68,7 +68,10 @@ data class SlotPickerArgs(
     val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
     val preferredDay: LocalDate? = null,
-)
+) {
+    /** Waiting for one provider is offered only where the server takes such a request. */
+    internal val waitsForProvider: Boolean get() = waitlistService?.waitlistWithProvider == true
+}
 
 /** A visit can have a listed price even when no money is due at booking. Keep the public wording intact. */
 data class ProviderTerms(

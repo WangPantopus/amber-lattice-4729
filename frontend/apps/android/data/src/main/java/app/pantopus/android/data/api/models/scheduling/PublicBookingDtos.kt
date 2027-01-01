@@ -67,6 +67,8 @@ data class PublicEventTypeView(
     @Json(name = "address_needed") val addressNeeded: Boolean? = null,
     /** Opaque revision of the terms shown for a business service, when provided. */
     @Json(name = "terms_revision") val termsRevision: String? = null,
+    /** This server takes a waitlist request for one chosen provider; null from every server that doesn't. */
+    @Json(name = "waitlist_with_provider") val waitlistWithProvider: Boolean? = null,
     @Json(name = "allow_invitee_cancel") val allowInviteeCancel: Boolean? = null,
     @Json(name = "allow_invitee_reschedule") val allowInviteeReschedule: Boolean? = null,
 )
