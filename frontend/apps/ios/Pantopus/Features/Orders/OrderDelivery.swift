@@ -132,6 +132,7 @@ extension View {
     func looksAfterAddress(_ model: OrderTrackerModel) -> some View {
         onChange(of: model.goesNowhere) { _, nowhere in if nowhere { model.address.forget() } }
             .onDisappear { if model.address.draft == nil { model.address.forget() } }
+            .asksWhatWasMissing(model.help, in: model.order)
             .sheet(item: Bindable(model.address).draft) { _ in
                 OrderAddressSheet(
                     shop: model.order?.business.name ?? "The shop",
@@ -147,9 +148,12 @@ extension View {
 struct OrderDeliveryCard: View {
     let order: StorefrontOrderDTO
     let delivery: OrderDeliveryDTO
-    let address: OrderAddressModel
-    let photo: @MainActor () async throws -> OrderDeliveryPhotoDTO
+    let model: OrderTrackerModel
     @Environment(\.scenePhase) private var scenePhase
+
+    private var address: OrderAddressModel {
+        model.address
+    }
 
     /// It ended without being brought, or they came for it: where it was to go says nothing any more.
     static func goesNowhere(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> Bool {
@@ -166,8 +170,9 @@ struct OrderDeliveryCard: View {
                 if !hidesAddress { place }
                 if !hidesAddress, order.status == .completed, let proof = delivery.proof {
                     Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-                    OrderDeliveryPhotoRow(proof: proof, identifier: "orderTracker.delivery.photo", load: photo)
+                    OrderDeliveryPhotoRow(proof: proof, identifier: "orderTracker.delivery.photo") { try await model.deliveryPhoto() }
                 }
+                if !hidesAddress, order.status == .completed { sealed }
                 if !hidesAddress, !delivery.leftOut.isEmpty { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
                 if !delivery.leftOut.isEmpty { leftOut }
             }
@@ -232,6 +237,17 @@ struct OrderDeliveryCard: View {
             : "Only staff filling this order see it.")
         if delivery.canChangeAddress {
             link(address.isOpening ? "Opening\u{2026}" : "Change the address or note", id: "change") { Task { await address.change() } }
+        }
+    }
+
+    /// What was packed and its seal, and for a day what was missing.
+    @ViewBuilder private var sealed: some View {
+        if let seal = delivery.seal {
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            OrderSealRow(seal: seal, identifier: "orderTracker.delivery.seal") { try await model.deliverySeal() }
+        }
+        if let help = order.help, help.isChoosing, help.reasons.contains(where: \.choosesItems) {
+            link("Report something missing", id: "missing") { model.help.reportMissing(help) }
         }
     }
 

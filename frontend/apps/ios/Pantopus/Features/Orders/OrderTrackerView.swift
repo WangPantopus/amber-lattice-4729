@@ -408,7 +408,7 @@ private extension OrderTrackerView {
     }
 
     func deliveryCard(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> some View {
-        OrderDeliveryCard(order: order, delivery: delivery, address: model.address) { try await model.deliveryPhoto() }
+        OrderDeliveryCard(order: order, delivery: delivery, model: model)
     }
 
     func headline(_ order: StorefrontOrderDTO) -> String {

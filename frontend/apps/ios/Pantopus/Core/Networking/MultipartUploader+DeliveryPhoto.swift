@@ -25,9 +25,33 @@ extension MultipartUploader {
             // As the phone gives it: the server judges what it is good for.
             fields["accuracy_m"] = String(place.accuracyMeters)
         }
+        let path = StorefrontEndpoints.deliveryPhotoPath(businessId: photo.businessId, orderId: photo.orderId)
+        return try await uploadOrderPhoto(jpeg, to: path, fields: fields, session: session)
+    }
+
+    /// What was packed, and the number of its seal: `POST …/orders/:orderId/delivery-seal`, same route file.
+    @MainActor
+    func uploadPackedPhoto(_ jpeg: Data, businessId: String, order: BusinessOrderDTO, number: String, requestId: String) async throws
+        -> BusinessOrderDTO {
+        try await uploadOrderPhoto(
+            jpeg,
+            to: StorefrontEndpoints.deliverySealPath(businessId: businessId, orderId: order.id),
+            fields: [
+                "client_request_id": requestId,
+                "number": number,
+                "seen": String(order.delivery?.rev ?? 0),
+                "seen_left_out": String(order.delivery?.leftOut.count ?? 0),
+                // Another one is a colleague's, and isn't replaced.
+                "seen_seal": order.delivery?.seal?.at ?? ""
+            ],
+            session: AuthManager.shared.requestSessionGeneration
+        )
+    }
+
+    @MainActor
+    private func uploadOrderPhoto(_ jpeg: Data, to path: String, fields: [String: String], session: Int) async throws -> BusinessOrderDTO {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
-        let path = StorefrontEndpoints.deliveryPhotoPath(businessId: photo.businessId, orderId: photo.orderId)
         let answer: (Data, HTTPURLResponse)
         do {
             answer = try await performUpload(

@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderDeliveryDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.orders.CommerceBanner
@@ -43,6 +44,8 @@ import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.DeliveryPhotoRow
+import app.pantopus.android.ui.screens.orders.DoorBeside
+import app.pantopus.android.ui.screens.orders.OrderSealRow
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.screens.orders.typedAfter
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -67,6 +70,8 @@ internal fun BusinessOrderDeliveryViewModel.ticketActions(
         sendPhoto = ::sendPhoto,
         dropPhoto = { dropPhoto(order.id) },
         openPhoto = { photo(order.id) },
+        openSeal = { seal(order.id) },
+        seal = { camera(order, rev, seals = true) },
     )
 }
 
@@ -75,6 +80,7 @@ internal fun BusinessOrderDeliveryViewModel.ticketActions(
 internal fun TicketDelivery(
     order: BusinessOrderDto,
     openPhoto: suspend () -> NetworkResult<DeliveryPhotoDto>,
+    openSeal: suspend () -> NetworkResult<SealPhotoDto>,
 ) {
     val delivery = order.delivery ?: return
     val open = order.status !in OrderStatus.CLOSED
@@ -94,6 +100,20 @@ internal fun TicketDelivery(
         // What a colleague did is read out as it comes.
         modifier = Modifier.testTag("businessOrders.delivery").semantics { liveRegion = LiveRegionMode.Polite },
     )
+    delivery.seal?.let { seal ->
+        val door = delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let { DoorBeside(it, openPhoto) }
+        OrderSealRow(
+            seal,
+            "businessOrders.delivery.seal.row",
+            timezone = order.pickupTimezone,
+            door = door,
+            waits =
+                order.refundAsk?.let {
+                    it.refund ?: it.decline
+                } != null,
+            load = openSeal,
+        )
+    }
     delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let {
         DeliveryPhotoRow(it, "businessOrders.delivery.photo", timezone = order.pickupTimezone, load = openPhoto)
     }
@@ -137,21 +157,14 @@ internal fun TicketDeliverySteps(
     val held = order.scheduledHold == true
     val toPack = "ready" in can && !held
     if (toPack) Step("Packed", "packed", main = true, working = working, onClick = onPacked)
-    if ("delivery_leave" in can) {
-        val again = delivery.state == DeliveryState.BACK
-        Step(
-            if (again) "I'm bringing it again" else "I'm on my way with it",
-            "leave",
-            main = !toPack,
-            working = working,
-            onClick = actions.leave,
-        )
-    }
+    if (delivery.needsSeal) TicketSeal(delivery, main = !toPack, working = working, onSeal = actions.seal)
+    val leaves = "delivery_leave" in can && !delivery.needsSeal
+    if (leaves) Leave(delivery, main = !toPack, working = working, actions = actions)
     if ("delivery_done" in can) Step("Delivered", "done", main = true, working = working) { actions.ask(DeliveryQuestion.Done) }
     if ("delivery_back" in can) Back(delivery.isCalledOff, working, actions)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         if (held) PackedEarly(can, working, onPacked)
-        if ("delivery_leave" in can) Small("Somebody else left with it", "people", working) { actions.ask(DeliveryQuestion.People) }
+        if (leaves) Leaving(delivery, working, actions)
         if ("delivery_hand_on" in can) Small("Somebody else has it now", "people", working) { actions.ask(DeliveryQuestion.People) }
         if ("delivery_collected" in can) {
             Small("${nameOf(order)} came for it", "collected", working) { actions.ask(DeliveryQuestion.Collected) }
@@ -178,6 +191,28 @@ private fun PackedEarly(
         minHeight = 44.dp,
         modifier = Modifier.testTag("businessOrders.ready"),
     )
+}
+
+@Composable
+private fun Leave(
+    delivery: OrderDeliveryDto,
+    main: Boolean,
+    working: Boolean,
+    actions: TicketDeliveryActions,
+) {
+    val again = delivery.state == DeliveryState.BACK
+    Step(if (again) "I'm bringing it again" else "I'm on my way with it", "leave", main = main, working = working, onClick = actions.leave)
+}
+
+/** What else can be said of one that may leave. */
+@Composable
+private fun Leaving(
+    delivery: OrderDeliveryDto,
+    working: Boolean,
+    actions: TicketDeliveryActions,
+) {
+    Small("Somebody else left with it", "people", working) { actions.ask(DeliveryQuestion.People) }
+    if (delivery.seal != null) Small("Seal it again", "sealAgain", working, actions.seal)
 }
 
 @Composable

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.commerceProblem
@@ -97,6 +98,9 @@ class OrderAddressViewModel
             _ui.update {
                 it.copy(address = answer.address, removed = answer.address == null, removedAt = answer.removedAt, failed = null)
             }
+
+        /** What was packed and its seal: a new link each time. */
+        suspend fun seal(): NetworkResult<SealPhotoDto> = deliveries.ownSeal(orderId)
 
         /** With the address as it is now: it may have been put right on another device meanwhile. */
         fun change() {

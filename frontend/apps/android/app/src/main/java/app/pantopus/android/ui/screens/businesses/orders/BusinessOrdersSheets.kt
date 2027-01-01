@@ -51,6 +51,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RewardBackDto
 import app.pantopus.android.ui.components.PantopusCheckbox
+import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
@@ -418,6 +419,68 @@ private fun endsDelivery(
     } + order.toldToBringItBack
 }
 
+/** What a request is about, where that is less than what is left: they chose what was missing from a sealed order. */
+private fun BusinessOrderDto.askedPart(left: Int): Int? =
+    refundAsk?.refund?.amountCents?.takeIf { delivery?.seal != null && it in 1 until left }
+
+private val BusinessOrderDto.tip: String? get() = tipCents.takeIf { it > 0 }?.let(MoneyText::money)
+
+private fun BusinessOrderDto.tooMuch(most: Int): String =
+    if (tip == null) {
+        "Only ${MoneyText.money(most)} is left to refund."
+    } else {
+        "A part can be up to ${MoneyText.money(most)}. To give the tip back too, choose “All of it”."
+    }
+
+/** All of it, the tip too, or a part up to [most]. */
+@Suppress("LongParameterList")
+@Composable
+private fun RefundHowMuch(
+    order: BusinessOrderDto,
+    most: Int,
+    part: Boolean,
+    onPart: (Boolean) -> Unit,
+    amount: String,
+    onAmount: (String) -> Unit,
+) {
+    if (most > 0 || part) {
+        MoneySegmented(
+            options = listOf("All of it", "A part"),
+            selectedIndex = if (part) 1 else 0,
+            onSelect = { onPart(it == 1) },
+            testTagPrefix = "businessOrders.refund.mode",
+        )
+    }
+    if (!part) {
+        order.tip?.let { RefundTip(if (most == 0) "Only the $it tip is left to go back." else "The $it tip goes back too.") }
+        return
+    }
+    val tooMuch = (MoneyText.centsFromDollars(amount) ?: 0) > most
+    PantopusTextField(
+        label = "Amount to refund ($)",
+        value = amount,
+        onValueChange = onAmount,
+        placeholder = "Up to ${MoneyText.money(most)}",
+        state = if (tooMuch) PantopusFieldState.Error(order.tooMuch(most)) else PantopusFieldState.Default,
+        keyboardType = KeyboardType.Decimal,
+        fieldTestTag = "businessOrders.refund.amount",
+    )
+    if (!tooMuch) {
+        val stays = order.tip?.let { " The $it tip stays with the business." }.orEmpty()
+        RefundTip("Up to ${MoneyText.money(most)}.$stays")
+    }
+}
+
+@Composable
+private fun RefundTip(words: String) =
+    Text(
+        words,
+        color = commercePalette.textSecondary,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.testTag("businessOrders.refund.tip"),
+    )
+
 /** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
 @Composable
 private fun OrderRefundSheet(
@@ -432,13 +495,17 @@ private fun OrderRefundSheet(
     }
     val left = order.totalCents - (order.refundedCents ?: 0)
     // Another figure, another decision: nothing chosen for the last one stays.
-    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(false) }
-    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf("") }
+    // A request about what was missing from a sealed order starts with its own amount.
+    val asked = remember(order.id, ui.refundSeen) { order.takeIf { askId != null }?.askedPart(left) }
+    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked != null) }
+    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked?.let(MoneyText::dollarsField).orEmpty()) }
     // Whether the punch-card reward they used comes back too. The line stays when a live message, which leaves it out, takes the order's place.
     var givesReward by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(true) }
     val used = remember(order.id, ui.refundSeen) { order.rewardBack }
     val working = order.id in ui.working
-    val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
+    // The most a part can be: what is left without the tip, which goes back only with all of it.
+    val most = (left - order.tipCents).coerceAtLeast(0)
+    val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..most } else left
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
         text = refundWords(order),
@@ -448,22 +515,7 @@ private fun OrderRefundSheet(
         error = ui.sheetError,
     ) {
         order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.returnedNote")) }
-        MoneySegmented(
-            options = listOf("All of it", "A part"),
-            selectedIndex = if (part) 1 else 0,
-            onSelect = { part = it == 1 },
-            testTagPrefix = "businessOrders.refund.mode",
-        )
-        if (part) {
-            PantopusTextField(
-                label = "Amount to refund ($)",
-                value = amount,
-                onValueChange = { amount = it },
-                placeholder = "Up to ${MoneyText.money(left)}",
-                keyboardType = KeyboardType.Decimal,
-                fieldTestTag = "businessOrders.refund.amount",
-            )
-        }
+        RefundHowMuch(order, most, part, onPart = { part = it }, amount = amount, onAmount = { amount = it })
         // Asked only of a refund that brings back all there is.
         val reward = used?.takeIf { !part || (cents ?: 0) >= it.allBackCents }
         reward?.let { RewardLine(it, on = givesReward, enabled = !working) { on -> givesReward = on } }

@@ -82,7 +82,6 @@ private struct OrderDeliveryPhotoSheet: View {
     let load: @MainActor () async throws -> OrderDeliveryPhotoDTO
     @State private var photo: OrderDeliveryPhotoDTO?
     @State private var problem: String?
-    @State private var isLarge = false
     @State private var map: ChatLocationCard?
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
@@ -112,12 +111,6 @@ private struct OrderDeliveryPhotoSheet: View {
             }
         }
         .task { await read() }
-        .fullScreenCover(isPresented: $isLarge) {
-            if let photo {
-                MediaViewerView(items: [PostMediaItem(id: "door", kind: .image, url: photo.url)])
-                    .sheetLeavesScreenColumn()
-            }
-        }
         .fullScreenCover(item: $map) { ChatLocationMapView(card: $0).sheetLeavesScreenColumn() }
         // A customer's door, and where it is.
         .hiddenInAppSwitcher()
@@ -138,28 +131,7 @@ private struct OrderDeliveryPhotoSheet: View {
 
     @ViewBuilder
     private func shown(_ photo: OrderDeliveryPhotoDTO) -> some View {
-        Button { isLarge = true } label: {
-            CachedAsyncImage(url: photo.url, keepsOnDisk: false) { phase in
-                switch phase {
-                case let .success(image):
-                    image.resizable().scaledToFit()
-                case .failure:
-                    Text("The photo couldn\u{2019}t be loaded. Close this and open it again.")
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                default:
-                    Shimmer(height: 320, cornerRadius: Radii.lg)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: 460)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("The photo of your order at the door")
-        .accessibilityHint("Opens it large")
-        .accessibilityIdentifier("orderDeliveryPhoto.image")
+        DeliveryPhotoImage(url: photo.url, label: "The photo of your order at the door", identifier: "orderDeliveryPhoto.image")
         VStack(alignment: .leading, spacing: 3) {
             ForEach(OrderDeliveryPhotoWords.whole(photo.proof, in: zone), id: \.self) { words in
                 Text(verbatim: words)
@@ -201,6 +173,46 @@ private struct OrderDeliveryPhotoSheet: View {
             Text("Only you see where it was taken. The shop doesn\u{2019}t.")
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+    }
+}
+
+/// A photo by a link that ends: in memory only, and large on a tap.
+@MainActor
+struct DeliveryPhotoImage: View {
+    let url: URL
+    let label: String
+    let identifier: String
+    @State private var isLarge = false
+
+    var body: some View {
+        Button { isLarge = true } label: {
+            CachedAsyncImage(url: url, keepsOnDisk: false) { phase in
+                switch phase {
+                case let .success(image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                case .failure:
+                    Text("The photo couldn\u{2019}t be loaded. Close this and open it again.")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                default:
+                    Shimmer(height: 320, cornerRadius: Radii.lg)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: 460)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityHint("Opens it large")
+        .accessibilityIdentifier(identifier)
+        .fullScreenCover(isPresented: $isLarge) {
+            MediaViewerView(items: [PostMediaItem(id: identifier, kind: .image, url: url)])
+                .sheetLeavesScreenColumn()
         }
     }
 }

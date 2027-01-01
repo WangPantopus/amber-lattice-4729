@@ -21,11 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -58,11 +55,15 @@ data class WaitingPhoto(
     /** The trip it was taken on, and who had the order then. */
     val trip: Int = 0,
     val by: String? = null,
+    /** When that trip began: a slip taken back gives its number to the next one. */
+    val leftAt: String? = null,
     val takenAt: Long,
     /** Where it was taken, shared by a tap for this photo. */
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracyM: Double? = null,
+    /** What they said of its seal, for one that has one. */
+    val seal: String? = null,
     /** The server has the photo; that it is delivered is still to be said. */
     val sent: Boolean = false,
     /** Why the server didn't take it: the photo is gone, and another one is needed. */
@@ -92,6 +93,7 @@ data class AtDoor(
     val rev: Int,
     val trip: Int,
     val by: String?,
+    val leftAt: String?,
 )
 
 /** What the server said about one, for the queue that shows it: the order as it is now, if it is still theirs to see. */
@@ -132,8 +134,14 @@ class DeliveryPhotos
         /** The order whose photo is on its way now. */
         val sending: StateFlow<String?> = _sending.asStateFlow()
 
-        private val _heard = MutableSharedFlow<HeardPhoto>(extraBufferCapacity = 4)
-        val heard: SharedFlow<HeardPhoto> = _heard.asSharedFlow()
+        private val _heard = MutableStateFlow<List<HeardPhoto>>(emptyList())
+
+        /** Not told yet: a queue that opens later says it, too. */
+        val heard: StateFlow<List<HeardPhoto>> = _heard.asStateFlow()
+
+        private fun tell(heard: HeardPhoto) = _heard.update { it + heard }
+
+        fun told(heard: HeardPhoto) = _heard.update { it - heard }
 
         /** Asked to send; asked while it sends, it looks once more. */
         private val asked = Channel<Unit>(Channel.CONFLATED)
@@ -145,7 +153,10 @@ class DeliveryPhotos
             // A connection that comes back, or their own sign-in, sends what waits; without anybody signed in nothing stays here.
             scope.launch {
                 combine(network.isOnline, auth.state) { online, _ -> account() to online }.distinctUntilChanged().collect { (me, _) ->
-                    if (me == null) all.value = emptyList()
+                    if (me == null) {
+                        all.value = emptyList()
+                        _heard.value = emptyList()
+                    }
                     // Sign-out empties the folder before it says so: what was written in between goes too. Not while nobody knows yet who is in.
                     if (auth.state.value == AuthRepository.State.SignedOut) disk.withLock { files.removeAll() }
                     sendWaiting()
@@ -167,6 +178,7 @@ class DeliveryPhotos
             jpeg: ByteArray,
             takenAt: Long,
             place: PhotoPlace?,
+            seal: String?,
         ): Boolean {
             val me = account() ?: return false
             val photo =
@@ -179,10 +191,12 @@ class DeliveryPhotos
                     seen = order.rev,
                     trip = order.trip,
                     by = order.by,
+                    leftAt = order.leftAt,
                     takenAt = takenAt,
                     latitude = place?.latitude,
                     longitude = place?.longitude,
                     accuracyM = place?.accuracyM,
+                    seal = seal,
                 )
             val kept =
                 disk.withLock {
@@ -225,7 +239,9 @@ class DeliveryPhotos
                 all.update { it + files.all().filter { one -> one.id !in known } }
                 gone { it.accountId != me || System.currentTimeMillis() - it.takenAt > 2 * KEPT_MS }
             }
-            all.value.filter { it.waits && System.currentTimeMillis() - it.takenAt > KEPT_MS }.forEach { refuse(it, TOO_LONG) }
+            all.value.filter {
+                it.waits && System.currentTimeMillis() - it.takenAt > KEPT_MS
+            }.forEach { refuse(it, if (it.sent) NOT_SAID else TOO_LONG) }
         }
 
         // ---- sending ----
@@ -289,7 +305,7 @@ class DeliveryPhotos
         }
 
         private suspend fun sayDelivered(photo: WaitingPhoto): Boolean {
-            val step = DeliveryStepRequest(DeliveryStepRequest.DONE, photo.seen, how = DeliveryStepRequest.AT_DOOR)
+            val step = DeliveryStepRequest(DeliveryStepRequest.DONE, photo.seen, how = DeliveryStepRequest.AT_DOOR, seal = photo.seal)
             val done = deliveries.move(photo.businessId, photo.orderId, step, ownerOf(photo))
             return when {
                 !isStill(photo) -> true
@@ -303,7 +319,7 @@ class DeliveryPhotos
             order: BusinessOrderDto,
         ): Boolean {
             disk.withLock { gone { it.id == photo.id } }
-            _heard.emit(HeardPhoto(photo.businessId, order, "${photo.orderNumber} is delivered."))
+            tell(HeardPhoto(photo.businessId, order, "${photo.orderNumber} is delivered."))
             return true
         }
 
@@ -317,7 +333,7 @@ class DeliveryPhotos
             val words = error.commerceProblem("The photo wasn't taken. Take it again.").message
             if (code in NOT_THEIRS) {
                 disk.withLock { gone { it.id == photo.id } }
-                _heard.emit(HeardPhoto(photo.businessId, null, words, bad = true))
+                tell(HeardPhoto(photo.businessId, null, words, bad = true))
                 return true
             }
             // Not known how it stands: asked again with the next try.
@@ -330,7 +346,7 @@ class DeliveryPhotos
                 order.isStillOn(photo) -> stillOut(photo, order, words)
                 else -> {
                     disk.withLock { gone { it.id == photo.id } }
-                    _heard.emit(HeardPhoto(photo.businessId, order, words))
+                    tell(HeardPhoto(photo.businessId, order, words))
                     true
                 }
             }
@@ -351,7 +367,9 @@ class DeliveryPhotos
         /** On its way on the very trip the photo was taken on. */
         private fun BusinessOrderDto.isStillOn(photo: WaitingPhoto): Boolean =
             status !in OrderStatus.CLOSED &&
-                delivery?.let { it.state == DeliveryState.OUT && !it.isCalledOff && it.trips == photo.trip } == true
+                delivery?.let {
+                    it.state == DeliveryState.OUT && !it.isCalledOff && it.trips == photo.trip && it.leftAt == photo.leftAt
+                } == true
 
         /** The photo is no use any more; why stays on the ticket until another one is taken. */
         private suspend fun refuse(
@@ -377,6 +395,7 @@ class DeliveryPhotos
             val KEPT_MS = TimeUnit.DAYS.toMillis(1)
 
             /** On the ticket of one that waited too long; the photo and its place are gone. */
+            const val NOT_SAID = "Your photo arrived, but not that it is delivered. Say it again."
             const val TOO_LONG =
                 "Your photo waited more than a day without being sent, so it was deleted. Take another one, or look at the order again."
             val REFUSALS = 400..499

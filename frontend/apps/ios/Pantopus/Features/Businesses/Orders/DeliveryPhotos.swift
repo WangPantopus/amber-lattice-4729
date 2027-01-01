@@ -29,9 +29,13 @@ final class DeliveryPhotos {
         /// The trip it was taken on, and who had the order then.
         let trip: Int
         let by: String?
+        /// When that trip began: a slip taken back gives its number to the next one.
+        var leftAt: String?
         let takenAt: Date
         /// Shared by a tap, for this photo.
         var place: Place?
+        /// What they said of its seal, for one that has one.
+        var seal: OrderDeliveryStepBody.Seal?
         /// The server has the photo; that it is delivered is still to be said.
         var isSent = false
         /// Why the server didn't take it: the photo is gone, and another one is needed.
@@ -62,6 +66,13 @@ final class DeliveryPhotos {
         }
     }
 
+    /// What goes with a photo of a door.
+    struct DoorShot {
+        let takenAt: Date
+        let place: Waiting.Place?
+        let seal: OrderDeliveryStepBody.Seal?
+    }
+
     /// What the server said about one, for the queue that shows it.
     struct Heard: Equatable {
         let id = UUID()
@@ -78,11 +89,13 @@ final class DeliveryPhotos {
     /// On the ticket of one that waited too long; the photo and its place are gone.
     private static let tooLong = "Your photo waited more than a day without being sent, so it was deleted. "
         + "Take another one, or look at the order again."
+    private static let notSaid = "Your photo arrived, but not that it is delivered. Say it again."
 
     private var all: [Waiting] = []
     /// The order whose photo is on its way now.
     private(set) var sending: String?
-    private(set) var heard: Heard?
+    /// Not told yet: a queue that opens later says it, too.
+    private(set) var heard: [Heard] = []
 
     @ObservationIgnored private let background = CrewDayBackgroundTime("Delivery photo")
     @ObservationIgnored private var tries = 0
@@ -109,10 +122,16 @@ final class DeliveryPhotos {
         return all.first { $0.orderId == order.id && $0.account == account && ($0.said == nil || $0.seen == order.delivery?.rev) }
     }
 
+    /// This person's own that still go by themselves: signing out loses them (`SignOutWords`).
+    var unsent: Int {
+        guard let account else { return 0 }
+        return all.count { $0.account == account && $0.said == nil }
+    }
+
     // MARK: - Keeping
 
     /// Written down, and on its way at once. False where the phone couldn't: nothing was kept.
-    func keep(_ jpeg: Data, of order: BusinessOrderDTO, businessId: String, takenAt: Date, place: Waiting.Place?) -> Bool {
+    func keep(_ jpeg: Data, of order: BusinessOrderDTO, businessId: String, _ shot: DoorShot) -> Bool {
         guard let account, let seen = order.delivery?.rev, sending != order.id else { return false }
         let photo = Waiting(
             id: UUID().uuidString.lowercased(),
@@ -123,8 +142,10 @@ final class DeliveryPhotos {
             seen: seen,
             trip: order.delivery?.trips ?? 0,
             by: order.delivery?.by?.id,
-            takenAt: takenAt,
-            place: place
+            leftAt: order.delivery?.leftAt,
+            takenAt: shot.takenAt,
+            place: shot.place,
+            seal: shot.seal
         )
         guard DeliveryPhotoFiles.write(photo, jpeg) else { return false }
         remove(order.id)
@@ -148,8 +169,15 @@ final class DeliveryPhotos {
     /// Also where no queue was opened since the app started, so nothing was read yet.
     static func signedOut() {
         shared.again?.cancel()
-        (shared.all, shared.heard) = ([], nil)
+        (shared.all, shared.heard) = ([], [])
         DeliveryPhotoFiles.removeAll()
+    }
+
+    /// What there is to tell in this business's queue, once.
+    func take(for businessId: String) -> [Heard] {
+        let mine = heard.filter { $0.businessId == businessId }
+        if !mine.isEmpty { heard.removeAll { $0.businessId == businessId } }
+        return mine
     }
 
     private func drop(_ isGone: (Waiting) -> Bool) {
@@ -165,7 +193,7 @@ final class DeliveryPhotos {
         // One left from somebody else, whose session ended some other way, goes too.
         drop { $0.account != account || $0.isLongOver }
         for photo in all where photo.isOver && photo.said == nil && sending != photo.orderId {
-            refuse(photo, Self.tooLong)
+            refuse(photo, photo.isSent ? Self.notSaid : Self.tooLong)
         }
     }
 
@@ -238,7 +266,7 @@ final class DeliveryPhotos {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.moveDelivery(
                 businessId: photo.businessId,
                 orderId: photo.orderId,
-                body: .init(step: .done, seen: photo.seen, how: .atDoor),
+                body: .init(step: .done, seen: photo.seen, how: .atDoor, seal: photo.seal),
                 owner: owner.check
             ))
             guard isStill(photo) else { return true }
@@ -252,11 +280,7 @@ final class DeliveryPhotos {
 
     private func isDelivered(_ photo: Waiting, _ order: BusinessOrderDTO) {
         drop { $0.id == photo.id }
-        heard = Heard(
-            businessId: photo.businessId,
-            order: order,
-            toast: ToastMessage(text: "\(photo.orderNumber) is delivered.", kind: .success)
-        )
+        tell(photo, order, "\(photo.orderNumber) is delivered.", .success)
     }
 
     /// No answer, or a server in trouble: it goes on waiting. After a no, how the order stands decides what is said.
@@ -265,7 +289,7 @@ final class DeliveryPhotos {
         let words = failure.message(or: "The photo wasn\u{2019}t taken. Take it again.")
         if [403, 404].contains(refusal.status) {
             drop { $0.id == photo.id }
-            heard = Heard(businessId: photo.businessId, order: nil, toast: ToastMessage(text: words, kind: .error))
+            tell(photo, nil, words, .error)
             return true
         }
         let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
@@ -277,7 +301,8 @@ final class DeliveryPhotos {
         if order.status == .completed, order.delivery?.isCollected != true {
             // Only the answer was lost.
             isDelivered(photo, order)
-        } else if order.status.isOpen, let now = order.delivery, now.state == .out, !now.isCalledOff, now.trips == photo.trip {
+        } else if order.status.isOpen, let now = order.delivery, now.state == .out, !now.isCalledOff, now.trips == photo.trip,
+                  now.leftAt == photo.leftAt {
             if now.rev != photo.seen, now.by?.id == photo.by {
                 // Something else was done with it meanwhile, and it is the same trip in the same hands: the photo counts as before.
                 var moved = photo
@@ -290,9 +315,13 @@ final class DeliveryPhotos {
             refuse(stays, words)
         } else {
             drop { $0.id == photo.id }
-            heard = Heard(businessId: photo.businessId, order: order, toast: ToastMessage(text: words, kind: .neutral))
+            tell(photo, order, words, .neutral)
         }
         return true
+    }
+
+    private func tell(_ photo: Waiting, _ order: BusinessOrderDTO?, _ words: String, _ kind: ToastKind) {
+        heard.append(Heard(businessId: photo.businessId, order: order, toast: ToastMessage(text: words, kind: kind)))
     }
 
     /// The photo is no use any more; why stays on the ticket until another one is taken.

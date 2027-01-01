@@ -117,8 +117,9 @@ fun OrderTrackerScreen(
                 .testTag("orderTracker"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = if (ui.order?.delivery == null) "Your pickup pass" else "Your order", onBack = onBack)
             val order = ui.order
+            val isPickup = order != null && order.delivery == null
+            ContentDetailTopBar(title = if (isPickup) "Your pickup pass" else "Your order", onBack = onBack)
             val failed = ui.failed
             when {
                 order != null ->
@@ -137,7 +138,7 @@ fun OrderTrackerScreen(
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
                             car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
-                            place = { OrderDeliveryCard(order, goesTo, address) },
+                            place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
                             actions =
                                 OrderTrackerActions(
                                     message = {

@@ -104,12 +104,8 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
-        case let .deliveryPeople(order):
-            BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
-        case let .leaveOut(order):
-            BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
-        case let .doorPhoto(order):
-            BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
+        case .deliveryPeople, .leaveOut, .doorPhoto, .seal:
+            BusinessDeliverySheet(sheet: sheet, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:

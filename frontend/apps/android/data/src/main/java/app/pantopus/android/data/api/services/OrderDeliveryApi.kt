@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -71,6 +72,29 @@ interface OrderDeliveryApi {
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
         @Tag owner: AuthenticatedDispatchGuard?,
+    ): BusinessOrderResponse
+
+    /** What was packed and its seal, for the buyer, once it is delivered. */
+    @GET("api/orders/{orderId}/delivery-seal")
+    suspend fun ownSeal(
+        @Path("orderId") orderId: String,
+    ): SealPhotoDto
+
+    /** The same for the shop, with what was reported missing (`orders.manage`). */
+    @GET("api/businesses/{businessId}/orders/{orderId}/delivery-seal")
+    suspend fun seal(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+    ): SealPhotoDto
+
+    /** `orders.manage`: seals an order that is still at the shop. The same `client_request_id` again changes nothing. */
+    @Multipart
+    @POST("api/businesses/{businessId}/orders/{orderId}/delivery-seal")
+    suspend fun sendSeal(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part photo: MultipartBody.Part,
     ): BusinessOrderResponse
 
     /** `orders.manage`: the next step. */

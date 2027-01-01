@@ -2,15 +2,7 @@
 
 package app.pantopus.android.ui.screens.businesses.orders
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -20,32 +12,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
-import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
+import app.pantopus.android.ui.screens.orders.OrderCountRow
 import app.pantopus.android.ui.screens.orders.commercePalette
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
-import app.pantopus.android.ui.theme.Spacing
 
 /** Why it came back, in the server's keys; the last: that it left was a slip. */
 private val BACK_REASONS =
@@ -66,17 +49,19 @@ internal fun BusinessOrderDeliverySheets(
 ) {
     var noCamera by remember { mutableStateOf<NoCamera?>(null) }
     val camera = rememberDoorCamera(onTaken = viewModel::taken, onNone = { noCamera = it })
-    noCamera?.let { why -> NoCameraSheet(why) { noCamera = null } }
+    val open by rememberUpdatedState(camera)
+    LaunchedEffect(Unit) { viewModel.cameras.collect { open() } }
+    noCamera?.let { why -> NoCameraSheet(why, seals = viewModel.isForSeal) { noCamera = null } }
+    ui.sealing?.let { sealing ->
+        SealPhotoSheet(sealing, viewModel)
+    }
     ui.door?.let { door ->
-        DoorPhotoSheet(door, viewModel) {
-            viewModel.again()
-            camera()
-        }
+        DoorPhotoSheet(door, viewModel)
     }
     val asked = ui.asked ?: return
     val order = orders.order(asked.orderId) ?: return
     when (asked.question) {
-        DeliveryQuestion.Done -> DoneSheet(order, asked, ui, viewModel, camera)
+        DeliveryQuestion.Done -> DoneSheet(order, asked, ui, viewModel)
         DeliveryQuestion.Back -> BackSheet(order, asked, ui, viewModel)
         DeliveryQuestion.Collected -> CollectedDialog(order, asked, ui, viewModel)
         DeliveryQuestion.People -> PeopleSheet(order, asked, ui, viewModel)
@@ -90,30 +75,41 @@ private fun DoneSheet(
     asked: AskedDelivery,
     ui: OrderDeliveryUi,
     viewModel: BusinessOrderDeliveryViewModel,
-    camera: () -> Unit,
 ) {
     val working = order.id in ui.working
     val proof = order.delivery?.proof
+    // With a seal one tap says how that was, too.
+    val seal = order.delivery?.seal?.takeIf { it.isToCheck }?.number
+    val look = seal?.let { "Look at seal $it first. " }.orEmpty()
+
+    @Composable
+    fun Done(
+        words: String,
+        tag: String,
+        how: String,
+    ) {
+        val said = if (seal == null) listOf(null) else listOf(DeliveryStepRequest.UNBROKEN, DeliveryStepRequest.BROKEN)
+        said.forEach { one ->
+            Answer(words + one?.let { ". Its seal is $it" }.orEmpty(), "how.$tag" + one?.let { ".$it" }.orEmpty(), working) {
+                viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = how, seal = one)
+            }
+        }
+    }
     OrdersSheetFrame(
         title = "How was ${order.orderNumber} delivered?",
-        text = "${nameOf(order)} is told. If you left it at the door, take a photo of it there.",
+        text = "$look${nameOf(order)} is told. If you left it at the door, take a photo of it there.",
         onDismiss = viewModel::close,
         tag = "businessOrders.delivery.doneSheet",
         busy = working,
     ) {
-        Answer("I handed it to somebody", "how.handed", working) {
-            viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = "handed")
-        }
+        Done("I handed it to somebody", "handed", DeliveryStepRequest.HANDED)
         // Taken on this trip, and only the step after it was lost.
         if (proof != null) {
             val at = clockWords(proof.takenAt ?: proof.at, order.pickupTimezone)?.let { " from $it" }.orEmpty()
-            Answer("I left it at the door, use the photo$at", "how.at_door.photo", working) {
-                viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = DeliveryStepRequest.AT_DOOR)
-            }
+            Done("I left it at the door, use the photo$at", "at_door.photo", DeliveryStepRequest.AT_DOOR)
         }
         Answer(if (proof == null) "I left it at the door" else "Take another photo at the door", "how.at_door", working) {
-            viewModel.atDoor(asked)
-            camera()
+            viewModel.camera(order, asked.rev)
         }
     }
 }
@@ -241,10 +237,13 @@ private fun MissingSheet(
     ) {
         lines.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
-            MissingLine(
+            val left = order.delivery?.left(item) ?: 0
+            OrderCountRow(
                 item = item,
-                left = order.delivery?.left(item) ?: 0,
-                gone = leaving.gone[item.id] ?: 0,
+                detail = "$left to deliver",
+                chosen = leaving.gone[item.id] ?: 0,
+                most = left,
+                word = "left out",
                 changes = unsure == null && !working,
             ) { viewModel.leave(order, item.id.orEmpty(), it) }
         }
@@ -259,52 +258,6 @@ private fun MissingSheet(
         )
         Answer(if (unsure == null) "It's all there" else "Close", "leaveOut.close", working, viewModel::close)
     }
-}
-
-@Composable
-private fun MissingLine(
-    item: OrderItemDto,
-    left: Int,
-    gone: Int,
-    changes: Boolean,
-    onCount: (Int) -> Unit,
-) {
-    val palette = commercePalette
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(item.name, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            item.modifiersSummary?.takeIf { it.isNotBlank() }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            Text("$left to deliver", color = palette.textSecondary, fontSize = 13.sp)
-        }
-        Nudge(PantopusIcon.Minus, "Leave out one ${item.name} less", changes && gone > 0) { onCount(gone - 1) }
-        Text(
-            "$gone",
-            color = palette.text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { contentDescription = "${item.name} left out: $gone" },
-        )
-        Nudge(PantopusIcon.Plus, "Leave out one more ${item.name}", changes && gone < left) { onCount(gone + 1) }
-    }
-}
-
-@Composable
-private fun Nudge(
-    icon: PantopusIcon,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) = Box(
-    modifier =
-        Modifier
-            .size(44.dp)
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .border(1.dp, commercePalette.border, CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    contentAlignment = Alignment.Center,
-) {
-    PantopusIconImage(icon = icon, contentDescription = label, size = 16.dp, strokeWidth = 2.2f, tint = commercePalette.text)
 }
 
 @Composable

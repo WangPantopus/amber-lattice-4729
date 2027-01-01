@@ -41,6 +41,8 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
         public let question: String?
         /// What the shop reads before the answer: "It should have been:".
         public let answerStarts: String?
+        /// What was missing is chosen from the order's items (a sealed delivery, for a day).
+        public let choosesItems: Bool
 
         public var id: String {
             key
@@ -49,6 +51,17 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
         private enum CodingKeys: String, CodingKey {
             case key, label, words, question
             case answerStarts = "answer_starts"
+            case choosesItems = "choose_items"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = try c.decode(String.self, forKey: .key)
+            label = try c.decode(String.self, forKey: .label)
+            words = c.lenient(String.self, forKey: .words)
+            question = c.lenient(String.self, forKey: .question)
+            answerStarts = c.lenient(String.self, forKey: .answerStarts)
+            choosesItems = c.lenient(Bool.self, forKey: .choosesItems) ?? false
         }
     }
 
@@ -157,12 +170,21 @@ public struct ReturnedRefundDTO: Decodable, Sendable, Hashable {
 /// `POST /api/orders/:orderId/help`. `ask: false` only tells the shop.
 public struct OrderHelpBody: Encodable, Sendable {
     public let reason: String
-    public let words: String
+    /// May stay out where `items` says it.
+    public let words: String?
+    /// What was missing, chosen from what was brought.
+    public let items: [Item]?
     public let ask: Bool
 
-    public init(reason: String, words: String, ask: Bool) {
+    public struct Item: Encodable, Sendable, Hashable {
+        public let id: String
+        public let quantity: Int
+    }
+
+    public init(reason: String, words: String?, items: [Item]? = nil, ask: Bool) {
         self.reason = reason
         self.words = words
+        self.items = items
         self.ask = ask
     }
 }

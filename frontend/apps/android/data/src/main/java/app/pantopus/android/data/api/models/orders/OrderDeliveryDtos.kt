@@ -80,6 +80,8 @@ data class OrderDeliveryDto(
     @Json(name = "left_out") val leftOut: List<LeftOutDto>? = null,
     /** The photo it was left at the door with; the buyer hears of it once it is delivered. */
     val proof: DeliveryProofDto? = null,
+    /** What was packed, and the number it was sealed with; the buyer hears of it once it is delivered. */
+    val seal: OrderSealDto? = null,
     /** For the buyer: what to know or do now, in the server's words. */
     val line: String? = null,
     @Json(name = "can_change_address") val canChangeAddress: Boolean = false,
@@ -94,6 +96,8 @@ data class OrderDeliveryDto(
     @Json(name = "address_changed") val isAddressChanged: Boolean = false,
     /** Cancelled while somebody had it with them. */
     @Json(name = "to_bring_back") val isToBringBack: Boolean = false,
+    /** This shop seals what it brings, and this one can't leave yet. */
+    @Json(name = "needs_seal") val needsSeal: Boolean = false,
 ) {
     val isCollected: Boolean get() = how == COLLECTED
 
@@ -191,6 +195,8 @@ data class DeliveryStepRequest(
     val why: String? = null,
     /** `handed`, `at_door` or `collected`. */
     val how: String? = null,
+    /** How the seal is at the door, for one that has one: [UNBROKEN] or [BROKEN], which is no failure. */
+    val seal: String? = null,
 ) {
     companion object {
         const val LEAVE = "leave"
@@ -200,6 +206,9 @@ data class DeliveryStepRequest(
         const val NOT_LEFT = "not_left"
         const val COLLECTED = "collected"
         const val AT_DOOR = "at_door"
+        const val HANDED = "handed"
+        const val UNBROKEN = "unbroken"
+        const val BROKEN = "broken"
     }
 }
 

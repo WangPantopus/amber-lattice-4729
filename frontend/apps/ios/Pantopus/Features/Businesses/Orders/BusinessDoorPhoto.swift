@@ -8,7 +8,6 @@
 //  says that it waits.
 //
 
-import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -16,28 +15,19 @@ struct BusinessDoorPhotoSheet: View {
     let opened: BusinessOrderDTO
     let viewModel: BusinessOrdersViewModel
 
-    private struct Taken {
-        let image: UIImage
-        let jpeg: Data
-        let at: Date
-    }
-
     private enum Spot: Equatable {
         case notAsked, reading
         case shared(DeliveryPhotos.Waiting.Place)
         case failed(String)
     }
 
-    @State private var taken: Taken?
+    @State private var taken: DeliveryPhotoTaken?
     @State private var spot: Spot = .notAsked
-    @State private var isCameraOpen = false
-    /// Why there is no camera; nil while there is one.
-    @State private var noCamera: String?
+    /// How the seal is, for one that left with a seal.
+    @State private var seal: OrderDeliveryStepBody.Seal?
     @State private var problem: String?
     @State private var reader = FastCheckLocationReader()
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
 
     /// The place is where the photo was taken only while they still stand there.
     private static let stillThere: TimeInterval = 3 * 60
@@ -46,107 +36,55 @@ struct BusinessDoorPhotoSheet: View {
         opened.customer.firstName
     }
 
+    /// The number they have to say something of.
+    private var toCheck: String? {
+        opened.delivery?.seal.flatMap { $0.isToCheck ? $0.number : nil }
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let taken {
-                        photo(taken)
-                    } else if let problem {
-                        StorefrontNotice(icon: .alertCircle, text: problem, tone: .error)
-                        GhostButton(title: "Take it again") { await openCamera() }
-                    } else if let noCamera {
-                        StorefrontNotice(icon: .camera, title: "A photo is needed", text: noCamera, tone: .warning)
-                            .accessibilityIdentifier("doorPhoto.noCamera")
-                        if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
-                            GhostButton(title: "Open Settings") {
-                                if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
-                            }
-                        }
-                        #if targetEnvironment(simulator)
-                        GhostButton(title: "Use a test picture (simulator only)") { keep(Self.testPicture) }
-                            .accessibilityIdentifier("doorPhoto.testPicture")
-                        #endif
-                    }
-                }
-                .padding(Spacing.s4)
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("Left at the door")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let taken { sending(taken) }
-            }
-        }
-        .task { await openCamera() }
-        .fullScreenCover(isPresented: $isCameraOpen, onDismiss: cameraClosed) {
-            SystemCameraPicker(isPresented: $isCameraOpen) { keep($0) }
-                .ignoresSafeArea()
-                .sheetLeavesScreenColumn()
-        }
-        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true, byMoney: false)
-        .hiddenInAppSwitcher()
-        .keepsTypedWords(taken != nil, isBusy: false)
-        .frame(idealHeight: cardHeight)
-        .presentationDetentsFittingContentOnIPad([.large])
-        .closesOnEscape("Cancel", enabled: taken == nil) { dismiss() }
-        .accessibilityIdentifier("doorPhoto")
-    }
-
-    // MARK: - The camera
-
-    private func openCamera() async {
-        guard taken == nil, !isCameraOpen else { return }
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            noCamera = "This device has no camera. Use a phone to say that it was left at the door."
-            return
-        }
-        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video) }
-        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
-            noCamera = "Pantopus can\u{2019}t use the camera. Allow it in Settings, then take a photo of the order at the door."
-            return
-        }
-        isCameraOpen = true
-    }
-
-    /// Nothing taken: back to the ticket.
-    private func cameraClosed() {
-        if taken == nil, problem == nil { dismiss() }
-    }
-
-    /// Made small enough to send, without anything the camera wrote into it.
-    private func keep(_ image: UIImage) {
-        guard let jpeg = ListingPhotoProcessor.uploadData(from: image), let small = UIImage(data: jpeg) else {
-            problem = "That photo couldn\u{2019}t be read. Take it again."
-            return
-        }
+        DeliveryCameraSheet(
+            title: "Left at the door",
+            purpose: "say that it was left at the door",
+            photoLabel: "Your photo of the order at the door",
+            identifier: "doorPhoto",
+            taken: $taken,
+            below: { below($0) },
+            buttons: { taken, again in sending(taken, again) }
+        )
         // Another photo is of another moment: its place is asked for anew.
-        (taken, spot, problem) = (Taken(image: small, jpeg: jpeg, at: Date()), .notAsked, nil)
+        .onChange(of: taken) { _, _ in (spot, problem) = (.notAsked, nil) }
+        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true, byContents: false, byRefund: false)
     }
 
     // MARK: - The photo
 
     @ViewBuilder
-    private func photo(_ taken: Taken) -> some View {
-        Image(uiImage: taken.image)
-            .resizable()
-            .scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: 380)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .accessibilityLabel("Your photo of the order at the door")
+    private func below(_ taken: DeliveryPhotoTaken) -> some View {
         words("\(customer) gets the photo with the time. \(customer) sees where it was taken only if you share it.")
+        if let toCheck { check(toCheck) }
         place(taken)
         if let problem {
             StorefrontNotice(icon: .alertCircle, text: problem, tone: .error)
-                .accessibilityIdentifier("doorPhoto.problem")
+                .accessibilityIdentifier("doorPhoto.error")
+        }
+    }
+
+    private func check(_ number: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(verbatim: "Is seal \(number) unbroken?")
+                .scaledFont(16, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            StorefrontChoiceRow(title: "Yes, it is unbroken", isOn: seal == .unbroken) { seal = .unbroken }
+                .accessibilityIdentifier("doorPhoto.seal.unbroken")
+            StorefrontChoiceRow(title: "No, it is broken", isOn: seal == .broken) { seal = .broken }
+                .accessibilityIdentifier("doorPhoto.seal.broken")
+            words("It is written down either way, and \(customer) reads it.")
         }
     }
 
     @ViewBuilder
-    private func place(_ taken: Taken) -> some View {
+    private func place(_ taken: DeliveryPhotoTaken) -> some View {
         switch spot {
         case .notAsked, .reading:
             GhostButton(title: "Share where it was taken", isLoading: spot == .reading) { await share(taken) }
@@ -179,7 +117,7 @@ struct BusinessDoorPhotoSheet: View {
         }
     }
 
-    private func share(_ taken: Taken) async {
+    private func share(_ taken: DeliveryPhotoTaken) async {
         guard spot == .notAsked else { return }
         guard Date().timeIntervalSince(taken.at) < Self.stillThere else {
             spot = .failed("Place not shared: this photo was taken a while ago. Take it again at the door to share it.")
@@ -205,30 +143,22 @@ struct BusinessDoorPhotoSheet: View {
         return "Place shared"
     }
 
-    private func sending(_ taken: Taken) -> some View {
-        VStack(spacing: Spacing.s2) {
-            PantopusButton(title: "Mark as delivered", kind: .business, isEnabled: spot != .reading) { send(taken) }
-                .accessibilityIdentifier("doorPhoto.send")
-            GhostButton(title: "Take it again", isEnabled: spot != .reading) { isCameraOpen = await mayOpenAgain() }
-                .accessibilityIdentifier("doorPhoto.again")
-        }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+    @ViewBuilder
+    private func sending(_ taken: DeliveryPhotoTaken, _ again: @escaping @MainActor () -> Void) -> some View {
+        PantopusButton(
+            title: "Mark as delivered",
+            kind: .business,
+            isEnabled: spot != .reading && (toCheck == nil || seal != nil)
+        ) { send(taken) }
+            .accessibilityIdentifier("doorPhoto.send")
+        GhostButton(title: "Take it again", isEnabled: spot != .reading) { again() }
+            .accessibilityIdentifier("doorPhoto.again")
     }
 
-    private func mayOpenAgain() async -> Bool {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            // Only the simulator gets here: its test picture is taken anew.
-            taken = nil
-            return false
-        }
-        return true
-    }
-
-    private func send(_ taken: Taken) {
+    private func send(_ taken: DeliveryPhotoTaken) {
         var place: DeliveryPhotos.Waiting.Place?
         if case let .shared(here) = spot { place = here }
-        if viewModel.leftAtDoor(opened, taken.jpeg, takenAt: taken.at, place: place) {
+        if viewModel.leftAtDoor(opened, taken.jpeg, .init(takenAt: taken.at, place: place, seal: toCheck == nil ? nil : seal)) {
             dismiss()
         } else {
             problem = "This phone couldn\u{2019}t keep the photo. Make some room on it and try again."
@@ -242,17 +172,6 @@ struct BusinessDoorPhotoSheet: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
-
-    #if targetEnvironment(simulator)
-    private static var testPicture: UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1200)).image { context in
-            UIColor.systemTeal.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 900, height: 1200))
-            UIColor.brown.setFill()
-            context.fill(CGRect(x: 250, y: 200, width: 400, height: 800))
-        }
-    }
-    #endif
 }
 
 /// On the ticket: how the delivery stands, and once it is delivered the photo of the door, where there is one.
@@ -260,10 +179,21 @@ struct BusinessDoorPhotoSheet: View {
 struct BusinessOrderDeliveryHead: View {
     let order: BusinessOrderDTO
     let loadPhoto: @MainActor () async throws -> OrderDeliveryPhotoDTO
+    let loadSeal: @MainActor () async throws -> OrderSealPhotoDTO
 
     var body: some View {
         if let delivery = order.delivery {
             BusinessOrderDeliveryAbout(order: order, delivery: delivery)
+            if let seal = delivery.seal {
+                OrderSealRow(
+                    seal: seal,
+                    zone: order.pickupTimezone.flatMap(TimeZone.init(identifier:)),
+                    identifier: "businessOrders.delivery.seal.row",
+                    load: loadSeal,
+                    isWaiting: order.refundAsk?.isOpen == true,
+                    door: order.status == .completed ? delivery.proof.map { .init(proof: $0, load: loadPhoto) } : nil
+                )
+            }
             if order.status == .completed, let proof = delivery.proof {
                 OrderDeliveryPhotoRow(
                     proof: proof,

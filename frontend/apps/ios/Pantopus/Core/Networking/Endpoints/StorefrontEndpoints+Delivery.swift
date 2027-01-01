@@ -90,6 +90,27 @@ extension StorefrontEndpoints {
         )
     }
 
+    /// `GET …/orders/:orderId/delivery-seal` (`orders.manage`) — what was packed, its seal and what was reported missing. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    static func deliverySeal(businessId: String, orderId: String) -> Endpoint {
+        Endpoint(method: .get, path: deliverySealPath(businessId: businessId, orderId: orderId), cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// Where the photo of what was packed goes, too.
+    static func deliverySealPath(businessId: String, orderId: String) -> String {
+        "\(order(businessId, orderId))/delivery-seal"
+    }
+
+    /// `GET /api/orders/:orderId/delivery-seal` — the same for its buyer, once it is delivered. Route `backend/routes/businessOrders.js`
+    /// (buyerRouter).
+    static func ownDeliverySeal(orderId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/orders/\(Endpoint.pathSegment(orderId))/delivery-seal",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST …/orders/:orderId/left-out` (`orders.manage` and `finance.manage`). Route `backend/routes/businessOrders.js`
     /// (businessRouter).
     static func leaveOut(businessId: String, orderId: String, body: OrderLeftOutBody) -> Endpoint {

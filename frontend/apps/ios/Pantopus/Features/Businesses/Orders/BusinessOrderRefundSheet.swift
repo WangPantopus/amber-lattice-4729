@@ -53,6 +53,21 @@ struct BusinessOrderRefundSheet: View {
         _order = State(initialValue: start)
         _newest = State(initialValue: start)
         _ask = State(initialValue: opened.refundAsk)
+        let asked = Self.askedPart(start, opened.refundAsk)
+        _isPart = State(initialValue: !asked.isEmpty)
+        _amount = State(initialValue: asked)
+    }
+
+    /// What a request is about, as it is typed, where that is less than what is left: they chose what was missing from a sealed order. The
+    /// sheet starts with it. Empty for a request about the whole order.
+    private static func askedPart(_ order: BusinessOrderDTO, _ ask: OrderRefundAskDTO?) -> String {
+        guard order.delivery?.seal != nil, let cents = ask?.refund?.amountCents, cents > 0, cents < order.leftToRefund else { return "" }
+        return String(format: "%d.%02d", cents / 100, cents % 100)
+    }
+
+    /// Typed or chosen by this person, not by the request.
+    private var hasTyped: Bool {
+        !note.isEmpty || !amount.isEmpty && amount != Self.askedPart(order, ask)
     }
 
     /// What has been refunded since, by somebody else or by the bank: what was picked or typed here counts no more.
@@ -70,8 +85,17 @@ struct BusinessOrderRefundSheet: View {
         order.leftToRefund
     }
 
+    /// The most a part can be: what is left without the tip, which goes back only with all of it.
+    private var partMost: Int {
+        max(0, left - order.core.tipCents)
+    }
+
     private var cents: Int? {
         BusinessMoneyFormat.cents(fromDollars: amount)
+    }
+
+    private var isTooMuch: Bool {
+        isPart && (cents ?? 0) > partMost
     }
 
     /// Asked only of a refund that brings back all there is.
@@ -80,7 +104,7 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private var canSend: Bool {
-        waiting != nil || !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
+        waiting != nil || !isPart || cents.map { $0 > 0 && $0 <= partMost } ?? false
     }
 
     /// The iPad card's height for this form at the default text size.
@@ -163,10 +187,10 @@ struct BusinessOrderRefundSheet: View {
         } message: { confirm in
             if let line = confirm.line { Text(line) }
         }
-        .keepsTypedWords(!isStopped && (!amount.isEmpty || !note.isEmpty), isBusy: isSending)
+        .keepsTypedWords(!isStopped && hasTyped, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
-        .closesOnEscape("Cancel", enabled: !isSending && (isStopped || (amount.isEmpty && note.isEmpty))) { dismiss() }
+        .closesOnEscape("Cancel", enabled: !isSending && (isStopped || !hasTyped)) { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -179,6 +203,8 @@ struct BusinessOrderRefundSheet: View {
                     guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
                     order = newest
                     ask = newest.refundAsk
+                    amount = Self.askedPart(newest, newest.refundAsk)
+                    isPart = !amount.isEmpty
                     (over, reason) = (nil, nil)
                     openedAt = Date()
                 }
@@ -268,16 +294,25 @@ struct BusinessOrderRefundSheet: View {
         StorefrontChoiceRow(title: "All of it, \(BusinessMoneyFormat.money(left))", isOn: !isPart) { isPart = false }
             .accessibilityIdentifier("businessOrders.refund.all")
         StorefrontChoiceRow(title: "A part of it", isOn: isPart) { isPart = true }
+            .disabled(partMost == 0 && !isPart)
+            .opacity(partMost == 0 && !isPart ? 0.5 : 1)
             .accessibilityIdentifier("businessOrders.refund.part")
+        if !isPart, let tip = tipText {
+            tipLine(partMost == 0 ? "Only the \(tip) tip is left to go back." : "The \(tip) tip goes back too.")
+        }
         if isPart {
             PantopusTextField(
                 "Amount",
                 text: $amount,
                 placeholder: "5.00",
+                state: isTooMuch ? .error(tooMuch) : .default,
                 keyboardType: .decimalPad,
                 identifier: "businessOrders.refund.amount",
                 leadingText: "$"
             )
+            if !isTooMuch {
+                tipLine("Up to \(BusinessMoneyFormat.money(partMost))." + (tipText.map { " The \($0) tip stays with the business." } ?? ""))
+            }
         }
         if let reward { RewardBackLine(reward: reward, givesReward: $givesReward, identifier: "businessOrders.refund.reward") }
         PantopusTextField(
@@ -327,6 +362,28 @@ struct BusinessOrderRefundSheet: View {
         if let waiting { return "Check and finish \(waiting.amount)" }
         let shown = isPart ? cents : left
         return shown.map { "Refund \(BusinessMoneyFormat.money($0))" } ?? "Refund"
+    }
+}
+
+// MARK: - The tip, which goes back only with all of it
+
+private extension BusinessOrderRefundSheet {
+    var tipText: String? {
+        order.core.tipCents > 0 ? BusinessMoneyFormat.money(order.core.tipCents) : nil
+    }
+
+    var tooMuch: String {
+        let most = BusinessMoneyFormat.money(partMost)
+        return tipText == nil ? "Only \(most) is left to refund."
+            : "A part can be up to \(most). To give the tip back too, choose \u{201C}All of it\u{201D}."
+    }
+
+    func tipLine(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("businessOrders.refund.tip")
     }
 }
 

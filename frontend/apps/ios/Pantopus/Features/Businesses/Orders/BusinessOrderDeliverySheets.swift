@@ -8,6 +8,23 @@
 
 import SwiftUI
 
+/// The queue's sheet about an order the shop brings.
+@MainActor
+struct BusinessDeliverySheet: View {
+    let sheet: BusinessOrdersSheet
+    let viewModel: BusinessOrdersViewModel
+
+    var body: some View {
+        switch sheet {
+        case let .deliveryPeople(order): BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
+        case let .leaveOut(order): BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
+        case let .doorPhoto(order): BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
+        case let .seal(order): BusinessSealSheet(opened: order, viewModel: viewModel)
+        default: EmptyView()
+        }
+    }
+}
+
 /// Who on the team left with it, or has it now.
 @MainActor
 struct BusinessDeliveryPeopleSheet: View {
@@ -193,45 +210,15 @@ struct BusinessLeaveOutSheet: View {
     }
 
     private func row(_ line: StorefrontOrderLineDTO) -> some View {
-        let count = gone[line.id] ?? 0
         let left = left(of: line)
-        return HStack(spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: line.name)
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                if let made = line.modifiersSummary, !made.isEmpty { quiet(made) }
-                quiet("\(left) to deliver")
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s2)
-            step(.minus, "Leave out one \(line.name) less", isOn: count > 0) { set(line, count - 1) }
-            Text("\(count)")
-                .scaledFont(16, weight: .bold)
-                .monospacedDigit()
-                .frame(minWidth: 24)
-                .accessibilityLabel("\(line.name) left out: \(count)")
-            step(.plus, "Leave out one more \(line.name)", isOn: count < left) { set(line, count + 1) }
-        }
-    }
-
-    private func quiet(_ words: String) -> some View {
-        Text(verbatim: words)
-            .scaledFont(13)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-    }
-
-    private func step(_ icon: PantopusIcon, _ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Icon(icon, size: 17, color: isOn && unsure == nil ? Theme.Color.appText : Theme.Color.appTextMuted)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
-                .contentShape(Circle())
-                .pointerHighlight()
-        }
-        .buttonStyle(.plain)
-        .disabled(!isOn || isSending || unsure != nil)
-        .accessibilityLabel(label)
+        return OrderCountRow(
+            line: line,
+            detail: "\(left) to deliver",
+            chosen: gone[line.id] ?? 0,
+            most: left,
+            word: "left out",
+            changes: !isSending && unsure == nil
+        ) { set(line, $0) }
     }
 
     private func set(_ line: StorefrontOrderLineDTO, _ count: Int) {
@@ -292,9 +279,17 @@ extension View {
         in viewModel: BusinessOrdersViewModel,
         isSending: Bool,
         byStep: Bool = false,
-        byMoney: Bool = true
+        byContents: Bool = true,
+        byRefund: Bool = true
     ) -> some View {
-        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep, byMoney: byMoney))
+        modifier(ClosesOnceMoved(
+            opened: opened,
+            viewModel: viewModel,
+            isSending: isSending,
+            byStep: byStep,
+            byContents: byContents,
+            byRefund: byRefund
+        ))
     }
 }
 
@@ -303,21 +298,22 @@ private struct ClosesOnceMoved: ViewModifier {
     let viewModel: BusinessOrdersViewModel
     let isSending: Bool
     let byStep: Bool
-    /// What was left out or refunded changes what the sheet says.
-    let byMoney: Bool
+    /// What was left out, or went back, changes what the sheet says.
+    let byContents: Bool
+    let byRefund: Bool
     @Environment(\.dismiss) private var dismiss
 
     private func footing(_ order: BusinessOrderDTO) -> [Int] {
         let stage = order.status == .placed ? 0 : order.status.isOpen ? 1 : 2
         // A live message's copy may not say what was refunded: then only what it says counts.
-        return [stage, byMoney ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
+        return [stage, byContents ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
     }
 
     private var hasMoved: Bool {
         guard opened.delivery != nil, !isSending else { return false }
         if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
-        if byMoney, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
+        if byRefund, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
         return footing(now) != footing(opened)
     }
 
@@ -327,5 +323,28 @@ private struct ClosesOnceMoved: ViewModifier {
             viewModel.sayMoved(opened)
             dismiss()
         }
+    }
+}
+
+// MARK: - With the queue
+
+extension View {
+    /// The queue's: what the server said of a photo at a door, and where customers live, which doesn't wait on a phone that was put away or
+    /// behind another part of Business Mode.
+    func looksAfterDeliveries(_ viewModel: BusinessOrdersViewModel) -> some View {
+        modifier(LooksAfterDeliveries(viewModel: viewModel))
+    }
+}
+
+private struct LooksAfterDeliveries: ViewModifier {
+    let viewModel: BusinessOrdersViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var isHidden
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: DeliveryPhotos.shared.heard, initial: true) { _, _ in viewModel.hearOfPhotos() }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
+            .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }
 }

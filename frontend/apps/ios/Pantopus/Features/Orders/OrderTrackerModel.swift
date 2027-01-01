@@ -92,6 +92,11 @@ final class OrderTrackerModel {
         _ = await readNow()
     }
 
+    /// What was packed, and its seal: a new link each time.
+    func deliverySeal() async throws -> OrderSealPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.ownDeliverySeal(orderId: orderId), api: api)
+    }
+
     /// The photo it was left at the door with: a new link each time.
     func deliveryPhoto() async throws -> OrderDeliveryPhotoDTO {
         try await StorefrontAPI.send(StorefrontEndpoints.ownDeliveryPhoto(orderId: orderId), api: api)

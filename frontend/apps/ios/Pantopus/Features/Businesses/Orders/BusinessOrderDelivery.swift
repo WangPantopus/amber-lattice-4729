@@ -156,7 +156,8 @@ struct BusinessOrderDeliverySteps: View {
         if isToPack {
             button("Packed", id: "packed", isMain: true) { onPacked() }
         }
-        if order.allows(.deliveryLeave) {
+        if delivery.needsSeal { seal }
+        if canLeave {
             button(
                 delivery.state == .back ? "I\u{2019}m bringing it again" : "I\u{2019}m on my way with it",
                 id: "leave",
@@ -184,6 +185,22 @@ struct BusinessOrderDeliverySteps: View {
         }
     }
 
+    /// It leaves only once it is sealed, at a shop that seals.
+    private var canLeave: Bool {
+        order.allows(.deliveryLeave) && !delivery.needsSeal
+    }
+
+    /// Still open, so that what is in it shows; packed, that comes first.
+    @ViewBuilder private var seal: some View {
+        button(delivery.seal == nil ? "Photo and seal" : "Seal it again", id: "seal", isMain: !isToPack) { actions.onSeal() }
+        Text(delivery.seal?.stands == false
+            ? "Something was left out since it was sealed. Take a new photo and seal it again."
+            : "It can\u{2019}t leave without a photo of what\u{2019}s in it and the number of its seal.")
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var small: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.s4) { smallButtons }
@@ -192,7 +209,8 @@ struct BusinessOrderDeliverySteps: View {
     }
 
     @ViewBuilder private var smallButtons: some View {
-        if order.allows(.deliveryLeave) { plain("Somebody else left with it", id: "people") { actions.onPeople() } }
+        if canLeave { plain("Somebody else left with it", id: "people") { actions.onPeople() } }
+        if canLeave, delivery.seal != nil { plain("Seal it again", id: "sealAgain") { actions.onSeal() } }
         if order.allows(.deliveryHandOn) { plain("Somebody else has it now", id: "people") { actions.onPeople() } }
         if order.allows(.deliveryCollected) {
             plain("\(customer) came for it", id: "collected") { ask(.collected) }
@@ -216,21 +234,37 @@ struct BusinessOrderDeliverySteps: View {
     private var doneQuestion: some ViewModifier {
         DeliveryQuestion(
             title: "How was \(number) delivered?",
-            message: "\(customer) is told. If you left it at the door, take a photo of it there.",
+            message: (toCheck.map { "Look at seal \($0) first. " } ?? "")
+                + "\(customer) is told. If you left it at the door, take a photo of it there.",
             isAsked: isAsking(.done),
             asked: asked?.rev
         ) { rev in
-            Button("I handed it to somebody") { actions.onStep(.init(step: .done, seen: rev, how: .handed)) }
-                .accessibilityIdentifier("businessOrders.delivery.how.handed")
+            answer("I handed it to somebody", rev, .handed, id: "handed")
             // Taken on this trip, and only the step after it was lost.
             if let proof = delivery.proof {
-                Button("I left it at the door, use the photo\(at(proof.takenAt ?? proof.at))") {
-                    actions.onStep(.init(step: .done, seen: rev, how: .atDoor))
-                }
-                .accessibilityIdentifier("businessOrders.delivery.how.at_door.photo")
+                answer("I left it at the door, use the photo\(at(proof.takenAt ?? proof.at))", rev, .atDoor, id: "at_door.photo")
             }
             Button(delivery.proof == nil ? "I left it at the door" : "Take another photo at the door") { actions.onDoor() }
                 .accessibilityIdentifier("businessOrders.delivery.how.at_door")
+        }
+    }
+
+    /// The number of the seal they have to say something of.
+    private var toCheck: String? {
+        delivery.seal.flatMap { $0.isToCheck ? $0.number : nil }
+    }
+
+    /// One tap for how it was delivered, and with a seal for how that was, too.
+    @ViewBuilder
+    private func answer(_ title: String, _ rev: Int, _ how: OrderDeliveryStepBody.How, id: String) -> some View {
+        if toCheck == nil {
+            Button(title) { actions.onStep(.init(step: .done, seen: rev, how: how)) }
+                .accessibilityIdentifier("businessOrders.delivery.how.\(id)")
+        } else {
+            Button("\(title). Its seal is unbroken") { actions.onStep(.init(step: .done, seen: rev, how: how, seal: .unbroken)) }
+                .accessibilityIdentifier("businessOrders.delivery.how.\(id).unbroken")
+            Button("\(title). Its seal is broken") { actions.onStep(.init(step: .done, seen: rev, how: how, seal: .broken)) }
+                .accessibilityIdentifier("businessOrders.delivery.how.\(id).broken")
         }
     }
 
@@ -442,26 +476,5 @@ private struct BusinessOrderAddress: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOrders.delivery.\(id)")
-    }
-}
-
-extension View {
-    /// The queue's: what the server said of a photo at a door, and where customers live, which doesn't wait on a phone that was put away or
-    /// behind another part of Business Mode.
-    func looksAfterDeliveries(_ viewModel: BusinessOrdersViewModel) -> some View {
-        modifier(LooksAfterDeliveries(viewModel: viewModel))
-    }
-}
-
-private struct LooksAfterDeliveries: ViewModifier {
-    let viewModel: BusinessOrdersViewModel
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.isHiddenSubTab) private var isHidden
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: DeliveryPhotos.shared.heard) { _, heard in viewModel.hear(heard) }
-            .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
-            .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }
 }
