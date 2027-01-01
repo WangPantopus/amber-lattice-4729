@@ -990,6 +990,7 @@ export function getEventTypeWaitlist(
 
 export interface WaitlistOpening {
   event_type_id: string;
+  requested_host_id?: string;
   assignment_mode?: EventType["assignment_mode"];
   start_at: string;
   end_at: string;
@@ -1004,7 +1005,7 @@ export function getWaitlistOpening(
   owner?: SchedulingOwnerRef,
   occurrence?: Pick<WaitlistOpening, "start_at" | "end_at">,
 ) {
-  return get<{ opening: WaitlistOpening }>(
+  return get<{ opening: WaitlistOpening; requested_host_name?: string }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/opening`,
     {
       ...ownerParams(owner),
@@ -1013,12 +1014,18 @@ export function getWaitlistOpening(
   );
 }
 
-export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef, opening?: WaitlistOpening) {
+export function promoteWaitlist(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  opening?: WaitlistOpening,
+  reviewedHostName?: string,
+) {
   return post<{ ok: true }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/promote`,
     {
       ...ownerParams(owner),
       ...(opening ? { opening } : {}),
+      ...(reviewedHostName !== undefined ? { reviewed_host_name: reviewedHostName } : {}),
     },
   );
 }

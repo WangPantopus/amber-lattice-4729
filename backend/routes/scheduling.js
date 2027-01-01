@@ -2439,6 +2439,11 @@ async function checkWaitlistOpening(req, res, next) {
     throw err;
   }
 
+  // The manager must see the same public name the customer chose. Keep
+  // this outside the opening that older clients simply echo on send.
+  if (provider && !provider.name?.trim()) return unavailable();
+  if (req.method === 'POST' && req.body?.reviewed_host_name !== provider?.name) return unavailable();
+
   if (!entry.invitee_user_id) {
     if (!entry.invitee_email) return unavailable();
     const { data: suppressed, error: suppressionError } = await supabaseAdmin.from('EmailSuppression')
@@ -2523,7 +2528,7 @@ async function checkWaitlistOpening(req, res, next) {
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   if (req.method !== 'POST') {
     if (reviewedOpening.validate(opening).error) return unavailable();
-    return res.json({ opening });
+    return res.json({ opening, ...(provider ? { requested_host_name: provider.name } : {}) });
   }
   res.locals.waitlist = { entry, page, et, opening, provider, actorId: req.user.id, reviewed: expected ? opening : null };
   next();
@@ -2591,7 +2596,7 @@ async function providerStillAvailable({ entry, page, et, opening, provider, acto
     await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", actorId);
     await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", provider.userId);
     const choice = await chosenHost(current, entry.requested_public_host_id);
-    if (choice?.userId !== provider.userId || Date.parse(opening.start_at) <= Date.now()) return false;
+    if (choice?.userId !== provider.userId || choice.name !== provider.name || Date.parse(opening.start_at) <= Date.now()) return false;
     // Claiming a notice does not reserve time. Recheck the exact visit as
     // booking would, even if another provider still has this time free.
     const slot = await availabilityService.isSlotAvailable({

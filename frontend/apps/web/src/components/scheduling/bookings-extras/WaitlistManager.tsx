@@ -36,6 +36,7 @@ async function sameRoster(owner: SchedulingOwnerRef, selected: Occurrence["booki
 type Review = {
   entry: WaitlistEntry;
   opening: api.scheduling.WaitlistOpening;
+  providerName?: string;
   when: string;
   price: string;
 };
@@ -51,7 +52,10 @@ function noMatchMessage(error: unknown) {
 }
 
 // Use the service's clock, including the date on each side of an overnight visit.
-function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening): Review {
+function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening, providerName?: string): Review {
+  if (opening.requested_host_id !== undefined || providerName !== undefined) {
+    if (!opening.requested_host_id?.trim() || !providerName?.trim()) throw new Error("Incomplete provider choice");
+  }
   const { start_at, end_at, timezone, currency, price_cents } = opening;
   if (opening.event_type_id !== entry.event_type_id || !opening.service_name?.trim()
     || !timezone || !currency || !Number.isSafeInteger(price_cents) || price_cents < 0
@@ -61,7 +65,7 @@ function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening):
     hour: "numeric", minute: "2-digit", timeZoneName: "short",
   });
   return {
-    entry, opening, price: formatCurrency(price_cents / 100, currency),
+    entry, opening, providerName, price: formatCurrency(price_cents / 100, currency),
     when: clock.formatRange(new Date(start_at), new Date(end_at)),
   };
 }
@@ -126,10 +130,10 @@ export default function WaitlistManager({
           if (selected && candidate.event_type_id !== selected.event_type_id) throw new Error("Service changed");
           setPendingId(candidate.id);
           try {
-            const { opening } = await api.scheduling.getWaitlistOpening(candidate.id, owner, selected);
+            const { opening, requested_host_name } = await api.scheduling.getWaitlistOpening(candidate.id, owner, selected);
             if (!current()) return;
             if (selected && !sameTime(selected, opening)) throw new Error("A different class was returned");
-            setReview(preview(candidate, opening));
+            setReview(preview(candidate, opening, requested_host_name));
             setChecked(0);
             return;
           } catch (error) {
@@ -142,7 +146,7 @@ export default function WaitlistManager({
         return;
       }
       sending = true;
-      const result = await api.scheduling.promoteWaitlist(entry.id, owner, confirmed.opening);
+      const result = await api.scheduling.promoteWaitlist(entry.id, owner, confirmed.opening, confirmed.providerName);
       if (!current()) return;
       if (result.ok !== true) throw new Error("Unconfirmed invitation");
       toast.success("Invitation sent. The customer still needs to book.");
@@ -255,6 +259,7 @@ export default function WaitlistManager({
             <p>Invite <strong>{review.entry.invitee_name || review.entry.invitee_email || "this customer"}</strong> from the waitlist</p>
             <div className="space-y-2 rounded-xl border border-app-border p-4">
               <h2 className="text-lg font-bold">{review.opening.service_name}</h2>
+              {review.providerName && <p>Only with <strong>{review.providerName}</strong></p>}
               <p>{review.when} · {durationLabel(review.opening.start_at, review.opening.end_at)}</p>
               <p className="flex justify-between gap-3"><span>Full price</span><strong>{review.price}</strong></p>
             </div>
