@@ -43,7 +43,7 @@ function QuoteDetail({ quoteId, onClose }: { quoteId: string; onClose: () => voi
 
   return (
     <BottomSheet open onClose={onClose} title={title}
-      footer={card && hasQuoteActions(card) ? <QuoteActions card={card} /> : undefined}>
+      footer={card && hasQuoteActions(card) ? <QuoteActions card={card} termsShown={Boolean(data)} /> : undefined}>
       {!card ? (
         detail.isError
           ? <LoadProblem onRetry={() => void detail.refetch()} />

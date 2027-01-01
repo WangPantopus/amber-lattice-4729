@@ -312,6 +312,8 @@ export interface BusinessDashboardResponse {
   commerce_settings?: CommerceSettings | null;
   /** New orders waiting for an answer (orders.manage). */
   pending_orders_count?: number;
+  /** Pickups due today and late in the shop's time zone. Only for people handling orders. */
+  pickup_waiting?: { count: number; line: string } | null;
   /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
   table_requests?: { count: number; line: string; request_id: string | null } | null;
   /** Streets that want a Crew Day this business could run, in the server's words; absent when there are none. */

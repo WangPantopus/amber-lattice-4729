@@ -222,6 +222,7 @@ public struct InboxTabRoot: View {
                     }
                 }
             ) { if !path.isEmpty { path.removeLast() } }
+                .environment(\.openPantopusLink, .inMessages(rootTabs))
                 // A card's Pay opens the invoice here, so Back comes back to the chat.
                 .environment(\.openMoneyInvoice) { invoiceId in path.append(.invoice(invoiceId: invoiceId)) }
                 .onDisappear { completeConversationArrival(dest) }

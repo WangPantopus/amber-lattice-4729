@@ -106,6 +106,7 @@ public struct BizBannerHeader: View {
     private let chipIcon: PantopusIcon?
     private let topInset: CGFloat
     private let wide: Wide?
+    private let shopCoverHeight: CGFloat?
 
     public init(
         identity: IdentityPillar = .business,
@@ -121,7 +122,8 @@ public struct BizBannerHeader: View {
         status: BizStatusBadge? = nil,
         chipIcon: PantopusIcon? = .shieldCheck,
         topInset: CGFloat = 0,
-        wide: Wide? = nil
+        wide: Wide? = nil,
+        shopCoverHeight: CGFloat? = nil
     ) {
         self.identity = identity
         self.name = name
@@ -137,6 +139,7 @@ public struct BizBannerHeader: View {
         self.chipIcon = chipIcon
         self.topInset = topInset
         self.wide = wide
+        self.shopCoverHeight = shopCoverHeight
     }
 
     public var body: some View {
@@ -161,7 +164,7 @@ public struct BizBannerHeader: View {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .frame(height: (wide?.bannerHeight ?? 116) + topInset)
+        .frame(height: shopCoverHeight.map { max($0, topInset + 100) } ?? ((wide?.bannerHeight ?? 116) + topInset))
         .overlay { BusinessHeaderImage(url: bannerImageURL) }
         .overlay(
             LinearGradient(
@@ -182,7 +185,7 @@ public struct BizBannerHeader: View {
                 .padding(.bottom, wide == nil ? 10 : 0)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 Text(name)
-                    .font(.system(size: wide == nil ? 20 : 24, weight: .heavy))
+                    .font(nameFont)
                     .tracking(-0.5)
                     .foregroundStyle(Theme.Color.appText)
                 metaRow
@@ -198,13 +201,18 @@ public struct BizBannerHeader: View {
         .padding(.bottom, Spacing.s4)
     }
 
+    private var nameFont: Font {
+        if shopCoverHeight != nil { return .system(size: 26, weight: .bold) }
+        return .system(size: wide == nil ? 20 : 24, weight: .heavy)
+    }
+
     /// Half of it stands over the banner.
     private var logoSize: CGFloat {
-        wide == nil ? 68 : 96
+        shopCoverHeight == nil ? (wide == nil ? 68 : 96) : 76
     }
 
     private var logoCorner: CGFloat {
-        wide == nil ? 18 : 24
+        wide == nil || shopCoverHeight != nil ? 18 : 24
     }
 
     private var logo: some View {

@@ -18,7 +18,7 @@ const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
-const { sideOf, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs } = require('../services/gigSides');
+const { sideOf, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, withoutInviteAndSeries } = require('../services/gigSides');
 const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
@@ -216,7 +216,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     return res.status(200).json({
       message: 'Task accepted successfully',
-      gig: updated,
+      gig: withoutInviteAndSeries(updated),
       paymentRequired: gigPrice > 0,
       paymentHeld,
       requiresPaymentSetup: gigPrice > 0 && !paymentHeld,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, Lock, Store } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, GuestOrderOutline } from '@pantopus/api/endpoints/storefrontOrders';
+import { OrderEmailHelp } from './FindMyOrder';
 import { authPageHref } from '@/lib/auth-utils';
 import { clockTime, orderProblem } from './storeWords';
 
@@ -152,6 +153,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
               {wait > 0 ? `Send new digits in ${wait}s` : 'Send new digits'}
             </button>
           )}
+          <OrderEmailHelp />
         </form>
       )}
     </div>

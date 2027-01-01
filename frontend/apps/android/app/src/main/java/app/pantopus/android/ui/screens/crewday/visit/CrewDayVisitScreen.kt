@@ -151,7 +151,10 @@ fun CrewDayVisitScreen(
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
-    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayRefreshing {
+        viewModel.refresh(quiet = viewModel.state.value.loaded != null)
+        viewModel.openLateBankPage()
+    }
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
