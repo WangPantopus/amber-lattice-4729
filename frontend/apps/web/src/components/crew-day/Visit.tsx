@@ -14,7 +14,7 @@ import { AnotherDayAsked, AskForAnotherDay, ReadAgain, type AskTyped } from './A
 import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
-import CardForm, { READ_AGAIN, approveWithBank } from './CardForm';
+import CardForm, { BankChoice, READ_AGAIN, approveWithBank, bankReview } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
@@ -39,7 +39,7 @@ type Visit = crewDays.CrewDayVisit;
 type Doubt = { tap: SentTap; text: string | null };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean };
-type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
+type Sheet = 'reserve' | 'debit' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
 
 /** What the page newly says after a tap: how the extra work ended, or where the visit stands now. Empty when neither changed. */
 const newsOf = (was: Visit, now: Visit) => {
@@ -90,7 +90,10 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // `before`: the visit as it came with the bank's question.
   const [bank, setBank] = useState<{ approve: crewDays.CrewDayApprove; before: Visit } | null>(null);
   // An approval is only for what it was given for: once another card, sum or term stands on the page it is over, and that asks for a yes of its own.
-  const bankStands = bank !== null && (busy === 'pay' || sameTerms(bank.before, visit));
+  const debit = visit.bank;
+  const bankWaits = visit.state.key === 'bank_pays' || Boolean(debit && debit.state !== 'can_choose'
+    && !(visit.status === 'payment_failed' && ['failed', 'returned'].includes(debit.state) && visit.pay?.with === 'pay'));
+  const bankStands = !bankWaits && bank !== null && (busy === 'pay' || sameTerms(bank.before, visit));
   useEffect(() => { if (bank && !bankStands) setBank(null); }, [bank, bankStands]);
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
   const [unsure, setUnsure] = useState<Doubt | null>(() => { const tap = lostTap(first.id, who); return tap && { tap, text: null }; });
@@ -110,7 +113,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // The days and words of an ask that wasn't sent yet.
   const wished = useRef<AskTyped>({});
   const working = useRef(false);
-  working.current = Boolean(busy) || sheet === 'reserve' || sheet === 'card' || sheet === 'extra_card' || sheet === 'updates';
+  working.current = Boolean(busy) || sheet === 'debit' || sheet === 'reserve' || sheet === 'card' || sheet === 'extra_card' || sheet === 'updates';
   // An answer to a question that went out with the link before says nothing about this one.
   const key = useRef(who);
   key.current = who;
@@ -582,8 +585,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'), action === 'yes' && card && visit.tries?.includes('ask-answer') ? { way: 'ask-answer', about: 'date' } : undefined);
   };
   // Where the words about asking the card anew stand; each goes with one tap.
-  const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
-  const besideGood = visit.pay?.with === 'looks_good' ? visit.pay : null;
+  const payWaits = !bankWaits && visit.pay?.with === 'pay' ? visit.pay : null;
+  const besideGood = !bankWaits && visit.pay?.with === 'looks_good' ? visit.pay : null;
 
   // Its day can't take place and the crew hasn't offered another one yet: there is no visit to keep.
   const noDay = visit.status === 'new_dates' && Boolean(visit.proposal) && visit.proposal?.dates.length === 0;
@@ -603,7 +606,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && (state.key !== 'ready' || !visit.walk_up.title)) ? visit.walk_up : null;
   const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
   const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !canReserve(visit));
-  const actions = [...hold, ...visit.actions.filter((action) => doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : action))];
+  const actions = [...(bankWaits ? [] : hold), ...visit.actions.filter((action) => !(bankWaits && ['looks_good', 'fix_card', 'approve_extra', 'reserve'].includes(action.key)) && doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : action))];
   const button = (action: crewDays.CrewDayAction) => (
     <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === action.key}>{action.label}</Busy></button>
   );
@@ -630,7 +633,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // Paid, with nothing open: the page is the receipt first.
   const settled = ['paid', 'refunded'].includes(visit.status) && visit.problem?.status !== 'open';
   // A server that knows the yes names each way it offers. Extra work has a card of its own.
-  const cardOffered = !visit.yes || Boolean(visit.yes.card);
+  const cardOffered = !bankWaits && (!visit.yes || Boolean(visit.yes.card));
+  const canBank = !who && !visit.is_guest && !unsure && !bankStands && !settled && !cardAsked && !extraOpen
+    && agreement && debit && (debit.state === 'can_choose' || (debit.state === 'chosen' && debit.can_change === true));
   const otherCard = cardOffered && !unsure ? () => { setCardTitle('Use another card'); open('card'); } : undefined;
   const noCard = (action: { key: string }) => action.key === 'fix_card' && !extraOpen && !cardOffered;
   // While a tap isn't over nothing that pays or holds may be pressed. The answer to extra work waits as a whole.
@@ -649,10 +654,10 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const cameBack = visit.problem?.return?.status === 'reported';
   // A yes that charges says how much, on the button that does it.
   const charges = !paidAlready && (cameBack ? agreement?.total_cents ?? null : lower);
-  const besideYes = (cameBack ? (visit.pay?.with === 'answer' ? visit.pay : null) : offered?.pay) ?? null;
+  const besideYes = bankWaits ? null : (cameBack ? (visit.pay?.with === 'answer' ? visit.pay : null) : offered?.pay) ?? null;
   const yes = cameBack ? (charges ? `It's right now, pay ${dollars(charges)}` : "Yes, it's right now") : offered?.kind === 'finish' ? 'Let them come back' : lower === null ? ''
     : lower === 0 ? 'Agree, I pay nothing' : besideYes ? besideYes.button : paidAlready ? `Agree to ${dollars(lower)} in all` : `Agree and pay ${dollars(lower)}`;
-  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
+  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes && !(bankWaits && !paidAlready && (cameBack || lower !== null)) ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
     ...(can?.help ? [['help', 'Ask Pantopus to step in', 'help', `${quietButton} w-full`] as [string, string, 'help', string]] : [])];
   const uncertain = unsure !== null && unsure.tap.about !== 'extra';
   const extraUnsure = unsure?.tap.about === 'extra' && extraOpen ? unsure : null;
@@ -691,6 +696,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            {debit && <Card title="Bank payment">
+              <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
+                ? 'Waiting for the visit to confirm payment.' : debit.text}</p>
+              {canBank && <button type="button" disabled={Boolean(busy)} className={`${secondaryButton} mt-3`} onClick={() => open('debit')}>
+                {debit.state === 'can_choose' ? 'Use a bank account' : 'Use my card instead'}
+              </button>}
+            </Card>}
             {heldBack && <PayUnsure tap={heldBack.tap} text={heldBack.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} />}
             {!unsure && (bankAsks ? <BankAsks pay={bank?.before.pay ? { sum: dollars(bank.before.pay.total_cents), card: bank.before.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={otherCard}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
@@ -703,7 +715,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {visit.extra_last && !visit.extra && !settled && !work && <ExtraEnded last={visit.extra_last} />}
             {offered && <Card title={cameBack ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
               <OfferBody problem={visit.problem!} side="household" paid={paidAlready} />
-              {besideYes && !uncertain ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !uncertain ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
+              {besideYes && !uncertain ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !bankWaits && !uncertain ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               {!sheet && !uncertain && <Problem>{problem}</Problem>}
               {uncertain && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : <><div className="space-y-2.5">
                 {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, (tryId) => ours(() => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}), ...(besideYes && answer === 'accept' ? { charge_ok: chargeOk(besideYes) } : {}) }) }, who, tryId)), undefined, answer === 'accept' && charges ? { way: 'problem-answer', about: 'pay' } : undefined)}><Busy on={busy === key}>{label}</Busy></button>)}
@@ -795,6 +807,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
+      {sheet === 'debit' && debit && canBank && <BottomSheet open onClose={closeCard} title={debit.state === 'chosen' ? 'Use my card instead' : 'Pay from a bank account'} tall>
+        <BankChoice key={bankReview(visit)} visit={visit} mine={mine} onBusy={onCardBusy} onDone={(now) => { setVisit(now); setSheet(null); setBank(null); showStanding(); }} />
+      </BottomSheet>}
       <BottomSheet open={sheet === 'card'} onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
       </BottomSheet>

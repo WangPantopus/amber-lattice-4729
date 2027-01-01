@@ -148,6 +148,7 @@ export interface CrewDayDates {
 }
 /** A household's own page. */
 export interface CrewDayVisit {
+  bank?: ({ state: CrewDayDebit['state'] | 'can_choose'; account: string | null; text: string; can_change: boolean }) | null;
   /** Null or left out unless it is joining on the day itself. */ walk_up?: CrewDayWalkUp | null;
   id: string; status: string; is_guest: boolean; contact: { name: string; email: string; /** The address with most of it hidden, and when it was proven. */ email_text?: string; verified_text?: string | null; can_change_email?: boolean; /** How long the private link works, once the visit is over. */ link_text?: string | null;
     /** A code is on its way to another address; the old one stays in use until it is entered. */ email_change?: { email_text: string; expires_text: string | null; resend_seconds: number } | null } | null;
@@ -277,6 +278,13 @@ export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_r
 export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
 export const cardSetup = (bookingId: string, who: CrewDayHousehold = null) => post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, {}, as(who));
+export interface CrewDayBankSetup extends CrewDayYes {
+  setup_intent_id: string; client_secret: string; publishable_key: string | null; text: string;
+}
+/** Only a signed-in household may choose or withdraw a bank instruction. */
+export const bankSetup = (bookingId: string) => post<CrewDayBankSetup>(`${visit(bookingId)}/bank-setup`, {});
+export const chooseBank = (bookingId: string, data: CrewDayYes & { setup_intent_id: string }) => post<Page>(`${visit(bookingId)}/bank`, data);
+export const bankOff = (bookingId: string) => post<Page>(`${visit(bookingId)}/bank-off`, {});
 type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
 /** What one tap agrees to at the bank, as the server says it now. `text` stands beside the button: `shown` never goes back without it. */
 export interface CrewDayYesTerms { shown: string; total_cents: number; currency: string; text: string }

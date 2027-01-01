@@ -7,8 +7,8 @@ import { crewDays } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from '@/components/money/money';
 import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
-import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, personOf } from './lostTap';
-import { Busy, Card, Choice, Problem, besidePlus, footBar, primaryButton, secondaryButton } from './parts';
+import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, lostTap, personOf } from './lostTap';
+import { Busy, Card, Choice, Problem, besidePlus, dollars, footBar, primaryButton, secondaryButton } from './parts';
 
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
 
@@ -184,4 +184,100 @@ export default function CardForm({ bookingId, who, read, consent = null, permiss
         }} />
     </StripeProvider>
   );
+}
+
+
+/** Changing the bank instruction never authorizes a new card charge. Every review is for this exact visit. */
+export function bankReview(visit: crewDays.CrewDayVisit) {
+  return JSON.stringify([visit.id, visit.day.id, visit.status, visit.visit, visit.address, visit.agreement?.total_cents,
+    visit.agreement?.card_text, visit.agreement?.accepted_at, visit.problem?.status, visit.bank]);
+}
+
+function BankAccountForm({ busy, save }: { busy: boolean; save: (confirm: () => Promise<void>) => void }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [problem, setProblem] = useState('');
+  const confirm = async () => {
+    if (!stripe || !elements) throw new Error('The bank form is unavailable. Reload this visit.');
+    const { setupIntent, error } = await stripe.confirmSetup({ elements, redirect: 'if_required',
+      confirmParams: { return_url: window.location.origin + window.location.pathname } });
+    if (error || !setupIntent) throw new Error(error?.message || 'Check your bank account and try again.');
+  };
+  return <>
+    <PaymentElement options={{ wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }}
+      onLoadError={() => setProblem('The bank form did not load. Please reload this visit.')} />
+    <Problem>{problem}</Problem>
+    <button type="button" className={primaryButton} disabled={Boolean(busy || problem || !stripe || !elements)}
+      onClick={() => save(confirm)}><Busy on={busy}>Use this bank account</Busy></button>
+  </>;
+}
+
+export function BankChoice({ visit, mine, onBusy, onDone }: {
+  visit: crewDays.CrewDayVisit; mine: () => boolean; onBusy: (busy: boolean) => void; onDone: (now: crewDays.CrewDayVisit) => void;
+}) {
+  const [setup, setSetup] = useState<crewDays.CrewDayBankSetup | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const active = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; onBusy(false); };
+  }, [onBusy]);
+  const { bank, agreement, id } = visit;
+  if (visit.is_guest || !bank || !agreement) return null;
+  const off = bank.state === 'chosen' && bank.can_change === true;
+  if (!off && bank.state !== 'can_choose') return null;
+  const send = async (confirm?: () => Promise<void>) => {
+    if (sending.current || problem) return;
+    const check = askingAs(() => active.current && mine() && !lostTap(id, null));
+    const fresh = async () => {
+      const { booking } = await check(() => crewDays.readVisit(id));
+      if (bankReview(booking) !== bankReview(visit)) throw new Error('This visit changed. Reload it to review the payment again.');
+    };
+    sending.current = true;
+    setBusy(true);
+    onBusy(true);
+    try {
+      await fresh();
+      if (off) {
+        onDone((await check(() => crewDays.bankOff(id))).booking);
+      } else if (!setup) {
+        const form = await check(() => crewDays.bankSetup(id));
+        if (!form.text?.trim() || !form.shown || !form.client_secret || !form.setup_intent_id || !form.publishable_key
+          || form.total_cents !== agreement.total_cents || form.total_cents <= 0) {
+          throw new Error('The payment details could not be confirmed. Reload this visit.');
+        }
+        setSetup(form);
+      } else if (!agreed) {
+        setAgreed(true);
+      } else if (confirm) {
+        await check(confirm);
+        await fresh();
+        const { setup_intent_id, total_cents, shown } = setup;
+        onDone((await check(() => crewDays.chooseBank(id, { setup_intent_id, total_cents, shown }))).booking);
+      }
+    } catch (error) {
+      // No automatic second instruction after a refusal or an answer that went missing.
+      setSetup(null);
+      setAgreed(false);
+      setProblem(apiError(error).message);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+      onBusy(false);
+    }
+  };
+  return <div className="space-y-4 pb-4">
+    <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{setup?.text ?? bank.text}</p>
+    {problem ? <>
+      <Problem>{problem}</Problem>
+      <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload and check my payment</button>
+    </> : agreed && setup ? <StripeProvider key={setup.setup_intent_id} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
+      <BankAccountForm busy={busy} save={(confirm) => void send(confirm)} />
+    </StripeProvider> : <button type="button" className={primaryButton} disabled={busy} onClick={() => void send()}>
+      <Busy on={busy}>{off ? `Use ${agreement.card_text} for ${dollars(agreement.total_cents)} instead` : setup ? 'I agree' : 'Review bank payment'}</Busy>
+    </button>}
+  </div>;
 }
