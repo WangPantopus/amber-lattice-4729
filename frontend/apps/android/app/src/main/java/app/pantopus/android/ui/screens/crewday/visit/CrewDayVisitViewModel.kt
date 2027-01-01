@@ -467,13 +467,14 @@ class CrewDayVisitViewModel
             forgetCard()
             clearProblem()
             working(DETAILS)
+            val here = exits
             viewModelScope.launch {
                 val result = repository.setDetails(id, body)
                 working(null)
                 if (body != details.body()) return@launch
                 when (result) {
                     is NetworkResult.Success -> {
-                        show(result.data)
+                        showSince(here, result.data)
                         finish(DETAILS)
                     }
                     is NetworkResult.Failure -> refused(result.error)
@@ -487,9 +488,10 @@ class CrewDayVisitViewModel
             // One sent again as the app comes back waits for the visit: the photos it already has are kept.
             state.first { it.loaded != null }
             return photosTurn.withLock {
+                val here = exits
                 val paths = visit?.request?.photos.orEmpty().map { it.path } + sent.data
                 when (val saved = repository.setPhotos(id, paths)) {
-                    is NetworkResult.Success -> sent.also { show(saved.data) }
+                    is NetworkResult.Success -> sent.also { showSince(here, saved.data) }
                     is NetworkResult.Failure -> saved
                 }
             }
@@ -510,10 +512,11 @@ class CrewDayVisitViewModel
         fun send(text: String) {
             if (_writing.value.sending || text.isBlank()) return
             _writing.update { it.copy(sending = true, problem = null) }
+            val here = exits
             viewModelScope.launch {
                 when (val result = repository.sendMessage(id, text)) {
                     is NetworkResult.Success -> {
-                        show(result.data)
+                        showSince(here, result.data)
                         _writing.update { it.copy(sending = false, sent = it.sent + 1) }
                     }
                     is NetworkResult.Failure -> _writing.update { it.copy(sending = false, problem = result.error.crewDayMessage) }

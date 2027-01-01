@@ -61,6 +61,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -152,6 +153,10 @@ fun CrewDayVisitScreen(
     val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
+    }
+    CrewDayWhenClosed(state) {
+        if (sheet == CrewDayVisitSheet.Card) viewModel.leaveCard()
+        sheet = null
     }
     CrewDayRefreshing {
         viewModel.refresh(quiet = viewModel.state.value.loaded != null)

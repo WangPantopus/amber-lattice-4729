@@ -126,7 +126,8 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     private var shown = 0
 
     /** How often the page went away: a step that began before doesn't bring it back. */
-    private var exits = 0
+    protected var exits = 0
+        private set
 
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
@@ -159,6 +160,14 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     /** What a step answered: newer than any read still on its way. */
     protected fun show(data: T) = put(++asked, data)
+
+    /** What a step answered that began when [exits] was [since]: nothing, if the page went away meanwhile. */
+    protected fun showSince(
+        since: Int,
+        data: T,
+    ) {
+        if (since == exits) show(data)
+    }
 
     private fun put(
         turn: Int,
@@ -213,7 +222,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             if (!mayStep()) return@launch
             when (result) {
                 is NetworkResult.Success -> {
-                    if (here == exits) show(result.data)
+                    showSince(here, result.data)
                     _busy.value = null
                     finish(key, notice(result.data))
                 }

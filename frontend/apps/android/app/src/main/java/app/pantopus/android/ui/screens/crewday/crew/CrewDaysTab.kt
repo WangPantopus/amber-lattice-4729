@@ -42,6 +42,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
@@ -108,7 +109,9 @@ class CrewDaysTabViewModel
             checkingCalendars =
                 viewModelScope.launch {
                     val result = teams.calendars(businessId)
-                    _calendars.value = (result as? NetworkResult.Success)?.data?.on == true
+                    // No answer says nothing: the list is read again and again, and the door stays as it was.
+                    val silent = result is NetworkResult.Failure && result.error.code !in REFUSALS
+                    if (!silent) _calendars.value = (result as? NetworkResult.Success)?.data?.on == true
                 }
         }
 
@@ -186,6 +189,9 @@ class CrewDaysTabViewModel
         }
     }
 
+/** As on iPhone. Somebody who lost the role sees the crew's list go without leaving it first. */
+private const val LIST_REFRESH_MS = 45_000L
+
 data class CrewDaysTabActions(
     val onBack: () -> Unit,
     val onOpenDay: (businessId: String, dayId: String) -> Unit,
@@ -252,10 +258,7 @@ private fun CrewDaysList(
         declining = null
         takingBack = null
     }
-    LifecycleResumeEffect(Unit) {
-        viewModel.arrive()
-        onPauseOrDispose { }
-    }
+    CrewDayRefreshing(LIST_REFRESH_MS) { viewModel.arrive() }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             declining = null

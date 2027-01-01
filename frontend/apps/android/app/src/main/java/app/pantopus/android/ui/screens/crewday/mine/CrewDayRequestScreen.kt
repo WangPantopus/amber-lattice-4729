@@ -47,6 +47,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -192,6 +193,11 @@ fun CrewDayRequestScreen(
     // The order of the offers this home tapped. It isn't sent or kept.
     var order by rememberSaveable { mutableStateOf<String?>(null) }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayWhenClosed(state) {
+        choosing = null
+        answering = false
+        leaving = false
+    }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             choosing = null
