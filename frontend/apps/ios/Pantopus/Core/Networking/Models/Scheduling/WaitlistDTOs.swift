@@ -103,3 +103,34 @@ struct ProviderWaitlistRequest: Encodable {
 public struct WaitlistResponse: Decodable, Sendable, Hashable {
     public let waitlist: [WaitlistEntryDTO]
 }
+
+/// Only the signed-in recipient can recover the private window behind a public opening.
+struct WaitlistOfferQuery: Encodable, Hashable {
+    let actorID: String
+    let serviceID: String
+    let providerID: String
+    let start: String
+    let minutes: Int
+    let revision: String
+
+    enum CodingKeys: String, CodingKey {
+        case actorID = "expected_actor_id"
+        case serviceID = "event_type_id"
+        case providerID = "requested_host_id"
+        case start = "start_at"
+        case minutes = "duration_min"
+        case revision = "terms_revision"
+    }
+}
+
+struct WaitlistOfferReceipt: Decodable {
+    let waiting: Bool
+    let desiredFrom: String
+    let desiredTo: String
+
+    enum CodingKeys: String, CodingKey {
+        case waiting
+        case desiredFrom = "desired_from"
+        case desiredTo = "desired_to"
+    }
+}

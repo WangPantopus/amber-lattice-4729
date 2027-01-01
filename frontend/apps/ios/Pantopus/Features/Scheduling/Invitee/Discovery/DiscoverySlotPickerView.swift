@@ -17,6 +17,7 @@ struct DiscoverySlotPickerView: View {
     @State private var showTimezoneSheet = false
     @State private var waitlist: WaitlistJoinViewModel?
     @State private var requests = WaitlistRequests()
+    @State private var savingChoice = false
 
     init(viewModel: DiscoverySlotPickerViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -25,7 +26,7 @@ struct DiscoverySlotPickerView: View {
     var body: some View {
         // The notice remains until another choice. Keep the last row visible and tappable.
         VStack(spacing: 0) {
-            content
+            content.disabled(savingChoice)
             if viewModel.slotJustTaken {
                 slotTakenToast
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -109,14 +110,19 @@ struct DiscoverySlotPickerView: View {
             // day's times on the right; elsewhere one column in this order.
             WideColumns {
                 summaryHeader.schedulingSection(.leading, order: 0)
+                if let choice = openingChoice {
+                    WaitlistOfferChoice(choice: choice, accent: viewModel.accent, saving: $savingChoice)
+                        .id(choice)
+                        .schedulingSection(.leading, order: 1)
+                }
                 if !viewModel.hosts.isEmpty || viewModel.missingHost != nil {
-                    hostPicker.schedulingSection(.leading, order: 1)
+                    hostPicker.schedulingSection(.leading, order: 2)
                 }
                 if viewModel.showsPlaceTimes {
-                    placeTimesLine.schedulingSection(.leading, order: 2)
+                    placeTimesLine.schedulingSection(.leading, order: 3)
                 }
                 SlotPicker(
-                    firstOrder: 3,
+                    firstOrder: 4,
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -136,13 +142,31 @@ struct DiscoverySlotPickerView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
                 if viewModel.waitlistAvailable {
-                    waitlistChoice.schedulingSection(.trailing, order: 9)
+                    waitlistChoice.schedulingSection(.trailing, order: 10)
                 }
             }
             .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
         .wideColumnsScreen()
+    }
+
+    private var openingChoice: WaitlistOfferChoice.Choice? {
+        guard viewModel.phase == .ready, let viewer = CustomerWaitlist.current,
+              let asked = viewModel.linkedOpening, let minutes = asked.minutes,
+              let provider = viewModel.host, provider.id == asked.hostID, viewModel.missingHost == nil,
+              let service = viewModel.eventType, let revision = service.termsRevision,
+              let zone = TimeZone(identifier: viewModel.timezoneId) else { return nil }
+        let query = WaitlistOfferQuery(
+            actorID: viewer.id,
+            serviceID: service.id,
+            providerID: provider.id,
+            start: Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(asked.time),
+            minutes: minutes,
+            revision: revision
+        )
+        let available = viewModel.offeredSlots.contains { SchedulingTime.parseUTC($0.start) == asked.time }
+        return .init(viewer: viewer, query: query, start: asked.time, zone: zone, provider: provider.name, available: available)
     }
 
     @ViewBuilder private var waitlistChoice: some View {

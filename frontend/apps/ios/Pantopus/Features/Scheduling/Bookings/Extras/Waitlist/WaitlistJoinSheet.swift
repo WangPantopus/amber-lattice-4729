@@ -226,3 +226,102 @@ struct WaitlistJoinSheet: View {
     }
 }
 #endif
+
+/// The original request supplies the account and deadline. A link alone can only show the public calendar.
+struct WaitlistOfferChoice: View {
+    struct Choice: Hashable {
+        let viewer: CustomerWaitlist.Account
+        let query: WaitlistOfferQuery
+        let start: Date
+        let zone: TimeZone
+        let provider: String
+        let available: Bool
+    }
+
+    let choice: Choice
+    let accent: Color
+    @Binding var saving: Bool
+    @State private var receipt: WaitlistOfferReceipt?
+    @State private var uncertain = false
+    @State private var visible = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if choice.viewer == CustomerWaitlist.current {
+                if uncertain {
+                    Text("We couldn’t confirm your request. Check Waiting in My bookings before trying again.")
+                        .scaledFont(14)
+                } else if let receipt, let end = SchedulingTime.parseUTC(receipt.desiredTo) {
+                    TimelineView(.periodic(from: .now, by: 60)) { tick in
+                        details(receipt, end: end, now: tick.date)
+                    }
+                }
+            }
+        }
+        .task {
+            visible = true
+            await answer(stay: false)
+        }
+        .onDisappear {
+            visible = false
+            saving = false
+            receipt = nil
+        }
+    }
+
+    @ViewBuilder private func details(_ receipt: WaitlistOfferReceipt, end: Date, now: Date) -> some View {
+        let length = TimeInterval(choice.query.minutes * 60)
+        if end.timeIntervalSince(now) < length {
+            Text("Your waitlist window ended. Nothing was booked.").scaledFont(14)
+        } else if receipt.waiting {
+            Text("You’re still on the list for \(choice.provider) until \(label(end)).").scaledFont(15, weight: .semibold)
+        } else {
+            let offered = choice.available && choice.start > now
+            let text = offered ? "An opening with \(choice.provider)" : "This opening is no longer available"
+            Text(text).scaledFont(16, weight: .semibold)
+            Text("\(label(choice.start)) · \(choice.query.minutes) min").scaledFont(14)
+            Text("You can keep waiting for \(choice.provider) until \(label(end)). Nothing is held or booked.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            ExtrasGhostButton(title: offered ? "No, stay on the list" : "Stay on the list", icon: .bell, foreground: accent) {
+                guard !saving else { return }
+                saving = true
+                Task { await answer(stay: true) }
+            }
+            .accessibilityIdentifier("scheduling.opening.stay")
+        }
+    }
+
+    private func label(_ instant: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = choice.zone
+        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d y jm z")
+        return formatter.string(from: instant)
+    }
+
+    private func answer(stay: Bool) async {
+        defer { if stay { saving = false } }
+        let prior = receipt
+        guard visible, choice.viewer == CustomerWaitlist.current else { return }
+        do {
+            let endpoint = SchedulingEndpoints.waitlistOffer(choice.query, stay: stay) {
+                try choice.viewer.check()
+                guard visible, !Task.isCancelled else { throw CancellationError() }
+            }
+            let next: WaitlistOfferReceipt = try await SchedulingClient.shared.request(endpoint)
+            guard visible, !Task.isCancelled, choice.viewer == CustomerWaitlist.current else { return }
+            guard let start = SchedulingTime.parseUTC(next.desiredFrom), start <= choice.start,
+                  let end = SchedulingTime.parseUTC(next.desiredTo),
+                  end.timeIntervalSince(choice.start) >= TimeInterval(choice.query.minutes * 60),
+                  !stay || (next.waiting && next.desiredFrom == prior?.desiredFrom && next.desiredTo == prior?.desiredTo)
+            else {
+                uncertain = stay
+                return
+            }
+            receipt = next
+            uncertain = false
+        } catch {
+            if visible, choice.viewer == CustomerWaitlist.current { uncertain = stay }
+        }
+    }
+}

@@ -48,7 +48,7 @@ final class DiscoverySlotPickerViewModel {
     private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
-    private var linkedHostID: String?
+    private(set) var linkedOpening: BookingSlotAsk.Selection?
     private(set) var openingMinutes: Int?
     private var preferredDate: Date?
 
@@ -100,7 +100,7 @@ final class DiscoverySlotPickerViewModel {
             phase = .expiredOpening
             return
         }
-        linkedHostID = asked?.hostID
+        linkedOpening = asked
         openingMinutes = asked?.minutes
         let day = oneOffToken == nil && asked == nil ? BookingSlotAsk.takeDay(slug: slug, eventTypeSlug: eventTypeSlug) : nil
         await loadHostInfo(day: day)
@@ -212,9 +212,9 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
-                let chosen = eventType == nil ? linkedHostID : host?.id
+                let chosen = eventType == nil ? linkedOpening?.hostID : host?.id
                 let listed = matchesListing(response)
-                guard linkedHostID == nil || listed, let choice = BookingSlotAsk.offered(
+                guard linkedOpening?.hostID == nil || listed, let choice = BookingSlotAsk.offered(
                     response,
                     minutes: openingMinutes,
                     slug: eventTypeSlug,
