@@ -97,8 +97,9 @@ describe('GET /api/gigs/my-gigs', () => {
     ]);
 
     seedTable('GigBid', [
-      { id: 'bid-1', gig_id: 'gig-1', bid_amount: 65 },
-      { id: 'bid-2', gig_id: 'gig-1', bid_amount: 75 },
+      { id: 'bid-1', gig_id: 'gig-1', status: 'pending', bid_amount: 65 },
+      { id: 'bid-2', gig_id: 'gig-1', status: 'countered', bid_amount: 75 },
+      { id: 'bid-3', gig_id: 'gig-1', status: 'withdrawn', bid_amount: 90 },
     ]);
 
     const res = await request(app).get('/api/gigs/my-gigs').expect(200);

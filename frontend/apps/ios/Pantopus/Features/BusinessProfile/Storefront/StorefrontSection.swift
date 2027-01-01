@@ -106,7 +106,12 @@ struct StorefrontSection: View {
                 .padding(.bottom, Spacing.s2)
                 .accessibilityIdentifier("storefront.coupon")
         }
-        if let closed = storefront.closedLine() {
+        if !storefront.isPaused(), storefront.places.count > 1,
+           storefront.commerce.prepaidAvailable || storefront.commerce.payAtPickupAvailable,
+           storefront.places.contains(where: { storefront.openNow[$0.id] != storefront.commerce.openForOrdersNow }) {
+            StorefrontNotice(icon: .clock, text: "Pickup hours vary by location. Check your pickup location in the bag.", tone: .info)
+                .padding(.bottom, Spacing.s2)
+        } else if let closed = storefront.closedLine() {
             let takes = storefront.isOpenForLater || storefront.isOpenForBatch
             StorefrontNotice(icon: .clock, text: closed, tone: takes ? .info : .warning)
                 .padding(.bottom, Spacing.s2)

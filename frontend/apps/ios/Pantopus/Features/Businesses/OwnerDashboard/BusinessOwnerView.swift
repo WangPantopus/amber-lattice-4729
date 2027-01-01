@@ -231,7 +231,7 @@ public struct BusinessOwnerView: View {
                         },
                         onClaimFounding: { Task { await viewModel.claimFoundingOffer() } },
                         onDismissFounding: { viewModel.dismissFoundingBanner() },
-                        home: home
+                        home: home?.limited(to: payload.access)
                     )
                     .transition(.opacity)
                 case .preview:
@@ -408,7 +408,7 @@ private extension BusinessOwnerView {
     /// The order queue: Business Mode's Orders tab on Home, else the queue over this dashboard.
     func ordersAction(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
         guard let home else { return openOrders(payload) }
-        return home.openOrders
+        return home.limited(to: payload.access).openOrders
     }
 
     /// Opens the order queue, for a member who runs orders on a server that takes them; nil hides its row and pill.
@@ -640,6 +640,7 @@ struct OwnerEditFrame: View {
                             BusinessCommandCenter(
                                 businessId: content.businessId,
                                 pendingOrders: content.pendingOrders ?? 0,
+                                pickupLine: content.allows("orders.manage") ? content.pickupLine : nil,
                                 refundAsks: content.refundAsks,
                                 tableRequests: content.tableRequests,
                                 crewDayRequests: content.crewDayRequests,

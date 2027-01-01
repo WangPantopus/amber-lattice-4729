@@ -238,6 +238,39 @@ public struct BusinessGeoPoint: Decodable, Sendable, Hashable {
     }
 }
 
+/// Dashboard comparison only. Every action still checks authority on the server.
+public struct BusinessLocationPlanDTO: Decodable, Sendable, Hashable {
+    public struct Feature: Decodable, Sendable, Hashable {
+        public let key: String
+        public let label: String
+        public let tier: String
+        public let included: Bool
+        public let reason: String
+    }
+
+    public let revision: Int?
+    public let locationId: String?
+    public let tier: String?
+    public let reason: String?
+    public let features: [Feature]?
+    public let billingOwner: String?
+    public let paidThrough: String?
+    public let trialEndsAt: String?
+    public let paused: Bool?
+    public let cancelAtPeriodEnd: Bool?
+    public let nextTier: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case revision, tier, reason, features, paused
+        case locationId = "location_id"
+        case billingOwner = "billing_owner"
+        case paidThrough = "paid_through"
+        case trialEndsAt = "trial_ends_at"
+        case cancelAtPeriodEnd = "cancel_at_period_end"
+        case nextTier = "next_tier"
+    }
+}
+
 /// `BusinessLocation` row.
 public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
@@ -260,9 +293,17 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     public let showExactLocation: Bool?
     /// How far it travels from here, where the owner said.
     public let serviceArea: BusinessServiceAreaDTO?
+    public let locationPlan: BusinessLocationPlanDTO?
+
+    public var currentLocationPlan: BusinessLocationPlanDTO? {
+        guard let locationPlan, locationPlan.revision == 181, locationPlan.locationId == id,
+              locationPlan.features != nil else { return nil }
+        return locationPlan
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, label
+        case locationPlan = "location_plan"
         case isPrimary = "is_primary"
         case address, address2, city, state, zipcode, country
         case location, phone, email, timezone
@@ -751,6 +792,13 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let tableRequests: TableRequests?
     /// Streets that want a Crew Day it could run (`crew_day_requests`); nil while there are none.
     public let crewDayRequests: CrewDayRequests?
+    /// Pickups due today or late, in the shop's time zone.
+    public let pickupWaiting: PickupWaiting?
+
+    public struct PickupWaiting: Decodable, Sendable, Hashable {
+        public let count: Int
+        public let line: String
+    }
 
     public struct CrewDayRequests: Decodable, Sendable, Hashable {
         /// "Maple Lane wants a Crew Day", or "3 homes near you want a Crew Day".
@@ -786,6 +834,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         case refundAsks = "refund_asks"
         case tableRequests = "table_requests"
         case crewDayRequests = "crew_day_requests"
+        case pickupWaiting = "pickup_waiting"
         case commerceSettings = "commerce_settings"
         case pendingOrders = "pending_orders_count"
     }
@@ -801,6 +850,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
         tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
         crewDayRequests = container.lenient(CrewDayRequests.self, forKey: .crewDayRequests)
+        pickupWaiting = container.lenient(PickupWaiting.self, forKey: .pickupWaiting)
     }
 }
 

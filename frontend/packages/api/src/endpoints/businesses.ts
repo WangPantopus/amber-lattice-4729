@@ -62,7 +62,39 @@ export interface BusinessProfile {
   active_until?: string | null;
 }
 
+export type LocationPlanTier = 'core' | 'growth' | 'pro';
+
+/** Comparison only. Each action still checks the current role, consent and location on the server. */
+export interface BusinessLocationPlan {
+  revision: number;
+  location_id: string;
+  tier: LocationPlanTier;
+  reason: string;
+  features: Array<{
+    key: string;
+    label: string;
+    tier: LocationPlanTier;
+    included: boolean;
+    reason: string;
+  }>;
+  billing_owner?: string | null;
+  paid_through?: string | null;
+  trial_ends_at?: string | null;
+  paused?: boolean;
+  cancel_at_period_end?: boolean;
+  next_tier?: LocationPlanTier | null;
+}
+
+/** Missing on older servers and public pages. Never infer a paid feature from a cached tier. */
+export function currentLocationPlan(location: BusinessLocation): BusinessLocationPlan | undefined {
+  const plan = location.location_plan;
+  return plan?.revision === 181 && plan.location_id === location.id && Array.isArray(plan.features)
+    ? plan
+    : undefined;
+}
+
 export interface BusinessLocation {
+  location_plan?: BusinessLocationPlan | null;
   id: string;
   business_user_id: string;
   label: string;
@@ -280,6 +312,8 @@ export interface BusinessDashboardResponse {
   commerce_settings?: CommerceSettings | null;
   /** New orders waiting for an answer (orders.manage). */
   pending_orders_count?: number;
+  /** Pickups due today and late in the shop's time zone. Only for people handling orders. */
+  pickup_waiting?: { count: number; line: string } | null;
   /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
   table_requests?: { count: number; line: string; request_id: string | null } | null;
   /** Streets that want a Crew Day this business could run, in the server's words; absent when there are none. */

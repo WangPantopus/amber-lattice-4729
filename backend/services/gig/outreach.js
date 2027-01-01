@@ -66,6 +66,8 @@ async function shortlist(gigId, actorId, scopeVersion, question) {
   const { candidates } = await poolC({
     userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
     category: kind.category, licenseRequired: licensed, words: [task.work],
+    // An edited message still counts for licence checks, but cannot widen the original cleaning search.
+    cleaningPrompt: [task.title, task.description].join(' '),
   });
   const entries = await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)));
   return { task, service: kind.categoryLabel, businesses: entries.filter(Boolean) };
