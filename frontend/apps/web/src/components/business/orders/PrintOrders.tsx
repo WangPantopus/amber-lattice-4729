@@ -86,6 +86,7 @@ function printDay(day: Day): boolean {
     if (order.customer_note) add(what, 'div', `Note for the order: ${order.customer_note}`, 'small');
     const when = add(row, 'td', time);
     if (order.pickup_place) add(when, 'div', order.pickup_place, 'small');
+    if (order.car_side) add(when, 'div', 'To the car', 'small');
     add(row, 'td', moneyOf(order), 'pay');
   }
   sheet.focus();

@@ -23,6 +23,7 @@ const { pickupNames } = require('./soldAt');
 const returnedRefunds = require('../returnedRefunds');
 const shared = require('../businessMoney/shared');
 const { endedText } = require('./endedWords');
+const carSide = require('./carSide');
 
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
 const CLOSED = ['completed', 'declined', 'cancelled', 'expired', 'no_show'];
@@ -269,7 +270,8 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     order_number: order.order_number,
     status: order.status,
     payment_mode: order.payment_mode,
-    fulfillment_mode: order.fulfillment_mode,
+    // An order brought out to the car is a pickup to an app that doesn't know better; `car_side` says the rest.
+    fulfillment_mode: carSide.isPickup(order) ? 'pickup' : order.fulfillment_mode,
     items: (items || []).map(itemView),
     subtotal_cents: order.subtotal_cents, subtotal_text: money(order.subtotal_cents),
     discount_cents: order.discount_cents || 0, discount_text: discountText(order.discount_cents || 0),
@@ -361,7 +363,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: business?.pickup_instructions || null,
+      pickup_instructions: carSide.whereToCome(order, business),
     },
     ...back,
     ...fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)),
@@ -370,6 +372,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
     is_guest: !order.customer_user_id,
     // Only on the order's own page, for its proven buyer, once it is ready: never in a list, a notice or an answer about something else.
     ...(withCode && require('./pickupCode').codeFor(order) ? { pickup_code: require('./pickupCode').codeFor(order) } : {}),
+    ...(withCode ? carSide.buyerKeys(order, business) : {}),
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
@@ -472,6 +475,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
     pickup_place: pickupPlace,
+    ...carSide.shopKeys(order, perms),
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
@@ -659,6 +663,8 @@ async function businessCards(orders) {
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
       pickup_instructions: settings.resolve(profile?.commerce_settings).pickup_instructions,
+      // For an order that was placed for it, also once the shop turned it off.
+      car_side_instructions: settings.resolve(profile?.commerce_settings).car_side_instructions,
     });
   }
   return out;

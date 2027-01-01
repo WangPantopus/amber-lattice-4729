@@ -55,7 +55,7 @@ async function ticketOf(order) {
     order_id: order.id,
     order_number: order.order_number,
     first_name: await firstNameOf(order),
-    customer_note: clip(order.customer_note, 300),
+    customer_note: clip([require('../businessCommerce/carSide').isCarSide(order) ? 'Bring it out to the car' : null, order.customer_note].filter(Boolean).join(' · ') || null, 300),
     ready_by_at: order.ready_by_at || null,
     pickup_text: await pickupTextOf(order),
     prep_minutes: order.prep_minutes || null,

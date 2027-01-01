@@ -38,6 +38,8 @@
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
  *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
+ *   POST  /:orderId/here                              { word }: at the car, for an order that is brought out
+ *   POST  /:orderId/not-here                          tapped too early
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
@@ -631,6 +633,20 @@ buyerRouter.post('/:orderId/pickup-code', knownViewer, tokenLimiter, async (req,
     sendError(res, err, 'Pickup code error');
   }
 });
+
+// "I'm here", at the car (services/businessCommerce/carSide.js): the proven buyer's, as the pickup code is. Taken back when tapped too early.
+const hereRoute = (act) => [knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    if (!req.user && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await act(order, req.body)));
+  } catch (err) {
+    sendError(res, err, 'At the car error');
+  }
+}];
+buyerRouter.post('/:orderId/here', ...hereRoute((order, body) => orders.sayHere(order, body?.word)));
+buyerRouter.post('/:orderId/not-here', ...hereRoute((order) => orders.takeBackHere(order)));
 
 // ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
 

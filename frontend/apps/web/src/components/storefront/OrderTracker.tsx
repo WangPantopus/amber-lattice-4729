@@ -25,6 +25,7 @@ import { asMyself } from './asMyself';
 import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
 import { reorder } from './bag';
+import CarSide from './CarSide';
 import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
@@ -293,7 +294,7 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && !order.pickup_code_required && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">{order.car_side ? 'They bring it to your car' : 'Show at the counter'}</p>}
               <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>
             </div>
             <div className="text-right">
@@ -332,6 +333,11 @@ export default function OrderTracker({ id }: { id: string }) {
         </section>
       )}
 
+      {order.car_side && !pending && (
+        <CarSide key={`car-${order.id}`} order={order} guest={guest} onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
+          onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); }} />
+      )}
+
       {order.pickup_code && (
         <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
           <div className="min-w-0 flex-1 basis-40">
@@ -368,10 +374,10 @@ export default function OrderTracker({ id }: { id: string }) {
       )}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
-        {shop.pickup_instructions && !CLOSED.has(order.status) && (
+        {shop.pickup_instructions && !order.car_side && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
         )}
-        {shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+        {shop.pickup_instructions && !order.car_side && !shop.location_address && !CLOSED.has(order.status) && !pending && (
           <p className="-mt-2 mb-4 text-sm text-app-text-secondary">{shop.name} keeps its street private. {getAuthToken() !== null ? 'If you need it, send a message to ask.' : 'If you need it, its page says how to reach it.'}</p>
         )}
         {/* A business that works from a home keeps its address to itself. */}

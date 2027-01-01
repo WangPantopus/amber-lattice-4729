@@ -91,6 +91,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     completed: null,
     refunds: queue.data?.counts.refund_asks ?? null,
   };
+  const waiting = orders.filter((order) => viewOf(order) === 'ready' && order.car_side?.here_at).length;
   const views = VIEWS.filter((row) => (row.key === 'refunds'
     // It stays while it is looked at, also when the last one was just answered.
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
@@ -102,7 +103,9 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
   const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
   const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
-  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView);
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView)
+    // Whoever waits in a car comes first, the longest waiting at the top.
+    .sort((a, b) => (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
@@ -197,6 +200,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           <button key={row.key} type="button" role="tab" aria-selected={shownView === row.key} onClick={() => setView(row.key)} data-testid={`orders-view-${row.key}`}
             className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${shownView === row.key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
             {row.label}{counts[row.key] ? ` (${counts[row.key]})` : ''}
+            {row.key === 'ready' && waiting > 0 && <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-bold ${shownView === 'ready' ? 'bg-white text-violet-700' : 'bg-green-600 text-white'}`} data-testid="ready-in-car">{waiting} in a car</span>}
           </button>
         ))}
       </div>

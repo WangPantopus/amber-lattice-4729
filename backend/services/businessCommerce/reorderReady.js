@@ -43,7 +43,7 @@ const read = async (query) => {
  * An order for pickup that was picked up, and is known to be: with the customer's code, or by the shop's own tap, which leaves who it was. One that the clock closed, or
  * from before that was kept, is not.
  */
-const pickedUp = (order) => order.fulfillment_mode === 'pickup' && order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
+const pickedUp = (order) => require('./carSide').isPickup(order) && order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
   && (order.pickup_proof === 'code' || Boolean(order.handed_over_by_user_id));
 
 /** Is the place open at some time from now until its day ends? Null: it keeps no hours, or nobody knows where its clock is. */

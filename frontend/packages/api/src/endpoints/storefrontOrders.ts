@@ -64,6 +64,8 @@ export interface StorefrontCommerce {
   slot_interval_minutes?: number;
   /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
   accepts_at_once?: boolean;
+  /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
+  car_side_instructions?: string | null;
   /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
   catalog_unread?: boolean;
 }
@@ -84,6 +86,9 @@ export interface CommerceSettings {
   /** Basis points: 850 is 8.5%. */
   tax_rate_bps: number;
   pickup_instructions: string | null;
+  /** Orders are brought out to the car, and where to park. Absent from an older server. */
+  car_side_enabled?: boolean;
+  car_side_instructions?: string | null;
   pause_orders_until: string | null;
   paused: boolean;
   auto_accept_prepaid: boolean;
@@ -176,7 +181,7 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 /** 400 VALIDATION with `field` when something can't be set as it is (ordering with no way to pay, say). */
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
-  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
+  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'car_side_enabled' | 'car_side_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
   | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
@@ -507,6 +512,8 @@ export interface BuyerOrder extends OrderCore {
   is_guest?: boolean;
   /** Four digits to say at the counter. Only on the order's own page, once it is ready. Never in a log or an address. */
   pickup_code?: string;
+  /** Only on the page of an open order that is brought out to the car. `here_at`: they said they are there; `word`: what to look for. */
+  car_side?: { instructions: string | null; can_say_here: boolean; here_at: string | null; word: string | null };
   refunded_cents?: number;
   refunded_text?: string | null;
 }
@@ -528,6 +535,8 @@ export interface QueueOrder extends OrderCore {
     past_orders_count: number;
   };
   can_refund: boolean;
+  /** Only on an order that is brought out to the car: who is there, and what to look for, until it is closed. */
+  car_side?: { here_at: string | null; word: string | null };
   /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
   returned_note?: string | null;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
@@ -689,6 +698,14 @@ export const checkGuestDigits = (guestReceiptToken: string, code: string) =>
 export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
   post<{ order: BuyerOrder | GuestOrderOutline }>(`${order(orderId)}/cancel`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
+
+const guestKeys = (token?: string | null, proof?: string | null) => (token ? { guest_receipt_token: token, ...(proof ? { guest_proof: proof } : {}) } : {});
+/** "I'm here", at the car: once it is ready, on its day. `word`: what to look for, up to 60 characters. 409 NOT_READY, NOT_TODAY or ORDER_ALREADY_CLOSED. */
+export const sayHere = (orderId: string, word: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/here`, { word, ...guestKeys(guestReceiptToken, guestProof) }, PUBLIC_PAGE);
+/** Tapped too early. */
+export const takeBackHere = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/not-here`, guestKeys(guestReceiptToken, guestProof), PUBLIC_PAGE);
 
 /** A new pickup code; the one before stops working. */
 export const newPickupCode = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>

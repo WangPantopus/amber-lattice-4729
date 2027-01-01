@@ -42,6 +42,7 @@ const { nothingToChoose } = require('./storefront');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
+const carSide = require('./carSide');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const endNotice = require('./endNotice');
@@ -234,7 +235,7 @@ const refusalError = (r) => fail(r.status, r.code, r.message, { ...(r.details ? 
 
 function modeOf(body) {
   if (!['prepaid', 'pay_at_pickup'].includes(body?.payment_mode)) throw invalid('payment_mode', 'Choose how to pay.');
-  if (body.fulfillment_mode !== undefined && body.fulfillment_mode !== null && body.fulfillment_mode !== 'pickup') {
+  if (body.fulfillment_mode !== undefined && body.fulfillment_mode !== null && !carSide.PICKUP_MODES.includes(body.fulfillment_mode)) {
     throw invalid('fulfillment_mode', 'Orders here are for pickup.');
   }
   if (body.location_id !== undefined && body.location_id !== null && !UUID.test(String(body.location_id))) {
@@ -269,6 +270,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     }),
   ]);
   const warnings = [...store, ...buyer];
+  if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) warnings.push(carSide.NOT_OFFERED);
   if (priced.outOfStock.length) {
     warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: soldOutWords(priced.outOfStock), details: { items: priced.outOfStock } });
   }
@@ -512,7 +514,9 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
   // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
-  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
+  // At the counter or at the car.
+  const sameWay = carSide.isCarSide(order) === carSide.asked(body);
+  if (order.payment_mode !== mode || !sameWay || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same coupon, reward and gift card, too: any of them would make it another order.
   if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
   if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw another();
@@ -620,6 +624,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const location = await pickupLocation(ctx, body.location_id || null);
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
+  if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) throw refusalError(carSide.NOT_OFFERED);
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx) });
@@ -668,7 +673,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
       payment_mode: mode,
-      fulfillment_mode: 'pickup',
+      fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup',
       ...(viewer.id ? { customer_user_id: viewer.id } : { guest_email: guest.email, guest_name: guest.name, guest_token_hash: receipt.hash }),
       ...(location ? { location_id: location.id } : {}),
       // Order numbers start again with the business's own day, not the UTC day (which turns over mid-afternoon here).
@@ -1110,6 +1115,21 @@ async function counterPayment(order, paid, { actorId }) {
   const done = await pickupCode.counterPayment(order, paid, actorId);
   if (done.changed) await events.helpChanged(done.order).catch(() => null);
   return done.order;
+}
+
+const businessCardOf = async (order) => (await views.businessCards([order])).get(order.id) || null;
+
+/** "I'm here", at the car (carSide.js): the shop's screens show it at once, and its team is told the first time. */
+async function sayHere(order, word) {
+  const { order: now, first } = await carSide.arrive(order, word, await businessCardOf(order));
+  await events.atTheCar(now, { first }).catch((err) => logger.warn('businessOrders.at_the_car_skipped', { orderId: order.id, error: err.message }));
+  return now;
+}
+
+async function takeBackHere(order) {
+  const now = await carSide.leave(order);
+  await events.atTheCar(now, { first: false, left: true }).catch(() => null);
+  return now;
 }
 
 /** A new pickup code for the buyer; the one before stops working. */
@@ -1867,7 +1887,7 @@ async function pickupsWaiting(businessUserId, now = Date.now()) {
   const open = [];
   for (let last = null; ;) {
     let asked = supabaseAdmin.from('BusinessOrder').select('id, location_id, scheduled_for_at, pickup_window_end_at, ready_at, ready_by_at')
-      .eq('business_user_id', businessUserId).eq('fulfillment_mode', 'pickup').in('status', ['accepted', 'preparing', 'ready'])
+      .eq('business_user_id', businessUserId).in('fulfillment_mode', carSide.PICKUP_MODES).in('status', ['accepted', 'preparing', 'ready'])
       // No day anywhere ends later than 25 hours from now.
       .or(`scheduled_for_at.is.null,scheduled_for_at.lte."${new Date(now + 25 * 60 * 60 * 1000).toISOString()}"`);
     if (last) asked = asked.gt('id', last);
@@ -2191,7 +2211,7 @@ async function sweepStale({ limit = 50 } = {}) {
 
 module.exports = {
   sweepUntoldEnds,
-  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
+  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, sayHere, takeBackHere, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,
