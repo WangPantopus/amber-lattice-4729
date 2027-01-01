@@ -276,8 +276,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       const words = said?.(answer.result ?? {});
       if (words) toast.success(words);
     } catch (error) {
+      team.refused(error);
       if (concernsTeam(error)) {
-        team.refused(error);
         if (apiError(error).code === 'TEAM_NEEDED') setSheet('team');
       }
       // Not a fault: Pantopus heard that this day is wanted, and looks for somebody.

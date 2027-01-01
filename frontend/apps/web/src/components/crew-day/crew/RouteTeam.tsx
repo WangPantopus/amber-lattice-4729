@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { businessIam, crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
+import { askingAs, isPerson, personOf } from '../lostTap';
 import { Choice, Field, Problem, inputClass, quietButton } from '../parts';
 
 type Assignment = crewDays.CrewDayAssignment;
@@ -11,6 +12,7 @@ type Person = crewDays.CrewNamedResource;
 
 /** A read belongs to one business and one request. Older servers have no such page. */
 export function useCrewTeams(businessId: string | null) {
+  const [actor] = useState(() => personOf(null));
   const [round, setRound] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; page?: Page; error?: string } | null>(null);
   const key = businessId + ':' + round;
@@ -18,37 +20,54 @@ export function useCrewTeams(businessId: string | null) {
   useEffect(() => {
     if (!businessId) return undefined;
     let live = true;
-    crewDays.readTeams(businessId).then((data) => {
+    const changed = () => {
+      if (isPerson(null, actor)) return;
+      live = false;
+      setAnswer({ key, error: 'Your sign-in changed. Reload the page to check who can go.' });
+    };
+    window.addEventListener('storage', changed);
+    window.addEventListener('focus', changed);
+    askingAs(() => live && isPerson(null, actor))(() => crewDays.readTeams(businessId)).then((data) => {
+      if (data.on !== false && (data.on !== true || !Array.isArray(data.teams) || !Array.isArray(data.people) || !Array.isArray(data.equipment)
+        || !Array.isArray(data.reaches) || data.teams.some((team) => !Array.isArray(team.people) || !Array.isArray(team.equipment_ids)))) {
+        throw new Error('We could not check the available teams. Refresh to try again.');
+      }
       if (live) setAnswer({ key, page: data.on === true ? data : undefined });
     }).catch((error) => {
       const { status, message } = apiError(error);
       if (live) setAnswer({ key, error: status === 404 ? undefined : message });
     });
-    return () => { live = false; };
-  }, [businessId, key]);
+    return () => {
+      live = false;
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('focus', changed);
+    };
+  }, [actor, businessId, key]);
   const current = answer?.key === key ? answer : null;
-  return { page: current?.page, loading: Boolean(businessId && !current), error: current?.error, refresh };
+  return { key, actor, page: current?.page, loading: Boolean(businessId && !current), error: current?.error, refresh };
 }
 
 export const concernsTeam = (error: unknown) => /^(TEAM_|EQUIPMENT_|WORKER_TAKEN|TOO_CLOSE)/.test(apiError(error).code ?? '');
 
 export function useRouteTeam(businessId: string | null, initial: Assignment, offer: boolean) {
-  const { page, loading, error, refresh } = useCrewTeams(businessId);
-  const [roster, setRoster] = useState<{ businessId: string; people: Person[] } | null>(null);
-  const [picked, setPicked] = useState<Assignment | null>(null);
+  const { key, actor, page, loading, error, refresh } = useCrewTeams(businessId);
+  const [roster, setRoster] = useState<{ key: string; people: Person[] } | null>(null);
+  const [picked, select] = useState<{ key: string; value: Assignment } | null>(null);
+  const setPicked = (value: Assignment | null) => select(value && { key, value });
   const [needsTeam, setNeedsTeam] = useState(false);
   useEffect(() => {
-    if (!businessId || loading || page || error || offer) return undefined;
+    if (!businessId || loading || page || error || offer || needsTeam || initial.team_id) return undefined;
     let live = true;
-    businessIam.getTeamMembers(businessId).then(({ members }) => {
-      if (live) setRoster({ businessId, people: members.flatMap(({ user }) => user ? [{ id: user.id, name: user.name || user.username || 'Team member' }] : []) });
+    askingAs(() => live && isPerson(null, actor))(() => businessIam.getTeamMembers(businessId)).then(({ members }) => {
+      if (live) setRoster({ key, people: members.flatMap(({ user }) => user ? [{ id: user.id, name: user.name || user.username || 'Team member' }] : []) });
     }).catch(() => { /* The day can still be saved without picking people. */ });
     return () => { live = false; };
-  }, [businessId, loading, page, error, offer]);
+  }, [businessId, actor, key, loading, page, error, offer, needsTeam, initial.team_id]);
   const teams = page?.teams ?? [];
-  const choice = picked ?? initial;
-  const team = teams.find((t) => t.id === choice.team_id) ?? (!choice.team_id && teams.length === 1 ? teams[0] : undefined);
-  const people = team ? team.people.filter((person) => !person.left) : page?.people ?? (roster?.businessId === businessId ? roster.people : []);
+  // A refusal revokes the default too. Even if a single replacement remains, a person picks it.
+  const choice: Assignment = picked?.key === key ? picked.value : needsTeam ? {} : initial;
+  const team = teams.find((t) => t.id === choice.team_id) ?? (!needsTeam && !choice.team_id && teams.length === 1 ? teams[0] : undefined);
+  const people = team ? team.people.filter((person) => !person.left) : page?.people ?? (!loading && !error && !needsTeam && roster?.key === key ? roster.people : []);
   const equipment = page?.equipment.filter((thing) => team?.equipment_ids.includes(thing.id)) ?? [];
   const ids = choice.assigned_user_ids ?? (team ? people.map((p) => p.id) : []);
   const things = choice.equipment_ids ?? team?.equipment_ids ?? [];
@@ -64,8 +83,11 @@ export function useRouteTeam(businessId: string | null, initial: Assignment, off
     ...(!offer && team ? { equipment_ids: things } : {}),
   };
   const refused = (failure: unknown) => {
-    if (!concernsTeam(failure)) return;
-    if (apiError(failure).code === 'TEAM_NEEDED') { setNeedsTeam(true); setPicked({}); }
+    const { code, status } = apiError(failure);
+    const denied = status === 401 || status === 403;
+    if (!denied && !concernsTeam(failure)) return;
+    if (code === 'TEAM_NEEDED' || (denied && teams.length > 0)) setNeedsTeam(true);
+    setPicked(null);
     refresh();
   };
   return { assignment, why, team, teams, people, equipment, ids, things, page, loading, error, needsTeam, setPicked, refused, refresh, offer };
@@ -77,7 +99,7 @@ export function RouteTeam({ route, change, pressed }: { route: Route; change: ()
   const select = (next: Assignment) => { setPicked(next); change(); };
   const toggle = (list: string[], id: string) => list.includes(id) ? list.filter((one) => one !== id) : [...list, id];
   if (route.loading) return <p role="status" className="text-sm text-app-text-secondary">Checking who can go…</p>;
-  if (route.error || (!teams.length && (route.needsTeam || why))) return <div><Problem>{why}</Problem><button type="button" className={quietButton} onClick={route.refresh}>Refresh</button></div>;
+  if (route.error || (!teams.length && (route.needsTeam || why))) return <div><Problem>{route.error || 'We could not confirm the available teams. Refresh before choosing who goes.'}</Problem><button type="button" className={quietButton} onClick={route.refresh}>Refresh</button></div>;
   if (!teams.length && (offer || !people.length)) return null;
   return (
     <div className="space-y-3" data-missing={pressed && why ? 'true' : undefined}>
