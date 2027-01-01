@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrewAccess, type CrewScope } from './useCrewAccess';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -80,7 +81,8 @@ const STEPS = ['on_the_way', 'start', 'done', 'access_restored'];
 const turn = (home: crewDays.CrewDayHome) => (home.started_at ? 0 : home.skipped ? 4 : home.state.tone === 'warn' ? 3 : home.status === 'on_the_way' ? 1 : 2);
 
 /** The home to go to next: how to get there and in, and the one step it is waiting for. */
-function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.CrewDayHome; /** What the work includes, for someone who only works the route. */ doHere: string[] | null; at: number; of: number; onChanged: () => Promise<void>; onOpen: (step?: Step) => void }) {
+function NextStop({ board, dayId, home, doHere, at, of, onChanged, onOpen }: { board: CrewScope; dayId: string; home: crewDays.CrewDayHome; /** What the work includes, for someone who only works the route. */ doHere: string[] | null; at: number; of: number; onChanged: () => Promise<void>; onOpen: (step?: Step) => void }) {
+  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current);
   const [eta, setEta] = useState(20);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -91,12 +93,17 @@ function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.
   const here = home.actions.find((a) => a.key === 'here');
   const working = Boolean(home.started_at) && next?.key === 'done';
   const go = async () => {
+    if (busy || !current()) return;
     if (!next) { onOpen(); return; }
     if (next.key === 'done' || next.key === 'stop_report') { onOpen(next.key); return; }
-    if (next.key === 'start' && !await sureToStart(home)) return;
+    if (next.key === 'start' && !await prompt(() => sureToStart(home))) return;
     setBusy(true);
     setProblem('');
-    try { await (next.key === 'start' ? crewDays.startWork(home.id) : next.key === 'access_restored' ? crewDays.accessRestored(home.id) : sayOnTheWay(home.id, eta)); } catch (error) {
+    try {
+      const { home: updated } = await ask(() => next.key === 'start' ? crewDays.startWork(home.id) : next.key === 'access_restored' ? crewDays.accessRestored(home.id) : sayOnTheWay(home.id, eta));
+      if (updated.id !== home.id || updated.day?.id !== dayId) { revoke(); return; }
+    } catch (error) {
+      if (!current()) return;
       const { code, message } = apiError(error);
       // Outside the hours this home agreed to: it was asked, or it needs another day. Its own state says so from now on.
       if (code === 'HOME_ASKED') toast.info(message, 8000); else setProblem(message);
@@ -108,12 +115,18 @@ function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.
     // Busy until the page shows what is so now: a second tap would send another time.
     await onChanged();
     setBusy(false);
-    setTimeout(() => document.getElementById('crew-day-next')?.focus({ preventScroll: true }), 0);
+    setTimeout(() => { if (board.current()) document.getElementById('crew-day-next')?.focus({ preventScroll: true }); }, 0);
   };
   const tell = async () => {
+    if (busy || !current()) return;
     setBusy(true);
     setProblem('');
-    try { await crewDays.weAreHere(home.id); toast.success('They know you are outside.'); await onChanged(); } catch (error) { setProblem(apiError(error).message); }
+    try {
+      const { home: updated } = await ask(() => crewDays.weAreHere(home.id));
+      if (updated.id !== home.id || updated.day?.id !== dayId) { revoke(); return; }
+      toast.success('They know you are outside.');
+      await onChanged();
+    } catch (error) { if (current()) setProblem(apiError(error).message); }
     setBusy(false);
   };
   return (
@@ -189,6 +202,32 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
 export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
+  const key = businessId + ':' + dayId;
+  const [denied, setDenied] = useState<string | null>(null);
+  const close = useCallback(() => setDenied(key), [key]);
+  // Unmount the entire private view, including the phone sheet title, messages and signed photos.
+  if (denied === key) return (
+    <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">
+      <Problem>We couldn’t verify your access to this day. Reload to check again.</Problem>
+      <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload</button>
+      <Link href={businessTabHref(businessId, 'crew-days')} className={quietButton}>Crew Days</Link>
+    </div>
+  );
+  return <DayBoard key={key} businessId={businessId} dayId={dayId} onDenied={close} />;
+}
+
+function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: string; onDenied: () => void }) {
+  const access = useCrewAccess(onDenied);
+  const { ask, current, revoke } = access;
+  const editor = useRef(false);
+  const sameDay = useCallback((value: Day) => {
+    if (value?.id !== dayId || value.business_user_id !== businessId || (editor.current && value.can_edit !== true)) {
+      revoke();
+      return false;
+    }
+    editor.current = value.can_edit === true;
+    return true;
+  }, [dayId, businessId, revoke]);
   const router = useRouter();
   const asked = useSearchParams();
   const wanted = asked.get('home');
@@ -217,18 +256,18 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const read = useCallback(async () => {
     const turn = begin();
     try {
-      const fresh = await crewDays.readDay(dayId);
-      if (!turn.show(fresh)) return null;
+      const fresh = await ask(() => crewDays.readDay(dayId));
+      if (!turn.wanted() || !sameDay(fresh) || !turn.show(fresh)) return null;
       const count = early(fresh);
       setReviewed((was) => was && count && was.id === fresh.id && was.homes === count.homes && was.occupied === count.occupied ? was : null);
       setUnread(false);
       setProblem('');
       return fresh;
     } catch (error) {
-      if (turn.wanted()) { setUnread(true); setReviewed(null); setProblem(apiError(error).message); }
+      if (current() && turn.wanted()) { setUnread(true); setReviewed(null); setProblem(apiError(error).message); }
       return null;
     }
-  }, [dayId, begin]);
+  }, [dayId, ask, current, sameDay, begin]);
   const load = useCallback(async () => { await read(); }, [read]);
   useEffect(() => {
     void load();
@@ -285,12 +324,14 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     setBusy(key);
     setProblem('');
     try {
-      const answer = await call();
+      const answer = await ask(call);
+      if (!sameDay(answer.crew_day)) return;
       setDay(answer.crew_day);
       setSheet(null);
       const words = said?.(answer.result ?? {});
       if (words) toast.success(words);
     } catch (error) {
+      if (!current()) return;
       // Not a fault: Pantopus heard that this day is wanted, and looks for somebody.
       const { code, message } = apiError(error);
       if (key === 'confirm' || key === 'move') {
@@ -314,8 +355,12 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     if (!day) return;
     if (askTax && (taxOpen(tax) || rateOf(tax.rate) === null)) { setTaxPressed(true); setTimeout(() => toFirstMissing(taxBox.current), 0); return; }
     void run('open', async () => {
-      if (askTax && !tax.none) setDay((await crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 })).crew_day);
-      return crewDays.openDay(day.id, askTax && tax.none ? { not_taxed: true } : {});
+      if (askTax && !tax.none) {
+        const edited = await ask(() => crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 }));
+        if (!sameDay(edited.crew_day)) throw new Error('Check your access to this day.');
+        setDay(edited.crew_day);
+      }
+      return ask(() => crewDays.openDay(day.id, askTax && tax.none ? { not_taxed: true } : {}));
     }, () => 'Your Crew Day is open. Share the link.');
   };
   const late = (minutes: number, date: string) => void run(`late${minutes}`, () => crewDays.runningLate(dayId, minutes, date), ({ moved = 0, text, homes = [] }) => {
@@ -377,7 +422,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const dayCards = (
     <>
           {shownRoute?.time && shownRoute.total > 0 && shownRoute.done < shownRoute.total && <RouteTime time={shownRoute.time} dateText={day.routes.length > 1 ? shownRoute.date_text : null} />}
-          {day.walk_ups && (day.walk_ups.can_change || (day.can_edit && day.walk_ups.why && onDay)) && <WalkUps day={{ ...day, walk_ups: day.walk_ups }} onDay={setDay} />}
+          {day.can_edit === true && day.walk_ups && (day.walk_ups.can_change || (day.walk_ups.why && onDay)) &&
+            <WalkUps key={JSON.stringify(day.walk_ups)} board={access} day={{ ...day, walk_ups: day.walk_ups }} refresh={read} />}
           {day.money && (day.money.homes > 0 || day.money.moved) && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
           {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, /* For the crew alone. */ ...day.price_options.filter((one) => one.minutes).map((one) => ({ label: `Time for ${one.label}`, value: `${one.minutes} minutes` })), ...(day.public_standing ? [{ label: 'Homes read', value: day.public_standing.label }] : []), ...(day.status === 'cancelled' || ['called_off', 'moving'].includes(state.key) ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}{day.can_edit && <SavingsWaiting prices={day.price_options} />}</Card>}
@@ -417,7 +463,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
             {fixing && <p className="mt-1 text-sm leading-5 text-app-text-strong">{fixing}</p>}
           </div>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
-          {nextStop && !(wide && homeId === nextStop.id) && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
+          {nextStop && !(wide && homeId === nextStop.id) && <NextStop board={access} dayId={dayId} key={JSON.stringify([nextStop.id, nextStop.status, nextStop.actions, day.can_edit, day.on_route])} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
           {worker && day.manager_phone && <ManagerCall phone={day.manager_phone} />}
           {can.open && <Card title="What homes will see"><OfferPreview offer={{ ...day, crew_name: day.crew?.name ?? null }} feePct={day.money?.fee_pct ?? null} /></Card>}
           {onDay && shownRoute && shownRoute.total + shownRoute.off_route.length > 0 && (
@@ -441,7 +487,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
         </div>
       </div>
       <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title={homeId ? day.groups.flatMap((group) => group.homes).map((home) => (home.id === homeId ? home.address?.line ?? home.label : '')).find(Boolean) ?? 'One home' : undefined} tall fill className={longSheet}><div className="pb-6">{!wide && panel}</div></BottomSheet>
-      <BottomSheet open={sheet === 'share' || sheet === 'past'} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall><ShareCard day={day} choose={sheet === 'past'} onDay={setDay} /></BottomSheet>
+      <BottomSheet open={can.share === true && (sheet === 'share' || sheet === 'past')} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall>{can.share === true && (sheet === 'share' || sheet === 'past') && <ShareCard key={day.share_url} board={access} day={day} choose={sheet === 'past'} refresh={read} />}</BottomSheet>
       <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={count?.title ?? 'Confirm this day'}>
         <div className="space-y-4 pb-4">
           {count && reviewed?.id === day.id && count.homes === reviewed.homes && count.occupied === reviewed.occupied ? <>
