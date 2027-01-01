@@ -10797,6 +10797,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenBusiness = { navController.navigate(ChildRoutes.businessProfile(it)) },
                         onOpenBag = { navController.openBag(it) },
                         onWrite = { navController.navigate(ChildRoutes.feedbackAbout(it)) },
+                        onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                        onOpenTakenCare = { navController.navigate(ChildRoutes.SETTINGS_RULES) },
                     )
                 }
                 // Rewards (Wave 1) lives in "Orders, bookings & rewards" now: its route opens the hub on Rewards.

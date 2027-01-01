@@ -85,6 +85,10 @@ fun OrderTrackerScreen(
     /** "Write to Pantopus": the feedback form, about this order. */
     onWrite: (about: String) -> Unit = {},
     help: OrderHelpViewModel = hiltViewModel(),
+    reminder: OrderReminderViewModel = hiltViewModel(),
+    /** "Remind me to order this again": another reminder's order, and the page with "Pause all". */
+    onOpenOrder: (orderId: String) -> Unit = {},
+    onOpenTakenCare: () -> Unit = {},
     /** Where it goes, for one the shop brings. */
     address: OrderAddressViewModel = hiltViewModel(),
 ) {
@@ -102,6 +106,15 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
     LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
+    // Read once the order is picked up, and again when the page comes back: then there is something to remind about.
+    val pickedUp = ui.order?.takeIf { it.status == OrderStatus.COMPLETED }
+    LifecycleResumeEffect(pickedUp != null) {
+        pickedUp?.let {
+            reminder.pickedUp(it.completedAt, it.pickupTimezone)
+            reminder.read()
+        }
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) {
         address.saves.collect {
             toast.success("Your new address is saved.")
@@ -127,6 +140,7 @@ fun OrderTrackerScreen(
                         isRefreshing = ui.refreshing,
                         onRefresh = {
                             viewModel.refresh()
+                            if (order.status == OrderStatus.COMPLETED) reminder.read()
                             // It, too, may have been put right on another device.
                             if (order.isStillBrought) address.read()
                         },
@@ -137,6 +151,9 @@ fun OrderTrackerScreen(
                             cancelling = ui.cancelling,
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
+                            reminder = {
+                                if (order.status == OrderStatus.COMPLETED) OrderReminderCard(reminder, onOpenOrder, onOpenTakenCare)
+                            },
                             car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
                             place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
                             actions =
@@ -208,6 +225,7 @@ private fun Tracker(
     renewingCode: Boolean,
     actions: OrderTrackerActions,
     help: @Composable () -> Unit = {},
+    reminder: @Composable () -> Unit = {},
     /** An order that is brought out to the car. */
     car: @Composable () -> Unit = {},
     /** Where one goes that the shop brings. */
@@ -259,6 +277,7 @@ private fun Tracker(
                 }
             }
         }
+        reminder()
         if (order.help != null) help()
         if (wants) place()
         ReceiptCard(order)

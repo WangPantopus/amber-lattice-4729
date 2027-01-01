@@ -31,6 +31,10 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderAnswerDto
+import app.pantopus.android.data.api.models.orders.OrderReminderListDto
+import app.pantopus.android.data.api.models.orders.OrderReminderRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderSkipRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
@@ -89,6 +93,7 @@ open class StorefrontOrdersRepository
         private val eventAdapter = moshi.adapter(BusinessOrderEventDto::class.java)
         private val buyerAdapter = moshi.adapter(BuyerOrderDto::class.java)
         private val businessAdapter = moshi.adapter(BusinessOrderDto::class.java)
+        private val reminderAdapter = moshi.adapter(OrderReminderAnswerDto::class.java)
 
         // ---- the buyer ----
 
@@ -177,6 +182,49 @@ open class StorefrontOrdersRepository
                     OrderAnswer(order.getOrNull(), error)
                 }
             }
+
+        /** "Remind me to order this again" (docs/product/order-again-reminder/api.md): each answer is the whole state. */
+        open suspend fun reorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.reorderReminder(orderId) }
+
+        open suspend fun setReorderReminder(
+            orderId: String,
+            request: OrderReminderRequest,
+        ): NetworkResult<OrderReminderAnswerDto> {
+            // The version goes back as the server wrote it: every answer's `+00:00` is read as `Z` (UtcTimestampInterceptor), and
+            // the server compares the text.
+            val version = request.version?.let { if (it.endsWith("Z")) it.dropLast(1) + "+00:00" else it }
+            return safeApiCall { api.setReorderReminder(orderId, request.copy(version = version)) }
+        }
+
+        open suspend fun skipReorderReminder(
+            orderId: String,
+            nextOn: String,
+        ): NetworkResult<OrderReminderAnswerDto> = safeApiCall { api.skipReorderReminder(orderId, OrderReminderSkipRequest(nextOn)) }
+
+        open suspend fun pauseReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.pauseReorderReminder(orderId) }
+
+        open suspend fun resumeReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.resumeReorderReminder(orderId) }
+
+        open suspend fun endReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.endReorderReminder(orderId) }
+
+        open suspend fun reorderReminders(): NetworkResult<OrderReminderListDto> = safeApiCall { api.reorderReminders() }
+
+        /** A refusal's code and, when the reminder was changed somewhere else, how it stands now. */
+        open fun reminderRefusal(error: NetworkError): Pair<String?, OrderReminderAnswerDto?> {
+            val body =
+                when (error) {
+                    is NetworkError.ClientError -> error.body
+                    is NetworkError.Forbidden -> error.body
+                    else -> null
+                }
+            val json = runCatching { JSONObject(body.orEmpty()) }.getOrNull()
+            val now = runCatching { json?.optJSONObject("details")?.let { reminderAdapter.fromJson(it.toString()) } }.getOrNull()
+            return json?.optString("code")?.takeIf { it.isNotBlank() } to now
+        }
 
         /** [status]: `active` or `past`. */
         open suspend fun mine(

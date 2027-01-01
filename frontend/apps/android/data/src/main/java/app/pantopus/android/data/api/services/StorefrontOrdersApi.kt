@@ -27,6 +27,10 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderAnswerDto
+import app.pantopus.android.data.api.models.orders.OrderReminderListDto
+import app.pantopus.android.data.api.models.orders.OrderReminderRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderSkipRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
@@ -132,6 +136,45 @@ interface StorefrontOrdersApi {
         @Query("business_id") businessId: String,
         @Query("usable") usable: Int = 1,
     ): SavedCouponsResponse
+
+    // ---- "Remind me to order this again" (docs/product/order-again-reminder/api.md) ----
+
+    @GET("api/orders/{orderId}/reorder-reminder")
+    suspend fun reorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    /** Sets it, or changes it. The same choice sent again changes nothing. */
+    @POST("api/orders/{orderId}/reorder-reminder")
+    suspend fun setReorderReminder(
+        @Path("orderId") orderId: String,
+        @Body body: OrderReminderRequest,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/skip")
+    suspend fun skipReorderReminder(
+        @Path("orderId") orderId: String,
+        @Body body: OrderReminderSkipRequest,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/pause")
+    suspend fun pauseReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/resume")
+    suspend fun resumeReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    /** Ends it. Ending one that is over is no refusal. */
+    @DELETE("api/orders/{orderId}/reorder-reminder")
+    suspend fun endReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    @GET("api/orders/reorder-reminders")
+    suspend fun reorderReminders(): OrderReminderListDto
 
     // ---- the business (`orders.manage`) ----
 
