@@ -102,9 +102,9 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
 /** Over. Another tap's note stays, and another person's. */
 export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
-/** Only a decision about this number can settle a card change. An independent visit read cannot. */
+/** Only a decision about this request can settle a card change. A visit read cannot resolve a lost unnumbered reply. */
 export const pendingCard = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
-  tap.way === 'card' && tap.numbered && (became?.id !== tap.id || became.known !== true);
+  tap.way === 'card' && (tap.numbered ? became?.id !== tap.id || became.known !== true : !tap.ended);
 
 /** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
 export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
@@ -119,7 +119,7 @@ export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null)
 
 /**
  * What the server says of a tap: `over`, a new one may be offered; `ended`, its end is known and nothing may be tapped yet; `open`, nobody knows.
- * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page decides, once it stands otherwise.
+ * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page can decide other kinds of taps once it stands otherwise.
  */
 export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
   // What nobody can read is set aside only by hand.

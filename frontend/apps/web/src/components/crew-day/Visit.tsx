@@ -39,7 +39,7 @@ import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress,
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
 const pendingCardText = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
-  became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
+  tap.numbered && became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
 type Doubt = { tap: SentTap; text: string | null };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
@@ -107,7 +107,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
   const [unsure, setUnsure] = useState<Doubt | null>(() => { const tap = lostTap(first.id, who); return tap && { tap, text: null }; });
   // Show the unresolved change separately even if the visit was paid or refunded by another request.
-  const statusOnly = Boolean(unsure?.tap.statusOnly || (unsure?.tap.way === 'card' && unsure.tap.numbered && !unsure.tap.ended));
+  const statusOnly = Boolean(unsure?.tap.statusOnly || (unsure?.tap.way === 'card' && !unsure.tap.ended));
   const doubt = useRef(unsure);
   const setDoubt = useCallback((next: Doubt | null) => { doubt.current = next; setUnsure(next); }, []);
   const standing = useRef<HTMLDivElement>(null);
@@ -399,7 +399,19 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
     const tap = noteTap(visit, who, way, about, shown);
     if (!tap) throw new NotStarted();
-    const open = async (text: string | null = null) => { setBank(null); setSheet(null); setDoubt({ tap, text }); await look(tap); return new NotKnown(); };
+    const open = async (text: string | null = null) => {
+      if (way === 'card') {
+        if (left.current.signal.aborted || key.current !== who || !mine()) return new NotMine();
+        setMoveBank(null);
+        setProblem('');
+        showStanding();
+      }
+      setBank(null);
+      setSheet(null);
+      setDoubt({ tap, text });
+      await look(tap);
+      return new NotKnown();
+    };
     // The answer came to somebody else's sign-in: it says nothing to them, and nothing is asked or written for it.
     const notMine = () => { setBank(null); setSheet(null); const changed = new NotMine(); setProblem(changed.message); return changed; };
     // Status only never completes a card form. Use the visit authorized for this request or read it again.
@@ -428,10 +440,15 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         const data = (error as { data?: { message?: string; error?: string } }).data;
         throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true);
       }
-      if (pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
+      if (tap.numbered && pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
       if (cardStatusOnly(tap, became)) throw await currentCardStatus(visitOf(error), became?.text);
-      // Other unnumbered hold replies still belong to the original sheet.
-      if (way === 'card' && about === 'hold' && !tap.numbered) { dropTap(id, tap); throw error; }
+      if (way === 'card' && !tap.numbered) {
+        // A timeout, throttling or a lost response cannot prove what happened to this setup.
+        const { status, code } = apiError(error);
+        if (nobodyKnows(error) || status === 408 || status === 429 || code === 'TRY_ASKED') throw await open();
+        // Only a definitive hold reply still belongs to the original sheet.
+        if (about === 'hold') { dropTap(id, tap); throw error; }
+      }
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
         const heard = await ours(() => crewDays.settleTap(id, tap.id, who)).catch(() => null);
@@ -452,7 +469,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       throw error;
     }
     if (personOf(who) !== tap.session) throw notMine();
-    if (pendingCard(tap, tryOf(answer))) {
+    if (tap.numbered && pendingCard(tap, tryOf(answer))) {
       if (answer.booking.id === id && key.current === who) setVisit(answer.booking);
       throw await open(pendingCardText(tap, tryOf(answer)));
     }
@@ -572,7 +589,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
   useEffect(() => {
     if (window.location.hash !== '#reserve') return;
-    if (!doubt.current?.tap.statusOnly && canReserve(first)) setSheet('reserve');
+    if (reservable.current && canReserve(first)) setSheet('reserve');
     else window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [first]);
   // The review is a step of its own: the browser's Back leads from it to the visit.
