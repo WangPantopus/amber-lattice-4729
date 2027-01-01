@@ -129,6 +129,7 @@ async function openFund(cycle, terms, actor, verify) {
   if (cap < terms.home_cents) throw refuse(409, 'FUND_EMPTY', 'This month\'s plan doesn\'t have enough for a credit.');
   let fund = await fundOf(cycle.id);
   if (!fund) {
+    await verify();
     const { data, error } = await supabaseAdmin.from('CrewDayFund').insert({ kind: 'season', business_user_id: cycle.business_user_id, cycle_id: cycle.id, payer_name: 'Pantopus', terms, home_cents: terms.home_cents, places: Math.min(500, Math.floor(cap / terms.home_cents)), created_by: actor }).select('*').maybeSingle();
     if (error && error.code !== '23505') throw store.unavailable('season_fund', error);
     fund = data || await fundOf(cycle.id);
@@ -190,15 +191,18 @@ async function setDay(businessId, dayId, userId, body = {}) {
   }
   const verify = async () => {
     await readBill(cycle);
-    const latest = await store.getDay(day.id, { kind: 'offer' });
-    if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId) throw stale();
+    const [latest, cycles] = await Promise.all([store.getDay(day.id, { kind: 'offer' }), cyclesOf(businessId)]);
+    if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId || (homes > 0 && !openForCredits(latest))) throw stale();
+    // Keep the provider binding, profile.edit and finance.manage as the last
+    // reads before each write, even when listing paid cycles took a while.
     const current = await forWrite(businessId, userId, body, day.id);
-    const paid = creditCycle(latest, current, await cyclesOf(businessId), Date.now());
+    const paid = creditCycle(latest, current, cycles, Date.now());
     if (!paid || paid.id !== cycle.id || !sameBill(paid, cycle)) throw stale();
   };
   if (homes === 0) {
     const existing = await fundOf(cycle.id);
     if (existing) {
+      if (existing.kind !== 'season' || existing.business_user_id !== businessId) throw stale();
       await verify();
       await funds.places(existing.id, day.id, 0, userId);
     }
@@ -208,7 +212,6 @@ async function setDay(businessId, dayId, userId, body = {}) {
   const terms = settings();
   if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
   if (!funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
-  await verify();
   const fund = await openFund(cycle, terms, userId, verify);
   if (fund.state !== 'funded' || fund.funded_cents - fund.returned_cents < fund.home_cents * homes) throw stale();
   await verify();
