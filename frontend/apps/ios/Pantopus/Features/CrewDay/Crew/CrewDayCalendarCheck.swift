@@ -19,6 +19,8 @@ final class CrewDayCalendarCheckModel {
     private let reader = CrewDayReports.shared.asked
     /// A later read or a step makes an earlier read's answer worthless.
     private var readNumber = 0
+    /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
+    private var isDoubted = false
     private(set) var phase = CrewDayPhase<CrewDayCalendarCheckDTO>.loading
     private(set) var busy: String?
     let calendarReview = CrewDayCalendarReview()
@@ -64,6 +66,7 @@ final class CrewDayCalendarCheckModel {
             let before = phase.value?.offer.group
             let check = try await readOffer()
             guard number == readNumber else { return }
+            isDoubted = false
             phase = .loaded(check)
             if check.offer.group == nil {
                 hasChanged = false
@@ -71,12 +74,10 @@ final class CrewDayCalendarCheckModel {
                 hasChanged = true
             }
             await readTeams(number)
-        } catch is CancellationError {
-            return
         } catch {
-            guard number == readNumber else { return }
+            guard number == readNumber, isDoubted || !(error is CancellationError) else { return }
             if CrewDayErrors.deniesAccess(error) { forget() }
-            phase = .after(error, showing: phase)
+            phase = .after(error, showing: isDoubted ? .loading : phase)
         }
     }
 
@@ -167,6 +168,7 @@ final class CrewDayCalendarCheckModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
         }
         busy = nil
         await load()
@@ -177,15 +179,20 @@ final class CrewDayCalendarCheckModel {
         readNumber += 1
         busy = "decline"
         problem = nil
-        defer { busy = nil }
         do {
             let _: CrewDayProposalAnswer = try await APIClient.shared.request(
                 CrewDayCrewEndpoints.decline(offer: offerId, note: note), expectedSessionGeneration: reader.session
             )
+            busy = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
+            busy = nil
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) {
+                isDoubted = true
+                await load()
+            }
             return false
         }
     }
@@ -222,6 +229,7 @@ struct CrewDayCalendarCheckView: View {
             isDeclining = false
             model.forget()
         }
+        .onChange(of: model.phase.isRefused) { _, refused in if refused { isDeclining = false } }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {
                 isDeclining = false

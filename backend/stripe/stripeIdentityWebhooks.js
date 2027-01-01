@@ -1,6 +1,6 @@
 // ============================================================
 // STRIPE IDENTITY WEBHOOKS
-// identity.verification_session.* events for home claim identity checks.
+// identity.verification_session.* events for home claim identity checks, and for a person's own.
 //
 // A separate endpoint and signing secret from /api/webhooks/stripe: the
 // identity key can be live while payments stay in test mode, and a Stripe
@@ -39,8 +39,8 @@ router.post('/', async (req, res) => {
   }
 
   try {
-    // A resident's ID check (VERIFY2) carries its own purpose; every other session is a claim's.
-    const result = await require('../services/fastCheck/idCheck').handleWebhookEvent(event) || await identity.handleWebhookEvent(event);
+    // A person's own check and a resident's ID check (VERIFY2) carry their own purpose; every other session is a claim's.
+    const result = await require('../services/personIdentity').handleWebhookEvent(event) || await require('../services/fastCheck/idCheck').handleWebhookEvent(event) || await identity.handleWebhookEvent(event);
     logger.info('Identity webhook processed', { type: event.type, eventId: event.id, handled: result.handled });
     return res.json({ received: true });
   } catch (err) {

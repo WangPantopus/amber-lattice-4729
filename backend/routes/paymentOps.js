@@ -598,6 +598,29 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
 // is never charged when nobody does in time.
 // ============================================================
+// ─── Helpers that Pantopus booked by mistake, on work that has begun (21-hiring-hold-contract.md, section 11) ───
+router.get('/task-bookings', async (req, res) => {
+  try {
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task bookings', { error: err.message });
+    res.status(500).json({ error: 'The bookings could not be read' });
+  }
+});
+// Looked at, with a sentence for our record. What the helper is paid beyond the task is the founder's own payment.
+router.post('/task-bookings/:attemptId', async (req, res) => {
+  const note = String(req.body?.note || '').trim();
+  if (!note) return res.status(400).json({ error: 'Write a sentence about what you decided.' });
+  try {
+    if (!(await require('../services/deals/spend/taskWatchman').lookedAt(req.params.attemptId, req.user.id, note))) return res.status(404).json({ error: 'This isn’t here any more.' });
+    auditLog('task_booking_looked_at', req.user.id, { attempt_id: req.params.attemptId });
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task booking', { error: err.message });
+    res.status(500).json({ error: 'This could not be saved' });
+  }
+});
+
 router.get('/task-fees', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = req.query.request ? String(req.query.request) : null;

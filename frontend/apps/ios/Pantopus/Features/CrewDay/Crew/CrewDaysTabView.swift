@@ -23,6 +23,9 @@ final class CrewDaysTabModel {
     private(set) var teamNames: [String: String]?
     private var askedForTeams = false
     var showsCalendars = false
+    private var readNumber = 0
+    /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
+    private var isDoubted = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -31,17 +34,21 @@ final class CrewDaysTabModel {
     }
 
     func load() async {
+        readNumber += 1
+        let number = readNumber
         do {
             let list: CrewDayListDTO = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             }
+            // An older answer never brings back what a newer one took away.
+            guard number == readNumber else { return }
+            isDoubted = false
             phase = .loaded(list)
             if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
             await season.look(businessId, available: true)
-        } catch is CancellationError {
-            return
         } catch {
-            phase = .after(error, showing: phase)
+            guard number == readNumber, isDoubted || !(error is CancellationError) else { return }
+            phase = .after(error, showing: isDoubted ? .loading : phase)
             await season.look(businessId, available: false)
         }
     }
@@ -83,6 +90,7 @@ final class CrewDaysTabModel {
             _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offer.id), as: CrewDayProposalAnswer.self)
             toast = ToastMessage(text: "Taken back.", kind: .success)
         } catch {
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
         }
         await load()
@@ -101,6 +109,10 @@ final class CrewDaysTabModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) {
+                isDoubted = true
+                await load()
+            }
             return false
         }
     }
@@ -140,6 +152,7 @@ struct CrewDaysTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .onChange(of: model.phase.isRefused) { _, refused in if refused { declining = nil } }
         .sheet(item: $declining) { street in
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
         }

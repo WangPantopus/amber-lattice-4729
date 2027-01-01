@@ -1,4 +1,4 @@
-jest.mock('../../services/gigStopService', () => ({ preview: jest.fn(), readRequest: jest.fn(), execute: jest.fn(),
+jest.mock('../../services/gigStopService', () => ({ shownReason: jest.requireActual('../../services/gigStopService').shownReason, preview: jest.fn(), readRequest: jest.fn(), execute: jest.fn(),
   notifyPosterNoShow: jest.fn(() => Promise.resolve(null)) }));
 jest.mock('../__mocks__/verifyToken', () => {
   const verify = (req, res, next) => { req.user = { id: req.headers['x-test-user-id'] }; req.session = { id: req.headers['x-test-session'] || 'session' }; next(); };

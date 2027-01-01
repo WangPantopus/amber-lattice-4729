@@ -26,6 +26,7 @@ const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
 const { askedTime, windowOf } = require('./askedTime');
+const byChoice = require('./byChoice');
 const itemPlaces = require('./itemPlaces');
 const nearbyShops = require('./nearbyShops');
 const { readyBy } = require('./readyBy');
@@ -130,12 +131,13 @@ async function searchItems({
   // What is sold out is left out by the database too, so it never uses up the rows one read may answer.
   const { anything = false } = asked;
   const only = anything || orderableOnly;
-  const look = (more) => storefrontItems.matchItems(only ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly: only, inStockOnly: anything || inStockOnly, itemIds, ...more });
+  const lookFor = (words, more) => storefrontItems.matchItems(only ? ids.filter((id) => ordering.has(id)) : ids, words, { kinds, orderableOnly: only, inStockOnly: anything || inStockOnly, itemIds, ...more });
+  const look = (more) => lookFor(text, more);
   // "Taco Tuesday" is what some shop calls a thing: then the day is its name, not when it is wanted.
   const named = asked.time?.loose && !anything ? (await look({ literal: true })).filter((item) => String(item.name || '').toLowerCase().includes(asked.time.day)) : [];
   const time = named.length ? null : asked.time;
   const thing = named.length ? text : storefrontItems.soughtIn(text);
-  const matches = named.length ? named : await look();
+  const matches = named.length || anything ? (named.length ? named : await look()) : await byChoice.withChoices(await look(), { look: lookFor, text });
   const placeOf = await itemPlaces.placesOf(matches, { lat, lon });
   // Sold at none of the shop's places any more, there is nowhere to pick it up (as the shop's page has it).
   const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id)) && !placeOf(item)?.nowhere;
