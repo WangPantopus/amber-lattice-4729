@@ -107,13 +107,14 @@ function visit(booking, day) {
   else if (booking.cant_get_in_at) out.push(step('visit', 'Crew arrives', 'Outside, and can\'t get in', 'failed'));
   else out.push(step('visit', 'Crew arrives', booking.proposal?.route?.here_at && booking.status === 'on_the_way' ? 'Outside your home now' : booking.status === 'on_the_way' && booking.eta_start ? `On the way, ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}` : window, booking.status === 'on_the_way' ? 'now' : 'next'));
 
+  const bankWait = require('./debits').pausesCard(booking);
   const looked = settled || failed || Boolean(booking.household_confirmed_at);
-  out.push(step('look', 'You look at the work', halted ? 'Nothing is charged until you agree on what was done.' : rules.lateReport(booking) ? 'The report came late. Nothing is charged by itself.' : paused ? 'You reported a problem. The money waits.' : booking.status === 'done' && !looked ? (booking.charge_due_at ? `Until ${at(booking.charge_due_at)}` : 'Your 24 hours start when you have the photos.') : 'Photos and 24 hours',
+  out.push(step('look', 'You look at the work', halted ? 'Nothing is charged until you agree on what was done.' : rules.lateReport(booking) ? 'The report came late. Nothing is charged by itself.' : paused ? 'You reported a problem. The money waits.' : bankWait ? 'You can still report a problem.' : booking.status === 'done' && !looked ? (booking.charge_due_at ? `Until ${at(booking.charge_due_at)}` : 'Your 24 hours start when you have the photos.') : 'Photos and 24 hours',
     paused ? 'now' : looked ? 'done' : worked ? 'now' : 'next'));
   out.push(free ? step('paid', 'Nothing to pay', null, 'done')
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
       : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
-        : booking.status === 'done' && require('./debits').waiting(booking.bank_debit) ? step('paid', 'Payment is waiting', 'Bank payment is unavailable.', 'now')
+        : bankWait ? step('paid', 'Payment is waiting', 'Your card is not charged meanwhile.', 'now')
         : again.checking(booking) ? step('paid', 'We\'re checking your payment', 'Please don\'t pay a second time.', 'now')
           : failed && (again.waits(booking) || again.bankAsks(booking)) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
           : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));

@@ -12,6 +12,7 @@ const rules = require('./rules');
 const again = require('./again');
 const store = require('./store');
 const words = require('./words');
+const debits = require('./debits');
 const money = require('./money');
 const reads = require('./reads');
 const photos = require('./photos');
@@ -57,12 +58,13 @@ async function households(rows) {
 
 /** A visit as support sees it: everything but the access instructions, which are the crew's alone. */
 function visit(b, day, person) {
+  const bankWait = debits.pausesCard(b);
   return {
     id: b.id, crew_day_id: b.crew_day_id, day_title: day.title, who: person ? { name: person.name, email: person.email, account: true } : { name: b.contact_name, email: b.contact_email, account: false },
     address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
     state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
-    visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
-    charge_due_text: b.status === 'done' && b.charge_due_at && !again.chargesItself(b) ? 'Nothing is charged by itself. The household approves the payment.' : b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
+    visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: bankWait ? null : b.charge_due_at,
+    charge_due_text: bankWait ? null : b.status === 'done' && b.charge_due_at && !again.chargesItself(b) ? 'Nothing is charged by itself. The household approves the payment.' : b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
     problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
     can_refund: (['done', 'payment_failed', 'paid'].includes(b.status) || (rules.stopped(b) && Boolean(b.started_at))) && b.price_cents > b.refunded_cents,
@@ -81,6 +83,7 @@ const offers = (statuses) => read(supabaseAdmin.from('CrewDay').select('*').eq('
 
 async function dayCards(days) {
   const [rowsOf, facts] = await Promise.all([store.bookingsByDay(days.map((d) => d.id)), store.crewFacts(days.map((d) => d.business_user_id))]);
+  await debits.mark([...rowsOf.values()].flat().filter(b => b.status === 'done'));
   return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
 }
 
@@ -92,9 +95,10 @@ async function caseWhole(b, day, userId, staff) {
 /** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */
 async function whole(b, day, person, { userId, staff }) {
   const stops = require('./stops');
+  await debits.mark([b]);
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
   require('./people').handedOver(day, b, { userId, role: 'staff', reason: 'staff' }, { address: Boolean(b.address_line) });
-  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await require('./debits').forStaff(b) };
+  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await debits.forStaff(b, b.bank_debit) };
 }
 
 /** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */
