@@ -188,7 +188,12 @@ fun BusinessOwnerScreen(
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
     // Saved, so returning from a customer conversation lands back in the inbox it was opened from.
     var mode by rememberSaveable { mutableStateOf(section?.mode ?: OwnerViewMode.Owner) }
-    val leaveSection = { if (section?.mode == mode) onBack() else mode = OwnerViewMode.Owner }
+    // These sections share the dashboard's lifecycle. Back must recheck access and due orders even without a resume.
+    val returnToOwner = {
+        viewModel.refresh()
+        mode = OwnerViewMode.Owner
+    }
+    val leaveSection = { if (section?.mode == mode) onBack() else returnToOwner() }
     // The dashboard's "Import your menu and services" opened the catalog: its importer comes up with the website filled in.
     var importsCatalog by rememberSaveable { mutableStateOf(false) }
     var opensReviews by rememberSaveable { mutableStateOf(section == OwnerSection.Reviews) }
@@ -238,9 +243,8 @@ fun BusinessOwnerScreen(
                     OwnerViewMode.Catalog ->
                         BusinessCatalogScreen(
                             onBack = {
-                                mode = OwnerViewMode.Owner
                                 importsCatalog = false
-                                viewModel.refresh()
+                                returnToOwner()
                             },
                             importUrl = lastLoaded?.publicProfile?.websiteUrl.orEmpty().takeIf { importsCatalog },
                             onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onOpenLocations() },
@@ -249,7 +253,7 @@ fun BusinessOwnerScreen(
                         BusinessInboxScreen(
                             onBack = {
                                 inboxSection = null
-                                mode = OwnerViewMode.Owner
+                                returnToOwner()
                             },
                             onOpenRoom = onOpenChatRoom,
                             onOpenPost = onOpenPost,
@@ -274,8 +278,8 @@ fun BusinessOwnerScreen(
                                     "statement" -> onOpenStatement.takeIf { loaded?.money?.showsStatement == true }
                                     "reviews" ->
                                         onOpenReviewsTab ?: {
-                                            mode = OwnerViewMode.Owner
                                             opensReviews = true
+                                            returnToOwner()
                                         }
                                     "asks" -> ({ openInbox(BusinessInboxSection.Mentions) })
                                     "share_moment" ->
@@ -385,7 +389,7 @@ fun BusinessOwnerScreen(
                                     OwnerViewMode.Preview ->
                                         OwnerPreviewFrame(
                                             content = current.content.previewProfile,
-                                            onExit = { mode = OwnerViewMode.Owner },
+                                            onExit = returnToOwner,
                                         )
                                     // Drawn by the outer frame; nothing here while it fades in.
                                     OwnerViewMode.Catalog, OwnerViewMode.Inbox, OwnerViewMode.Insights -> Unit
@@ -529,7 +533,7 @@ internal fun OwnerEditFrame(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
                 // Business Mode's Home (nav simplification): its command center scrolls in with the dashboard.
-                LocalHostedTop.current?.invoke()
+                LocalHostedTop.current?.invoke(content.access)
                 OwnerHeaderBanner(
                     name = profile.header.displayName,
                     handle = profile.header.handle?.let { "@$it" } ?: "",
