@@ -28,7 +28,7 @@ const links = {
   crewDay: (day) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}`,
   crewHome: (day, booking) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}?home=${booking.id}`,
   crewList: (day) => `/app/businesses/${day.business_user_id}/dashboard?tab=crew-days`,
-  admin: (day) => `/app/admin/crew-days/d/${day.id}`,
+  admin: (day) => (day.id ? `/app/admin/crew-days/d/${day.id}` : '/app/admin/crew-days'),
 };
 
 // Emails leave one at a time after the notice is stored, so whoever tapped never waits on the mail server.
@@ -794,7 +794,7 @@ async function staffEmail(subject, day, body, ids) {
   await queueEmail(async () => {
     const to = [...new Set([...(await adminAlerts.recipients() || []), ...await addressesOf(ids)].map((address) => address.toLowerCase()))];
     const where = [day.city, day.state].filter(Boolean).join(', ');
-    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
+    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, ...(day.id ? [`Crew Day ${day.id}`] : [])], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
   });
   return sent;
 }
@@ -874,6 +874,11 @@ module.exports = {
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
 
-/** Staff: a card didn't take a credit back, and no card of that payment will (./creditBank.js). */
-const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `A home's card on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)}, and no later refund to it will go through. Ask the home how it wants the money.` });
+/** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */
+const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', { id: null, title: 'A deleted Crew Day' }, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} arrived from a home's bank account, and its crew was deleted before. No payment holds it. Look for debit ${debit.id} at the bank and send the money where it belongs.` });
+/** Staff: a home's bank took its money back before the visit was paid. Nothing goes on until they decide (./debits.js, decide). */
+const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back', day, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} for a home on ${day.title}. The visit isn't paid and nothing is charged. Decide whether the card pays or nobody does.` });
+Object.assign(module.exports, { bankWithoutVisit, bankTookBack });
+/** Staff: a home's bank didn't take a credit back. A card then takes no later one either (./creditBank.js). */
+const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again. Ask the home how it wants the money.` });
 Object.assign(module.exports, { creditNotTaken });

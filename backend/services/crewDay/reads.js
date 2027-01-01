@@ -42,6 +42,7 @@ const cases = require('./cases');
 const links = require('./links');
 const asks = require('./asks');
 const askDate = require('./askDate');
+const debits = require('./debits');
 
 const { CrewDayError } = rules;
 const isCommitted = (b) => rules.COMMITTED.includes(b.status);
@@ -245,6 +246,7 @@ async function householdPage(booking, given = null) {
   const day = given || await store.getDay(booking.crew_day_id);
   const facts = await factsOf(day);
   const crewName = facts?.name || 'The crew';
+  await debits.mark([booking]);
   const [events, requestPhotos, donePhotos, problemPhotos, receipts, extra, paidWith, closed, rowsOf, routes] = await Promise.all([
     eventsOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptsOf(booking), extras.open(booking, day), SETTLED.includes(booking.status) ? cards.paidWith(booking) : null,
     booking.problem_status === 'resolved' ? supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'problem_resolved').order('created_at', { ascending: false }).limit(1) : { data: [] },
@@ -298,7 +300,7 @@ async function householdPage(booking, given = null) {
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
-    pay: payView(booking),
+    pay: payView(booking), bank: await debits.view(booking, day, booking.bank_debit),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
     yes: again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
@@ -369,6 +371,7 @@ async function mine(userId) {
   const dayMap = await store.daysById([...visits.data.map((b) => b.crew_day_id), ...asked.data.map((r) => r.fulfilled_by), ...joined.map((r) => r.fulfilled_by)]);
   const facts = await store.crewFacts([...[...dayMap.values()].map((d) => d.business_user_id), ...asked.data.map((r) => r.business_user_id)]);
   const paid = await paidRoutes.view('household');
+  await debits.mark(visits.data);
   const cardsOf = visits.data.map((b) => { const day = dayMap.get(String(b.crew_day_id)); return visitCard(b, day, facts.get(String(day.business_user_id)), paid); });
   const over = (c) => ['paid', ...rules.ENDED].includes(c.status);
   const requests = require('./requests');
@@ -395,6 +398,7 @@ async function today(userId) {
   const dayMap = await store.daysById((data || []).map((b) => b.crew_day_id));
   const facts = await store.crewFacts([...dayMap.values()].map((d) => d.business_user_id));
   const paid = await paidRoutes.view('household');
+  await debits.mark(data || []);
   const visits = (data || []).map((b) => ({ b, day: dayMap.get(String(b.crew_day_id)) })).map(({ b, day }) => ({ b, day, card: visitCard(b, day, facts.get(String(day.business_user_id)), paid) }))
     .filter(({ b, day, card }) => {
       const away = DateTime.fromISO(b.service_date).diff(DateTime.fromISO(rules.todayIn(day.timezone)), 'days').days;
@@ -508,7 +512,7 @@ async function crewDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireCrew(day, userId);
   const [rowsOf, facts, reader] = await Promise.all([store.bookingsByDay([day.id]), factsOf(day), accessFor(day, userId)]);
-  const rows = rowsOf.get(String(day.id)).filter((b) => !rules.asking(b));
+  const rows = await debits.mark(rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)));
   const known = reader.seesMoney ? await money.sharesOf(day, rows) : null;
   const off = pilot.calledOff(day);
   const homes = await Promise.all(rows.map((b, i) => crewHome(b, i, day, reader, { share: known?.shares.get(String(b.id)) })));
@@ -587,6 +591,7 @@ async function crewHomePage(bookingId, userId) {
   const index = rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)).findIndex((b) => b.id === booking.id);
   const [asked, done, problem] = await Promise.all([photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths)]);
   await messages.markRead(booking, 'crew');
+  await debits.mark([booking]);
   const share = reader.seesMoney ? (await money.sharesOf(day, [booking])).shares.get(String(booking.id)) : null;
   const [page, managerPhone] = await Promise.all([crewHome(booking, index, day, reader, { withPhotos: true, alone: true, share }), reader.onRoute ? store.managerPhone(day.business_user_id) : null]);
   return { ...page, manager_phone: managerPhone, ...(page.problem ? { problem: { ...page.problem, ...await cases.view(booking, day, 'crew', events, reader) } } : {}), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },

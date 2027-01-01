@@ -321,7 +321,12 @@ function webUrl(pathname) {
   return `${base}${pathname}`;
 }
 
-module.exports = {
+/** Pure: whether a bank account paid the visit, also where its bank took it back later. One taken back before the visit was paid never did (./debits.js, decide). */
+const bankPaid = (debit) => ['settled', 'returned'].includes(debit?.state) && !/^taken_back_/.test(debit.reason || '');
+/** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
+const backTo = (b) => (!bankPaid(b.bank_debit) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
+
+module.exports = { backTo, bankPaid,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,

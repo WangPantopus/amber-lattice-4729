@@ -272,7 +272,9 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: accepted, refund }) }, (q) => sameOffer(offer)(q).eq('refunded_cents', booking.refunded_cents));
     return giveBack().goOn(taken.id);
   }
-  const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(offer)(q)).eq('price_cents', booking.price_cents);
+  // Not while its bank account is paying, and not where a charge began since this visit was read.
+  await require('./debits').mustBeFree(booking);
+  const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);
   // The price and, where the screen named the sum and the card, the yes to be charged for it: written down in one move.
   const pay = again.mark(booking, offer.total_cents, { by: 'household', said: chargeOk });
   if (offer.total_cents === 0) {
@@ -370,8 +372,8 @@ function moneyText(booking, side, seesMoney = true) {
     return you ? 'Nothing has been charged.' : 'This home hasn\'t been charged.';
   }
   if (booking.status === 'cancelled') return you ? 'You pay nothing.' : 'This home pays nothing.';
-  if (booking.status === 'refunded') return you ? 'All of it went back to your card.' : 'All of it went back to the household.';
-  if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ' to your card' : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
+  if (booking.status === 'refunded') return you ? `All of it went back to your ${rules.backTo(booking)}.` : 'All of it went back to the household.';
+  if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ` to your ${rules.backTo(booking)}` : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
   if (booking.status === 'payment_failed') return again.line(booking, side);
   if (again.checking(booking)) return you ? 'We\'re checking the payment. You don\'t have to do anything.' : 'Payment comes after the review.';
   if (!again.chargesItself(booking)) return you ? `${rules.formatReceipt(rules.dueCents(booking))} is due after the review. It waits for approval.` : 'Payment comes after the review.';

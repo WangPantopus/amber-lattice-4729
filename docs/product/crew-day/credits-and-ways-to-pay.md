@@ -14,3 +14,11 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    Pantopus's work. Unused credits go back to it. A credit taken away for fraud, or a sponsor that takes its money back, is Pantopus's loss
    and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`). A credit that no card
    takes doesn't keep it from ending: that money stays kept for its home until staff write down how it was settled.
+4. **A bank payment on its way is no money.** A returning home on a trip that goes ahead in any case can pay from its bank account, once, for
+   one sum it agreed to. Its card is held as before and stays the cover: charged only if the bank doesn't pay, never beside it. Until the
+   money has arrived the visit isn't paid, the crew has earned nothing, nothing else is charged and the price stays. A debit that failed is
+   never tried again (`backend/services/crewDay/debits.js`). A debit never keeps a visit from being deleted: what was never asked goes with
+   it, what was asked stays as a record, and staff look at money that arrives after its visit is gone. One that its bank took back before it was
+   written down is never marked paid: staff decide whether the card pays or nobody does, once, and until then nothing is charged. Money that goes back to a bank account takes days, and reads as on its way until it has arrived.
+5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
+   has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).

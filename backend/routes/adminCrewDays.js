@@ -56,6 +56,12 @@ router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req
 // The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
 // Every switch in one list, to read (services/crewDay/switches.js).
 router.get('/switches', answer('admin_switches', async () => switches.page()));
+// A home's bank took its payment back before the visit was paid: the card pays, or nobody does (services/crewDay/debits.js, decide).
+router.post('/visits/:id/bank-returned', answer('admin_bank_returned', async (req) => {
+  const booking = await require('../services/crewDay/debits').decide(req.params.id, req.user.id, req.body || {});
+  const people = await admin.households([booking]);
+  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
+}));
 // A credit that no card takes, of a crew's plan or a sponsor (services/crewDay/funds.js). 404 while both are off.
 router.get('/credits/to-settle', answer('admin_credits', () => funds.unsettled()));
 router.post('/credits/:creditId/settled', answer('admin_credit_settled', (req) => funds.settle(req.params.creditId, req.user.id, req.body || {})));

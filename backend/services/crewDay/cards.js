@@ -54,7 +54,7 @@ async function chosen(booking, body = {}) {
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
-    return { payment_method_id: intent.payment_method.id, card_brand: card?.brand || 'card', card_last4: card?.last4 || null };
+    return { payment_method_id: intent.payment_method.id, card_brand: require('./wallets').named(card, intent.metadata.wallets), card_last4: card?.last4 || null };
   }
   if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
     const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
@@ -74,6 +74,7 @@ function label(booking) {
  * charge that was refused another card may have paid either: only the payment itself knows its card. `label` is null where that isn't on record; nobody guesses one.
  */
 async function paidParts(booking) {
+  booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
   const extras = rules.extraHolds(booking);
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
