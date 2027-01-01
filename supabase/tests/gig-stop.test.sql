@@ -213,9 +213,9 @@ DO $$ DECLARE d jsonb; pay public."Payment"; capture jsonb; release jsonb; incid
  -- below the provider's 50-cent capture minimum.
  INSERT INTO public."Gig"(id,user_id,created_by,title,description,price,status,accepted_by,accepted_at,cancellation_policy,scheduled_start) VALUES
   (pg_temp.stop_id(112),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',10,'assigned',pg_temp.stop_id(2),now()-interval '25 hours','standard',now()+interval '1 hour'),
-  (pg_temp.stop_id(113),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',10,'assigned',pg_temp.stop_id(2),now()-interval '25 hours','standard',NULL),
+  (pg_temp.stop_id(113),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',10,'assigned',pg_temp.stop_id(2),now()-interval '25 hours','standard',now()-interval '31 minutes'),
   (pg_temp.stop_id(114),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',4,'assigned',pg_temp.stop_id(2),now()-interval '1 hour','strict',NULL),
-  (pg_temp.stop_id(115),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',1.5,'assigned',pg_temp.stop_id(2),now()-interval '25 hours','standard',NULL);
+  (pg_temp.stop_id(115),pg_temp.stop_id(1),pg_temp.stop_id(1),'Fee contract','Synthetic',1.5,'assigned',pg_temp.stop_id(2),now()-interval '25 hours','standard',now()-interval '31 minutes');
  INSERT INTO public."GigBid"(id,gig_id,user_id,bid_amount,status) VALUES(pg_temp.stop_id(612),pg_temp.stop_id(112),pg_temp.stop_id(2),10,'accepted'),
   (pg_temp.stop_id(613),pg_temp.stop_id(113),pg_temp.stop_id(2),10,'accepted'),(pg_temp.stop_id(614),pg_temp.stop_id(114),pg_temp.stop_id(2),4,'accepted'),
   (pg_temp.stop_id(615),pg_temp.stop_id(115),pg_temp.stop_id(2),1.5,'accepted');

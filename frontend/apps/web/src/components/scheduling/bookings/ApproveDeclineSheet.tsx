@@ -20,6 +20,7 @@ import clsx from "clsx";
 import * as api from "@pantopus/api";
 import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import BottomSheet from "@/components/ui/BottomSheet";
+import { toast } from "@/components/ui/toast-store";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarTokens,
@@ -85,16 +86,29 @@ export default function ApproveDeclineSheet({
     ? Object.keys(booking.intake_answers).length
     : 0;
 
+  // The request this sheet shows: the answer is for that time and person only.
+  const reviewed = { start_at: booking.start_at, host_user_id: booking.host_user_id ?? null };
+  const refused = (err: unknown) => {
+    const d = decodeError(err);
+    setSubmitting(false);
+    if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
+      toast.error(d.message);
+      onDone();
+      onClose();
+      return;
+    }
+    setError(d.message);
+  };
+
   const approve = async () => {
     setSubmitting(true);
     setError(null);
     try {
-      await api.scheduling.approveBooking(booking.id, owner);
+      await api.scheduling.approveBooking(booking.id, owner, reviewed);
       onDone();
       onClose();
     } catch (err) {
-      setError(decodeError(err).message);
-      setSubmitting(false);
+      refused(err);
     }
   };
 
@@ -107,12 +121,12 @@ export default function ApproveDeclineSheet({
         booking.id,
         combined || undefined,
         owner,
+        reviewed,
       );
       onDone();
       onClose();
     } catch (err) {
-      setError(decodeError(err).message);
-      setSubmitting(false);
+      refused(err);
     }
   };
 
