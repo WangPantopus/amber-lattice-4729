@@ -6675,6 +6675,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                             optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
                             optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_HOST),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_EVENT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
