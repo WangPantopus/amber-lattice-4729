@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -67,14 +68,39 @@ class CrewDayBoardViewModel
             }
         }
 
+        private val reader by lazy { reports.beforeReading() }
+
+        private fun stillReading(): Boolean {
+            if (accessLost) return false
+            val now = reports.beforeReading()
+            if (now.account != null && reader.account == now.account && reader.session == now.session) return true
+            closeBoard(NetworkError.Forbidden)
+            return false
+        }
+
+        private fun closeBoard(error: NetworkError) {
+            if (!closeIfDenied(error)) return
+            _needsCount.value = false
+            _team.value = null
+            _past.value = null
+            _outOfReach.value = null
+            reach = CrewDayReachDto()
+        }
+
         override suspend fun read(): NetworkResult<CrewDayDetailDto> {
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.day(dayId).also {
-                when (it) {
-                    is NetworkResult.Success -> reports.keepDay(dayId, it.data.mornings(businessId), asked)
-                    is NetworkResult.Failure -> reports.dayRefused(dayId, it.error)
+            val result = repository.day(dayId)
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            when (result) {
+                is NetworkResult.Success -> reports.keepDay(dayId, result.data.mornings(businessId), asked)
+                is NetworkResult.Failure -> {
+                    closeBoard(result.error)
+                    reports.dayRefused(dayId, result.error)
                 }
             }
+            if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            return result
         }
 
         fun openDay(notTaxed: Boolean = false) =
@@ -86,7 +112,7 @@ class CrewDayBoardViewModel
 
         /** Check the displayed count once more in case a read arrived between composition and the tap. */
         fun confirm(shown: CrewDayDetailDto) {
-            if (busy.value != null || _needsCount.value) return
+            if (!stillReading() || busy.value != null || _needsCount.value) return
             val now = state.value.loaded ?: return
             val count = shown.confirmHomes
             val sameDay = shown.id == dayId && now.id == dayId
@@ -98,6 +124,7 @@ class CrewDayBoardViewModel
             working(CONFIRM)
             viewModelScope.launch {
                 val answer = repository.confirm(dayId, count)
+                if (!stillReading()) return@launch
                 val day = (answer as? NetworkResult.Success)?.data?.day?.takeIf { it.id == dayId && it.confirmed }
                 if (day != null) return@launch confirmed(day)
                 // A lost reply and a refusal both require a new read. Keep the step busy until that read finishes.
@@ -106,13 +133,14 @@ class CrewDayBoardViewModel
         }
 
         fun readCount() {
-            if (!_needsCount.value || busy.value != null) return
+            if (!stillReading() || !_needsCount.value || busy.value != null) return
             working(COUNT)
             viewModelScope.launch { checkConfirmation() }
         }
 
         private suspend fun checkConfirmation(refusal: String? = null) {
             val answer = read()
+            if (accessLost) return
             val day = (answer as? NetworkResult.Success)?.data?.takeIf { it.id == dayId }
             if (day == null) {
                 _needsCount.value = true
@@ -168,11 +196,12 @@ class CrewDayBoardViewModel
 
         /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
         fun loadPast() {
+            if (!stillReading()) return
             _past.value = null
             clearProblem()
             viewModelScope.launch {
                 when (val result = repository.pastCustomers(dayId)) {
-                    is NetworkResult.Success -> _past.value = result.data
+                    is NetworkResult.Success -> if (stillReading()) _past.value = result.data
                     is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
                 }
             }
@@ -189,7 +218,7 @@ class CrewDayBoardViewModel
 
         /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
         fun loadTeam(asked: Boolean = true) {
-            if (_team.value != null) return
+            if (_team.value != null || !stillReading()) return
             if (asked) clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
@@ -201,7 +230,7 @@ class CrewDayBoardViewModel
                                         CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
                                     }
                                 },
-                            )
+                            ).takeIf { stillReading() }
                     // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
                     is NetworkResult.Failure -> if (asked) say(result.error.crewDayMessage)
                 }
@@ -231,7 +260,7 @@ class CrewDayBoardViewModel
                 _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
                 // Asked whether that is fine: that is done, and nothing to try again.
                 if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
-                if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
+                if (refused == null || refused.crewDayCode == HOME_ASKED) read() else NetworkResult.Failure(refused)
             }
         }
 
@@ -255,7 +284,7 @@ class CrewDayBoardViewModel
             call: suspend () -> NetworkResult<CrewDayHomeDto>,
         ) = step(key, notice) {
             when (val result = call()) {
-                is NetworkResult.Success -> repository.day(dayId)
+                is NetworkResult.Success -> read()
                 is NetworkResult.Failure -> result
             }
         }
