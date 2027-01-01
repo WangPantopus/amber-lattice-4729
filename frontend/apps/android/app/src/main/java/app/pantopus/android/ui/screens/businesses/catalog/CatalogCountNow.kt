@@ -57,8 +57,12 @@ internal fun BusinessCatalogItemDraft.saw(now: CatalogCountNow): BusinessCatalog
         now.sizes.isNotEmpty() -> copy(counting = counting.saw(now.sizes))
         else -> {
             val count = now.count?.toString().orEmpty()
-            // A number that was typed stays; one that wasn't is the count as it is now.
-            copy(stockWas = count, stockLeft = if (stockLeft.trim() == stockWas.trim()) count else stockLeft)
+            // The old total cannot tell us which size sold. Never pair stale entries with the new total on retry.
+            copy(
+                stockWas = count,
+                stockLeft = count,
+                counting = if (counting.was == null) counting.copy(counts = emptyMap()) else counting,
+            )
         }
     }
 }
