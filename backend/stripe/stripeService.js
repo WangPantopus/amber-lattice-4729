@@ -101,7 +101,91 @@ function checkUnpaidIntent(payment, intent) {
   }
 }
 
+// A worker from before the scoped release passed only a payment id. Do
+// not let that call fall through to the ordinary cancellation path. Older
+// count-only days have no proceeds threshold and keep their existing flow.
+async function guardLegacyCrewRelease(payment) {
+  const id = payment.metadata?.crew_day_booking_id;
+  if (!id) return;
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking')
+    .select('crew_day_id, status, cancelled_by, cancel_reason').eq('id', id).maybeSingle();
+  if (error || !data) throw conflict('Could not check the visit for release');
+  const day = await require('../services/crewDay/store').getDay(data.crew_day_id);
+  const short = (row) => row.status === 'cancelled' && row.cancelled_by === 'system' &&
+    row.cancel_reason === 'minimum_not_met';
+  if (!day || ((short(day) || short(data)) && Object.hasOwn(day.worth || {}, 'min_proceeds_cents'))) {
+    throw conflict('This visit requires a confirmed release instruction');
+  }
+}
+
+// A private minimum decision leaves one release instruction on the visit.
+// A replacement intent, even for the same amount, is a different hold.
+// Keep the instruction for reconciliation unless both local writes commit.
+async function cancelCrewHold(payment, expected) {
+  const changed = () => conflict('The visit authorization changed. Check the booking again.');
+  if (!expected || !Number.isSafeInteger(expected.amountCents) || expected.amountCents <= 0 ||
+      typeof expected.since !== 'string' || !Number.isFinite(Date.parse(expected.since)) ||
+      !expected.invoiceId || !expected.bookingId || !expected.businessId || !expected.intentId ||
+      payment.payee_id !== expected.businessId || payment.sold_id !== expected.invoiceId ||
+      payment.metadata?.crew_day_booking_id !== expected.bookingId ||
+      payment.stripe_payment_intent_id !== expected.intentId || payment.amount_total !== expected.amountCents ||
+      !payment.stripe_payment_method_id || !payment.stripe_customer_id ||
+      ![PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CANCELED].includes(payment.payment_status)) throw changed();
+
+  const args = {
+    p_payment_id: payment.id, p_invoice_id: expected.invoiceId, p_booking_id: expected.bookingId,
+    p_business_id: expected.businessId, p_intent_id: expected.intentId, p_amount_cents: expected.amountCents,
+    p_since: expected.since,
+    p_card: {
+      customer: payment.stripe_customer_id, method: payment.stripe_payment_method_id,
+      payer: payment.payer_id, guest: payment.metadata.guest_ref ?? null,
+    },
+  };
+  const check = async (revision, confirmed = false) => {
+    const { data, error } = await supabaseAdmin.rpc('crew_day_release_authorization', {
+      ...args, p_revision: revision, p_confirmed: confirmed,
+    });
+    if (error || typeof data !== 'string' || !data || (confirmed && data !== 'closed')) throw changed();
+    return data;
+  };
+  const validate = (intent) => {
+    assertIntentBinding(payment, intent);
+    if (providerId(intent.payment_method) !== args.p_card.method || intent.amount_received !== 0 ||
+        intent.metadata.type !== 'invoice_payment' || intent.metadata.invoice_id !== args.p_invoice_id ||
+        intent.metadata.crew_day_booking_id !== args.p_booking_id ||
+        intent.metadata.business_user_id !== args.p_business_id) throw changed();
+    if (intent.status === 'canceled') {
+      if (intent.amount_capturable !== 0) throw changed();
+    } else {
+      if (payment.payment_status !== PAYMENT_STATES.AUTHORIZED) throw changed();
+      assertAuthorizedIntent(payment, intent);
+    }
+  };
+
+  const revision = await check(null);
+  let intent = await stripe.paymentIntents.retrieve(args.p_intent_id);
+  validate(intent);
+  if (intent.status !== 'canceled') {
+    if (await check(revision) !== revision) throw changed();
+    try {
+      intent = await stripe.paymentIntents.cancel(args.p_intent_id, {}, {
+        idempotencyKey: `gig-cancel:${payment.id}:${args.p_intent_id}`,
+      });
+    } catch {
+      // A lost reply is resolved only by reading the same authorization.
+      intent = await stripe.paymentIntents.retrieve(args.p_intent_id);
+    }
+    validate(intent);
+    if (intent.status !== 'canceled') throw changed();
+  }
+  await check(revision, true);
+  return { success: true, invoiceVoided: true };
+}
+
 class StripeService {
+  // A caller must see this capability before supplying expectedCrewHold.
+  get crewHoldCancellationVersion() { return 1; }
+
   async _getGigInfo(gigId) {
     if (!gigId) return null;
     const { data } = await supabaseAdmin
@@ -1695,11 +1779,14 @@ class StripeService {
    * Used when a gig is cancelled before capture.
    * @param {{ askStripe?: boolean, expectedUnpaidBooking?: {
    *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
-   * } }} [options]  An unpaid booking always requires provider confirmation, even after a local cancellation.
+   * }, expectedCrewHold?: {
+   *   invoiceId: string, bookingId: string, businessId: string, intentId: string, amountCents: number, since: string
+   * } }} [options] Both scoped cancellations require provider confirmation, even after a local cancellation.
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
     const unpaidOnly = Object.hasOwn(options, 'expectedUnpaidBooking');
+    const crewOnly = Object.hasOwn(options, 'expectedCrewHold');
     try {
       const { data: payment } = await supabaseAdmin
         .from('Payment')
@@ -1709,6 +1796,12 @@ class StripeService {
 
       if (!payment) throw new Error('Payment not found');
 
+      if (crewOnly) {
+        if (askStripe !== true || unpaidOnly) throw conflict('A single confirmed release is required');
+        return await cancelCrewHold(payment, options.expectedCrewHold);
+      }
+
+      await guardLegacyCrewRelease(payment);
       const cancellableStates = [
         PAYMENT_STATES.AUTHORIZED,
         PAYMENT_STATES.AUTHORIZE_PENDING,
@@ -1744,6 +1837,7 @@ class StripeService {
           checkUnpaidIntent(current, intent);
         }
         if (intent.status !== 'canceled') {
+          await guardLegacyCrewRelease(payment);
           try {
             intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
           } catch (error) {
@@ -1763,6 +1857,7 @@ class StripeService {
         throw conflict('Payment has no provider cancellation proof');
       }
 
+      await guardLegacyCrewRelease(payment);
       if (cancelledHere) return { success: true, reused: true };
       if (unpaidOnly) {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED, {}, payment);
@@ -1774,6 +1869,12 @@ class StripeService {
       return { success: true };
 
     } catch (err) {
+      if (crewOnly) {
+        if (err?.code === 'payment_proof_required' && err.statusCode === 409) throw err;
+        throw Object.assign(new Error('We couldn’t confirm the release of this visit hold.'), {
+          statusCode: 503, code: 'VISIT_RELEASE_UNCONFIRMED',
+        });
+      }
       // An interrupted lookup, cancellation or local write proves neither
       // success nor failure. Leave the booking and coupon for reconciliation.
       if (unpaidOnly) {
