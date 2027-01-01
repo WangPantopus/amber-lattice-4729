@@ -30,8 +30,8 @@ enum TakenCareSentences {
 
     static let pauseAll = "Pause all"
     static let pauseTitle = "Pause everything?"
-    static let pauseBody = "Weekly and repeating plans, pickup reminders, check-backs, plan alerts and forecast checks for your "
-        + "plans stop. Your briefings stay on. What is already posted stays up."
+    static let pauseBody = "Weekly and repeating plans, pickup reminders, check-backs, plan alerts, forecast checks for your "
+        + "plans and shop watches stop. Your briefings stay on. What is already posted stays up."
     static let resume = "Resume"
     static let resumed = "Everything is back on. Nothing is sent late."
     /// Someone's searches and comparisons wait for a look before they start again.

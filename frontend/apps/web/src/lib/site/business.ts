@@ -7,11 +7,12 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import { API_BASE_URL, IOS_APP_STORE_APP_ID } from '@pantopus/utils';
-import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import type { ItemBatch, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 import { publicReadLimit } from '@/lib/publicReadLimit';
+import { SHOP_WAIT_MS, type ShopState } from './shopPublic';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 const USERNAME_RE = /^[a-z0-9_.-]{1,64}$/i;
@@ -59,6 +60,10 @@ export interface PublicBusinessCatalogItem {
   category_name?: string | null;
   is_orderable?: boolean;
   in_stock?: boolean;
+  stock_unsure?: boolean;
+  fulfillment_modes?: string[];
+  /** One batch with a last moment to order; absent for an item without one. */
+  batch?: ItemBatch;
 }
 
 export interface PublicBusinessPageSummary {
@@ -149,9 +154,10 @@ function serverReadHeaders(): Record<string, string> {
   };
 }
 
+/** `revalidate`: how many seconds an answer is kept; 0 reads it anew each time, for whoever is waiting. */
 export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
-    const res = await fetch(`${API}${path}`, { next: { revalidate }, signal: publicReadLimit(), headers: serverReadHeaders() });
+    const res = await fetch(`${API}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: 'no-store' }), signal: publicReadLimit(revalidate ? undefined : SHOP_WAIT_MS), headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
     return { data: (await res.json()) as T, status: res.status };
   } catch {
@@ -181,25 +187,31 @@ function sanitizeBusinessPayload(data: PublicBusinessPayload | null): PublicBusi
   };
 }
 
-export const fetchPublicBusiness = cache(async (username: string, slug?: string): Promise<PublicFetchResult<PublicBusinessPayload>> => {
+/**
+ * One business's public page, or one of its extra pages (`slug`), read anew at each view. Nothing is kept: a page kept under a username could be
+ * from before it was taken down, or another business's that had the name before. `state`: what src/proxy.ts heard about it a moment ago.
+ */
+export const fetchPublicBusiness = cache(async (username: string, slug?: string, state?: ShopState): Promise<PublicFetchResult<PublicBusinessPayload>> => {
   const cleanUser = String(username || '').trim();
   if (!USERNAME_RE.test(cleanUser) || cleanUser.toLowerCase() === 'sitemap') {
     return { data: null, status: 404 };
   }
+  if (state === 'gone') return { data: null, status: 404 };
+  if (state === 'unknown') return { data: null, status: 503 };
   let res: PublicFetchResult<PublicBusinessPayload>;
   if (slug !== undefined) {
     // Any slug the server could hold (1 to 100 characters, as an owner typed it): the server says whether it exists.
     const cleanSlug = String(slug || '');
     if (!cleanSlug || cleanSlug.length > 100) return { data: null, status: 404 };
-    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`);
+    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`, 0);
   } else {
-    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`);
+    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`, 0);
   }
   return { ...res, data: sanitizeBusinessPayload(res.data) };
 });
 
 export const fetchBusinessSitemap = cache(async (): Promise<PublicBusinessSitemapEntry[]> => {
-  const res = await fetchBizJson<{ businesses?: PublicBusinessSitemapEntry[] }>('/api/b/sitemap', 600);
+  const res = await fetchBizJson<{ businesses?: PublicBusinessSitemapEntry[] }>('/api/b/sitemap', 0);
   return Array.isArray(res.data?.businesses) ? res.data.businesses : [];
 });
 
@@ -286,20 +298,41 @@ const SCHEMA_ITEMS = 100;
 // The kinds of place whose menu a search engine reads as one (schema.org's FoodEstablishment).
 const FOOD_PLACES = new Set(['FoodEstablishment', 'Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
 
-/** One catalog item's offer: its price (or its range), and whether it can be had where people order it here. */
-function offerOf(item: PublicBusinessCatalogItem, ordering: boolean) {
+// The public page knows whether pickup is open now, but not whether a future slot is free.
+// Keep the item link even when the shop cannot confirm a time, a price or a count.
+function pickupAvailability(item: PublicBusinessCatalogItem, commerce: StorefrontCommerce | null | undefined, now: number) {
+  if (commerce?.ordering_enabled !== true || commerce.catalog_unread || commerce.open_for_orders_now !== true) return null;
+  if (commerce.paused_until !== null && !(Date.parse(commerce.paused_until) <= now)) return null;
+  if (item.is_orderable !== true || !item.fulfillment_modes?.includes('pickup')) return null;
+  const cents = item.price_cents;
+  if (cents == null || !Number.isSafeInteger(cents) || cents < 50 || item.price_max_cents != null) return null;
+  if (commerce.prepaid_available !== true &&
+      !(commerce.pay_at_pickup_available === true && cents <= commerce.pay_at_pickup_cap_cents)) return null;
+  if (item.in_stock === false) return 'OutOfStock';
+  if (item.in_stock !== true || item.stock_unsure) return null;
+  if (item.batch && (item.batch.state !== 'open' || !(Date.parse(item.batch.order_until) > now))) return null;
+  return 'InStock';
+}
+
+/** One catalog item's offer: its own link, its price (or its range), and whether it can be had where people order it here. */
+function offerOf(item: PublicBusinessCatalogItem, availability: ReturnType<typeof pickupAvailability>, pageUrl: string) {
   const price = (cents: number) => (cents / 100).toFixed(2);
   const known = typeof item.price_cents === 'number' && Number.isFinite(item.price_cents) && item.price_cents >= 0;
   const currency = item.currency || 'USD';
   const ranged = known && typeof item.price_max_cents === 'number' && item.price_max_cents > item.price_cents!;
+  const inStock = availability === 'InStock';
   return {
     '@type': 'Offer',
+    // The link the shop itself hands out for this item (business/catalog/ItemShare): it opens on the item.
+    url: `${pageUrl}?${inStock ? 'order=1&' : ''}item=${item.id}`,
     ...(ranged
       ? { priceSpecification: { '@type': 'PriceSpecification', minPrice: price(item.price_cents!), maxPrice: price(item.price_max_cents!), priceCurrency: currency } }
       : known ? { price: price(item.price_cents!), priceCurrency: currency } : {}),
-    ...(ordering && item.is_orderable ? {
-      availability: `https://schema.org/${item.in_stock === false ? 'OutOfStock' : 'InStock'}`,
+    ...(availability ? {
+      availability: `https://schema.org/${availability}`,
       availableDeliveryMethod: 'https://schema.org/OnSitePickup',
+      // A batch's last moment to order: said only while it can still be had.
+      ...(inStock && item.batch?.state === 'open' ? { availabilityEnds: item.batch.order_until } : {}),
     } : {}),
   };
 }
@@ -434,7 +467,8 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
   // What it sells (Wave D): a menu's dishes as a Menu with its sections, everything else as offers of a product or a
   // service, and how to order for pickup while the business takes orders.
   const businessType = schemaTypeFor(data);
-  const ordering = data.commerce?.ordering_enabled === true;
+  const now = Date.now();
+  const pickup = (item: PublicBusinessCatalogItem) => pickupAvailability(item, data.commerce, now);
   const sold = (data.catalog || []).slice(0, SCHEMA_ITEMS);
   const aboutItem = (item: PublicBusinessCatalogItem) => ({
     name: item.name,
@@ -443,7 +477,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
   });
   const dishes = FOOD_PLACES.has(businessType) ? sold.filter((item) => item.kind === 'menu_item') : [];
   const offerFor = (item: PublicBusinessCatalogItem) => ({
-    ...offerOf(item, ordering),
+    ...offerOf(item, pickup(item), mainUrl),
     itemOffered: { '@type': item.kind === 'product' || item.kind === 'menu_item' ? 'Product' : 'Service', ...aboutItem(item) },
   });
   const offerGroups = inGroups(sold.filter((item) => !dishes.includes(item)));
@@ -452,7 +486,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
     ? offerGroups.map((group) => ({ '@type': 'OfferCatalog', name: group.name ?? 'More', itemListElement: group.items.map(offerFor) }))
     : (offerGroups[0]?.items ?? []).map(offerFor);
   const menuId = `${mainUrl}#menu`;
-  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, ordering) });
+  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, pickup(item), mainUrl) });
   const menuSections = inGroups(dishes);
   const menu = dishes.length ? {
     '@type': 'Menu',
@@ -529,7 +563,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
             }
           : {}),
         ...(menu ? { hasMenu: { '@id': menuId } } : {}),
-        ...(ordering && sold.some((item) => item.is_orderable)
+        ...(sold.some((item) => pickup(item) === 'InStock')
           ? {
               potentialAction: {
                 '@type': 'OrderAction',

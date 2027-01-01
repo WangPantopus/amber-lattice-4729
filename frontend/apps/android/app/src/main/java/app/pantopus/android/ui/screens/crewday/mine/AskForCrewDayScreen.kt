@@ -157,8 +157,19 @@ private val SERVICES =
         "window_washing" to "Window washing",
         "pressure_washing" to "Pressure washing",
         "holiday_lights" to "Holiday lights",
-        "other" to "Something else",
+        OTHER to "Something else",
     )
+
+private const val OTHER = "other"
+
+private val MORE = mapOf("add_ons" to "Extras were booked too", "extra_work" to "Extra work was approved")
+private const val MORE_UNKNOWN = "More agreed. Open this stop with a signal to read it."
+
+/** What was agreed beyond the kind of work, in the app's words; one sentence for whatever it doesn't know. */
+internal fun crewDayMore(keys: List<String>): List<String> = keys.map { MORE[it] ?: MORE_UNKNOWN }.distinct()
+
+/** The app's own words for a kind of work, by Pantopus's key; null for "something else" and for one this app doesn't know. */
+internal fun crewDayWork(service: String?): String? = SERVICES.firstOrNull { it.first == service && service != OTHER }?.second
 
 private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street and can send you offers to compare."
 

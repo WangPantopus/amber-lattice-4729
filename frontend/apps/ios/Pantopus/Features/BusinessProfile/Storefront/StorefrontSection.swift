@@ -106,8 +106,14 @@ struct StorefrontSection: View {
                 .padding(.bottom, Spacing.s2)
                 .accessibilityIdentifier("storefront.coupon")
         }
-        if let closed = storefront.closedLine() {
-            StorefrontNotice(icon: .clock, text: closed, tone: storefront.isOpenForLater ? .info : .warning)
+        if !storefront.isPaused(), storefront.places.count > 1,
+           storefront.commerce.prepaidAvailable || storefront.commerce.payAtPickupAvailable,
+           storefront.places.contains(where: { storefront.openNow[$0.id] != storefront.commerce.openForOrdersNow }) {
+            StorefrontNotice(icon: .clock, text: "Pickup hours vary by location. Check your pickup location in the bag.", tone: .info)
+                .padding(.bottom, Spacing.s2)
+        } else if let closed = storefront.closedLine() {
+            let takes = storefront.isOpenForLater || storefront.isOpenForBatch
+            StorefrontNotice(icon: .clock, text: closed, tone: takes ? .info : .warning)
                 .padding(.bottom, Spacing.s2)
                 .accessibilityIdentifier("storefront.closed")
         } else if let minutes = storefront.commerce.defaultPrepMinutes {
@@ -309,6 +315,9 @@ struct StorefrontItemWords: View {
                         .foregroundStyle(Theme.Color.warningStrong)
                 }
             }
+            if let batch = item.batch, item.whyNot == nil {
+                StorefrontBatchWords(batch: batch)
+            }
         }
         .multilineTextAlignment(.leading)
     }
@@ -323,14 +332,16 @@ struct StorefrontItemControl: View {
     var fillsWidth = false
 
     var body: some View {
-        if !item.inStock {
-            Text("Sold out")
+        if let why = item.whyNot {
+            Text(why.words)
                 .scaledFont(12, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s3)
                 .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 34 : 30)
                 .background(Theme.Color.appSurfaceSunken, in: Capsule())
-                .fixedSize(horizontal: !fillsWidth, vertical: true)
+                // "Not offered right now" takes two lines before it takes the name's room.
+                .fixedSize(horizontal: !fillsWidth && why == .soldOut, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
         } else if !actions.canBuy {
             EmptyView()

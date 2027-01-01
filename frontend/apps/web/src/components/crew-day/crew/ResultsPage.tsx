@@ -9,6 +9,8 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
+import GuestRatings from './GuestRatings';
+import { useTurns } from '../newest';
 import { Busy, Card, Field, Problem, Rows, StateCard, TextArea, TextInput, besideRound, crewButton, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
 type Result = crewDays.CrewDayResult;
@@ -58,6 +60,26 @@ function CostsForm({ day, draft, busy, onDraft, onSave }: { day: Result; draft: 
   );
 }
 
+/** What the day was worth beside one stop and staying home, and what happened on the way. */
+function DayWorth({ day }: { day: Result }) {
+  const way = [day.tries?.text, day.between?.text, ...(day.given ?? []).map((one) => one.text)].filter((text): text is string => Boolean(text));
+  const fees = day.fees ?? [];
+  return (
+    <>
+      {day.compare && day.compare.length > 0 ? (
+        <Card title="Was it worth it?"><ul className="divide-y divide-app-border-subtle">{day.compare.map((one) => (
+          <li key={one.key} className="py-3 first:pt-0 last:pb-0"><p className={`text-[0.9375rem] leading-6 text-app-text ${one.key === 'route' ? 'font-semibold' : ''}`}>{one.text}</p>
+            {one.per_hour_cents !== null && <p className="text-sm leading-5 text-app-text-secondary">{dollars(one.per_hour_cents)} for each hour</p>}</li>))}</ul></Card>
+      ) : day.compare_text && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{day.compare_text}</p>}
+      {(way.length > 0 || fees.length > 0) && (
+        <Card title="Time, money back and fees"><ul className="space-y-1.5">{way.map((text) => <li key={text} className="text-sm leading-5 text-app-text-strong">{text}</li>)}</ul>
+          {fees.length > 0 && <><h3 className={`text-sm font-bold leading-5 text-app-text ${way.length ? 'mt-4' : ''}`}>Which fee applied</h3><ul className="mt-1 space-y-1.5">{fees.map((fee) => <li key={fee.text} className="text-sm leading-5 text-app-text-strong">{fee.text}. {fee.homes} {fee.homes === 1 ? 'home' : 'homes'}.</li>)}</ul></>}</Card>
+      )}
+      {day.assumed && day.assumed.length > 0 && <div className="px-1"><h3 className="text-sm font-bold leading-5 text-app-text">What isn&apos;t in these numbers</h3><ul className="mt-1 space-y-1">{day.assumed.map((text) => <li key={text} className="text-[0.8125rem] leading-5 text-app-text-secondary">{text}</li>)}</ul></div>}
+    </>
+  );
+}
+
 /** How one day went: what is left, and what that is made of. Every sum comes from the server. */
 function DayResult({ businessId, day, busy, problem, onCosts }: { businessId: string; day: Result; busy: boolean; problem: string; onCosts: () => void }) {
   const costs = day.own_costs;
@@ -82,6 +104,7 @@ function DayResult({ businessId, day, busy, problem, onCosts }: { businessId: st
         <div className="mt-4 flex flex-wrap gap-2.5"><button type="button" className={`${hasCosts(day) ? secondaryButton : crewButton} !w-auto`} disabled={busy} onClick={onCosts}><Busy on={busy}>{hasCosts(day) ? 'Change your costs' : 'Add what it cost you'}</Busy></button>
           <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className={`${secondaryButton} !w-auto`}>See every dollar</Link></div>
       </Card>
+      <DayWorth day={day} />
     </div>
   );
 }
@@ -102,16 +125,21 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const [problem, setProblem] = useState<{ text: string; status?: number } | null>(null);
   const [beside, setBeside] = useState('');
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // Beside the days, never in their way: without an answer it is left out.
+  const [seasons, setSeasons] = useState<{ seasons: crewDays.CrewDaySeason[]; text: string } | null>(null);
   const failed = useCallback((error: unknown) => {
     const { message, status } = apiError(error);
     // Somebody who may not see money any more: what was open before goes too.
     if (status === 403) { setDays(null); setOne(null); setSheet(null); }
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
   }, []);
+  const turns = useTurns();
   const load = useCallback(async () => {
+    const newer = turns.begin();
     try {
       const [list, day] = await Promise.all([crewDays.readResults(businessId),
         wanted ? crewDays.readResult(wanted).then((r) => (r.result.business_user_id && r.result.business_user_id !== businessId ? null : r.result), (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
+      if (!newer()) return;
       setProblem(null);
       setWords(list.text);
       setOne(day ?? null);
@@ -119,9 +147,16 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
       // Earlier days that were opened stay; what is read again takes the place of what stood there.
       setDays((before) => { const read = new Set(list.days.map((each) => each.id)); return [...list.days, ...(before ?? []).filter((each) => !read.has(each.id))]; });
       setNext((before) => (allRead.current ? null : before ?? list.next_before));
-    } catch (error) { failed(error); }
-  }, [businessId, wanted, failed]);
+    } catch (error) { if (newer()) failed(error); }
+  }, [businessId, wanted, failed, turns]);
   useEffect(() => { void load(); }, [load]);
+  // Costs that were added count into a season too.
+  const costed = days?.map((each) => each.result_cents).join();
+  useEffect(() => {
+    let live = true;
+    if (costed !== undefined) crewDays.readSeasons(businessId).then((r) => { if (live) setSeasons(r); }).catch(() => { if (live) setSeasons(null); });
+    return () => { live = false; };
+  }, [businessId, costed]);
   // Back on the page: payments settle meanwhile. Not under a form that is being filled in.
   useEffect(() => {
     const back = () => { if (document.visibilityState === 'visible' && !sheet) void load(); };
@@ -143,6 +178,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const picked = useRef(false);
   useEffect(() => { if (!picked.current) return; picked.current = false; const head = document.getElementById('crew-day-result'); head?.scrollIntoView({ block: 'center' }); head?.focus({ preventScroll: true }); }, [shown]);
   const put = (result: Result) => {
+    turns.settle();
     setDays((before) => before?.map((day) => (day.id === result.id ? result : day)) ?? null);
     setOne((before) => (before?.id === result.id ? result : before));
   };
@@ -207,6 +243,11 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
                 <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button></li>))}</ul></Card>)}
           {problem && <Problem>{problem.text}</Problem>}
           {next && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void more()}><Busy on={busy === 'more'}>Earlier days</Busy></button>}
+          <GuestRatings businessId={businessId} />
+          {seasons && seasons.seasons.length > 0 && (
+            <Card title="By season"><ul className="divide-y divide-app-border-subtle">{seasons.seasons.map((one) => (
+              <li key={one.key} className="py-3 first:pt-0 last:pb-0"><p className="flex items-baseline justify-between gap-3 font-semibold leading-6 text-app-text"><span>{one.label}</span><span className="flex-none tabular-nums">{dollars(one.result_cents)}</span></p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{one.text}</p></li>))}</ul>
+              <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{seasons.text}</p></Card>)}
         </div>
       </div>
       <BottomSheet open={costsOf !== null} onClose={() => { if (busy !== 'save') setSheet(null); }} title="What this day cost you" subhead={costsOf ? `${costsOf.street_text}, ${costsOf.date_text}` : undefined} tall>

@@ -45,9 +45,9 @@ const mark = (booking) => booking.proposal?.walk_up || null;
 
 // ── The crew's switch ──────────────────────────────────────────
 
-/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. */
-const switchOf = (day) => (day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
-const mayHave = (day) => ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
+/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. One that Pantopus called off has none. */
+const switchOf = (day) => (!pilot.calledOff(day) && day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
+const mayHave = (day) => !pilot.calledOff(day) && ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
 
 /** On the day, for its crew. */
 function crewView(day, canEdit) {
@@ -78,6 +78,7 @@ async function setSwitch(dayId, userId, body = {}) {
   if (typeof body.on !== 'boolean') throw new CrewDayError(422, 'VALIDATION', 'Choose on or off.', { field: 'on' });
   const spare = body.spare_minutes ?? null;
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
+  if (body.on) await require('./alarms').mustBeTested();
   const saved = await writeOn(dayId, (day) => {
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;
@@ -97,8 +98,10 @@ const onRoute = (day, rows, counted) => rows.filter((b) => b.service_date === da
  * instant. Pure but for the crew's other jobs, which come from its calendar.
  */
 async function room(day, rows, { counted = () => true, now = Date.now() } = {}) {
-  const { jobs } = await days().jobsFor(day.business_user_id, day.service_date);
-  const busy = [...(day.busy || []), ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];
+  const { jobs } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
+  // Coming back to a home the same day, agreed or offered, takes the hours it was given (./cases.js).
+  const back = require('./duty').returnsOn(rows, day.service_date).map(({ proposal: { case: { return: visit, offer } } }) => (visit?.status === 'booked' ? visit : offer)).map((to) => ({ start: to.window_start, end: to.window_end }));
+  const busy = [...(day.busy || []), ...back, ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];
   const needs = day.minutes_per_home + (switchOf(day)?.spare_minutes || 0);
   const free = dayTime.stretchesAfter(day.service_date, onRoute(day, rows, counted), { ...day, busy }, now);
   const longest = Math.max(0, ...free.map((one) => one.minutes));
@@ -294,7 +297,7 @@ async function finish(reserved, day, who) {
  */
 async function anotherCard(booking, day, card, who) {
   if (money.claimLive(booking.hold_claimed_at)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
-  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, thisTry(booking));
+  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, (q) => thisTry(booking)(q).eq('hold_attempts', booking.hold_attempts || 0));
   if (!next) return { booking: await checked(await money.readBooking(booking.id), who), approve: null };
   if (!await money.allKnown(next).catch(() => false)) {
     await undo(next, { unsure: true });

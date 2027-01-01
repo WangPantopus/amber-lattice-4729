@@ -1,13 +1,18 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { CommerceSettings, CommerceSettingsPatch } from '@pantopus/api/endpoints/storefrontOrders';
 import Drawer from '@/components/storefront/Drawer';
 import { toast } from '@/components/ui/toast-store';
 import { parseDollars } from '@/components/money/money';
-import { orderProblem } from '@/components/storefront/storeWords';
+import { businessTabHref } from '@/components/business/workspaceTabs';
+import { noticeText, orderProblem } from '@/components/storefront/storeWords';
 
+/** How long before a pickup time people have to order, in minutes: up to four days. */
+const NOTICES = [15, 30, 60, 120, 240, 720, 1440, 2880, 4320, 5760];
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60 sm:text-sm';
 
 function Switch({ label, detail, checked, disabled, onChange }: { label: string; detail?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
@@ -44,7 +49,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     later: settings.scheduled_pickup_enabled === true,
     tables: settings.table_requests_off !== true,
     days: String(settings.max_schedule_days ?? 7),
-    lead: String(settings.min_schedule_lead_minutes ?? 60),
+    lead: settings.min_schedule_lead_minutes ?? 60,
     slot: settings.slot_interval_minutes ?? 15,
     perSlot: settings.max_orders_per_slot == null ? '' : String(settings.max_orders_per_slot),
   }));
@@ -56,14 +61,23 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const [tablesBefore] = useState(settings.table_requests_off !== true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
-  const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
+  const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setTouched(true); setProblem(null); };
   const edit = settings.can_edit;
   const money = settings.can_edit && settings.can_edit_money;
   // What its gift cards still hold: read before card orders are turned off. Asked once, as this opens; without it nothing is said.
   const [openCards, setOpenCards] = useState<string | null>(null);
+  // The way to its own delivery stands here once a shop can have it.
+  const [delivery, setDelivery] = useState<'on' | 'stuck' | 'off' | null>(null);
+  const [touched, setTouched] = useState(false);
   useEffect(() => {
     let here = true;
-    if (edit) storefrontOrders.getCommerceSettings(businessId).then((answer) => { if (here) setOpenCards(answer.commerce_settings.gift_cards_note ?? null); }).catch(() => {});
+    if (edit) {
+      storefrontOrders.getCommerceSettings(businessId).then(({ commerce_settings: { gift_cards_note: note, delivery: own } }) => {
+        if (!here) return;
+        setOpenCards(note ?? null);
+        setDelivery(own && (own.can_turn_on || own.enabled) ? (own.delivers ? 'on' : own.enabled ? 'stuck' : 'off') : null);
+      }).catch(() => {});
+    }
     return () => { here = false; };
   }, [businessId, edit]);
   const stopsCards = settings.ordering_enabled && settings.prepaid_available && !(draft.ordering_enabled && draft.prepaid_enabled);
@@ -78,11 +92,10 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     if (!Number.isInteger(timeout) || timeout < 5 || timeout > 60) { setProblem({ field: 'accept_timeout_minutes', text: 'Enter 5 to 60 minutes.' }); return; }
     if (!Number.isFinite(tax) || tax < 0 || tax > 20) { setProblem({ field: 'tax_rate_bps', text: 'Enter a rate from 0 to 20, like 8.5.' }); return; }
     const days = Number(draft.days);
-    const lead = Number(draft.lead);
+    const { lead } = draft;
     const perSlot = draft.perSlot.trim() === '' ? null : Number(draft.perSlot);
     if (laterKnown && draft.later) {
       if (!Number.isInteger(days) || days < 1 || days > 14) { setProblem({ field: 'max_schedule_days', text: 'Enter 1 to 14 days.' }); return; }
-      if (!Number.isInteger(lead) || lead < 15 || lead > 1440) { setProblem({ field: 'min_schedule_lead_minutes', text: 'Enter 15 to 1440 minutes.' }); return; }
       if (perSlot !== null && (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 100)) { setProblem({ field: 'max_orders_per_slot', text: 'Enter 1 to 100, or leave it empty.' }); return; }
     }
     const digits = draft.phone.replace(/[^\d+]/g, '');
@@ -155,8 +168,11 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
                   {wrong('max_schedule_days')}
                 </div>
                 <div>
-                  <label htmlFor={`${id}-lead`} className="mb-1 block text-xs font-medium text-app-text-secondary">Least notice (min)</label>
-                  <input id={`${id}-lead`} inputMode="numeric" value={draft.lead} disabled={!edit} onChange={(e) => set({ lead: e.target.value })} className={FIELD} />
+                  <label htmlFor={`${id}-lead`} className="mb-1 block text-xs font-medium text-app-text-secondary">Least notice</label>
+                  <select id={`${id}-lead`} value={draft.lead} disabled={!edit} onChange={(e) => set({ lead: Number(e.target.value) })} className={FIELD}>
+                    {/* What is set elsewhere stays a choice here. */}
+                    {[...new Set([...NOTICES, draft.lead])].sort((a, b) => a - b).map((minutes) => <option key={minutes} value={minutes}>{noticeText(minutes)}</option>)}
+                  </select>
                   {wrong('min_schedule_lead_minutes')}
                 </div>
                 <div>
@@ -173,6 +189,13 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
               </div>
             )}
           </div>
+        )}
+        {delivery && (
+          <Link href={`${businessTabHref(businessId, 'orders')}&panel=delivery`} data-testid="open-delivery-settings"
+            onClick={(event) => { if (touched) { event.preventDefault(); setProblem({ text: 'Save your changes first, or close this to drop them.' }); } else onClose(); }} className="flex items-center justify-between gap-4 py-3 hover:bg-app-hover">
+            <span><span className="block text-sm font-semibold text-app-text">Your own delivery</span><span className="mt-0.5 block text-xs text-app-text-secondary">{delivery === 'on' ? 'On. What you charge, how far and when.' : delivery === 'stuck' ? 'On, but customers can’t get it right now. See why.' : 'Off. Choose what you charge, how far and when.'}</span></span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-app-text-secondary" aria-hidden />
+          </Link>
         )}
         {tablesKnown && <Switch label="Table requests" detail="People can ask you for a table. Each one waits for your answer, and you see a first name and the group’s size." checked={draft.tables} disabled={!edit} onChange={(on) => set({ tables: on })} />}
         <div className="grid grid-cols-2 gap-3 py-4">

@@ -63,7 +63,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
     void queryClient.invalidateQueries({ queryKey: ['dispatch', 'mine'] });
     void queryClient.invalidateQueries({ queryKey: ['today', 'needs-you'] });
   };
-  const value = read.data?.dispatch ?? null;
+  const value = read.isError ? null : read.data?.dispatch ?? null;
   const notFound = read.isError && apiError(read.error).status === 404;
   const business = value?.dispatch_kind !== 'item' && (businessId !== null || (value?.viewer_role && value.viewer_role !== 'requester'));
 
@@ -161,7 +161,7 @@ function Body({ value, answer, businessId }: {
       ) : (
         <>
           {value.crew_day?.text ? <p data-testid="dispatch.crewDayText" className="text-[15px] text-app-text">{value.crew_day.text}</p> : null}
-          <ReapproveChanged value={value} />
+          {value.actions?.approve ? <ReapproveChanged value={value} /> : null}
           <HoldOwed value={value} />
           {!fulfiller && status === 'routing' && PERSON_POOLS.has(value.route_mode ?? '') ? (
             <div data-testid="dispatch.asked" className={CARD}>
@@ -178,10 +178,10 @@ function Body({ value, answer, businessId }: {
             </div>
           ) : null}
 
-          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare value={value} /> : null}
+          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare key={`${value.id}:${value.home_id ?? ''}`} value={value} /> : null}
 
           {fulfiller ? <RunnerPickup value={value} /> : null}
-          <JobCard value={value} />
+          <JobCard key={`${value.id}:${value.home_id ?? ''}`} value={value} />
           <Proof value={value} />
           <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} distanceText={value.distance_text} licenseRequired={value.license_required} /></div>
 
@@ -324,7 +324,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
   const booked = BOOKED.has(value.status ?? '');
   // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
-  const canEditNote = !fulfiller && booked;
+  const canEditNote = value.viewer_role === 'requester' && booked && !!value.home_id && !!access;
   // An open window is what lets the business read the address, whatever the access kind (a quote accepted in the chat
   // opens one with no kind and no note).
   const windowOpen = booked && accessWindowOpen(access);
@@ -365,7 +365,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
           </button>
         ) : null}
       </div>
-      {editing ? <AccessSheet value={value} name={name} onClose={() => setEditing(false)} onSaved={(next) => putDispatch(queryClient, next)} /> : null}
+      {editing && canEditNote ? <AccessSheet value={value} name={name} onClose={() => setEditing(false)} onSaved={(next) => putDispatch(queryClient, next)} /> : null}
     </section>
   );
 }
@@ -387,6 +387,12 @@ function AccessSheet({ value, name, onClose, onSaved }: { value: dispatch.Dispat
     } catch (error) {
       putRefusalDispatch(queryClient, error);
       const e = apiError(error);
+      if (e.status === 403 || e.status === 404) {
+        onClose();
+        void queryClient.resetQueries({ queryKey: dispatchKeys.one(value.id), exact: true });
+        toast.error(e.message);
+        return;
+      }
       setProblem(dispatchErrorText(e.code, e.message));
       setBusy(false);
     }
@@ -461,16 +467,16 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     // What confirming does depends on who did it: a favor moves no money, paid help charges the card hold, a business bills.
     const held = api.dispatch.pricePayment(value.payment);
     const description = value.route_mode === 'favor'
-      ? 'It’s saved to your home’s record. Nothing is paid: it was a favor.'
+      ? 'This was a favor. No payment is due.'
       : value.route_mode === 'individual_paid'
-        ? `It’s saved to your home’s record, and the ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
-        : `It’s saved to your home’s record. ${name} sends the final bill as agreed.`;
+        ? `The ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
+        : `${name} sends the final bill as agreed.`;
     if (!(await confirmStore.open({
       title: value.route_mode === 'favor' || value.route_mode === 'individual_paid' ? 'Is it done?' : 'Is the job done?',
       description,
       confirmLabel: 'Confirm complete', cancelLabel: 'Not yet',
     }))) return;
-    await run('confirm', () => api.dispatch.confirm(value.id), 'Saved to your home’s record.');
+    await run('confirm', () => api.dispatch.confirm(value.id), 'Work confirmed.');
   };
   // One tap (addendum, 13:47): the job pauses and the team is told; the words go by the support link it then shows.
   const somethingWrong = () => run('attention', () => api.dispatch.attention(value.id), 'The job is paused and the Pantopus team is told.');
@@ -498,7 +504,7 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   return (
     <div className="space-y-2" data-testid="dispatch.requesterActions">
       {done ? (
-        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done. It’s on your home’s record.</p>
+        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done.{value.home_log_id ? ' It’s on your home’s record.' : ''}</p>
       ) : null}
       {supportUrl ? (
         <p className="text-sm text-app-text">

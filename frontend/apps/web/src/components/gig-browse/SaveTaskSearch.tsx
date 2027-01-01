@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { SavedTaskSearch } from '@pantopus/api';
 import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
@@ -36,7 +36,7 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
 }) {
   // Keep the settings the person saw even if the query refreshes while editing.
   const [dialog, setDialog] = useState<{ saved: SavedTaskSearch | null } | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<'changed' | 'limit' | null>(null);
   const [choosingPlace, setChoosingPlace] = useState(false);
   const kind = filters.categories?.[0];
   const looks = Boolean(words.trim() || kind || filters.minPrice || filters.maxPrice || filters.max_distance);
@@ -46,13 +46,32 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
     enabled: looks,
     refetchOnMount: 'always',
   });
+  // Read once per explicit edit. A background refresh must never renew consent.
+  const review = useMutation({
+    mutationFn: async (id: string) => {
+      const result = await api.gigs.getSavedTaskSearches(id);
+      const current = result.searches.find((one) => one.id === id);
+      if (!current) throw new Error('Saved search changed');
+      return current;
+    },
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
   if (!looks) return null;
 
   const saved = searches.data?.find((one) => isSame(one, words, filters)) ?? null;
   const previous = dialog?.saved;
+  const stale = previous && !isSame(previous, words, filters);
   const open = () => {
-    setConflict(false);
-    setDialog({ saved });
+    setConflict(null);
+    review.reset();
+    if (!saved) return setDialog({ saved: null });
+    setDialog(null);
+    review.mutate(saved.id, {
+      onSuccess: (current) => setDialog({ saved: current }),
+      onError: () => { void searches.refetch(); },
+    });
   };
   const miles = filters.max_distance ? Math.round((filters.max_distance / METERS_PER_MILE) * 10) / 10 : radiusMiles;
   return (
@@ -64,12 +83,22 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
           onLocationChanged={() => void findPlace().then((found) => { if (found) open(); })}
         />
       )}
-      {conflict && (
+      {review.isPending && <p role="status" className="text-sm text-app-text-secondary">Checking your saved search…</p>}
+      {review.isError && (
         <p role="alert" className="text-sm text-app-text-secondary">
-          This search changed. Open it again to review the latest settings.
+          {(review.error as { statusCode?: number }).statusCode === 422
+            ? 'This search can’t have alerts. You can remove it in Saved.'
+            : 'We couldn’t check your saved search. Try opening it again.'}
         </p>
       )}
-      {dialog && place && (
+      {(conflict || stale) && (
+        <p role="alert" className="text-sm text-app-text-secondary">
+          {conflict === 'limit'
+            ? 'Remove a search in Saved before adding another.'
+            : 'This search changed. Open it again to review the latest settings.'}
+        </p>
+      )}
+      {dialog && !stale && place && (
         <SaveSearchDialog
           words={[words.trim() ? `“${words.trim()}”` : null, kind, priceWords(filters)].filter(Boolean).join(' · ') || 'All tasks'}
           note={filters.deadline ? `“${TIME_LABELS[filters.deadline] ?? 'When'}” isn’t kept: a saved search looks at every day.` : undefined}
@@ -88,16 +117,17 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
               min_price: filters.minPrice ?? null, max_price: filters.maxPrice ?? null,
               latitude: place.latitude, longitude: place.longitude, radius_miles: within, notify: tells,
               previous: previous ? {
-                id: previous.id, name: previous.name, notify: previous.notify,
+                id: previous.id, version: previous.version, name: previous.name, notify: previous.notify,
                 latitude: previous.latitude, longitude: previous.longitude, radius_miles: previous.radius_miles,
               } : undefined,
             };
             try {
               return await api.gigs.saveTaskSearch(params);
             } catch (err) {
-              if ((err as { statusCode?: number }).statusCode === 409) {
+              const error = err as { statusCode?: number; code?: string };
+              if (error.statusCode === 409) {
                 setDialog(null);
-                setConflict(true);
+                setConflict(error.code === 'TASK_SEARCH_LIMIT' ? 'limit' : 'changed');
                 void searches.refetch();
               }
               throw err;

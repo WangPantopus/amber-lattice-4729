@@ -6,7 +6,8 @@ import type { businessQuotes, businessReviews } from '@pantopus/api';
 
 /** What is open over the conversation. */
 export type QuoteDialog =
-  | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
+  /** `after`: the finished quote whose repeat terms this one starts from. */
+  | { kind: 'new'; businessId: string; customer: { id: string; name: string }; after?: string }
   | { kind: 'detail'; quoteId: string }
   | { kind: 'decline'; card: businessQuotes.BusinessQuoteCard }
   | { kind: 'pay'; card: businessQuotes.BusinessQuoteCard; invoiceId: string; amountCents: number; amountText: string }
@@ -54,7 +55,7 @@ export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage, hi
             ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
             : dialog.kind === 'new' || dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
             ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
-            : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} />}
+            : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} onSent={onSent} />}
         </Activity>
       )}
     </QuoteContext.Provider>

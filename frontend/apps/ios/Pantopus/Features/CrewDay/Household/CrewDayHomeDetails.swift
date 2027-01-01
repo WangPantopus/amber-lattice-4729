@@ -63,10 +63,11 @@ final class CrewDayHomeDetailsModel {
     private(set) var pressed = false
     private var asking: Task<Void, Never>?
 
-    init(offer: CrewDayOfferDTO, visit: CrewDayVisitDTO? = nil) {
+    /// `today`: only what can join right away. Nobody can come and look first.
+    init(offer: CrewDayOfferDTO, visit: CrewDayVisitDTO? = nil, today: CrewDayTodayDTO? = nil) {
         code = offer.code
-        options = offer.priceOptions
-        addOns = offer.addOns
+        options = today.map { now in offer.priceOptions.filter { now.optionIds.contains($0.id) } } ?? offer.priceOptions
+        addOns = today == nil ? offer.addOns : offer.addOns.filter { !$0.needsLook }
         if let visit {
             optionId = visit.request?.optionId ?? ""
             addOnIds = visit.request?.addOnIds ?? []

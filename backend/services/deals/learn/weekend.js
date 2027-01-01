@@ -56,7 +56,7 @@ const saturdayOf = (terms) => DateTime.fromISO(terms.plan.weekend_of, { zone: te
 /** When a plan's weekend begins, in ms; 0 for any other search. */
 const beginsAt = (terms) => (terms.plan ? hoursOf(saturdayOf(terms), terms.windows)[0]?.from.toMillis() || 0 : 0);
 /** Between two jobs: the time they asked for, and the way there and back. */
-const gapMs = (terms) => (terms.buffer_minutes + (terms.plan ? terms.trip_minutes : 0)) * 60000;
+const gapMs = ({ buffer_minutes = 0, trip_minutes = 0, plan }) => (buffer_minutes + (plan ? trip_minutes : 0)) * 60000;
 
 /** "Jan 2–3", "Jan 31–Feb 1" */
 const weekendText = (saturday) => `${saturday.toFormat('LLL d')}–${saturday.plus({ days: 1 }).toFormat(saturday.day < saturday.daysInMonth ? 'd' : 'LLL d')}`;
@@ -101,13 +101,15 @@ async function ownJobs(row, terms, { home, feePct, now }) {
   const since = Date.parse(row.created_at || 0);
   const [first, last] = [saturdayOf(terms).toMillis(), saturdayOf(terms).plus({ days: 2 }).toMillis()];
   const [mine, sent] = await Promise.all([
-    supabaseAdmin.from('Gig').select(GIG).eq('accepted_by', userId).in('status', ['assigned', 'in_progress', 'completed']).order('updated_at', { ascending: false }).limit(200),
-    supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`).eq('user_id', userId).in('status', ['pending', 'countered', 'pending_payment']).limit(100),
+    places.calendarRows(() => supabaseAdmin.from('Gig').select(GIG, { count: 'exact' })
+      .eq('accepted_by', userId).in('status', ['assigned', 'in_progress', 'completed'])
+      .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned', 'completed']), 'Weekend jobs'),
+    places.calendarRows(() => supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`, { count: 'exact' })
+      .eq('user_id', userId).in('status', ['pending', 'countered', 'pending_payment']), 'Weekend bids'),
   ]);
-  if (mine.error || sent.error) throw new Error(`Jobs of a weekend read failed: ${(mine.error || sent.error).message}`);
   const inside = (at, taken) => (at ? at[1] > first && at[0] < last : Date.parse(taken) >= since);
-  const jobs = (mine.data || []).map((gig) => ({ gig, bid: (gig.bids || []).find((one) => one.user_id === userId && ['accepted', 'assigned', 'completed'].includes(one.status)) || null })).map((one) => ({ ...one, at: places.interval(one.gig, one.bid) })).filter((one) => inside(one.at, one.gig.accepted_at));
-  const waits = (sent.data || []).filter((bid) => bid.gig?.status === 'open' && (bid.status === 'pending_payment' || !(Date.parse(bid.expires_at) <= now))).map((bid) => ({ gig: bid.gig, bid, at: places.interval(bid.gig, bid) })).filter((one) => inside(one.at, one.bid.created_at) && (!one.at || one.at[1] > now));
+  const jobs = mine.map((gig) => ({ gig, bid: gig.bids?.[0] || null })).map((one) => ({ ...one, at: places.interval(one.gig, one.bid) })).filter((one) => inside(one.at, one.gig.accepted_at));
+  const waits = sent.filter((bid) => bid.gig?.status === 'open' && (bid.status === 'pending_payment' || !(Date.parse(bid.expires_at) <= now))).map((bid) => ({ gig: bid.gig, bid, at: places.interval(bid.gig, bid) })).filter((one) => inside(one.at, one.bid.created_at) && (!one.at || one.at[1] > now));
   // The payment a job names. An earlier one that was let go for a new price says nothing.
   const ids = jobs.map((one) => one.gig.payment_id).filter(Boolean);
   const { data: payments, error } = ids.length ? await supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids) : { data: [] };
@@ -135,9 +137,8 @@ async function ownJobs(row, terms, { home, feePct, now }) {
  * booking, but nothing else is planned into them. `except`: tasks that stand in the schedule already.
  */
 async function heldHours(userId, except, terms, now) {
-  const { data, error } = await supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id, bid_id, expires_at').eq('claimant_id', userId).eq('kind', 'slot').neq('state', 'released').limit(200);
-  if (error) throw new Error(`Held hours read failed: ${error.message}`);
-  return (data || []).filter((row) => !except.has(row.subject_id) && (row.bid_id || !(Date.parse(row.expires_at) <= now))).map((row) => {
+  const held = await places.heldSlots(userId, { now });
+  return held.filter((row) => !except.has(row.subject_id)).map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
     // What Pantopus holds has the time between jobs in it already.
     return { from, to: row.by_hand ? to : to - terms.buffer_minutes * 60000 };
@@ -213,7 +214,15 @@ function placer(terms, now) {
 }
 
 /** Everything about a plan now: { jobs, picks, stopped, … }. `found`: what work.matchesFor answers for it. */
-async function build(row, found, { now = Date.now() } = {}) {
+async function build(row, found, { now = Date.now(), occupied = [] } = {}) {
+  // Repacking flexible jobs can choose a different time from the initial match.
+  // Private calendar intervals constrain placement only, never jobs or earnings.
+  if (!Array.isArray(occupied)) throw new Error('Incomplete calendar');
+  const busy = occupied.map((interval) => {
+    const { from, to } = interval || {};
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to) throw new Error('Invalid calendar interval');
+    return { from, to };
+  });
   const work = require('../work');
   const terms = row.config;
   const { plan } = terms;
@@ -236,7 +245,7 @@ async function build(row, found, { now = Date.now() } = {}) {
   const left = Math.max(0, plan.target_cents - sum(mine) - sum(waiting));
   const room = plan.most_jobs - mine.length - waiting.length;
   const picks = left > 0 && room > 0 ? choose(candidates, {
-    taken: held, left, room, place: placer(terms, now),
+    taken: [...held, ...busy], left, room, place: placer(terms, now),
   }).picks : [];
   return { jobs, picks, stopped, plan, mine, waiting };
 }

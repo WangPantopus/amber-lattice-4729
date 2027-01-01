@@ -13,9 +13,9 @@ import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingReques
 import app.pantopus.android.data.api.models.scheduling.PublicPollVoteRequest
 import app.pantopus.android.data.api.models.scheduling.PublicRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
-import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRequest
 import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinResponse
 import app.pantopus.android.data.api.models.scheduling.SchedulingOkResponse
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -52,6 +52,7 @@ interface SchedulingPublicApi {
         @Query("to") to: String,
         @Query("tz") tz: String? = null,
         @Query("asked") asked: String? = null,
+        @Query("duration_min") durationMin: Int? = null,
     ): PublicSlotsResponse
 
     /** `POST /api/public/book/:slug/:eventTypeSlug` — returns manageToken (persist it). */
@@ -67,7 +68,7 @@ interface SchedulingPublicApi {
     suspend fun joinWaitlist(
         @Path("slug") slug: String,
         @Path("eventTypeSlug") eventTypeSlug: String,
-        @Body body: PublicWaitlistJoinRequest,
+        @Body body: RequestBody,
     ): PublicWaitlistJoinResponse
 
     /** `GET /api/public/book/o/:token` — one-off link landing (404 → status:'expired'). */

@@ -4,6 +4,8 @@ import app.pantopus.android.data.api.models.rewards.BusinessLoyaltyResponse
 import app.pantopus.android.data.api.models.rewards.BuyGiftCardRequest
 import app.pantopus.android.data.api.models.rewards.BuyGiftCardResponse
 import app.pantopus.android.data.api.models.rewards.ClaimGiftCardRequest
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderRequest
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderResponse
 import app.pantopus.android.data.api.models.rewards.GiftCardResponse
 import app.pantopus.android.data.api.models.rewards.GiftCardsResponse
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardsResponse
@@ -39,6 +41,12 @@ interface RewardsApi {
     /** The gift cards the person has claimed. */
     @GET("api/gift-cards/mine")
     suspend fun myGiftCards(): GiftCardsResponse
+
+    /** Their reminder when one of those cards gets low. */
+    @PUT("api/gift-cards/low-balance")
+    suspend fun setGiftCardReminder(
+        @Body body: GiftCardReminderRequest,
+    ): GiftCardReminderResponse
 
     @POST("api/businesses/{businessId}/gift-cards")
     suspend fun buyGiftCard(

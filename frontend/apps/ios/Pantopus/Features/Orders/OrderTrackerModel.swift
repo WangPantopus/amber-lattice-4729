@@ -23,6 +23,7 @@ final class OrderTrackerModel {
     private(set) var state: State
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
+    private(set) var isRenewingCode = false
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
@@ -155,6 +156,24 @@ final class OrderTrackerModel {
         } catch {}
     }
 
+    /// A new pickup code: the one before stops working at once.
+    func renewCode() async {
+        guard !isRenewingCode else { return }
+        isRenewingCode = true
+        defer { isRenewingCode = false }
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.newPickupCode(orderId: orderId),
+                api: api
+            )
+            answered(answer.order)
+            toast = ToastMessage(text: "Your new code is ready. The one before no longer works.", kind: .success)
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't get a new code. Try again."), kind: .error)
+            await read()
+        } catch {}
+    }
+
     /// The business's own chat, over the order.
     func message() async {
         guard let order, !isOpeningChat else { return }
@@ -193,20 +212,29 @@ final class OrderTrackerModel {
 
 @MainActor
 enum StorefrontReorder {
-    /// Puts an earlier order back in its business's bag, in place of what was there, and opens the business's page.
-    /// What isn't sold any more is named by checkout, which asks the server.
+    /// Opens the business's page, which asks before the order takes the place of what is in the bag there (`openHanded`).
     static func start(_ order: StorefrontOrderDTO) {
-        if fill(from: order) { StorefrontOpening.want(.bag, businessId: order.business.id) }
+        StorefrontOpening.want(.again(lines(of: order)), businessId: order.business.id)
         DeepLinkRouter.shared.handle(path: "/business/\(order.business.id)")
     }
 
-    /// The order's items in its business's bag, in place of what was there; false when none of them can be named.
-    @discardableResult
-    static func fill(from order: StorefrontOrderDTO) -> Bool {
-        let lines = order.items.compactMap { item -> StorefrontBagLine? in
-            guard let itemId = item.catalogItemId else { return nil }
-            return StorefrontBagLine(
-                itemId: itemId,
+    /// The order's items in its business's bag, which that very order just emptied.
+    static func fill(from order: StorefrontOrderDTO) {
+        let lines = Self.lines(of: order).filter { !$0.itemId.hasPrefix(deleted) }
+        guard !lines.isEmpty else { return }
+        StorefrontBags.shared.replace(
+            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
+        )
+    }
+
+    /// A thing deleted since has no id any more, and is still named.
+    private static let deleted = "gone-"
+
+    /// By the names and at the prices of then.
+    private static func lines(of order: StorefrontOrderDTO) -> [StorefrontBagLine] {
+        order.items.map { item in
+            StorefrontBagLine(
+                itemId: item.catalogItemId ?? deleted + item.id,
                 name: item.name,
                 imageURL: nil,
                 priceCents: item.unitPriceCents,
@@ -217,22 +245,18 @@ enum StorefrontReorder {
                 quantity: item.quantity
             )
         }
-        guard !lines.isEmpty else { return false }
-        StorefrontBags.shared.replace(
-            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
-        )
-        return true
     }
 }
 
-/// What a business's page opens as soon as it is there: the bag ("Order again", a coupon from Mail), one item (a
-/// Moment, a search, a coupon for that item), or what a link named. Asked once, within a minute.
+/// What a business's page opens as soon as it is there: the bag (a coupon from Mail), one item (a Moment, a search, a coupon
+/// for that item), an earlier order ("Order again"), or what a link named. Asked once, within a minute.
 @MainActor
 enum StorefrontOpening {
     enum Wanted: Equatable {
         case bag
-        case item(String)
+        case item(String, at: String? = nil)
         case link(StorefrontLink)
+        case again([StorefrontBagLine])
     }
 
     private struct Asked {
@@ -246,6 +270,7 @@ enum StorefrontOpening {
 
     static func want(_ what: Wanted, businessId: String) {
         wanted = Asked(business: businessId.lowercased(), what: what)
+        NotificationCenter.default.post(name: .storefrontOpens, object: nil)
     }
 
     /// `/b/:username?…` was opened: where it came from is the page's source, and the rest waits for its storefront.
@@ -261,4 +286,9 @@ enum StorefrontOpening {
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }
+}
+
+extension Notification.Name {
+    /// A business's page was asked for: an item's sheet or the bag that is still open closes, or it would lie over it.
+    static let storefrontOpens = Notification.Name("storefrontOpens")
 }

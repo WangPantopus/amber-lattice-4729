@@ -203,7 +203,10 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
       </>
     )}>
       <div className="space-y-5" data-testid="buy-gift-card">
-        <p className="text-sm text-app-text">A gift card for orders from {businessName} on Pantopus. It works only here.</p>
+        <div className="space-y-1 text-sm">
+          <p className="text-app-text">A gift card for {businessName}. {offer.works_text ?? 'It pays for orders here on Pantopus, and works only here.'}</p>
+          {offer.back_text && <p className="text-app-text-secondary">{offer.back_text}</p>}
+        </div>
         <fieldset disabled={busy}>
           <legend className="mb-2 text-sm font-semibold text-app-text">Amount</legend>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">

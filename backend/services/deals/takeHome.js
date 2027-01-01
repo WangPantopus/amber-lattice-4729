@@ -42,7 +42,7 @@ async function startingTrip(gig, userId, prefs) {
   const home = await places.homeOf(userId);
   const there = places.milesBetween(home, places.shownPoint(gig));
   return {
-    minutes: prefs?.trip_minutes ?? 0, cents_per_mile: prefs?.cents_per_mile ?? 0, other_minutes: 0,
+    minutes: prefs?.trip_minutes ?? 0, cents_per_mile: prefs?.cents_per_mile ?? 0, other_minutes: prefs?.other_minutes ?? 0,
     miles: there == null ? 0 : Math.ceil(there * 2 * 2) / 2,
   };
 }
@@ -76,10 +76,18 @@ async function warningsFor({ gig, userId, time, zone, now, given, prefs }) {
 
 /** Whether the trip takes anything off: miles alone cost nothing until they have a price or a time. */
 const counted = (trip) => Boolean(trip.minutes || travelCents(trip));
-const noteFor = (trip) => {
+// The search and the private bid review can count travel time and mileage costs independently.
+function travelText(minutes, cents) {
+  if (minutes) return cents ? 'after travel' : 'including travel time, before travel costs';
+  return cents ? 'after travel costs, excluding travel time' : 'before travel';
+}
+
+function noteFor(trip, supplied) {
   if (!counted(trip)) return 'Your travel isn’t counted yet. Add your trip to see what’s left after it.';
-  return travelCents(trip) ? 'Based on straight-line distance and your travel allowances.' : 'Based on your travel allowances.';
-};
+  if (!trip.minutes) return 'Travel costs are deducted. Travel time isn’t included.';
+  if (!travelCents(trip)) return 'Travel time is included. No travel costs are deducted.';
+  return supplied ? 'Based on your round-trip estimate.' : 'Based on straight-line distance and your travel allowances.';
+}
 
 /** On a set price: a yes to it, or another price; elsewhere a bid. */
 function buttonFor(gig, totalCents) {
@@ -134,10 +142,10 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
     ],
     rate: found.perHour == null ? null : {
       title: found.perHour < 0 ? 'You’d pay to do this one' : `Estimated $${Math.floor(found.perHour / 100)} per hour${counted(trip) ? '' : ' before travel'}`,
-      line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
+      line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ` ${travelText(trip.minutes, found.travel)}` : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
       tone: enough && found.perHour >= 0 ? 'info' : 'warn',
     },
-    note: noteFor(trip),
+    note: noteFor(trip, Boolean(body.trip)),
     trip,
     least_cents: enough ? null : leastFor(minimum, numbers),
     warnings: await warningsFor({ gig, userId, time, zone, now, given, prefs }),
@@ -145,4 +153,4 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
   };
 }
 
-module.exports = { preview, sums, reaches, leastFor, startingTrip, ZERO_TRIP };
+module.exports = { preview, sums, reaches, leastFor, startingTrip, travelText, ZERO_TRIP };

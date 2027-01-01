@@ -75,6 +75,7 @@ function seedAssignedGig(overrides = {}) {
       user_id: POSTER_ID,
       poster_id: POSTER_ID,
       accepted_by: WORKER_ID,
+      accepted_at: '2026-03-28T17:00:00.000Z',
       status: 'assigned',
       started_at: null,
       scheduled_start: '2026-03-28T18:00:00.000Z',

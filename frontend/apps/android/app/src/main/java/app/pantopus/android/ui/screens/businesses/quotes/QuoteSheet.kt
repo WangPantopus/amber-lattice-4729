@@ -126,10 +126,12 @@ private fun QuoteForm(
         }
         if (QuoteExtra.Deposit in draft.shown) DepositField(viewModel, ui)
         if (QuoteExtra.When in draft.shown) WhenField(viewModel, draft, ui.timeZone)
+        draft.visits?.let { VisitFields(it, viewModel::setVisits) }
         if (QuoteExtra.Note in draft.shown) NoteField(viewModel, draft)
         if (QuoteExtra.GoodUntil in draft.shown) GoodUntilField(viewModel, draft)
         if (QuoteExtra.Tax in draft.shown) TaxField(viewModel, draft)
         ExtraChips(viewModel, draft, taxOffered)
+        if (draft.visits != null) VisitPreview(draft.customerNote)
         SenderFeeLines(quote = ui.money, tagPrefix = "quoteSheet")
         if (ui.needsPayouts) PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
         ui.error?.let { QuoteSheetError(it, "quoteSheet.error") }
@@ -170,6 +172,9 @@ private fun ExtraChips(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         if (draft.lines.size < MAX_LINES) QuoteAddChip("Add a line", "quoteSheet.addLine", viewModel::addLine)
+        if (draft.visits == null && !draft.note.contains(QuoteVisitTerms.FIRST_VISIT)) {
+            QuoteAddChip("Visit terms", "quoteSheet.visits") { viewModel.setVisits(QuoteVisitTerms()) }
+        }
         EXTRAS.filter { (extra, _, _) -> extra !in draft.shown && (extra != QuoteExtra.Tax || taxOffered) }.forEach { (extra, label, tag) ->
             // When has nothing to show until a time is picked, so it opens the picker.
             QuoteAddChip(label, tag) { if (extra == QuoteExtra.When) pickingTime = true else viewModel.show(extra) }

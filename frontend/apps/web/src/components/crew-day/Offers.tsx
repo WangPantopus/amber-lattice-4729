@@ -37,14 +37,14 @@ export default function Offers({ offers, waiting = false, closed = false, busy, 
               {offer.status === 'chosen' && <Chip tone="info">Checking its calendar</Chip>}{ended && <Chip>Ended</Chip>}{offer.recommended_text && <Chip tone="good">{offer.recommended_text}</Chip>}
             </div>
             <div className="space-y-1">
-              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{from === null ? 'Private quote' : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
+              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
             <OfferTerms offer={offer} />
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}
             <div className="mt-auto space-y-2 pt-1">
-              <p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' && offer.confirm_by_text ? `They answer by ${offer.confirm_by_text}` : offer.expires_text}</p>
+              <p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' && offer.confirm_by_text ? `They answer by ${offer.confirm_by_text}` : offer.waits_for_pantopus ? 'Pantopus still looks for somebody on duty that day' : offer.expires_text}</p>
               {offer.can.choose && !closed && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => onChoose(offer)}>Ask {name} to confirm</button>}
               {offer.can.recommend && <button type="button" aria-pressed={offer.recommended_by_me} className={secondaryButton} disabled={Boolean(busy)} onClick={() => onRecommend(offer)}><Busy on={busy === `recommend${offer.id}`}><ThumbsUp className="h-4 w-4 flex-none" aria-hidden />{offer.recommended_by_me ? 'You recommend this' : `Recommend ${name}`}</Busy></button>}
               {waiting && offer.status === 'pending' && !offer.can.choose && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">This crew can be asked if the other one says no.</p>}

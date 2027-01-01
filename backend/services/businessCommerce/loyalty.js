@@ -95,9 +95,107 @@ async function readCard(businessUserId, userId) {
  */
 function usableRewards(program, card, nowMs = Date.now()) {
   const held = card?.rewards_available || 0;
-  if (!held || !program?.reward_expires_days || !card.last_earned_at) return held;
-  // At the very moment it lapses it is gone, as the database counts it (credit_loyalty_card).
-  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 <= nowMs ? 0 : held;
+  return held && ranOut(program, card, nowMs) ? 0 : held;
+}
+
+/** Whether what this card earned has run out. At the very moment it lapses it is gone, as the database counts it (credit_loyalty_card). */
+function ranOut(program, card, nowMs = Date.now()) {
+  if (!program?.reward_expires_days || !card?.last_earned_at) return false;
+  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 <= nowMs;
+}
+
+/** The reward in the shop's own terms, before the word "reward": "$5", "20% off" or "free order". */
+function rewardName(program) {
+  if (program.reward_kind === 'fixed_cents') return money(program.reward_value).replace(/\.00$/, '');
+  return program.reward_value >= 100 ? 'free order' : `${program.reward_value}% off`;
+}
+
+// A card keeps its newest 200 entries (loyalty_events_append). An order whose reward's entry has dropped out of them is not known any
+// more: whether that reward is still used can't be told, and the database gives none back without it.
+const MOST_EVENTS = 200;
+
+/**
+ * What a card knows of the reward an order used: { state, first, stamped, full } or null when it knows nothing (any more). `state`: "used",
+ * "back", or "kept": used, and the customer was told of the refund without it, as it had run out by then. That stays so. `first`: its entry is the oldest there is; `full`: one entry more pushes the oldest out. `stamped`: the order's own credit is
+ * there, or an entry that keeps it off; `open`: it is there and still counts.
+ */
+function knownOf(events, orderId) {
+  const all = Array.isArray(events) ? events : [];
+  const at = all.findLastIndex((e) => e.kind === 'redeem' && e.ref === `reward:${orderId}`);
+  const event = all[at];
+  const stamp = all.findLast((e) => e.kind === 'credit' && e.ref === `order:${orderId}`);
+  const own = { stamped: Boolean(stamp), open: Boolean(stamp) && !stamp.reversed_at };
+  const told = all.filter((e) => String(e.ref).startsWith(`told:refund:${orderId}:`)).map((e) => String(e.ref).endsWith(':back'));
+  // One noted as given back without ever being taken (restore_loyalty_reward) never came back to anybody.
+  if (!event || (event.restored_at && event.restored_at === event.at)) {
+    // The entry that the customer was told so (toldRef) says it too, after the reward's own has dropped out.
+    if (told.includes(true)) return { state: 'back', first: false, full: false, ...own };
+    // So does the one that it had run out by then (keptRef).
+    return all.some((e) => e.ref === `told:refund:${orderId}:kept`) ? { state: 'kept', first: false, full: false, ...own } : null;
+  }
+  return { state: event.restored_at ? 'back' : told.includes(false) ? 'kept' : 'used', first: at === 0, full: all.length >= MOST_EVENTS, ...own };
+}
+
+/**
+ * For the refund screen: order → { name, ranOut } of the reward it used, only where the customer's card still shows this very order's
+ * reward as used. Without that nothing is offered, as it couldn't be given back. Empty when it can't be read.
+ */
+async function usedRewards(businessUserId, orders) {
+  const out = new Map();
+  if (!orders.length) return out;
+  try {
+    const program = await readProgram(businessUserId);
+    if (!program) return out;
+    const cards = await shared.readByIds([...new Set(orders.map((order) => order.customer_user_id))], (some) => supabaseAdmin.from('CustomerLoyaltyCard')
+      .select('user_id, last_earned_at, recent_events').eq('business_user_id', businessUserId).in('user_id', some));
+    const cardOf = new Map(cards.map((card) => [card.user_id, card]));
+    for (const order of orders) {
+      const card = cardOf.get(order.customer_user_id);
+      if (card && knownOf(card.recent_events, order.id)?.state === 'used') out.set(order.id, { name: rewardName(program), ranOut: ranOut(program, card) });
+    }
+  } catch (err) {
+    logger.warn('loyalty.used_rewards_unread', { businessUserId, error: err.message });
+  }
+  return out;
+}
+
+/**
+ * For the page of an order that ended without being picked up: order id → what its punch card shows of the reward it used, in endedWords.js's words.
+ * Orders that used none are left out; so are those that can't be read. Never throws.
+ */
+async function endedRewards(orders) {
+  const out = new Map();
+  const mine = orders.filter((order) => order.loyalty_reward_applied && order.customer_user_id);
+  if (!mine.length) return out;
+  try {
+    const cards = await shared.readByIds([...new Set(mine.map((order) => order.business_user_id))], (some) => supabaseAdmin.from('CustomerLoyaltyCard')
+      .select('business_user_id, user_id, last_earned_at, recent_events').in('business_user_id', some).in('user_id', [...new Set(mine.map((order) => order.customer_user_id))]));
+    const programs = new Map(await Promise.all([...new Set(mine.map((order) => order.business_user_id))].map(async (id) => [id, await readProgram(id)])));
+    for (const order of mine) {
+      const card = cards.find((one) => one.business_user_id === order.business_user_id && one.user_id === order.customer_user_id);
+      const known = knownOf(card?.recent_events, order.id);
+      // One that was never sent may never have taken it: it is on the card as before.
+      if (!known) out.set(order.id, !order.placed_at ? 'back' : (card?.recent_events || []).some((e) => e.ref === lostRef(order.id)) ? 'unknown' : 'not_shown');
+      else if (known.state !== 'back') out.set(order.id, 'later');
+      else out.set(order.id, ranOut(programs.get(order.business_user_id), card) ? 'ran_out' : 'back');
+    }
+  } catch (err) {
+    logger.warn('loyalty.ended_rewards_unread', { error: err.message });
+  }
+  return out;
+}
+
+/**
+ * What became of the reward an order used: { name, state, kept, over, first, full, stamped, open }, `over`: the card's rewards have run out by now, state "used", "ran_out" (used, and by now too old to come
+ * back) or "back" (knownOf). Null when the card doesn't know it (any more). Throws when it can't be read.
+ */
+async function rewardOfOrder({ businessUserId, userId, orderId }) {
+  const [program, found] = await Promise.all([readProgram(businessUserId),
+    supabaseAdmin.from('CustomerLoyaltyCard').select('last_earned_at, recent_events').eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle()]);
+  if (found.error) throw unavailable();
+  const known = knownOf(found.data?.recent_events, orderId);
+  if (!program || !known) return null;
+  return { ...known, name: rewardName(program), kept: known.state === 'kept', over: ranOut(program, found.data), state: known.state === 'kept' || (known.state === 'used' && ranOut(program, found.data)) ? 'ran_out' : known.state };
 }
 
 // ── The owner's setup ────────────────────────────────────────
@@ -335,17 +433,25 @@ async function consume({ businessUserId, userId, orderId }) {
   }
 }
 
-/** Gives back the reward an order took, once. Answers whether it is settled (true also when there was none to give back). */
-async function restore({ businessUserId, userId, orderId }) {
+/**
+ * Gives back the reward an order took, once, and says what the database did: "restored" now, "already", "none" (the card doesn't know of
+ * one), or null when it has to be asked again. Never throws.
+ */
+async function giveBack({ businessUserId, userId, orderId }) {
   try {
     const answer = await rpc('restore_loyalty_reward', { p_business_user_id: businessUserId, p_user_id: userId, p_order_id: orderId });
     if (answer?.restored) logger.info('loyalty.reward_restored', { orderId });
-    return answer?.ok === true;
+    if (answer?.ok !== true) return null;
+    if (answer.restored === true) return 'restored';
+    return answer.reason === 'ALREADY_RESTORED' ? 'already' : 'none';
   } catch (err) {
     logger.warn('loyalty.reward_not_restored', { orderId, error: err.message });
-    return false;
+    return null;
   }
 }
+
+/** The same for an order that ended. Answers whether it is settled (true also when there was none to give back). */
+const restore = async (asked) => (await giveBack(asked)) !== null;
 
 /**
  * Credits a paid sale to the buyer's card: a stamp, or its cents. `sourceRef` names the payment or the order, so the
@@ -377,7 +483,121 @@ async function reverse({ businessUserId, userId, sourceRef }) {
   }
 }
 
+/**
+ * What a sale still counts for once part of it went back, on a card that counts dollars. Only ever lowers it. Answers what the
+ * database says ({ lowered, reason }), or null when it has to be asked again. Never throws.
+ */
+async function lower({ businessUserId, userId, sourceRef, saleCents }) {
+  try {
+    const answer = await rpc('lower_loyalty_credit', { p_business_user_id: businessUserId, p_user_id: userId, p_source_ref: sourceRef, p_sale_left_cents: saleCents });
+    if (answer?.lowered) logger.info('loyalty.credit_lowered', { sourceRef, rewardsRemoved: answer.rewards_removed || 0 });
+    return answer?.ok === true ? answer : null;
+  } catch (err) {
+    logger.warn('loyalty.lower_later', { sourceRef, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * A word kept on the card by a reference of its own, once: that a customer was told of something. As reverse_loyalty_credit keeps a
+ * reference it doesn't know, it counts for nothing and is no visit. Answers false when it has to be asked again. Never throws.
+ */
+const note = ({ businessUserId, userId, ref }) => reverse({ businessUserId, userId, sourceRef: ref });
+/** The word that a customer was told of a refund, by its own key; `back`: and that their reward is back. */
+const toldRef = (key, back = false) => `told:${key}${back ? ':back' : ''}`;
+/** The word that an order's reward had run out when its refund was through: it stays used, whatever they buy later. */
+const keptRef = (orderId) => toldRef(`refund:${orderId}:kept`);
+/** The word that an order ended and its reward couldn't be put back, as the card didn't show it any more (orderTender.closedReward). */
+const lostRef = (orderId) => toldRef(`ended:${orderId}:lost`);
+
+async function isNoted({ businessUserId, userId, refs }) {
+  const { data, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select('recent_events').eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle();
+  if (error) throw unavailable();
+  return (data?.recent_events || []).some((e) => refs.includes(e.ref));
+}
+
+// From when a refund of a part lowers what a sale counts for: the start of the first server with this. What was earned with money that
+// went back before then stays as it is. One row of its own among the jobs' states, written once and never changed: of servers that
+// begin together, the first to write it decides for all, also after a restart.
+const REFUND_JOB = 'punch-card-refunds';
+let refundsFrom = null;
+async function refundsCountFrom() {
+  if (refundsFrom) return refundsFrom;
+  const { readStateOrThrow } = require('../../jobs/jobLock');
+  let from = (await readStateOrThrow(REFUND_JOB))?.from;
+  if (!from) {
+    const now = Date.now();
+    // When this server started, not now: what asks first may be the first refund itself.
+    const row = { job_name: REFUND_JOB, locked_by: 'state', expires_at: new Date(now).toISOString(), state: { from: new Date(now - process.uptime() * 1000).toISOString() } };
+    const { error } = await supabaseAdmin.from('job_locks').upsert(row, { onConflict: 'job_name', ignoreDuplicates: true });
+    if (error) throw new Error(`the start couldn't be kept: ${error.message}`);
+    // What is kept, whoever wrote it.
+    from = (await readStateOrThrow(REFUND_JOB))?.from;
+  }
+  if (!Number.isFinite(Date.parse(from))) throw new Error("the start couldn't be read");
+  refundsFrom = from;
+  return from;
+}
+
+/**
+ * The refunds that were made, in cents: `since` then, on a payment and, for an order, on its gift card; and `card`, all there ever
+ * were on the payment. Money lost in a dispute is none of them (it raises `Payment.refunded_amount` without a refund).
+ */
+async function refundsMade({ paymentId = null, orderId = null }) {
+  const from = Date.parse(await refundsCountFrom());
+  const none = { data: [], error: null };
+  const [card, gift] = await Promise.all([
+    paymentId ? supabaseAdmin.from('Refund').select('amount, refund_succeeded_at').eq('payment_id', paymentId).eq('refund_status', 'succeeded') : none,
+    orderId ? supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents, created_at').eq('order_id', orderId).eq('entry_kind', 'refund_credit') : none,
+  ]);
+  if (card.error || gift.error) throw new Error((card.error || gift.error).message);
+  const rows = [...card.data.map((row) => [row.amount, row.refund_succeeded_at]), ...gift.data.map((row) => [row.amount_cents, row.created_at])];
+  return {
+    since: rows.reduce((sum, [cents, at]) => (Date.parse(at) >= from ? sum + cents : sum), 0),
+    card: card.data.reduce((sum, row) => sum + row.amount, 0),
+  };
+}
+
+/**
+ * What a counter or pay-link payment counts for once money went back: all of it takes back what it earned; a part, on a card that
+ * counts dollars, leaves what is left of the sale. A part comes off the sale alone, never off the tax or the tip, as for the
+ * business's share (businessMoney/refunds.repricedShare), and only what went back since `refundsCountFrom`. `looking`: asked by the look for
+ * missed steps, which leaves no entry for an old sale the card doesn't show: that would push out what others are known by. Answers true when
+ * it is settled, "open" when the card doesn't show the sale (not yet, or no more), which nobody takes for settled, and false when it
+ * failed. Never throws.
+ */
+async function afterPaymentRefund(payment, { kind, businessUserId, looking = false }) {
+  if (kind !== 'pay_link' || !payment.payer_id || !(payment.refunded_amount > 0)) return true;
+  const earned = { businessUserId, userId: payment.payer_id, sourceRef: `payment:${payment.id}` };
+  const mayCome = Date.parse(payment.captured_at || payment.created_at) > Date.now() - 2 * 24 * 60 * 60 * 1000;
+  const takeBack = async () => {
+    try {
+      return looking && !mayCome && !await isNoted({ businessUserId, userId: payment.payer_id, refs: [earned.sourceRef] }) ? 'open' : await reverse(earned);
+    } catch (err) {
+      logger.warn('loyalty.reverse_later', { sourceRef: earned.sourceRef, error: err.message });
+      return false;
+    }
+  };
+  // As recorded with the refund itself. Afterwards the status may have moved on (paid out, disputed), and a lost dispute is called
+  // the same: then by the refunds made.
+  if (payment.payment_status === 'refunded_full' && payment.dispute_status !== 'lost') return takeBack();
+  const sale = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata?.tax_cents) || 0);
+  let made;
+  try {
+    made = await refundsMade({ paymentId: payment.id });
+  } catch (err) {
+    logger.warn('loyalty.lower_later', { sourceRef: earned.sourceRef, error: err.message });
+    return false;
+  }
+  if (!(made.since > 0)) return true;
+  if (made.card >= payment.amount_total) return takeBack();
+  const said = await lower({ ...earned, saleCents: Math.max(0, sale - made.since) });
+  // Not there: its credit may still come with the rest of what follows the payment (invoicePayments), or it has dropped out.
+  return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
+}
+
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
-  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse,
+  readProgram, readCard, endedRewards, lostRef, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, giveBack, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, refundsMade,
+  usedRewards, rewardOfOrder, note, isNoted, toldRef, keptRef,
 };

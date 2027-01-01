@@ -14,11 +14,18 @@ struct StorefrontShop {
     let name: String
     let storefront: Storefront
 
-    init?(_ page: BusinessProfileContent) {
+    let pickup: String?
+
+    func place(for item: StorefrontItem) -> Storefront.Place? {
+        storefront.places.first { (pickup == nil || $0.id == pickup) && (item.soldAt?.contains($0.id) ?? true) }
+    }
+
+    init?(_ page: BusinessProfileContent, pickup: String? = nil) {
         guard let storefront = page.storefront else { return nil }
         businessId = page.businessId
         name = page.header.displayName
         self.storefront = storefront
+        self.pickup = pickup
     }
 }
 
@@ -34,9 +41,9 @@ struct StorefrontHowToGet: View {
         shop.storefront.commerce
     }
 
-    /// The first location that sells it, the main one first.
+    /// The location in the result, otherwise the first location that sells it.
     private var place: Storefront.Place? {
-        shop.storefront.places.first { item.soldAt?.contains($0.id) ?? true }
+        shop.place(for: item)
     }
 
     private var prepMinutes: Int? {
@@ -45,13 +52,21 @@ struct StorefrontHowToGet: View {
 
     private var when: String {
         if shop.storefront.isPaused() { return shop.storefront.closedLine() ?? "Not taking orders right now." }
-        let ready = commerce.openForOrdersNow ? prepMinutes.map { "Ready in about \($0) min." } : nil
+        // Its window stands above this.
+        if item.batch != nil { return "You choose a time in that window when you order." }
+        if let pickup = shop.pickup, shop.storefront.openNow[pickup] == nil {
+            if let next { return "Next time: \(next)." }
+            return "Pickup hours are unavailable. Check with the shop before you go."
+        }
+        let open = shop.pickup.flatMap { shop.storefront.openNow[$0] }
+            .map { $0 && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) } ?? commerce.openForOrdersNow
+        let ready = open ? prepMinutes.map { "Ready in about \($0) min." } : nil
         let later: String? = if let next {
-            commerce.openForOrdersNow ? "Or choose a time, from \(next)." : "Next time: \(next)."
+            open ? "Or choose a time, from \(next)." : "Next time: \(next)."
         } else if shop.storefront.takesSchedule, hasRead {
             "No pickup times are open in the next few days."
         } else {
-            commerce.openForOrdersNow || shop.storefront.takesSchedule ? nil : "Closed right now."
+            open || shop.storefront.takesSchedule ? nil : "Closed right now."
         }
         return [ready, later].compactMap(\.self).joined(separator: " ")
     }
@@ -63,12 +78,12 @@ struct StorefrontHowToGet: View {
     }
 
     private var ahead: String {
-        guard shop.storefront.takesSchedule, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
+        guard shop.storefront.takesSchedule, item.batch == nil, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
         return "To choose a time, order at least \(Self.words(minutes)) before it"
     }
 
     private var cancel: String {
-        commerce.acceptsAtOnce
+        commerce.acceptsAtOnce && !item.looksFirst
             ? "\(shop.name) accepts card orders right away, so you can't cancel after you pay."
             : "Cancel free until \(shop.name) accepts."
     }
@@ -119,7 +134,7 @@ struct StorefrontHowToGet: View {
     }
 
     private func read() async {
-        guard shop.storefront.takesSchedule else { return }
+        guard shop.storefront.takesSchedule, item.batch == nil else { return }
         guard let answer: PickupSlotsResponse = try? await StorefrontAPI.send(
             StorefrontEndpoints.pickupSlots(businessId: shop.businessId, locationId: place?.id, prepMinutes: prepMinutes), api: .shared
         ) else { return }
@@ -130,9 +145,10 @@ struct StorefrontHowToGet: View {
         next = "\(day.label), \(slot.label)\(zone)"
     }
 
-    /// "1 hour", "90 min", "24 hours".
+    /// "1 hour", "90 min", "24 hours", "2 days".
     static func words(_ minutes: Int) -> String {
         if minutes % 60 != 0 { return "\(minutes) min" }
+        if minutes > 1440, minutes % 1440 == 0 { return "\(minutes / 1440) days" }
         return minutes == 60 ? "1 hour" : "\(minutes / 60) hours"
     }
 }

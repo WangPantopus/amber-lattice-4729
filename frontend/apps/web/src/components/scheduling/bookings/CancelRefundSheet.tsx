@@ -143,6 +143,8 @@ export default function CancelRefundSheet({
         combined,
         owner,
         picked?.key,
+        // The booking this sheet shows: one a teammate moved meanwhile isn't cancelled on this yes.
+        { start_at: booking.start_at, host_user_id: booking.host_user_id ?? null },
       );
       // A quote's visit: unscheduled (the job stays on) or the job called off. The page reads the booking again.
       if (picked) {
@@ -170,6 +172,12 @@ export default function CancelRefundSheet({
         setChoices(data.cancel_choices);
         setIntent(null);
         setError(d.message);
+      } else if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
+        toast.error(d.message);
+        setSubmitting(false);
+        onDone();
+        onClose();
+        return;
       } else if (picked) {
         // The job's own refusals (a deposit refund that hasn't gone through yet, one only support can make): the same
         // press tries again, and "Contact Pantopus support" opens what the server names.

@@ -18,7 +18,7 @@ export default function DatesForm({ min, start, end, first = null, hint = null, 
       {hint && <p className="text-sm leading-5 text-app-text-strong">{hint}</p>}
       {dates.map((d, i) => (
         <div key={i} className="grid grid-cols-2 items-end gap-3 rounded-xl border border-app-border p-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
-          <div className="col-span-2 sm:col-span-1"><Field label={`Date ${i + 1}`}>{(p) => <TextInput {...p} type="date" required min={dayFromNow(1)} max={dayFromNow(21)} value={d.date} onChange={(e) => set(i, { date: e.target.value })} />}</Field></div>
+          <div className="col-span-2 sm:col-span-1"><Field label={`Date ${i + 1}`}>{(p) => <TextInput {...p} type="date" required min={dayFromNow(1)} max={first && first.date > dayFromNow(21) ? first.date : dayFromNow(21)} value={d.date} onChange={(e) => set(i, { date: e.target.value })} />}</Field></div>
           <Field label="From">{(p) => <TextInput {...p} type="time" step={900} required value={d.window_start} onChange={(e) => set(i, { window_start: e.target.value })} />}</Field>
           <Field label="Until">{(p) => <TextInput {...p} type="time" step={900} required value={d.window_end} onChange={(e) => set(i, { window_end: e.target.value })} />}</Field>
           {dates.length > (first ? 1 : min) && <button type="button" aria-label={`Remove date ${i + 1}`} className="grid h-12 w-12 place-items-center rounded-xl border border-app-border-strong text-app-text-secondary" onClick={() => setDates(dates.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" aria-hidden /></button>}

@@ -24,12 +24,55 @@ struct CrewDayMonths: View {
     }
 }
 
+/// The questions for each kind of work, read once while the app is open.
+@Observable
+@MainActor
+final class CrewDayQuestions {
+    static let shared = CrewDayQuestions()
+
+    private var read: [String: [CrewDayQuestionDTO]]?
+    /// Tried without an answer: what every server takes is asked then.
+    private var isWithout = false
+
+    /// Nil until they were read.
+    func of(_ service: String) -> [CrewDayQuestionDTO]? {
+        if let read { return read[service] ?? [] }
+        return isWithout ? Self.before(service) : nil
+    }
+
+    func load() async {
+        guard read == nil else { return }
+        do {
+            let answer: CrewDayQuestionsDTO = try await APIClient.shared.request(CrewDayEndpoints.questions())
+            read = Dictionary(answer.services.map { ($0.service, $0.questions) }) { first, _ in first }
+        } catch is CancellationError {
+            return
+        } catch {
+            isWithout = true
+        }
+    }
+
+    private static func before(_ service: String) -> [CrewDayQuestionDTO] {
+        let stories = CrewDayQuestionDTO(key: "stories", ask: "How many stories?", options: [
+            .init(value: .number(1), label: "One"), .init(value: .number(2), label: "Two"), .init(value: .number(3), label: "Three or more")
+        ])
+        let guards = CrewDayQuestionDTO(key: "guards", ask: "Gutter guards?", options: [
+            .init(value: .isTrue(false), label: "No"), .init(value: .isTrue(true), label: "Yes")
+        ])
+        return switch service {
+        case "leaf_cleanup", "other": []
+        case "gutter_cleaning": [stories, guards]
+        default: [stories]
+        }
+    }
+}
+
+/// About the home, never which one it is. Nothing here has to be answered, and nothing is answered for them.
 struct CrewDayFitQuestions: View {
     let service: String
     @Binding var fit: CrewDayFit
+    private let questions = CrewDayQuestions.shared
 
-    private static let stories: [(value: Int?, words: String)] = [(1, "One"), (2, "Two"), (3, "Three"), (nil, "Not sure")]
-    private static let guards: [(value: Bool?, words: String)] = [(false, "No"), (true, "Yes"), (nil, "Not sure")]
     private static let days = [
         (value: "weekday", words: "Weekdays"),
         (value: "weekend", words: "Weekends"),
@@ -37,18 +80,30 @@ struct CrewDayFitQuestions: View {
     ]
 
     var body: some View {
-        if !["leaf_cleanup", "other"].contains(service) {
-            CrewDayField(label: "How many stories?", isGroup: true) {
-                CrewDayPills(choices: Self.stories, isOn: { fit.stories == $0 }, pick: { fit.stories = $0 })
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if let asked = questions.of(service), !asked.isEmpty {
+                CrewDayWords(text: "Answer what you know, and skip the rest.", isQuiet: true)
+                ForEach(asked) { question in
+                    CrewDayField(label: question.ask, isGroup: true) {
+                        CrewDayPills(
+                            choices: Self.choices(question),
+                            isOn: { fit.isSaid($0, to: question.key) },
+                            pick: { fit.say($0, to: question.key) }
+                        )
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("crewDay.fit.\(question.key)")
+                }
+            }
+            CrewDayField(label: "Which days?", isGroup: true) {
+                CrewDayPills(choices: Self.days, isOn: { (fit.days ?? "any") == $0 }, pick: { fit.days = $0 })
             }
         }
-        if service == "gutter_cleaning" {
-            CrewDayField(label: "Gutter guards?", isGroup: true) {
-                CrewDayPills(choices: Self.guards, isOn: { fit.guards == $0 }, pick: { fit.guards = $0 })
-            }
-        }
-        CrewDayField(label: "Which days?", isGroup: true) {
-            CrewDayPills(choices: Self.days, isOn: { (fit.days ?? "any") == $0 }, pick: { fit.days = $0 })
-        }
+        .task { await questions.load() }
+    }
+
+    private static func choices(_ question: CrewDayQuestionDTO) -> [(value: CrewDayAnswer?, words: String)] {
+        let options: [(value: CrewDayAnswer?, words: String)] = question.options.map { ($0.value, $0.label) }
+        return options + [(nil, "Not sure")]
     }
 }
