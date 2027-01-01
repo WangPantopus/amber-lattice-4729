@@ -44,6 +44,36 @@ struct InquiryDraft: Codable, Equatable {
     let attempt: Attempt?
 }
 
+/// What a person says about a cleaning. Kept for the next business, so that everyone is asked the same thing.
+struct InquiryCleaning: Equatable {
+    var rooms = "" {
+        didSet { if rooms.count > 200 { rooms = String(rooms.prefix(200)) } }
+    }
+
+    var often: QuoteVisitTerms.Cadence?
+
+    private var what: String {
+        rooms.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
+    }
+
+    /// A repeat is asked about, never agreed.
+    func question(service: String) -> String {
+        let ask = "Hi! Could you help with \(service.lowercased())?"
+        if what.isEmpty, often == nil { return "\(ask) What’s the full price and what does it include?" }
+        let place = what.isEmpty ? "" : " What to clean: \(what)."
+        switch often {
+        case nil:
+            return "\(ask)\(place) Please let me know the full price, and what is and isn’t included."
+        case .once:
+            return "\(ask)\(place) It’s for one visit. Please let me know the full price, and what is and isn’t included."
+        case let .some(cadence):
+            let visits = " I’d like it \(cadence.rawValue.lowercased()), and we’d agree on each visit after the first."
+            return "\(ask)\(place)\(visits) Please let me know the full price of the first visit, "
+                + "the price of each visit after it, and what is and isn’t included."
+        }
+    }
+}
+
 /// Never convert an interrupted write back into an unsent draft.
 @MainActor
 private struct InquirySlot {
@@ -89,6 +119,12 @@ final class GigTaskInquiryModel {
     private(set) var drafts: [String: InquiryDraft] = [:]
     var selected: GigBusinessChoice?
     var text = ""
+    var scope = InquiryCleaning() {
+        didSet {
+            if let service = choices?.service, text == oldValue.question(service: service) { text = scope.question(service: service) }
+        }
+    }
+
     var notice = ""
 
     init(source: InquirySource, detail: GigDetailViewModel) {
@@ -103,6 +139,11 @@ final class GigTaskInquiryModel {
     var reviewed: GigBusinessChoice? {
         guard current, let selected else { return nil }
         return choices?.businesses.first { $0.id == selected.id && $0.name == selected.name }
+    }
+
+    var asksScope: Bool {
+        guard let choices, let business = reviewed, choices.service == "Cleaning", drafts[business.id]?.attempt == nil else { return false }
+        return text == scope.question(service: choices.service)
     }
 
     var message: String {
@@ -164,7 +205,7 @@ final class GigTaskInquiryModel {
         guard let choices, current, !busy, choices.businesses.contains(business) else { return }
         let saved = drafts[business.id]
         notice = saved != nil && saved?.updated != source.updated ? "The task changed. Review your question." : ""
-        text = saved?.text ?? "Hi! Could you help with \(choices.service.lowercased())? What’s the full price and what does it include?"
+        text = saved?.text ?? scope.question(service: choices.service)
         selected = business
     }
 
