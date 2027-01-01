@@ -102,11 +102,24 @@ async function askedFromLine(askingIds) {
 /** How many more homes a day that mixes lengths can take: [[how many of each kind]], none that another one covers. */
 function more(day, rows, homes = here(day, rows)) {
   const { kinds, fit } = kept(day);
-  const committed = rows.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length;
+  const committed = require('./reads').committedIn(rows, day);
   return day.pilot.places.none ? [] : mixes.left(countOf(kinds, homes), fit, day.capacity - committed);
 }
 /** The most homes that still fit, or null where the day counts homes alone. */
 const leftOn = (day, rows) => (kept(day) ? mixes.mostOf(more(day, rows)) : null);
+
+/** Which of these homes, one after the other, fit on a day that mixes lengths beside those that reserved: a Set of ids. */
+function fitting(day, rows, homes) {
+  const { kinds, fit } = kept(day);
+  const counts = countOf(kinds, here(day, rows));
+  let free = day.pilot.places.none ? 0 : day.capacity - rows.filter((b) => require('./moved').holds(b, day)).length;
+  const found = new Set();
+  for (const home of homes) {
+    const kind = kindOf(kinds, home);
+    if (free > 0 && mixes.fits(counts.map((n, i) => n + (i === kind ? 1 : 0)), fit)) { counts[kind] += 1; free -= 1; found.add(String(home.id)); }
+  }
+  return found;
+}
 
 /**
  * Whether this home gets a place on a day that mixes lengths. `asked`: homes from the line that have a price now hold a place. `line`: so does
@@ -116,7 +129,7 @@ async function takes(day, booking, { asked = false, line = false } = {}) {
   const { kinds, fit } = kept(day);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id);
   const homes = here(day, rows);
-  let taken = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  let taken = rows.filter((b) => require('./moved').holds(b, day)).length;
   if (day.pilot.places.none) return false;
   const counts = countOf(kinds, homes);
   const add = (b) => { counts[kindOf(kinds, b)] += 1; taken += 1; };
@@ -219,4 +232,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

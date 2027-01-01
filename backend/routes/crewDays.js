@@ -29,6 +29,7 @@ const season = require('../services/crewDay/season');
 const seasonPlan = require('../services/crewDay/seasonPlan');
 const myStops = require('../services/crewDay/myStops');
 const prices = require('../services/crewDay/prices');
+const calendars = require('../services/crewDay/calendars');
 const teams = require('../services/crewDay/teams');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
@@ -276,6 +277,12 @@ router.get('/business/:businessId/season-plan/cycles/:cycleId/statement.csv', ve
   res.send(file.text);
 }));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
+// Google and Outlook calendars of a crew (services/crewDay/calendars.js): from when to when somebody is busy, and nothing else.
+router.post('/calendars/finish', verifyToken, answer('calendar_finish', (req) => calendars.finish(req.user.id, req.body || {})));
+router.get('/business/:businessId/calendars', verifyToken, answer('calendars', (req) => calendars.page(req.params.businessId, req.user.id)));
+router.post('/business/:businessId/calendars', verifyToken, answer('calendar_begin', (req) => calendars.begin(req.params.businessId, req.user.id, req.body || {})));
+router.post('/business/:businessId/calendars/:calendarId/refresh', verifyToken, answer('calendar_refresh', (req) => calendars.refresh(req.params.businessId, req.user.id, req.params.calendarId)));
+router.delete('/business/:businessId/calendars/:calendarId', verifyToken, answer('calendar_disconnect', (req) => calendars.disconnect(req.params.businessId, req.user.id, req.params.calendarId)));
 // Several teams of one crew (services/crewDay/teams.js): who and what each has, and its schedule. Each write answers the page.
 router.get('/business/:businessId/teams', verifyToken, answer('teams', (req) => teams.page(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/schedule', verifyToken, answer('teams_schedule', (req) => teams.schedule(req.params.businessId, req.user.id, req.query)));

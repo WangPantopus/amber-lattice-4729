@@ -75,6 +75,10 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
     Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
     that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
+    Once a day goes ahead, a home that moves to another date gives its place back: the next in line gets it, the crew's count and
+    projected money are without that home, and it can come back only while a place is there. Before that every home counts. A day
+    that moves as a whole keeps the homes that go with it, and one that had left before stays away
+    (`backend/services/crewDay/moved.js`; the database counts by the same rule).
     Off (`CREW_DAY_MIXED_LENGTHS`): short and long homes on one day. The day keeps which mixes of its kinds fit, each home in one
     free stretch, and the database lets nobody in beyond them. Then a free place goes to the first in line whom it fits; a home that
     needs a longer one keeps its rank, reads why at 9 AM or 5 PM, and comes before anybody new (`backend/services/crewDay/lengths.js`).
@@ -156,6 +160,15 @@ There is no switch: once merged and released it is available, and it does nothin
     says yes to an offer, only that team's other offers over those hours close. What changes later cancels nothing: homes keep their
     visits, the crew reads what to do, and nobody new gets a place that the team can't serve. Homes never read a team
     (`backend/services/crewDay/teams.js`, `travel.js`).
+26. **A calendar outside Pantopus says only when somebody is busy.** Off (`calendar_sync`), and only together with teams. A person
+    connects their own Google or Outlook calendar, an owner or editor one for a team. Kept is from when to when, never what, where or
+    with whom, and nothing is written there. Those hours take no new visit and no new date; they cancel nothing. Before a day opens, an
+    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When that fails, the last known
+    hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
+    about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
+    any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
+    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. There is no account and no
+    key at Google or Microsoft: it speaks to a stand-in on the same machine alone (`calendars.js`, `calendarProviders.js`).
 
 ## Packages
 

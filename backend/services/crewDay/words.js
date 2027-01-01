@@ -445,7 +445,7 @@ function cardChange(b) {
 
 /** Where a whole day stands, for its crew. */
 function crewDay(day, rows, { onRoute = false } = {}) {
-  const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  const committed = rows.filter((b) => require('./moved').holds(b, day)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
@@ -492,7 +492,9 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     return { ...state('forming', 'Forming', 'info', `${sure} of ${day.min_homes} homes committed`, `${beside}${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`), ...bar };
   }
   if (day.status === 'in_progress') {
-    const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
+    const still = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+    // Those that moved to another date only once the day's own are done.
+    const todo = still.filter((b) => !require('./moved').later(b, day)).length || still.length;
     if (todo) return state('in_progress', 'Under way', 'good', onRoute ? 'You\'re on the route' : 'The crew is on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')

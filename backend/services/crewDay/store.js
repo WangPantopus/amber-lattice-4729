@@ -67,6 +67,8 @@ async function bookingsByDay(dayIds) {
   const { data, error } = await inParts(dayIds, 50, (some) => supabaseAdmin.from('CrewDayBooking').select('*').in('crew_day_id', some).neq('status', 'unverified')
     .order('created_at', { ascending: true }).order('id'));
   if (error) throw unavailable('bookings', error);
+  // Before anybody counts them: whether a home that moved to another date still has its place here.
+  await require('./moved').ready();
   for (const row of data || []) map.get(String(row.crew_day_id))?.push(row);
   return map;
 }

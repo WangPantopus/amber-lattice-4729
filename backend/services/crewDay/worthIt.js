@@ -212,7 +212,7 @@ const isoBefore = (iso, at) => Boolean(iso) && Date.parse(iso) <= at;
 function tooFew(day, same, rows, at) {
   if (!day.confirmed_at || same.knew === 'worse' || !same.worth?.pays) return false;
   const left = rows.some((b) => b.status === 'cancelled' && !rules.doneFree(b) && (b.quote_accepted_at || b.consent_at) && b.cancelled_at && Date.parse(b.cancelled_at) > Date.parse(same.at) && isoBefore(b.cancelled_at, at));
-  return left && verdictAt(same.worth, Math.max(1, publicly.reservedAt(rows, at))) === 'worse';
+  return left && verdictAt(same.worth, Math.max(1, publicly.reservedAt(rows, at, day))) === 'worse';
 }
 /** The crew is asked at once. */
 const looks = (day, same, rows, now = Date.now()) => Boolean(same.look_from) || tooFew(day, same, rows, now);
@@ -243,7 +243,7 @@ function draftOf(businessId, body) {
     price_options: (Array.isArray(body.price_options) ? body.price_options : []).slice(0, 6).map((raw, i) => ({ id: raw?.id ? String(raw.id) : null, label: String(raw?.label || require('./packages').labelOf(body.service, raw?.package) || '').slice(0, 60) || `Price ${i + 1}`, needs_look: Boolean(raw?.needs_look) || raw?.package === 'other', price_cents: whole(raw?.price_cents, 100, 1000000), ...(whole(raw?.minutes, 10, 600) ? { minutes: raw.minutes } : {}),
       usual_item_id: raw?.usual_item_id ? String(raw.usual_item_id) : null, ...(raw?.same_work ? { same_work: { tax: raw.same_work.tax } } : {}), ...(raw?.usual?.tax && raw.same_work === undefined ? { same: { tax: raw.usual.tax } } : {}), ...tripOf(raw, null, `price_options.${i}.trip`) })) };
 }
-const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter(rules.sure).length;
+const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => rules.sure(b) && !require('./moved').away(b, day)).length;
 
 /** POST /business/:id/worth { …the form, crew_day_id? }: works it out and keeps nothing. */
 async function ofForm(businessId, userId, body = {}) {
