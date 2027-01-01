@@ -861,7 +861,7 @@ export interface CrewDaySeasonPage {
   };
 }
 export interface CrewDaySeasonStatement {
-  label: string; over: boolean; tier: string | null; net_cents: number; net_text: string; lines: { key: string; label: string; amount_cents: number }[];
+  id: string; label: string; over: boolean; tier: string | null; net_cents: number; net_text: string; lines: { key: string; label: string; amount_cents: number }[];
   text: string | null; days_text: string; credits: { homes: number; cents: number; text: string } | null;
   entries: { date: string; date_text: string; kind: string; label: string; crew_day_id: string | null; day_title: string | null; home: string | null; amount_cents: number }[];
 }
@@ -876,6 +876,8 @@ export const setSeasonCredit = (businessId: string, dayId: string, data: CrewDay
   put<CrewDaySeasonPage>(`${season(businessId)}/days/${id(dayId)}`, data);
 export const readSeasonStatement = (businessId: string, cycleId: string) => get<{ statement: CrewDaySeasonStatement }>(`${season(businessId)}/cycles/${id(cycleId)}`);
 export const seasonStatementCsvPath = (businessId: string, cycleId: string) => `${season(businessId)}/cycles/${id(cycleId)}/statement.csv`;
+export const readSeasonStatementCsv = (businessId: string, cycleId: string) =>
+  get<Blob>(seasonStatementCsvPath(businessId, cycleId), undefined, { responseType: 'blob' });
 
 /** Money back for a home from a sponsor or the crew's plan. Shown beside the price, never as a lower one. */
 export interface CrewDayCredit { cents: number; payer_name: string | null; text: string; note: string | null; /** Before a home reserves: how many are left. */ left?: number; /** After: what became of it. */ state?: 'promised' | 'on_its_way' | 'sent' | 'none' }
