@@ -19,10 +19,16 @@ extension InviteeManageBookingViewModel {
             return paymentScreen.visit == visit && !paymentClosed && state == .loaded && session == paymentSession &&
                 response?.booking == booking && response?.money?.payNow == amount
         }
-        let title = checksAgain ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"
-        return BookingPayNow(title: title, isPaying: isPaying) { [weak self] in
+        let accepted = AcceptedBookingPayments.shared.contains(booking.id)
+        let onlyAsks = checksAgain || accepted
+        let title = onlyAsks ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"
+        return BookingPayNow(
+            title: title,
+            isPaying: isPaying,
+            words: accepted ? "Checking your payment" : nil
+        ) { [weak self] in
             guard let self, !isPaying, payment.current else { return }
-            if checksAgain { await checkAgain(payment) } else { await pay(payment) }
+            if onlyAsks { await checkAgain(payment) } else { await pay(payment) }
         }
     }
 
@@ -34,7 +40,7 @@ extension InviteeManageBookingViewModel {
         let outcome = await payment.finish()
         guard payment.current else { return }
         switch outcome {
-        case .paid:
+        case .paid, .accepted:
             await reread()
             await waitUntilHeard(payment)
             return

@@ -13,6 +13,8 @@ import SwiftUI
 struct BookingPayNow {
     let title: String
     let isPaying: Bool
+    /// Instead of the money's line, which is a step behind once the card was accepted.
+    var words: String?
     let pay: @MainActor () async -> Void
 }
 
@@ -25,7 +27,7 @@ struct BookingMoneyCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let text = money.text {
+        if let text = payNow?.words ?? money.text {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                     Icon(.creditCard, size: 15, color: Theme.Color.appTextSecondary)

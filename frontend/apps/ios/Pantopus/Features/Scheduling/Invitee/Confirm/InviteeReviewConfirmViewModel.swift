@@ -53,6 +53,10 @@ final class InviteeReviewConfirmViewModel {
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
     var unpaidToken: String?
     var unpaidBookingId: String?
+    /// What a person's or a home's booking is paid with: the server says it again only for a business's.
+    var unpaidSecret: String?
+    /// Booked, with nothing to pay, while another tab was open: its receipt is shown on return.
+    var receiptToken: String?
     /// Its payment is still going through (`PAYMENT_IN_PROGRESS`): the button is Check again.
     var settles = false
     private(set) var eventType: PublicEventTypeView?
@@ -123,7 +127,7 @@ final class InviteeReviewConfirmViewModel {
         return eventType?.payNowText != nil || (!isBusiness && (eventType?.priceCents ?? 0) > 0)
     }
 
-    private var isBusiness: Bool {
+    var isBusiness: Bool {
         page?.ownerType?.lowercased() == "business"
     }
 
@@ -293,7 +297,7 @@ final class InviteeReviewConfirmViewModel {
             return finish(manageToken: unpaidToken)
         }
         // Already made, and only waiting to be paid for.
-        if let unpaidToken { return await pay(manageToken: unpaidToken) }
+        if let unpaidToken { return await pay(manageToken: unpaidToken, clientSecret: unpaidSecret) }
         state = .confirming
         var request = PublicBookingCreateRequest(
             startAt: bookingStart,

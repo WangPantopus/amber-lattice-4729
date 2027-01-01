@@ -26,9 +26,30 @@ final class BookingPaymentScreen {
 }
 
 extension View {
-    func bookingPaymentScreen(_ screen: BookingPaymentScreen) -> some View {
-        onAppear { screen.appear() }
-            .onDisappear { screen.leave() }
+    /// `shown` runs each time the screen is shown, also when its tab is picked again.
+    func bookingPaymentScreen(_ screen: BookingPaymentScreen, shown: (@MainActor () -> Void)? = nil) -> some View {
+        onAppear {
+            screen.appear()
+            shown?()
+        }
+        .onDisappear { screen.leave() }
+    }
+}
+
+/// Bookings whose card was accepted while this app runs. Until the server has heard of it, no screen says they are
+/// unpaid or offers to pay for them again: it only asks the server.
+@MainActor
+@Observable
+final class AcceptedBookingPayments {
+    static let shared = AcceptedBookingPayments()
+    private var bookingIds: Set<String> = []
+
+    func add(_ bookingId: String) {
+        bookingIds.insert(bookingId)
+    }
+
+    func contains(_ bookingId: String) -> Bool {
+        bookingIds.contains(bookingId)
     }
 }
 
@@ -36,6 +57,8 @@ extension View {
 struct BookingPayment {
     enum Outcome: Equatable {
         case paid
+        /// The card was accepted and the server hasn't heard yet: the booking's own page says how it stands.
+        case accepted
         /// The payment sheet was closed and the server reports unpaid. The hold can expire.
         case left
         case declined(message: String)
@@ -100,18 +123,22 @@ struct BookingPayment {
         let sheet = await CheckoutCoordinator().present(
             PaymentIntentSheetParams(clientSecret: clientSecret, paymentIntentId: nil)
         )
+        // Kept first, also when this screen was left meanwhile: nobody is asked to pay for it twice.
+        if case .paid = sheet { AcceptedBookingPayments.shared.add(bookingId) }
         // A dismissed sheet may belong to a signed-out account or to an appointment no longer on screen.
         guard current else { return .settling }
         let heard = await confirm()
         guard current else { return .settling }
         switch (heard, sheet) {
+        case let (.closed(message), .paid):
+            return .closed(message: message ?? "This booking is no longer available.")
         case let (.closed(message), _):
             return .closed(message: message ?? "It wasn't paid for in time. Pick a time again.")
         case (.paid, _):
             return .paid
         case (_, .paid):
-            // A card result alone can only start a status check for the same appointment.
-            return .settling
+            // A card result alone never says paid: it opens the same booking's page, which asks the server.
+            return .accepted
         case let (_, .declined(message)), let (_, .failed(message)):
             return .declined(message: message)
         case (.notPaid, _):

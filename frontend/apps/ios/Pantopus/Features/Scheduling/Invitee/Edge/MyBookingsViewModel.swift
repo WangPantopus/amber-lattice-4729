@@ -64,6 +64,8 @@ final class MyBookingsViewModel {
     /// The row being opened.
     private(set) var openingId: String?
     private var didLoad = false
+    /// The last answer, as the server sent it.
+    private var listed: [BookingDTO] = []
     /// Counts the reads: only the latest is shown.
     private var reads = 0
 
@@ -160,7 +162,11 @@ final class MyBookingsViewModel {
                 paymentSession == session && openingId == booking.id && toPay.contains(booking)
         }
         openingId = booking.id
-        defer { openingId = nil }
+        defer {
+            openingId = nil
+            // Its card was accepted: it leaves To pay at once, also when the list can't be read again.
+            if AcceptedBookingPayments.shared.contains(booking.id), paymentSession == session { apply(listed) }
+        }
         do {
             guard current() else { return }
             let mine: MyBookingManageResponse = try await client.request(
@@ -183,7 +189,7 @@ final class MyBookingsViewModel {
 
     private func showPayment(_ outcome: BookingPayment.Outcome, bookingId: String, token: String) {
         switch outcome {
-        case .paid:
+        case .paid, .accepted:
             push(.inviteeConfirmed(manageToken: token))
         case .left:
             toastMessage = "This booking is still unpaid."
@@ -279,6 +285,7 @@ final class MyBookingsViewModel {
     }
 
     private func apply(_ bookings: [BookingDTO]) {
+        listed = bookings
         // Dedupe by id (the backend dedupes too; this is defense in depth).
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
@@ -291,8 +298,8 @@ final class MyBookingsViewModel {
                 if isOneFirst != (two.id.lowercased() == newTimeFirst) { return isOneFirst }
                 return (startDate(one) ?? .distantFuture) < (startDate(two) ?? .distantFuture)
             }
-        toPay = unique.filter { $0.money?.waitsToBePaid == true }
-        let rest = unique.filter { $0.money?.waitsToBePaid != true }
+        toPay = unique.filter { waitsToBePaid($0) }
+        let rest = unique.filter { !waitsToBePaid($0) }
         let now = Date()
         let isPast = { [self] (booking: BookingDTO) in isOver(booking) || startDate(booking).map { $0 < now } ?? false }
         let upcoming = rest
@@ -305,6 +312,12 @@ final class MyBookingsViewModel {
         upcomingGroups = groupUpcoming(upcoming, now: now)
         pastGroups = groupPast(past, now: now)
         state = (toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
+    }
+
+    /// One whose card was accepted isn't among them while the server hasn't heard: its own page asks.
+    private func waitsToBePaid(_ booking: BookingDTO) -> Bool {
+        guard let money = booking.money, money.waitsToBePaid else { return false }
+        return money.payNow == nil || !AcceptedBookingPayments.shared.contains(booking.id)
     }
 
     // MARK: - Grouping
