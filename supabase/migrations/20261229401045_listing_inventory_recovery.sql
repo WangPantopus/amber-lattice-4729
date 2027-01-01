@@ -1,7 +1,9 @@
 -- A listing uses one place at its Home as long as it is on sale or kept for somebody.
 -- A worker can stop after recording a sale. Release the place in the same transaction as
 -- the change of status. Later releases (including old servers' retries) only reconcile.
+-- Backwards compatible: yes. Existing claim and release signatures stay available.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 -- A claim and its insert or reactivation are separate requests. Keep a bounded set of
 -- outstanding claims on the existing Home/layer row. No rewrite of historical counts.
@@ -138,7 +140,8 @@ FOR EACH ROW EXECUTE FUNCTION public.listing_inventory_changed();
 
 REVOKE ALL ON FUNCTION public.reconcile_listing_inventory(uuid, public.listing_layer, text, uuid, integer),
   public.listing_inventory_changed() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.claim_inventory_slot(uuid,text,integer,uuid),
+REVOKE ALL ON FUNCTION public.claim_inventory_slot(uuid,text,integer), public.release_inventory_slot(uuid,text),
+  public.claim_inventory_slot(uuid,text,integer,uuid),
   public.release_inventory_slot(uuid,text,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_inventory_slot(uuid,text,integer,uuid),
   public.release_inventory_slot(uuid,text,uuid) TO service_role;
