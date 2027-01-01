@@ -31,6 +31,8 @@ const PARTS = {
   accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false },
   calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false },
   instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'] },
+  season_plan: { setting: 'CREW_DAY_SEASON_PLAN', name: 'A crew\'s plan for the season', pilot: false, text: 'Its months, statements and credits for homes. To end credits, stop their budget: with this off, promised ones wait too.' },
+  sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, text: 'To end one, stop its budget: with this off, promised credits wait too.' },
   routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false },
 };
 

@@ -37,7 +37,12 @@ module.exports = {
     const moves = await require('../services/crewDay/askDate').finishMoves().catch((err) => { logger.error('crewDay.moves_not_run', { error: err.message }); return {}; });
     return { ...moves, ...await money.runHolds() };
   }),
-  crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
+  // The credits last, and by themselves: nothing that goes wrong with one keeps a charge or a payout waiting. They do nothing until their switches are on.
+  crewDayCharges: logged('crewDayCharges', async () => {
+    const result = { ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() };
+    const credits = await (async () => ({ ...await require('../services/crewDay/funds').run(), ...await require('../services/crewDay/seasonPlan').run() }))().catch((err) => { logger.error('crewDay.credits_not_run', { error: err.message }); return {}; });
+    return { ...result, ...credits };
+  }),
   crewDayReminders: logged('crewDayReminders', async () => {
     const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
     return { ...ratings, ...await schedule.runReminders() };

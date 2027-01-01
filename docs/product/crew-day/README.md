@@ -183,6 +183,8 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - A real card hold, charge, refund and payout in production.
 - `IOS_CHECKOUT_LINKS`, once most people have the iPhone build with Crew Day, so that an invitation opens the app.
 
+More rules, for what is built and still off: [credits, sponsors and other ways to pay](credits-and-ways-to-pay.md).
+
 ## Known limits
 
 - When support takes money off a finished visit before the charge, the old hold is let go and the card is asked again. A card

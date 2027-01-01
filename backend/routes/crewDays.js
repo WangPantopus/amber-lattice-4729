@@ -25,6 +25,7 @@ const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
+const seasonPlan = require('../services/crewDay/seasonPlan');
 const myStops = require('../services/crewDay/myStops');
 const prices = require('../services/crewDay/prices');
 const walkUp = require('../services/crewDay/walkUp');
@@ -255,6 +256,17 @@ router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_gues
 router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
+// A crew's plan for the season (services/crewDay/seasonPlan.js). 404 until its switch is on.
+router.get('/business/:businessId/season-plan', verifyToken, answer('season_plan', (req) => seasonPlan.page(req.params.businessId, req.user.id, Date.now(), req.query.day_id)));
+router.post('/business/:businessId/season-plan/pause', verifyToken, answer('season_plan_pause', (req) => seasonPlan.act(req.params.businessId, req.user.id, 'pause', req.body || {})));
+router.post('/business/:businessId/season-plan/resume', verifyToken, answer('season_plan_resume', (req) => seasonPlan.act(req.params.businessId, req.user.id, 'resume', req.body || {})));
+router.put('/business/:businessId/season-plan/days/:dayId', verifyToken, answer('season_plan_day', (req) => seasonPlan.setDay(req.params.businessId, req.params.dayId, req.user.id, req.body || {})));
+router.get('/business/:businessId/season-plan/cycles/:cycleId', verifyToken, answer('season_plan_cycle', async (req) => ({ statement: await seasonPlan.statement(req.params.businessId, req.params.cycleId, req.user.id) })));
+router.get('/business/:businessId/season-plan/cycles/:cycleId/statement.csv', verifyToken, answer('season_plan_file', async (req, res) => {
+  const file = require('../services/crewDay/seasonStatement').csvOf(await seasonPlan.statement(req.params.businessId, req.params.cycleId, req.user.id));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'no-store' });
+  res.send(file.text);
+}));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
 router.get('/business/:businessId/templates', verifyToken, answer('templates', async (req) => ({ templates: await days.templatesOf(req.params.businessId, req.user.id) })));
 router.put('/business/:businessId/templates/:service', verifyToken, answer('template_save', async (req) => ({ template: await days.saveTemplate(req.params.businessId, req.user.id, req.params.service, req.body || {}) })));

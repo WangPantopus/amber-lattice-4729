@@ -873,3 +873,7 @@ module.exports = {
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
+
+/** Staff: a card didn't take a credit back, and no card of that payment will (./creditBank.js). */
+const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `A home's card on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)}, and no later refund to it will go through. Ask the home how it wants the money.` });
+Object.assign(module.exports, { creditNotTaken });
