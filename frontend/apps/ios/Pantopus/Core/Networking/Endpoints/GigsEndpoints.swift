@@ -857,3 +857,30 @@ public struct PlaceBidBody: Encodable, Sendable {
         case scope
     }
 }
+
+extension GigsEndpoints {
+    /// Route backend/routes/gigs.js:3771. This read never contacts a business.
+    static func businessChoices(gigId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/gigs/\(gigId)/outreach")
+    }
+
+    /// Route backend/routes/businesses.js:4892. Prepare the direct room only on explicit Send.
+    static func inquiryRoom(business: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(business)/inbox/start", body: ["source": "gig_outreach"])
+    }
+
+    /// Route backend/routes/chats.js:2418. The server rechecks the task and the business.
+    static func askBusiness(_ message: GigInquiryMessage) -> Endpoint {
+        Endpoint(method: .post, path: "/api/chat/messages", body: message)
+    }
+
+    /// Route backend/routes/chats.js:1608. Check one original attempt without sending it again.
+    static func inquiryReceipt(_ message: GigInquiryMessage) -> Endpoint {
+        let request = message.quoteRequest
+        return Endpoint(
+            method: .get,
+            path: "/api/chat/rooms/\(message.roomId)/quote-requests/\(message.clientMessageId)",
+            query: ["gigId": request.gigId, "scopeVersion": String(request.scopeVersion), "businessUserId": request.businessUserId]
+        )
+    }
+}

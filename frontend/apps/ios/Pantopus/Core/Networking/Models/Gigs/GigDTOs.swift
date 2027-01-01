@@ -1379,3 +1379,77 @@ public struct GigRoomEvent: Decodable, Sendable {
         self.eventType = eventType
     }
 }
+
+/// A private list belonging to the poster, one signed-in session and one published revision.
+public struct GigBusinessChoices: Decodable, Sendable, Hashable {
+    public let actorId: String
+    public let sessionScope: String
+    public let gigId: String
+    public let scopeVersion: Int
+    public let updatedAt: String
+    public let service: String
+    public let businesses: [GigBusinessChoice]
+}
+
+public struct GigBusinessChoice: Decodable, Sendable, Hashable, Identifiable {
+    public var id: String {
+        businessId
+    }
+
+    public let businessId: String
+    public let name: String
+    public let distance: String
+    public let rating: Double?
+    public let reviewCount: Int
+    public let licenseVerified: Bool
+    public let sentAt: String?
+}
+
+struct GigInquiryRoom: Decodable, Hashable {
+    let roomId: String
+}
+
+struct GigInquiryMessage: Encodable {
+    struct Reference: Encodable {
+        let gigId: String
+        let scopeVersion: Int
+        let businessUserId: String
+    }
+
+    let messageType = "text"
+    let roomId: String
+    let clientMessageId: String
+    let messageText: String
+    let quoteRequest: Reference
+}
+
+struct GigInquiryReply: Decodable, Hashable {
+    struct Message: Decodable, Hashable {
+        let id: String
+        let userId: String
+        let roomId: String
+        let clientMessageId: String
+        let type: String
+        let messageText: String
+        let createdAt: String
+        let deletedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, type
+            case userId = "user_id"
+            case roomId = "room_id"
+            case clientMessageId = "client_message_id"
+            case messageText = "message_text"
+            case createdAt = "created_at"
+            case deletedAt = "deleted_at"
+        }
+    }
+
+    let message: Message
+}
+
+struct GigInquiryReceipt: Decodable, Hashable {
+    let sent: Bool
+    let messageId: String
+    let sentAt: String
+}
