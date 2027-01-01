@@ -55,6 +55,7 @@ public struct WaitlistOpeningResponse: Codable, Sendable {
         public let eventTypeId: String
         public let assignmentMode: String?
         public let requestedHostId: String?
+        public let openingReviewId: String?
         public let startAt: String
         public let endAt: String
         public let priceCents: Int
@@ -66,6 +67,7 @@ public struct WaitlistOpeningResponse: Codable, Sendable {
             case eventTypeId = "event_type_id"
             case assignmentMode = "assignment_mode"
             case requestedHostId = "requested_host_id"
+            case openingReviewId = "opening_review_id"
             case startAt = "start_at"
             case endAt = "end_at"
             case priceCents = "price_cents"
