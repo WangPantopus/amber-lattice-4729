@@ -520,6 +520,7 @@ interface SchedulingApi {
     suspend fun approveBooking(
         @Path(value = "base", encoded = true) base: String,
         @Path("id") bookingId: String,
+        @Body body: BookingReasonRequest,
         @Query("owner_type") ownerType: String? = null,
         @Query("owner_id") ownerId: String? = null,
     ): BookingResponse
