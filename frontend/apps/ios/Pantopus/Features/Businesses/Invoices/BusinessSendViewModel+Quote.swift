@@ -114,3 +114,19 @@ struct DraftError: Error {
         self.message = message
     }
 }
+
+extension CreateBusinessInvoiceRequest {
+    /// The same draft with its request id.
+    func with(clientRequestId: String) -> CreateBusinessInvoiceRequest {
+        CreateBusinessInvoiceRequest(
+            recipientUserId: recipientUserId,
+            gigId: gigId,
+            lineItems: lineItems,
+            dueDate: dueDate,
+            memo: memo,
+            clientRequestId: clientRequestId,
+            tipsOn: tipsOn,
+            taxCents: taxCents
+        )
+    }
+}

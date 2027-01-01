@@ -486,19 +486,3 @@ public extension BusinessSendViewModel {
 
 /// Presented with `.sheet(item:)`: one sheet per draft.
 extension BusinessSendViewModel: Identifiable {}
-
-private extension CreateBusinessInvoiceRequest {
-    /// The same draft with its request id.
-    func with(clientRequestId: String) -> CreateBusinessInvoiceRequest {
-        CreateBusinessInvoiceRequest(
-            recipientUserId: recipientUserId,
-            gigId: gigId,
-            lineItems: lineItems,
-            dueDate: dueDate,
-            memo: memo,
-            clientRequestId: clientRequestId,
-            tipsOn: tipsOn,
-            taxCents: taxCents
-        )
-    }
-}
