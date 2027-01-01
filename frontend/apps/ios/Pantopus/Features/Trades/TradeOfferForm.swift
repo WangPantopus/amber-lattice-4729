@@ -77,36 +77,21 @@ struct TradeOfferForm<Switcher: View>: View {
     let onSent: @MainActor (String) -> Void
     @ViewBuilder var switcher: Switcher
     @State private var isListing = false
+    @FocusState private var editingMoney: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ScrollView {
-                // Two columns where they fit, one each side of the Duo's fold: what is given, then any money and the note.
-                // A sheet's own columns: the open Duo's sheet is too narrow for a page's (`WideColumns`).
-                MailSheetColumns {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        wanted
-                        switcher
-                        if let wish = model.target.tradePreferences, !wish.isEmpty {
-                            line("\(model.firstCapital) would like: \(wish)")
-                        }
-                        content
+            ScrollViewReader { proxy in
+                fields
+                    // When a mistake adds a line above Send, keep the number in sight to correct it.
+                    .onChange(of: editingMoney && !model.isMoneyRight) { _, correcting in
+                        if correcting { proxy.scrollTo("trade.money", anchor: .center) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .placeColumn(.leading, order: 0)
-                    if model.mine?.isEmpty == false {
-                        extras
-                            .padding(.top, Spacing.s3)
-                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                    .onChange(of: typeSize) { _, _ in
+                        if editingMoney { proxy.scrollTo("trade.money", anchor: .center) }
                     }
-                }
-                .modifier(PlaceSectionsReadTogether())
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s6)
             }
-            .scrollDismissesKeyboard(.interactively)
             if model.mine?.isEmpty == false { footer }
         }
         .background(Theme.Color.appBg)
@@ -116,6 +101,35 @@ struct TradeOfferForm<Switcher: View>: View {
             ListingComposeWizardView { _ in isListing = false }
                 .sheetLeavesScreenColumn()
         }
+    }
+
+    private var fields: some View {
+        ScrollView {
+            // Two columns where they fit, one each side of the Duo's fold: what is given, then any money and the note.
+            // A sheet's own columns: the open Duo's sheet is too narrow for a page's (`WideColumns`).
+            MailSheetColumns {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    wanted
+                    switcher
+                    if let wish = model.target.tradePreferences, !wish.isEmpty {
+                        line("\(model.firstCapital) would like: \(wish)")
+                    }
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .placeColumn(.leading, order: 0)
+                if model.mine?.isEmpty == false {
+                    extras
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                }
+            }
+            .modifier(PlaceSectionsReadTogether())
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s2)
+            .padding(.bottom, Spacing.s6)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func readAgain() {
@@ -210,6 +224,7 @@ struct TradeOfferForm<Switcher: View>: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             TextField("", text: $model.money)
+                .focused($editingMoney)
                 .keyboardType(.decimalPad)
                 .scaledFont(17, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
@@ -217,11 +232,12 @@ struct TradeOfferForm<Switcher: View>: View {
                 .accessibilityIdentifier("trade.money")
         }
         .padding(Spacing.s3)
-        .typesInFieldOnTap()
+        .typesInFieldOnTap($editingMoney)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .frame(maxWidth: 160, alignment: .leading)
+        .id("trade.money")
     }
 
     private func row(_ item: ListingDTO) -> some View {
