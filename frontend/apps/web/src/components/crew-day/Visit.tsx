@@ -607,8 +607,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit, /** The bank was asked with this approval before. */ again = false): Promise<{ booking: Visit }> => {
     const was = cardOn(before);
     let saidYes = false;
-    // What the bank is asked for. Extra work asks only for what is added.
-    const approvedSum = (about === 'pay' ? before.pay?.total_cents ?? before.agreement?.total_cents : about === 'extra' ? before.extra?.additional_cents ?? before.extra?.amount_cents : before.agreement?.total_cents) ?? null;
+    // What the bank is asked for, in the server's own sum for that card: with extra work held apart it is less than the whole agreement. Extra work asks only for what is added.
+    const approvedSum = (about === 'pay' ? before.pay?.total_cents ?? before.yes?.card?.total_cents : about === 'extra' ? before.extra?.additional_cents ?? before.extra?.amount_cents : before.yes?.card?.total_cents) ?? null;
     let changed = false;
     // The number this page of the bank was opened under.
     let number: string | undefined;
