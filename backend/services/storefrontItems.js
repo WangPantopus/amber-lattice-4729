@@ -157,11 +157,15 @@ async function bookableIds(itemIds) {
   }
 }
 
+// The apps show the price whole beside a name that gives way: a long choice may not push the name out.
+const CHOICE_SHOWN = 16;
+const shownChoice = (choice) => (choice.length > CHOICE_SHOWN ? `${choice.slice(0, CHOICE_SHOWN - 1).trimEnd()}…` : choice);
+
 /** An item's price in words: "$12.00", "$3.99/lb", "$50.00 – $150.00/hour", "$15.00 · Large" in a choice that was asked for; null without one. */
 function priceText(item) {
   if (item.price_cents == null) return null;
   const upTo = item.price_max_cents > item.price_cents ? ` – ${money(item.price_max_cents)}` : '';
-  return `${money(item.price_cents)}${upTo}${item.price_unit ? `/${item.price_unit}` : ''}${item.choice ? ` · ${item.choice}` : ''}`;
+  return `${money(item.price_cents)}${upTo}${item.price_unit ? `/${item.price_unit}` : ''}${item.choice ? ` · ${shownChoice(item.choice)}` : ''}`;
 }
 
 /** One matched item as a card shows it (contract §6.2 `matched_items`). */
