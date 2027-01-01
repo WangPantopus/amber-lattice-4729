@@ -2592,7 +2592,13 @@ async function providerStillAvailable({ entry, page, et, opening, provider, acto
     await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", provider.userId);
     const choice = await chosenHost(current, entry.requested_public_host_id);
     if (choice?.userId !== provider.userId || Date.parse(opening.start_at) <= Date.now()) return false;
-    return await providerRequestOpen(entry.id, provider.userId);
+    // Claiming a notice does not reserve time. Recheck the exact visit as
+    // booking would, even if another provider still has this time free.
+    const slot = await availabilityService.isSlotAvailable({
+      ownerType: 'business', ownerId: current.owner_id, eventType: { ...current, requireSelectedHost: true },
+      startIso: opening.start_at, endIso: opening.end_at, hostUserId: provider.userId, viewerTimezone: page.timezone,
+    });
+    return slot.available && await providerRequestOpen(entry.id, provider.userId);
   } catch (err) {
     if (err.code === 'HOST_NOT_OFFERED' || err.code === 'UNABLE_TO_BOOK') return false;
     throw err;
