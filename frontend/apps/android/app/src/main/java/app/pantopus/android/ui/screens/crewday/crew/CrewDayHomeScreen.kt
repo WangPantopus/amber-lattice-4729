@@ -127,8 +127,10 @@ fun CrewDayHomeScreen(
         toast,
         crew = true,
         above = {
-            if ((state as? CrewDayUiState.Error)?.closed != true) {
-                CrewDayUnsentReports(::openReport, homeId = viewModel.id)
+            val closed = (state as? CrewDayUiState.Error)?.closed == true
+            // A closed page still says what became of this person's own stop, and nothing of the home.
+            CrewDayUnsentReports(::openReport, homeId = viewModel.id, withReports = !closed, named = !closed)
+            if (!closed) {
                 val unread by viewModel.unread.collectAsStateWithLifecycle()
                 CrewDayWithoutSignal(unread, ::openReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
             }

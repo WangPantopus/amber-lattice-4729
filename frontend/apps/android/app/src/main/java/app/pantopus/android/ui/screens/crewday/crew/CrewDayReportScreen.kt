@@ -385,6 +385,8 @@ internal fun CrewDayUnsentReports(
     homeId: String? = null,
     /** False: only stops nobody is known to have heard of. */
     withReports: Boolean = true,
+    /** False: a stop doesn't say which home it is about, for whoever may not see that home any more. */
+    named: Boolean = true,
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
     val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
@@ -395,7 +397,7 @@ internal fun CrewDayUnsentReports(
     if (halted.isNotEmpty()) {
         // It stands over the page, so it scrolls by itself before it could push the page away.
         Column(modifier = Modifier.heightIn(max = STOPS_HEIGHT).verticalScroll(rememberScrollState())) {
-            halted.forEach { stop -> key(stop.homeId) { UnsentStop(stop, viewModel) } }
+            halted.forEach { stop -> key(stop.homeId) { UnsentStop(stop, viewModel, named) } }
         }
     }
     val all by viewModel.unsent.collectAsStateWithLifecycle(emptyList())

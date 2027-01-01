@@ -181,6 +181,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     protected open fun mayStep(): Boolean = !accessLost
 
+    /** What a refused step says of this person's access, before the page does anything else with it. */
+    protected open suspend fun heardNo(error: NetworkError) = Unit
+
     protected fun stepSaying(
         key: String,
         notice: (T) -> String?,
@@ -191,6 +194,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         _problem.value = null
         viewModelScope.launch {
             val result = call()
+            if (result is NetworkResult.Failure) heardNo(result.error)
             if (!mayStep()) return@launch
             when (result) {
                 is NetworkResult.Success -> {

@@ -19,6 +19,7 @@ import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.NOT_ON_ROUTE_TEAM
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
@@ -130,12 +131,16 @@ class CrewDayBoardViewModel
             return if (canEdit || left === this) NetworkResult.Success(left) else read()
         }
 
-        /** A step can be the first to hear that this person is off the route. */
+        /** A step can be the first to hear that this person is off the route, or that the day or the home at [homeId] isn't there for them. */
         private suspend fun refusedStep(
             error: NetworkError,
             asked: CrewDayReadTicket,
+            homeId: String? = null,
         ) {
-            if (error.crewDayCode == NOT_ON_ROUTE_TEAM) reports.dayRefused(dayId, businessId, error, asked)
+            if (!error.takesAway) return
+            val wholeDay = homeId == null || error.crewDayCode == NOT_ON_ROUTE_TEAM
+            if (wholeDay) return reports.dayRefused(dayId, businessId, error, asked)
+            if (stillReading()) reports.homeRefused(homeId.orEmpty(), error)
         }
 
         /** A former worker may see the date and title, but this entry can never regain its private children. */
@@ -234,10 +239,14 @@ class CrewDayBoardViewModel
             if (accessLost) return
             _past.value = null
             clearProblem()
+            val asked = reports.beforeReading()
             viewModelScope.launch {
                 when (val result = repository.pastCustomers(dayId)) {
                     is NetworkResult.Success -> if (stillReading()) _past.value = result.data
-                    is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                    is NetworkResult.Failure -> {
+                        refusedStep(result.error, asked)
+                        if (stillReading()) say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                    }
                 }
             }
         }
@@ -295,7 +304,7 @@ class CrewDayBoardViewModel
             stepSaying(ARRIVING, { said }) {
                 val asked = reports.beforeReading()
                 val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
-                refused?.let { refusedStep(it, asked) }
+                refused?.let { refusedStep(it, asked, homeId) }
                 if (!stillReading()) return@stepSaying NetworkResult.Failure(NetworkError.Forbidden)
                 val outside = refused?.offersAnotherDay == true
                 _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
@@ -305,12 +314,12 @@ class CrewDayBoardViewModel
             }
         }
 
-        fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+        fun startWork(homeId: String) = atHome(homeId, START, null) { repository.startWork(homeId) }
 
         fun simple(
             homeId: String,
             key: String,
-        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
+        ) = atHome(homeId, key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
@@ -325,6 +334,7 @@ class CrewDayBoardViewModel
 
         /** A step at one home, then the day as it is after it. */
         private fun atHome(
+            homeId: String,
             key: String,
             notice: String?,
             call: suspend () -> NetworkResult<CrewDayHomeDto>,
@@ -332,7 +342,7 @@ class CrewDayBoardViewModel
             val asked = reports.beforeReading()
             when (val result = call()) {
                 is NetworkResult.Success -> read()
-                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked) }
+                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked, homeId) }
             }
         }
 
