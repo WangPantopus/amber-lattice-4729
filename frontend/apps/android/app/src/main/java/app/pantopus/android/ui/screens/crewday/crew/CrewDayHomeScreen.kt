@@ -44,6 +44,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.LocalCrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -119,9 +120,11 @@ fun CrewDayHomeScreen(
         toast,
         crew = true,
         above = {
-            CrewDayUnsentReports(onReport, homeId = viewModel.id)
-            val unread by viewModel.unread.collectAsStateWithLifecycle()
-            CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+            if ((state as? CrewDayUiState.Error)?.closed != true) {
+                CrewDayUnsentReports(onReport, homeId = viewModel.id)
+                val unread by viewModel.unread.collectAsStateWithLifecycle()
+                CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+            }
         },
     ) { home ->
         CrewDayColumn(stands = home.state.key) {

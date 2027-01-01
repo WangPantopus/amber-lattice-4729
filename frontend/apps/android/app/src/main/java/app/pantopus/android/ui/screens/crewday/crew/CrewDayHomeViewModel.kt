@@ -69,15 +69,33 @@ class CrewDayHomeViewModel
             }
         }
 
-        // A refusal to read this home must also remove its private photos from the page.
-        override val leavesWhenClosed: Boolean get() = true
+        private val reader by lazy { reports.beforeReading() }
+
+        private fun stillReading(): Boolean {
+            if (accessLost) return false
+            val now = reports.beforeReading()
+            if (now.account != null && reader.account == now.account && reader.session == now.session) return true
+            closeHome(NetworkError.Forbidden)
+            return false
+        }
+
+        private fun closeHome(error: NetworkError) {
+            if (!closeIfDenied(error)) return
+            photoReader = null
+            cancelPhotoCheck()
+            replacements.clear()
+        }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.home(id).also {
-                photoReader = if (it is NetworkResult.Success && asked == reports.beforeReading()) asked else null
-                keptAhead(it, asked)
-            }
+            val result = repository.home(id)
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            if (result is NetworkResult.Failure) closeHome(result.error)
+            keptAhead(result, asked)
+            if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
+            return result
         }
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
@@ -85,16 +103,20 @@ class CrewDayHomeViewModel
             answer: NetworkResult<CrewDayHomeDto>,
             asked: CrewDayReadTicket,
         ) {
+            val now = reports.beforeReading()
+            if (asked.account != now.account || asked.session != now.session) return
             if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
             reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)), asked)
         }
 
         fun send(text: String) {
-            if (_writing.value.sending || text.isBlank()) return
+            if (!stillReading() || _writing.value.sending || text.isBlank()) return
             _writing.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
-                when (val result = repository.messageHome(id, text)) {
+                val result = repository.messageHome(id, text)
+                if (!stillReading()) return@launch
+                when (result) {
                     is NetworkResult.Success -> {
                         show(result.data)
                         _writing.update { it.copy(sending = false, sent = it.sent + 1) }
@@ -248,16 +270,17 @@ class CrewDayHomeViewModel
         }
 
         private suspend fun checkReport(review: CrewDayPhotoReview): Boolean {
-            val fresh = repository.home(id)
-            if (!current(review)) {
-                working(null)
+            // The read closes a denied home even if its sheet went away while the request was pending.
+            val fresh = read()
+            if (fresh !is NetworkResult.Success || !current(review)) {
+                if (!accessLost && fresh is NetworkResult.Failure && taking === review) {
+                    rejectedPhoto(fresh)
+                } else {
+                    working(null)
+                }
                 return false
             }
-            if (fresh is NetworkResult.Failure) {
-                rejectedPhoto(fresh)
-                return false
-            }
-            val home = (fresh as NetworkResult.Success).data
+            val home = fresh.data
             if (home.id == id) show(home) else photoReader = null
             if (current(review)) return true
             cancelPhotoCheck()
@@ -338,7 +361,7 @@ class CrewDayHomeViewModel
                 _outOfReach.value = refused?.offersAnotherDay == true
                 if (refused?.crewDayCode == HOME_ASKED) {
                     said = refused.crewDayMessage
-                    repository.home(id)
+                    read()
                 } else {
                     sent
                 }
