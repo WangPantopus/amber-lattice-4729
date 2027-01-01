@@ -32,6 +32,8 @@ data class SavedItemSearchDto(
     val longitude: Double? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
     @Json(name = "created_at") val createdAt: String? = null,
+    /** When a shop watch ends; its owner may have chosen more than 30 days. */
+    @Json(name = "ends_at") val endsAt: String? = null,
 )
 
 /** `GET /api/marketplace/saved-searches`. */

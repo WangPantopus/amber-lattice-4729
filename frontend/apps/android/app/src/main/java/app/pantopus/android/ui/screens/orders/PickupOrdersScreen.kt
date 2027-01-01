@@ -143,7 +143,7 @@ class PickupOrdersViewModel
         fun orderAgain(order: BuyerOrderDto) {
             val business = order.business?.id ?: return
             viewModelScope.launch {
-                if (fillBag(bags, order)) _again.emit(business) else _notices.emit("None of this is on their page any more.")
+                if (bags.wantAgain(order)) _again.emit(business) else _notices.emit("None of this is on their page any more.")
             }
         }
     }

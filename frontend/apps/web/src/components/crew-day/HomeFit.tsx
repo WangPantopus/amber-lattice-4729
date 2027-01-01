@@ -11,7 +11,7 @@ const DAYS: { value: 'weekday' | 'weekend' | 'any'; label: string }[] = [{ value
 const HIGH = ['gutter_cleaning', 'roof_moss', 'window_washing', 'holiday_lights'];
 
 /** What a home is asked for this work, in the server's words and order. Null on a server that doesn't have them yet; undefined while they are read. */
-function useQuestions(service: string) {
+export function useQuestions(service: string) {
   const { data, isError } = useQuery({ queryKey: ['crew-days', 'questions'], queryFn: crewDays.questions, staleTime: 3_600_000, retry: false });
   return isError ? null : data ? data.services.find((one) => one.service === service)?.questions ?? [] : undefined;
 }

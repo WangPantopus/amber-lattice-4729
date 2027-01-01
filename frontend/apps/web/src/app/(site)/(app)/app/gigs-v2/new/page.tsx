@@ -4,6 +4,9 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
+import { usePostUndo } from '@/components/magic-task-v2/PostConfirmation';
+import { isRefusal } from '@/components/deals/words';
+import { useGigListSession } from '@/hooks/useGigListSession';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
@@ -52,35 +55,30 @@ const ALL_CATEGORIES = ['General', ...GIG_CATEGORIES];
 // ─── Undo Toast ──────────────────────────────────────────────────────
 
 function UndoToast({
-  gigId,
-  undoWindowMs,
+  gig,
+  sentAt,
+  instructions,
+  isCurrent,
   onUndone,
   stay = false,
 }: {
-  gigId: string;
-  undoWindowMs: number;
+  gig: MagicPostResponse['gig'];
+  sentAt: number;
+  instructions: React.ReactNode;
+  isCurrent: () => boolean;
   onUndone: () => void;
   /** Something here still waits for the poster: the task doesn't open by itself. */
   stay?: boolean;
 }) {
   const router = useRouter();
-  const [phase, setPhase] = useState<'countdown' | 'notifying'>('countdown');
-  const [undoing, setUndoing] = useState(false);
-  const [progress, setProgress] = useState(100);
-  const startRef = useRef(Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startRef.current;
-      const pct = Math.max(0, 100 - (elapsed / undoWindowMs) * 100);
-      setProgress(pct);
-      if (pct <= 0) {
-        clearInterval(interval);
-        setPhase('notifying');
-      }
-    }, 50);
-    return () => clearInterval(interval);
-  }, [undoWindowMs]);
+  const gigId = gig.id;
+  const { undo, busy, seconds, available, uncertain, handleUndo } = usePostUndo({
+    gig, sentAt,
+    onUndone: () => { if (isCurrent()) onUndone(); },
+    onClose: () => { if (isCurrent()) router.replace('/app/my-gigs'); },
+  });
+  // Notify the poster that the task was received only after the deadline passes.
+  const phase = undo === 'idle' && !available ? 'notifying' : 'waiting';
 
   useEffect(() => {
     if (phase !== 'notifying' || stay) return;
@@ -88,50 +86,41 @@ function UndoToast({
     return () => clearTimeout(t);
   }, [phase, gigId, router, stay]);
 
-  const handleUndo = async () => {
-    if (undoing) return;
-    setUndoing(true);
-    try {
-      await api.magicTask.undoTask(gigId);
-      onUndone();
-    } catch {
-      router.push(`/app/gigs-v2/${gigId}`);
-    }
-  };
-
   return (
-    <div className="fixed bottom-[var(--fab-lift,0px)] left-0 right-0 z-50">
-      <div className="mx-auto max-w-xl bg-gray-900 rounded-t-xl px-6 pt-4 pb-6 shadow-2xl">
-        {phase === 'notifying' ? (
-          <p className="text-white font-semibold text-center">✓ Top matches being notified</p>
-        ) : (
-          <>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-white font-semibold">Task posted!</span>
-              <button
-                onClick={handleUndo}
-                disabled={undoing}
-                className="px-4 py-1.5 text-sm font-semibold text-blue-400 bg-gray-800 rounded-lg hover:bg-gray-700 disabled:opacity-50"
-              >
-                {undoing ? 'Undoing…' : 'Undo'}
-              </button>
+    <>
+      {undo === 'idle' && instructions}
+      <div className="fixed bottom-[var(--fab-lift,0px)] left-0 right-0 z-50">
+        <div className="mx-auto max-w-xl bg-gray-900 rounded-t-xl px-6 pt-4 pb-6 shadow-2xl text-white">
+          {uncertain ? (
+            <div role="alert">
+              <p>{undo === 'refused' ? 'Undo isn’t available.' : 'We couldn’t confirm Undo.'} Check My tasks before posting again.</p>
+              <button type="button" className="mt-2 font-semibold text-blue-300" onClick={() => router.push('/app/my-gigs')}>Go to My tasks</button>
             </div>
-            <div className="h-1 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-blue-400 rounded-full transition-[width] duration-75"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </>
-        )}
+          ) : available ? (
+            <>
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-semibold" role="timer">{seconds} {seconds === 1 ? 'second' : 'seconds'} left to undo</span>
+                <button type="button" onClick={() => { if (isCurrent()) void handleUndo(); }} className="px-4 py-1.5 text-sm font-semibold text-blue-400 bg-gray-800 rounded-lg hover:bg-gray-700">
+                  Undo
+                </button>
+              </div>
+              <div className="h-1 bg-gray-700 rounded-full overflow-hidden">
+                <div className="h-full bg-blue-400 rounded-full transition-[width] duration-75" style={{ width: `${seconds * 10}%` }} />
+              </div>
+              <p className="mt-2 text-sm text-gray-300">Leaving this page won’t undo your post.</p>
+            </>
+          ) : (
+            <p role="status" className="font-semibold text-center">{busy ? 'Undoing your post…' : 'Task received'}</p>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
 // ─── Main Content ────────────────────────────────────────────────────
 
-type Screen = 'composer' | 'posted';
+type Screen = 'composer' | 'posted' | 'unknown';
 
 /** What "Save draft" keeps, on this device alone. */
 interface QuickDraft {
@@ -210,7 +199,7 @@ function QuickComposerContent() {
   const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
   const [offered, setOffered] = useState<{ savedAt: number; data: QuickDraft } | null>(null);
   const pickedWhen = useRef(false);
-  const { starting, start } = useStartAfterPosting();
+  const { starting: latestStart, start } = useStartAfterPosting();
   /** When the draft this page holds was saved. */
   const knownDraft = useRef<number | null>(null);
   useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
@@ -256,7 +245,9 @@ function QuickComposerContent() {
   // ── Post state ──
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState('');
-  const [postResult, setPostResult] = useState<MagicPostResponse | null>(null);
+  const [postResult, setPostResult] = useState<(MagicPostResponse & { sentAt: number }) | null>(null);
+  const sending = useRef(false);
+  const session = useGigListSession();
 
   // ── Handlers ──
 
@@ -344,7 +335,7 @@ function QuickComposerContent() {
   } : null;
 
   const handlePost = async () => {
-    if (!draftResponse) return;
+    if (!draftResponse || sending.current || !session.isCurrent()) return;
     const draft = draftResponse.draft;
 
     const locationOptional = activeArchetype === 'remote_task';
@@ -356,6 +347,8 @@ function QuickComposerContent() {
     if (problem) { setPostError(problem); return; }
     const priced = priceFields(choice);
 
+    sending.current = true;
+    let sentAt = 0;
     setPosting(true);
     setPostError('');
     try {
@@ -408,7 +401,7 @@ function QuickComposerContent() {
         mergedDraft.is_urgent = true;
       }
 
-      const result = await askingAdult(() => api.magicTask.magicPost({
+      const post = () => api.magicTask.magicPost({
         text,
         draft: mergedDraft as any,
         location: selectedLocation ? {
@@ -427,12 +420,32 @@ function QuickComposerContent() {
         engagement_mode: priced.engagement_mode,
         ...('hold_payment_method_id' in priced ? { hold_payment_method_id: priced.hold_payment_method_id } : {}),
         ai_confidence: draftResponse.confidence,
-      }));
-      setPostResult(result);
+      });
+      const result = await askingAdult(() => {
+        // An age confirmation may come before the actual request.
+        if (!session.isCurrent()) throw new Error('Your sign-in changed.');
+        sentAt = Date.now();
+        return post();
+      });
+      if (!session.isCurrent()) return;
+      if (typeof result?.gig?.id !== 'string' || !result.gig.id.trim()) {
+        setScreen('unknown');
+        return;
+      }
+      setPostResult({ ...result, sentAt });
       setScreen('posted');
-      if (scope) { setSheet(null); dropDraft(DRAFT); }
+      if (scope) {
+        setSheet(null);
+        if (me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
+      }
       if (canHandle && terms) void start(result.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt));
     } catch (err: any) {
+      if (!session.isCurrent()) return;
+      if (sentAt && !isRefusal(err)) {
+        setScreen('unknown');
+        return;
+      }
+      sending.current = false;
       setPostError(err?.message || 'Failed to post task. Please try again.');
       setPosting(false);
     }
@@ -472,15 +485,12 @@ function QuickComposerContent() {
   };
 
   const handleUndone = useCallback(() => {
+    // Keep the poster’s words, price and time here for editing. Never repost on their behalf.
+    sending.current = false;
     setPostResult(null);
-    setDraftResponse(null);
-    setTaps(NO_TAPS);
-    setTerms(null);
-    pickedCategory.current = false;
     setPosting(false);
-    setText('');
     setScreen('composer');
-    toast.success('Task undone');
+    toast.success('Task removed. You can edit the draft here.');
   }, []);
 
   const draft = draftResponse?.draft;
@@ -490,16 +500,27 @@ function QuickComposerContent() {
     ? SCHEDULE_OPTIONS.find(s => s.value === scheduleType)
     : null;
 
+  if (session.retired || screen === 'unknown') {
+    return (
+      <div className="mx-auto max-w-md px-4 py-8 text-app-text">
+        <p role="alert">{session.retired ? 'Your sign-in changed.' : 'We couldn’t confirm the post.'} Check My tasks before posting again.</p>
+        <button type="button" className={TEXT_BUTTON} onClick={() => router.push('/app/my-gigs')}>Go to My tasks</button>
+      </div>
+    );
+  }
+
   // ── Posted screen ──
   if (screen === 'posted' && postResult) {
+    const starting = latestStart?.gigId === postResult.gig.id ? latestStart : null;
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        {starting && starting.gigId === postResult.gig.id ? (
-          <div className="w-full max-w-md px-4"><StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
-        ) : null}
         <UndoToast
-          gigId={postResult.gig.id}
-          undoWindowMs={postResult.gig.undo_window_ms ?? 10000}
+          gig={postResult.gig}
+          sentAt={postResult.sentAt}
+          instructions={starting ? (
+            <div className="w-full max-w-md px-4"><StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
+          ) : null}
+          isCurrent={session.isCurrent}
           onUndone={handleUndone}
           stay={starting?.state === 'failed' || starting?.state === 'working'}
         />

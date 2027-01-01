@@ -38,6 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.plans.PlanBringDto
 import app.pantopus.android.data.api.models.plans.PlanBringItemDto
+import app.pantopus.android.ui.screens.discoverbusinesses.findNearby
 import app.pantopus.android.ui.screens.plans.components.PlanAvatar
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
 import app.pantopus.android.ui.screens.plans.components.PlanTextArea
@@ -246,9 +247,28 @@ private fun BringRow(
             sub?.takeIf(String::isNotBlank)?.let {
                 Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
             }
+            // What nobody else is bringing can be looked for.
+            if (item.claim == null || item.claim?.mine == true) FindNearby(item)
         }
         end()
     }
+}
+
+/** "Find it nearby": "Order, book & shop" with the thing's name waiting in its box, and nothing of the plan. */
+@Composable
+private fun FindNearby(item: PlanBringItemDto) {
+    val open = findNearby() ?: return
+    Text(
+        text = "Find it nearby",
+        style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
+        color = PantopusColors.primary600,
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClickLabel = "Find ${item.label} nearby") { open(item.label) }
+                .padding(vertical = Spacing.s3)
+                .testTag("planBringFindNearby"),
+    )
 }
 
 /** Who is bringing it, with their first letter ("You" for the person looking), or "Still open". */

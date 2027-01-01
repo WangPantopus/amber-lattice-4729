@@ -83,7 +83,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
   };
 
   const shop = order.business;
-  const step = STEP_OF[order.status];
+  const step = order.pickup_proof === 'unconfirmed' ? undefined : STEP_OF[order.status];
   const opens = order.status === 'placed' ? 'the receipt, where to pick it up, and cancelling'
     : step === undefined || order.status === 'completed' ? 'the receipt and what happened with the payment' : 'the receipt and where to pick it up';
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;

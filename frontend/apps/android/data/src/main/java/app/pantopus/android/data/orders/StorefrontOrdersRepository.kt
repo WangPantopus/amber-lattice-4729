@@ -1,5 +1,6 @@
 package app.pantopus.android.data.orders
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
@@ -7,10 +8,15 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.HandOverRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchResponse
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -20,6 +26,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
@@ -38,6 +45,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
@@ -82,14 +90,31 @@ open class StorefrontOrdersRepository
             body: OrderPreviewRequest,
         ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
 
+        /** One thing like [itemId] at one other shop near [locationId] of [businessId]; none where nothing fits. */
+        open suspend fun itemElsewhere(
+            businessId: String,
+            itemId: String,
+            locationId: String?,
+        ): NetworkResult<ItemElsewhereResponse> = safeApiCall { api.itemElsewhere(businessId, itemId, locationId) }
+
         /** [fresh]: a window was just refused, so no copy kept on the way will do. */
         open suspend fun pickupSlots(
             businessId: String,
             fresh: Boolean = false,
             locationId: String? = null,
             prepMinutes: Int? = null,
+            /** What is in the bag, where one of it is a batch. */
+            items: List<String> = emptyList(),
         ): NetworkResult<PickupSlotsResponse> =
-            safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null, locationId, prepMinutes) }
+            safeApiCall {
+                api.pickupSlots(
+                    businessId,
+                    if (fresh) "no-cache" else null,
+                    locationId,
+                    prepMinutes,
+                    items.joinToString(",").ifEmpty { null },
+                )
+            }
 
         open suspend fun create(
             businessId: String,
@@ -101,6 +126,10 @@ open class StorefrontOrdersRepository
             buyers({ listOf(it) }) { api.confirmAuth(orderId).order }
 
         open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.cancel(orderId).order }
+
+        /** A new pickup code; the one before stops working. */
+        open suspend fun newPickupCode(orderId: String): NetworkResult<BuyerOrderDto> =
+            buyers({ listOf(it) }) { api.newPickupCode(orderId).order }
 
         open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
 
@@ -170,6 +199,12 @@ open class StorefrontOrdersRepository
 
         // ---- the business ----
 
+        /** One pickup day counted; without a day, the latest with pickups. */
+        open suspend fun pickupDay(
+            businessId: String,
+            day: String?,
+        ): NetworkResult<PickupDayCountDto> = safeApiCall { api.pickupDay(businessId, day) }
+
         open suspend fun queue(
             businessId: String,
             status: String,
@@ -217,6 +252,20 @@ open class StorefrontOrdersRepository
             status: String,
         ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.setStatus(businessId, orderId, OrderStatusRequest(status)) }
 
+        /** The four digits the customer said; the server compares them and counts the tries. */
+        open suspend fun handOver(
+            businessId: String,
+            orderId: String,
+            code: String,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.handOver(businessId, orderId, HandOverRequest(code)) }
+
+        /** Money taken at the counter, or taken off the order again. */
+        open suspend fun counterPayment(
+            businessId: String,
+            orderId: String,
+            paid: Boolean,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.counterPayment(businessId, orderId, CounterPaymentRequest(paid)) }
+
         open suspend fun decline(
             businessId: String,
             orderId: String,
@@ -242,12 +291,42 @@ open class StorefrontOrdersRepository
         ): OrderAnswer<BusinessOrderDto> =
             safeApiCall { api.declineRefundAsk(businessId, orderId, DeclineRefundAskRequest(note)).order }.answer(businessAdapter)
 
-        /** One tap for sold out, and one for back in stock. */
+        /** One tap for sold out, and one for back in stock; with [option], only that size or extra. */
         open suspend fun setInStock(
             businessId: String,
             itemId: String,
             inStock: Boolean,
-        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock)).item }
+            option: ItemOptionRef? = null,
+        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+
+        /** How many there are, only if the count is still the number they [seen]. */
+        open suspend fun keepCount(
+            businessId: String,
+            itemId: String,
+            count: Int,
+            seen: Int,
+        ): NetworkResult<ItemStockDto> =
+            safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(count > 0, stockQuantity = count, seenQuantity = seen)).item }
+
+        /** How an item's batch stands. */
+        open suspend fun batch(
+            businessId: String,
+            itemId: String,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.batch(businessId, itemId) }
+
+        /** Offers a batch, changes it, offers it again, or only looks at one. */
+        open suspend fun offerBatch(
+            businessId: String,
+            itemId: String,
+            body: ItemBatchRequest,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.offerBatch(businessId, itemId, body) }
+
+        /** Stops a batch's orders; with [ordinary] the item is sold without a batch again. */
+        open suspend fun stopBatch(
+            businessId: String,
+            itemId: String,
+            ordinary: Boolean,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.stopBatch(businessId, itemId, "1".takeIf { ordinary }) }
 
         /** Lets people order [itemIds]; answers how many changed, with the settings counted again. */
         open suspend fun makeOrderable(
@@ -292,6 +371,9 @@ open class StorefrontOrdersRepository
         open fun queueEvents(): Flow<BusinessOrderEventDto> =
             merge(socket.eventsOf("business:order:new"), socket.eventsOf("business:order:updated"))
                 .mapNotNull { json -> runCatching { eventAdapter.fromJson(json.toString()) }.getOrNull() }
+
+        /** The businesses whose orders this person no longer handles, as the server says so to their open screens. */
+        open fun queueEnded(): Flow<String> = socket.eventsOf("business:orders:ended").map { it.optString("business_id") }
 
         private companion object {
             const val PAGE = 20

@@ -32,6 +32,63 @@ data class QuoteLineDraft(
 /** What the quote sheet shows only once asked for. */
 enum class QuoteExtra { Deposit, When, Note, GoodUntil, Tax }
 
+/** A repeat is an offer in the private note, never another line item, charge or booking. */
+data class QuoteVisitTerms(
+    val included: String = "",
+    val excluded: String = "",
+    val setup: String = "",
+    val cadence: Cadence = Cadence.Once,
+    val repeatTotal: String = "",
+    val team: String = "",
+    val changes: String = "",
+) {
+    enum class Cadence(val label: String) {
+        Once("One visit only"),
+        Weekly("Weekly"),
+        Fortnightly("Every two weeks"),
+        FourWeeks("Every four weeks"),
+        Monthly("Monthly"),
+    }
+
+    private val repeatCents: Int?
+        get() = MoneyText.centsFromDollars(repeatTotal)?.takeIf { it > 0 }
+
+    private fun repeats(): String {
+        if (cadence == Cadence.Once) return "No repeats offered."
+        val price =
+            repeatCents?.let { MoneyText.money(it) + " total per visit" }
+                ?: if (repeatTotal.isBlank()) "price pending a separate quote" else "check the repeat price"
+        return "Optional repeats — ${cadence.label}, $price. Each visit needs separate approval and an available time."
+    }
+
+    fun summary(scheduled: Boolean): String =
+        buildString {
+            appendLine(FIRST_VISIT)
+            appendLine("Work per visit — " + included.trim())
+            appendLine("Excluded — " + excluded.trim())
+            appendLine("First visit only — " + setup.trim())
+            if (!scheduled) appendLine("Time to be agreed.")
+            appendLine(repeats())
+            appendLine("Team — " + team.trim().ifEmpty { "To be confirmed" })
+            append("Changes and cancellations — " + changes.trim())
+        }
+
+    fun problem(): String? =
+        when {
+            included.isBlank() -> "Describe the work covered by this quote."
+            excluded.isBlank() -> "Say what is excluded or enter “None”."
+            setup.isBlank() -> "Describe the first visit setup or enter “None”."
+            cadence != Cadence.Once && repeatTotal.isNotBlank() && repeatCents == null ->
+                "Enter a positive total or leave it blank for a separate quote."
+            changes.isBlank() -> "Explain how to move, skip or cancel a visit."
+            else -> null
+        }
+
+    companion object {
+        const val FIRST_VISIT = "The quoted total covers the first visit only."
+    }
+}
+
 /** A quote being written. */
 data class QuoteDraft(
     val lines: List<QuoteLineDraft> = listOf(QuoteLineDraft(key = 0)),
@@ -44,7 +101,18 @@ data class QuoteDraft(
     /** Kept when changing a quote that has a name of its own. */
     val title: String? = null,
     val shown: Set<QuoteExtra> = emptySet(),
+    val visits: QuoteVisitTerms? = null,
 ) {
+    val customerNote: String
+        get() = listOfNotNull(visits?.summary(startAt != null), note.trim().ifEmpty { null }).joinToString("\n\n")
+
+    fun noteProblem(limit: Int): String? {
+        visits?.problem()?.let { return it }
+        if (visits != null && note.contains(QuoteVisitTerms.FIRST_VISIT)) return "Keep just one set of visit terms."
+        val excess = customerNote.length - limit
+        return if (excess > 0) "Shorten the quote note by $excess characters." else null
+    }
+
     /**
      * The service the quote is for: the first line's that still has one (the same rule on the web and iPhone). So a
      * changed quote keeps its service while one of the lines it came with is still there and not empty, and loses it

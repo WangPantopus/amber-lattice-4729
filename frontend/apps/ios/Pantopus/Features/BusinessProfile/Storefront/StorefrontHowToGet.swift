@@ -45,6 +45,8 @@ struct StorefrontHowToGet: View {
 
     private var when: String {
         if shop.storefront.isPaused() { return shop.storefront.closedLine() ?? "Not taking orders right now." }
+        // Its window stands above this.
+        if item.batch != nil { return "You choose a time in that window when you order." }
         let ready = commerce.openForOrdersNow ? prepMinutes.map { "Ready in about \($0) min." } : nil
         let later: String? = if let next {
             commerce.openForOrdersNow ? "Or choose a time, from \(next)." : "Next time: \(next)."
@@ -63,12 +65,12 @@ struct StorefrontHowToGet: View {
     }
 
     private var ahead: String {
-        guard shop.storefront.takesSchedule, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
+        guard shop.storefront.takesSchedule, item.batch == nil, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
         return "To choose a time, order at least \(Self.words(minutes)) before it"
     }
 
     private var cancel: String {
-        commerce.acceptsAtOnce
+        commerce.acceptsAtOnce && !item.looksFirst
             ? "\(shop.name) accepts card orders right away, so you can't cancel after you pay."
             : "Cancel free until \(shop.name) accepts."
     }
@@ -119,7 +121,7 @@ struct StorefrontHowToGet: View {
     }
 
     private func read() async {
-        guard shop.storefront.takesSchedule else { return }
+        guard shop.storefront.takesSchedule, item.batch == nil else { return }
         guard let answer: PickupSlotsResponse = try? await StorefrontAPI.send(
             StorefrontEndpoints.pickupSlots(businessId: shop.businessId, locationId: place?.id, prepMinutes: prepMinutes), api: .shared
         ) else { return }
@@ -130,9 +132,10 @@ struct StorefrontHowToGet: View {
         next = "\(day.label), \(slot.label)\(zone)"
     }
 
-    /// "1 hour", "90 min", "24 hours".
+    /// "1 hour", "90 min", "24 hours", "2 days".
     static func words(_ minutes: Int) -> String {
         if minutes % 60 != 0 { return "\(minutes) min" }
+        if minutes > 1440, minutes % 1440 == 0 { return "\(minutes / 1440) days" }
         return minutes == 60 ? "1 hour" : "\(minutes / 60) hours"
     }
 }

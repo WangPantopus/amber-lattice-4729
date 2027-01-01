@@ -135,7 +135,7 @@ internal fun StopCard(
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
         HowToGetIn(home)
-        if (step.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
+        if (step.key == "on_the_way") ArrivalPicker(minutes, home.agreedUntilText) { minutes = it }
         CrewDayButton(
             step.label,
             { onStep(step.key, minutes) },

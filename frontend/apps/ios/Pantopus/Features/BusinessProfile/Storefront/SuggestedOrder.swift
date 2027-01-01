@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  A bag a link brings: Pantopus's own suggestion (`docs/product/autopilot-v2/14-ordering-contract.md`, section 5), or one an
-//  outside assistant put together. What the person had in their bag stays unless they say so, and what can't be ordered any
-//  more is said. With a suggestion the place and the price are the ones they were shown.
+//  outside assistant put together; and an earlier order again. What the person had in their bag stays unless they say so,
+//  and what can't be ordered any more is said. With a suggestion the place and the price are the ones they were shown.
 //
 
 import SwiftUI
@@ -35,9 +35,16 @@ extension StorefrontPresenter {
         var said: String?
     }
 
-    func openHanded(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) async {
-        let suggestion = link.suggestion
+    /// `again`: an earlier order's things, by the names and at the prices of then; it comes without a link.
+    func openHanded(
+        _ link: StorefrontLink?,
+        again: [StorefrontBagLine] = [],
+        on page: BusinessProfileContent,
+        viewModel: BusinessProfileViewModel
+    ) async {
+        let suggestion = link?.suggestion
         isSuggested = suggestion != nil
+        isElsewhere = link?.isElsewhere == true
         guard var storefront = page.storefront else {
             return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
         }
@@ -45,7 +52,7 @@ extension StorefrontPresenter {
         guard !storefront.isUnread else {
             return tell("We couldn\u{2019}t check the menu just now. Try again in a moment.", viewModel)
         }
-        let asked = link.asked
+        let asked = link?.asked ?? again.reduce(into: []) { ids, line in if !ids.contains(line.itemId) { ids.append(line.itemId) } }
         let missing = asked.filter { storefront.item($0) == nil }
         if !missing.isEmpty {
             // Further down a menu too long for its page: asked for by its id, not counted as gone.
@@ -58,37 +65,40 @@ extension StorefrontPresenter {
             menu = storefront
         }
         let place = suggestion?.locationId.flatMap { id in storefront.places.first { $0.id == id }?.id }
-        let lines = link.lines(from: storefront)
+        let lines = link?.lines(from: storefront) ?? again.compactMap { Self.now($0, in: storefront) }
+        let names = Dictionary(again.map { ($0.itemId, $0.name) }) { first, _ in first }
         let gone = asked.filter { id in !lines.contains { $0.itemId == id } }
         if lines.isEmpty {
             suggestedPlace = place
-            // Something with a choice to make, or whose choices changed since: the person chooses.
-            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder, item.inStock {
-                let hasChanged = !link.entries.isEmpty
-                suggested = Suggested(
+            // Something with a choice to make, or whose choices changed since: the person chooses. Sold out, its own sheet says so and
+            // what can be done, not a word that fades.
+            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder {
+                let hasChanged = link?.entries.isEmpty == false
+                suggested = item.whyNot != nil ? nil : Suggested(
                     itemId: item.id,
                     locationId: place,
                     said: hasChanged ? "\(item.name) has other choices now, so the price may be another one." : nil
                 )
                 self.item = item
             } else if !asked.isEmpty {
-                tell(Self.words(gone: asked, in: storefront), viewModel)
+                tell(Self.words(gone: asked, in: storefront, names: names), viewModel)
             }
             return
         }
-        guard var target = StorefrontCheckoutTarget(page, menu: storefront, pickupAt: link.pickupAt) else { return }
+        guard var target = StorefrontCheckoutTarget(page, menu: storefront, pickupAt: link?.pickupAt) else { return }
         // Said in the bag, which covers the page.
-        if !gone.isEmpty { target.missing = Self.words(gone: gone, in: storefront) }
+        if !gone.isEmpty { target.missing = Self.words(gone: gone, in: storefront, names: names) }
         let mine = StorefrontBags.shared.bag(page.businessId)
         var bag = StorefrontBag(
             businessId: page.businessId,
             businessName: page.header.displayName,
             lines: lines,
-            wayIn: isSuggested ? StorefrontWayIn.suggested : link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn,
+            wayIn: wayIn(link, viewModel),
             locationId: place
         )
         // The price was for all of it.
         bag.seenCents = gone.isEmpty ? suggestion?.seenCents : nil
+        bag.priceMove = Self.moves(from: again, to: lines, in: storefront)
         let waiting = SuggestedBag(
             bag: bag,
             movesPlace: place != nil && place != mine.flatMap { Self.place(of: $0, in: storefront) },
@@ -100,6 +110,50 @@ extension StorefrontPresenter {
         } else {
             take(waiting)
         }
+    }
+
+    private func wayIn(_ link: StorefrontLink?, _ viewModel: BusinessProfileViewModel) -> String {
+        guard let link else { return StorefrontWayIn.reorder }
+        if isSuggested { return StorefrontWayIn.suggested }
+        if isElsewhere { return StorefrontLink.elsewhere }
+        return link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
+    }
+
+    /// An earlier order's thing as it is sold now; nil when it isn't. Choices it has no more stay: the bag offers "Choose again".
+    private static func now(_ line: StorefrontBagLine, in storefront: Storefront) -> StorefrontBagLine? {
+        guard let item = storefront.item(line.itemId), item.canOrder, item.inStock else { return nil }
+        let choices = Dictionary(item.options.flatMap(\.options).map { ($0.id, $0) }) { first, _ in first }
+        var now = line
+        (now.name, now.imageURL, now.priceCents) = (item.name, item.imageURL?.absoluteString, item.priceCents ?? line.priceCents)
+        now.options = line.options.map { option in
+            choices[option.id].map { StorefrontBagOption(id: $0.id, name: $0.name, priceDeltaCents: $0.priceDeltaCents) } ?? option
+        }
+        return now
+    }
+
+    /// Which of an earlier order's things have another price by now, options included; nil when none has.
+    private static func moves(
+        from then: [StorefrontBagLine],
+        to lines: [StorefrontBagLine],
+        in storefront: Storefront
+    ) -> StorefrontBag.PriceMove? {
+        let moved = then.compactMap { was -> (was: String, now: StorefrontBagLine)? in
+            guard let line = lines.first(where: { $0.id == was.id }), line.eachCents != was.eachCents,
+                  let choices = storefront.item(was.itemId)?.options.flatMap(\.options).map(\.id),
+                  Set(was.options.map(\.id)).isSubset(of: choices) else { return nil }
+            return (BusinessMoneyFormat.money(was.eachCents), line)
+        }
+        func isNow(_ line: StorefrontBagLine) -> String {
+            "\(line.name) is \(BusinessMoneyFormat.money(line.eachCents))"
+        }
+        guard let first = moved.first else { return nil }
+        guard moved.count > 1 else {
+            return .init(title: "\(isNow(first.now)) now", line: "It was \(first.was) when you ordered it.")
+        }
+        return .init(
+            title: "\(moved.count) prices changed since you ordered",
+            line: moved.map { "\(isNow($0.now)), it was \($0.was)." }.joined(separator: " ")
+        )
     }
 
     /// It stays long enough to be read: without it the page would only look as if nothing had happened.
@@ -128,13 +182,22 @@ extension StorefrontPresenter {
         checkout = target
     }
 
-    /// What can't go in the bag as the link asks, by name where the shop still shows it.
-    private static func words(gone: [String], in storefront: Storefront) -> String {
+    /// What can't go in the bag as the link asks, by name where the shop still shows it, or where the earlier order had one (`names`).
+    private static func words(gone: [String], in storefront: Storefront, names: [String: String] = [:]) -> String {
         let shown = gone.compactMap(storefront.item)
-        let changed = shown.filter { $0.canOrder && $0.inStock }.map(\.name)
-        let off = shown.filter { !($0.canOrder && $0.inStock) }.map(\.name)
-        let unnamed = gone.count - shown.count
+        let changed = shown.filter { $0.canOrder && $0.whyNot == nil }.map(\.name)
+        let soldOut = shown.filter { $0.canOrder && $0.whyNot == .soldOut }.map(\.name)
+        // A batch whose orders closed, or were stopped, didn't run out.
+        let closed = shown.filter { $0.canOrder && ($0.whyNot == .closed || $0.whyNot == .off) }.map(\.name)
+        let off = gone.compactMap { id in
+            storefront.item(id).map { $0.canOrder ? nil : $0.name } ?? names[id]
+        }
+        let unnamed = gone.count - changed.count - soldOut.count - closed.count - off.count
         var words: [String] = []
+        if !soldOut.isEmpty {
+            words.append("\(listed(soldOut)) \(soldOut.count > 1 ? "are" : "is") sold out right now.")
+        }
+        if !closed.isEmpty { words.append("\(listed(closed)) can\u{2019}t be ordered right now.") }
         if !off.isEmpty {
             let verb = off.count + unnamed > 1 ? "aren\u{2019}t" : "isn\u{2019}t"
             words.append("\(listed(off, unnamed: unnamed)) \(verb) available any more.")

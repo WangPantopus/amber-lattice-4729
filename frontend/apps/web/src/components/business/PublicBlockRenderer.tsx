@@ -153,7 +153,8 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
   }
   if (action === 'link') {
     const href = safeHttpUrl(c?.url);
-    return href ? { href, external: true } : null;
+    // A link to a Pantopus page, such as one offer's own, doesn't leave.
+    return href ? { href, external: !/^(www\.)?pantopus\.com$/.test(new URL(href).hostname) } : null;
   }
   if (action === 'book') {
     const href = businessBookPath(ctx.catalog as Parameters<typeof businessBookPath>[0]);
@@ -173,6 +174,10 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
         {...(target.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       >
         {children}
+        {target.external ? (
+          // It leaves Pantopus, whatever the business calls it: where to stands on the button itself.
+          <span className="block text-xs font-normal opacity-80 [overflow-wrap:anywhere]">{new URL(target.href).hostname.replace(/^www\./, '')} <span aria-hidden="true">↗</span><span className="sr-only">(opens in a new tab)</span></span>
+        ) : null}
       </a>
     );
   }
@@ -181,6 +186,14 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
       {children}
     </button>
   );
+}
+
+const leaves = (target: CtaTarget) => 'href' in target && target.external === true;
+
+/** Under buttons that lead to a site of the business's own: who takes an order or a payment there, and who helps. */
+function LeavesNote({ targets, className }: { targets: CtaTarget[]; className: string }) {
+  if (!targets.some(leaves)) return null;
+  return <p className={`mt-3 text-xs ${className}`}>Buttons with ↗ open another site. What you order or pay for there is with them, and they help you with it. It isn’t in your Pantopus orders.</p>;
 }
 
 function actionableCtas(list: unknown, ctx: BusinessContext) {
@@ -223,6 +236,7 @@ function PublicHero({ data, business, ctx }: { data: Record<string, any>; busine
             ))}
           </div>
         )}
+        <LeavesNote targets={ctas.map(({ target }) => target)} className="text-white/80" />
       </div>
     </section>
   );
@@ -423,15 +437,16 @@ function PublicCta({ data, ctx }: { data: Record<string, any>; ctx: BusinessCont
       <h2 className="text-2xl font-bold text-app-text">{(data.heading as string) || 'Get in touch'}</h2>
       {data.subhead && <p className="text-app-text-secondary mt-2 max-w-lg mx-auto">{data.subhead as string}</p>}
       {buttons.length > 0 && (
-        <div className="mt-5 flex justify-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {buttons.map(({ c: b, target }, i: number) => (
             <CtaButton
               key={i}
               target={target}
               className={`px-5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                i === 0
+                // The filled purple is Pantopus's own "Order" and "Book"; one that leaves never looks like them.
+                i === 0 && !leaves(target)
                   ? 'bg-violet-600 text-white hover:bg-violet-700'
-                  : 'border border-app-border text-app-text-strong hover:bg-app-surface'
+                  : 'border border-app-border-strong text-app-text-strong hover:bg-app-surface'
               }`}
             >
               {(b.label as string) || 'Button'}
@@ -439,6 +454,7 @@ function PublicCta({ data, ctx }: { data: Record<string, any>; ctx: BusinessCont
           ))}
         </div>
       )}
+      <LeavesNote targets={buttons.map(({ target }) => target)} className="text-app-text-secondary" />
     </section>
   );
 }

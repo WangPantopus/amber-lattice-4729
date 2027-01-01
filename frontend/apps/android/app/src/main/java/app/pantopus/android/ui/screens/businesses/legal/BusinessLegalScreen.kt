@@ -74,9 +74,9 @@ const val BUSINESS_LEGAL_TAG = "businessLegal.screen"
 private val EVIDENCE_MIME_TYPES = arrayOf("application/pdf", "image/*", "text/plain")
 
 /**
- * A10.7 owner surface — "Legal & verification". Verification tier card +
+ * A10.7 business surface — "Legal & verification". Verification tier card +
  * evidence ledger + self-attestation + document upload, then the private
- * (legal / finance) record form behind a "private to the owner" notice.
+ * (legal / finance) record form with a visibility notice.
  * Mirrors RN `LegalTab.tsx` and iOS `BusinessLegalView`.
  */
 @Composable
@@ -322,7 +322,7 @@ private fun PrivacyNotice() {
             tint = PantopusColors.warning,
         )
         Text(
-            text = "This information is private and only visible to the business owner.",
+            text = "The business owner and team members with permission can see these details.",
             color = PantopusColors.appTextStrong,
             fontSize = 12.5.sp,
         )
@@ -735,7 +735,7 @@ private fun DeniedCard() {
         )
         Column {
             Text(
-                text = "Legal details are owner-only",
+                text = "Access to legal details is restricted",
                 color = PantopusColors.appText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
