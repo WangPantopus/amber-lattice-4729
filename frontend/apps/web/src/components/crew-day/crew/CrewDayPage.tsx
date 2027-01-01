@@ -33,7 +33,9 @@ type Day = crewDays.CrewDayDetail;
 function early(day: Day) {
   if (day.status !== 'open' || day.confirmed !== false || day.can_edit !== true || day.can?.confirm_early !== true) return null;
   if (!Object.hasOwn(day, 'confirm_with')) {
-    // Older days give only occupied spots. Never substitute them for a missing or invalid current decision.
+    // A day with private trip conditions must wait for an explicit server decision.
+    if (Object.hasOwn(day, 'worth') || Object.hasOwn(day, 'worth_text') || day.editable_fields?.includes('worth')) return null;
+    // Older days give only occupied spots. A current response never falls back to those spots.
     const homes = day.committed;
     if (!Number.isSafeInteger(homes) || homes <= 0) return null;
     const spots = homes === 1 ? '1 spot is filled.' : `${homes} spots are filled.`;
