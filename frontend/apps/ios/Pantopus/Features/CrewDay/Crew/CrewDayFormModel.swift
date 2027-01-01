@@ -80,11 +80,10 @@ final class CrewDayFormModel {
         var addOns: [CrewDayPriceInput] = []
         /// To the homes, with an offer.
         var note = ""
+        /// Which team goes and what it brings; nil until picked, and for all the team has.
+        var teamId: String?
+        var equipment: [String]?
     }
-
-    static let reach: [(value: Int, words: String)] = [
-        (200, "Just this street"), (400, "A few blocks"), (800, "About half a mile")
-    ]
 
     let businessId: String
     let start: CrewDayStart
@@ -92,10 +91,14 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
     var onDate: CrewDayJobsDTO?
+    /// Daylight and the people, asked for the hours as they stand: of the visit, and of its rain date.
+    var check: CrewDayDateLook?
+    var rainCheck: CrewDayDateLook?
     /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
     var onRainDate: CrewDayJobsDTO?
     /// The hours the form began with, and the last ones a date brought: as long as they stand, nobody chose any.
@@ -118,11 +121,6 @@ final class CrewDayFormModel {
         self.start = start
         self.editing = editing
         if isGap { draft.hasOtherWork = true }
-    }
-
-    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
-    var isGap: Bool {
-        start == .remaining
     }
 
     var list: CrewDayListDTO? {
@@ -168,6 +166,7 @@ final class CrewDayFormModel {
             } else {
                 begin(list)
             }
+            await readTeams(list)
             phase = .loaded(list)
             fillPlaces()
             original = draft
@@ -302,7 +301,7 @@ final class CrewDayFormModel {
         }
         if draft.date == nil { return "Pick the date." }
         if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
-        return missingMinutes
+        return missingTeam ?? missingMinutes
     }
 
     /// What is missing before it can be sent; nil once nothing is.
@@ -370,6 +369,7 @@ final class CrewDayFormModel {
             return day.id
         } catch {
             problem = CrewDayErrors.message(error)
+            await askTeamAgain(after: error)
             return nil
         }
     }

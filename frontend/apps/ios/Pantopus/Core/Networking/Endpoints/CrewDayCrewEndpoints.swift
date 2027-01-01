@@ -7,6 +7,37 @@
 
 import Foundation
 
+/// The team a form asks about, and what the day would be, so the answer can say what is in the way for that team.
+struct CrewDayJobsTeam {
+    let id: String
+    /// Nil: all the team has.
+    let equipment: [String]?
+    let service: String
+    let place: CrewDayPoint?
+    let radius: Int
+
+    var query: [String: String] {
+        var query = ["team_id": id, "service": service, "radius_m": String(radius)]
+        query["equipment_ids"] = equipment?.joined(separator: ",")
+        if let place {
+            query["latitude"] = String(place.latitude)
+            query["longitude"] = String(place.longitude)
+        }
+        return query
+    }
+}
+
+/// The crew's yes to an offer; a team left out is not sent.
+struct CrewDayConfirmBody: Encodable {
+    let discoverable: Bool
+    let teamId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case discoverable
+        case teamId = "team_id"
+    }
+}
+
 enum CrewDayCrewEndpoints {
     private static let base = CrewDayEndpoints.base
 
@@ -33,8 +64,18 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /business/:businessId/jobs?date=`: its other jobs on a date, and what the first paid days take then. `day` is the day
     /// being edited, which doesn't stand in its own way; `rainFor` the visit's date, where the one asked about is its rain date.
-    static func jobs(businessId: String, date: String, day: String? = nil, rainFor: String? = nil) -> Endpoint {
-        let query = ["date": date, "day": day, "rain_for": rainFor].compactMapValues { $0 }
+    /// With `start` and `end` it also says whether those hours are in daylight, and whether the saved day's people are free.
+    static func jobs(
+        businessId: String,
+        date: String,
+        day: String? = nil,
+        rainFor: String? = nil,
+        start: String? = nil,
+        end: String? = nil,
+        team: CrewDayJobsTeam? = nil
+    ) -> Endpoint {
+        var query = ["date": date, "day": day, "rain_for": rainFor, "start": start, "end": end].compactMapValues { $0 }
+        query.merge(team?.query ?? [:]) { first, _ in first }
         return Endpoint(method: .get, path: "\(base)/business/\(businessId)/jobs", query: query)
     }
 
@@ -300,9 +341,10 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
     }
 
-    /// The crew's yes: only now a day opens, at the terms it offered.
-    static func confirm(offer id: String, discoverable: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: ["discoverable": discoverable], timeout: 45)
+    /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
+    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil) -> Endpoint {
+        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId)
+        return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
     }
 
     static func decline(offer id: String, note: String) -> Endpoint {

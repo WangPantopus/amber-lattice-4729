@@ -36,9 +36,11 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
     @KeptPart var minHomes: Int?
     @Kept var committed: Int
     @Kept var needsReply: Int
+    @KeptPart var teamName: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, city, state, capacity, committed
+        case teamName = "team_name"
         case streetLabel = "street_label"
         case dateText = "date_text"
         case windowText = "window_text"
@@ -419,6 +421,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var managerPhone: CrewDayPhoneDTO?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
+    @KeptPart var team: CrewDayDayTeamDTO?
     @KeptPart var money: CrewDayMoneyDTO?
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
@@ -441,7 +444,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, capacity, discoverable, money, groups, routes, rain, can, pilot
+        case status, capacity, discoverable, team, money, groups, routes, rain, can, pilot
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
@@ -474,6 +477,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _managerPhone = try container.decode(KeptPart<CrewDayPhoneDTO>.self, forKey: .managerPhone)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
+        _team = try container.decode(KeptPart<CrewDayDayTeamDTO>.self, forKey: .team)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)

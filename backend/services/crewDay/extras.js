@@ -392,4 +392,15 @@ async function run() {
   return result;
 }
 
-module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+/** The report of the work names the extra work that was approved, and is paid with it, also when whoever wrote it left it out. Amounts stay out of it. */
+function inReport(booking, said) {
+  const names = (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => rules.withoutAmounts(item.label)).filter(Boolean);
+  const left = [...new Set(names)].filter((name) => !said.toLowerCase().includes(name.toLowerCase()));
+  if (!left.length) return said;
+  const line = `Approved extra work: ${left.join(', ')}`.slice(0, 240).replace(/[.\s]+$/, '');
+  // The database keeps 500 characters of a report.
+  const room = 500 - line.length - 3;
+  return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
+}
+
+module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

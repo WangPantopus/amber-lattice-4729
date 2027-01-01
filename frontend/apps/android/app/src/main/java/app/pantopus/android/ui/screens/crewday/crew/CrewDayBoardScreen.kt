@@ -197,7 +197,16 @@ fun CrewDayBoardScreen(
                     )
                 }
             }
-            ThisDay(page)
+            val picked = page.assignedUserIds.orEmpty()
+            val team by viewModel.team.collectAsStateWithLifecycle()
+            LaunchedEffect(picked) { if (page.canEdit && picked.isNotEmpty()) viewModel.loadTeam(asked = false) }
+            val route =
+                when {
+                    !page.canEdit -> null
+                    picked.isEmpty() -> "Nobody picked"
+                    else -> team?.filter { it.id in picked }?.joinToString { it.name }?.ifEmpty { null }
+                }
+            ThisDay(page, route)
             if (page.status in ASKABLE) {
                 // Whether it is worth it only for whoever sees money here.
                 val question = if (page.money != null) "What's missing, and is it worth it?" else "What is this day waiting for?"
@@ -513,7 +522,10 @@ private fun Money(
 
 /** A day that is over, called off or not sure doesn't say that it goes ahead or when booking closes. */
 @Composable
-private fun ThisDay(day: CrewDayDetailDto) {
+private fun ThisDay(
+    day: CrewDayDetailDto,
+    route: String?,
+) {
     // Without a minimum the crew comes whoever books, also before the day opens.
     val sure = day.confirmed || day.commitment == "guaranteed"
     val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
@@ -526,12 +538,14 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeIf { day.stands },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
+                route?.let { CrewDayRowText("Works the route", it) },
             ),
         )
         day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
         day.places?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         SavingsWaiting(day.priceOptions.orEmpty())
     }
+    day.team?.let { CrewDayDayTeam(it) }
 }
 
 @Composable

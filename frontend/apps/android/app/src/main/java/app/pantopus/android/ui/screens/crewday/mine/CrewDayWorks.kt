@@ -52,6 +52,7 @@ internal fun OpenDayState(days: List<CrewDayCompareOfferDto>) {
 @Composable
 internal fun EachAnswers(
     request: CrewDayRequestDto,
+    ordering: CrewDayOfferOrdering,
     busy: String?,
     /** What went wrong with the last tap, and on which offer: said there. */
     problem: Pair<String, String>?,
@@ -62,9 +63,11 @@ internal fun EachAnswers(
     val open = request.openDays
     if (open.isNotEmpty()) {
         CrewDayHeading(if (open.size == 1) "A day is open" else "Days that are open")
-        open.forEach { offer -> OfferToCompare(offer, each = true) { OpenDay(offer, onOpenInvitation, onOpenVisit) } }
+        open.forEach { offer ->
+            OfferToCompare(offer, each = true, reason = ordering.reason(offer.id)) { OpenDay(offer, onOpenInvitation, onOpenVisit) }
+        }
     }
-    val running = request.offers - open.toSet()
+    val running = ordering.sorted(request.offers - open.toSet()) { it.id }
     if (running.isEmpty()) return
     CrewDayHeading(if (open.isEmpty()) "Which days work for you?" else "Other days on your street")
     CrewDayQuiet(
@@ -77,9 +80,12 @@ internal fun EachAnswers(
                 "and the total yourself.",
         ).joinToString(" "),
     )
-    OffersBeside(request.beside)
+    ordering.Choices()
+    OffersBeside(ordering.sorted(request.beside))
     running.forEach { offer ->
-        OfferToCompare(offer, each = true) { WorksForMe(offer, busy, problem?.takeIf { it.first == offer.id }?.second, onSay) }
+        OfferToCompare(offer, each = true, reason = ordering.reason(offer.id)) {
+            WorksForMe(offer, busy, problem?.takeIf { it.first == offer.id }?.second, onSay)
+        }
     }
 }
 

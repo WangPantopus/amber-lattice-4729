@@ -18,6 +18,9 @@ final class CrewDaysTabModel {
     /// This server has the page that helps to fill the coming days.
     private(set) var canGrow = false
     private var askedToGrow = false
+    /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
+    private(set) var teamNames: [String: String]?
+    private var askedForTeams = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -39,12 +42,32 @@ final class CrewDaysTabModel {
         }
     }
 
+    /// A pull reads the list, and asks for the teams again if their answer never came.
+    func refresh() async {
+        await load()
+        await lookForTeams()
+    }
+
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
     func lookForGrowing() async {
         guard !askedToGrow, let list = phase.value, !list.active.isEmpty else { return }
         askedToGrow = true
         let now: CrewDayGrowDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
         canGrow = now != nil
+    }
+
+    /// Asked once: most businesses have one crew, and then there is no way in. Where there is one, the names are read again
+    /// each time the list is, since a team may have been made or renamed meanwhile.
+    func lookForTeams() async {
+        guard phase.value?.canEdit == true, !askedForTeams || teamNames != nil else { return }
+        askedForTeams = true
+        do {
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+            teamNames = page.on ? Dictionary(page.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil
+        } catch {
+            // Refused (an older server): no teams here. No answer: what was read before stands, and it is asked again.
+            if (error as? APIError)?.isPlainNo == true { teamNames = nil } else { askedForTeams = teamNames != nil }
+        }
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -95,7 +118,7 @@ struct CrewDaysTabView: View {
     var body: some View {
         Group {
             if let list = model.phase.value {
-                CrewDayColumns(onRefresh: model.load) { sections(list) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(list) }
             } else {
                 CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") {
                     writing = $0
@@ -107,6 +130,7 @@ struct CrewDaysTabView: View {
         .readsAgain(every: .seconds(45)) {
             await model.load()
             await model.lookForGrowing()
+            await model.lookForTeams()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -159,6 +183,11 @@ struct CrewDaysTabView: View {
             days("Open", list.active).crewDaySection(.leading, 4)
         }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
+        if model.teamNames != nil {
+            CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
         over(list)
@@ -311,7 +340,8 @@ struct CrewDaysTabView: View {
             title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
-            CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            let team = offer.teamId.flatMap { model.teamNames?[$0] }
+            CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
             // On a street that shares its offers how many fit would be taken for how many said yes.
             if !offer.isPooled, let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.isPooled, offer.status == "pending" {
@@ -374,7 +404,9 @@ struct CrewDayDayRow: View {
             Text("\(day.dateText), \(day.streetLabel)")
                 .scaledFont(15.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
-            Text("\(day.title), \(day.windowText)").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+            Text([day.title, day.windowText, day.teamName].compactMap(\.self).joined(separator: ", "))
+                .scaledFont(13.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
             Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.s2) { chips }

@@ -76,6 +76,7 @@ struct CrewDayFormOtherWork: View {
             CrewDayWords(text: "Pick the date to see your other jobs.", isQuiet: true)
         } else if let jobs = model.jobs {
             CrewDayWords(text: CrewDayFormModel.words(jobs), isQuiet: true)
+            if let others = model.otherTeamsWords { CrewDayQuietLine(icon: .users, text: others) }
         }
         ForEach(model.draft.busy) { job in
             CrewDayBeside(alignment: .bottom) {
