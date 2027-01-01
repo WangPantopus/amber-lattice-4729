@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import { refreshMoney } from '@/components/money/useToPay';
 import QuoteActions, { hasQuoteActions } from './QuoteActions';
+import NextVisit from './NextVisit';
 import QuotePill from './QuotePill';
 import type { QuoteDialog } from './QuoteContext';
 import { quoteCardKey, quoteProblem, setQuoteCard, useBusinessQuoteDetail, useKnownQuoteCard } from './useBusinessQuote';
@@ -18,8 +19,8 @@ import { quoteCardKey, quoteProblem, setQuoteCard, useBusinessQuoteDetail, useKn
 type Card = businessQuotes.BusinessQuoteCard;
 
 /** What opens over a conversation from a quote's card: the whole quote, declining it, paying its deposit. */
-export default function QuoteDialogs({ dialog, onClose, onPaid }: { dialog: Exclude<QuoteDialog, { kind: 'new' | 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void; onPaid?: () => void }) {
-  if (dialog.kind === 'detail') return <QuoteDetail quoteId={dialog.quoteId} onClose={onClose} />;
+export default function QuoteDialogs({ dialog, onClose, onPaid, onSent }: { dialog: Exclude<QuoteDialog, { kind: 'new' | 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void; onPaid?: () => void; onSent?: () => void }) {
+  if (dialog.kind === 'detail') return <QuoteDetail quoteId={dialog.quoteId} onClose={onClose} onSent={onSent} />;
   if (dialog.kind === 'decline') return <DeclineQuote card={dialog.card} onClose={onClose} />;
   return <PayDeposit dialog={dialog} onClose={onClose} onPaid={onPaid} />;
 }
@@ -33,7 +34,7 @@ function Row({ label, value, strong = false }: { label: string; value: string; s
   );
 }
 
-function QuoteDetail({ quoteId, onClose }: { quoteId: string; onClose: () => void }) {
+function QuoteDetail({ quoteId, onClose, onSent }: { quoteId: string; onClose: () => void; onSent?: () => void }) {
   const detail = useBusinessQuoteDetail(quoteId);
   // The card shows at once (the chat already has it); the lines follow.
   const live = useKnownQuoteCard(quoteId);
@@ -105,6 +106,7 @@ function QuoteDetail({ quoteId, onClose }: { quoteId: string; onClose: () => voi
               {card.balance_state === 'paid' ? 'See the final bill' : 'Pay the final bill'}
             </Link>
           )}
+          {data && <NextVisit card={card} note={data.note} onClose={onClose} onSent={onSent} />}
         </div>
       )}
     </BottomSheet>
