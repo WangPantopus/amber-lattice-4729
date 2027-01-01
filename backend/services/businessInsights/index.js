@@ -59,7 +59,8 @@ async function v2On(businessId) {
 const timezones = new TtlLru({ max: 5000, ttlMs: 10 * 60_000 });
 
 /** The business's time zone (its primary active location's), or UTC. */
-async function timezoneOf(businessId) {
+async function timezoneOf(businessId, { fresh = false } = {}) {
+  if (fresh) return readTimezone(businessId);
   const hit = timezones.get(businessId);
   if (hit) return hit.value;
   const zone = await readTimezone(businessId);
