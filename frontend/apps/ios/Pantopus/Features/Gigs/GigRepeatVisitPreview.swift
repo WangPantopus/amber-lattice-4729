@@ -342,8 +342,13 @@ private struct VisitEditor: View {
                     }
                 }), style: .tinted
             )
-            if let through = Binding<Date>($draft.through) {
-                DatePicker("Last day to include", selection: through, displayedComponents: .date)
+            if let last = draft.through {
+                // The outgoing picker can still read or write while the visit count replaces it.
+                let end = Binding(
+                    get: { draft.through ?? last },
+                    set: { if draft.through != nil { draft.through = $0 } }
+                )
+                DatePicker("Last day to include", selection: end, displayedComponents: .date)
                     .environment(\.timeZone, .gmt)
                     .environment(\.calendar, VisitDraft.clock)
             } else {
