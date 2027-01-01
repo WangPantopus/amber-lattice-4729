@@ -719,7 +719,40 @@ async function review(dayId, operatorId, { approve, note }) {
 // ── What a crew saves for its next day ─────────────────────────
 
 const TEMPLATE_FIELDS = ['price_options', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note', 'tax_rate_bp', 'capacity', 'radius_m', 'minutes_per_home'];
-const templateView = (row) => ({ service: row.service, service_label: rules.SERVICES[row.service]?.label || row.service, updated_at: row.updated_at, ...Object.fromEntries(TEMPLATE_FIELDS.map((key) => [key, row[key]])) });
+
+/** A template's rain date, { days_after, window_start, window_end }: so many days after the visit, and its own hours or none. A date is never kept. */
+function parseTemplateRain(raw) {
+  if (raw === null) return null;
+  const typed = typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const after = integer(typed.days_after, { field: 'rain', label: 'The days until the rain date', min: 1, max: RAIN_WITHIN_DAYS });
+  if (typed.window_start == null && typed.window_end == null) return { days_after: after };
+  const start = parseTime(typed.window_start, 'rain', 'The rain date');
+  const end = parseTime(typed.window_end, 'rain', 'The rain date');
+  if (end <= start) throw invalid('The rain date has to end after it starts.', 'rain');
+  return { days_after: after, window_start: start, window_end: end };
+}
+/** What a crew kept, checked again when it is read: nothing but this server ever wrote it, but the database promises no shape. One that doesn't hold is none. */
+function keptRain(raw) {
+  if (raw == null) return null;
+  try { return parseTemplateRain(raw); } catch (_) { return null; }
+}
+const sayRain = (rain) => (rain ? { days_after: rain.days_after, window_start: rain.window_start || null, window_end: rain.window_end || null,
+  text: `${rain.days_after === 1 ? 'The day after' : `${rain.days_after} days later`}, ${rain.window_start ? rules.formatWindow(rain.window_start, rain.window_end) : 'at the same hours'}` } : null);
+const templateView = (row) => ({ rain: sayRain(keptRain(row.rain)), service: row.service, service_label: rules.SERVICES[row.service]?.label || row.service, updated_at: row.updated_at, ...Object.fromEntries(TEMPLATE_FIELDS.map((key) => [key, row[key]])) });
+
+// Whether the database has the column yet. Once seen it stays; a missing one is looked for again after a minute. Until then a template has no rain date.
+const NO_COLUMN = ['42703', 'PGRST204'];
+const column = { there: false, at: 0 };
+async function hasRain() {
+  if (!column.there && Date.now() - column.at > 60 * 1000) {
+    const { error } = await supabaseAdmin.from('CrewDayTemplate').select('rain').limit(1);
+    if (error && !NO_COLUMN.includes(error.code)) return false;
+    Object.assign(column, { there: !error, at: Date.now() });
+  }
+  return column.there;
+}
+/** How far a template's rain date may lie, for a form; null while there is none to keep. */
+const rainDays = async () => (await hasRain().catch(() => false) ? RAIN_WITHIN_DAYS : null);
 
 /** GET /business/:id/templates: what it saved, one for each service. Prices and terms only: never a street, a home or a customer. */
 async function templatesOf(businessUserId, userId) {
@@ -734,6 +767,8 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   await editorOf(businessUserId, userId);
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
+  // Refused before anything is saved, also where it couldn't be kept yet.
+  const rain = body.rain === undefined ? undefined : parseTemplateRain(body.rain);
   const listed = parseOptions(body.price_options, [], service);
   const { options, minutes } = kindMinutes(listed, { raw: packages.rawMinutes(listed, body.price_options), sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
   const row = {
@@ -742,6 +777,9 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
     outside_only: body.outside_only == null ? true : Boolean(body.outside_only), prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
     tax_rate_bp: number('tax_rate_bp', 'The sales tax', { min: 0, max: 1500 }) || 0, capacity: number('capacity', 'How many homes you can take', rules.CAPACITY), radius_m: number('radius_m', 'The reach in meters', rules.RADIUS_M),
     minutes_per_home: minutes, updated_by: userId, updated_at: new Date().toISOString(),
+    // An app that doesn't know it sends nothing, and then what is kept stays. Only `null` takes it out. Before the column is there nothing can be kept, and
+    // the rest is saved all the same.
+    ...(rain !== undefined && await hasRain() ? { rain } : {}),
   };
   const { data, error } = await supabaseAdmin.from('CrewDayTemplate').upsert(row, { onConflict: 'business_user_id,service' }).select('*').single();
   if (error) throw store.unavailable('template_save', error);
@@ -892,5 +930,5 @@ async function usualPrices(businessUserId) {
 
 module.exports = {
   parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
-  usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate,
+  usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };
