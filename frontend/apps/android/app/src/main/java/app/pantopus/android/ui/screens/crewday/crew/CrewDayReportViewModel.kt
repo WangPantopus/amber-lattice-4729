@@ -14,6 +14,7 @@ import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDaySentReport
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheck
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -62,9 +63,16 @@ sealed interface CrewDayReportPage {
     ) : CrewDayReportPage
 }
 
+/** A saved draft from an earlier app may predate the denial marker. This read does not mark messages as read. */
+private suspend fun CrewDayCrewRepository.deniesDraft(id: String): Boolean =
+    when (val reply = myStop(id)) {
+        is NetworkResult.Success -> reply.data.let { it.id == id && !it.mine && it.report == "no" }
+        is NetworkResult.Failure -> reply.error is NetworkError.Forbidden && reply.error.crewDayCode == "NOT_ON_ROUTE_TEAM"
+    }
+
 /**
  * The report of one home's finished work. It opens from what is on the phone, so it works without signal; the server is
- * asked when nothing is there yet, or when access was lost and must be checked again.
+ * checked for an explicit loss of access when there is signal. A closed draft needs a fresh authorized home read.
  */
 @HiltViewModel
 class CrewDayReportViewModel
@@ -97,8 +105,9 @@ class CrewDayReportViewModel
                 val report = all[homeId]
                 val arrived = sent[homeId] ?: stored
                 when {
-                    report != null -> CrewDayUiState.Loaded(CrewDayReportPage.Kept(report, homeId in sending))
+                    report != null && !report.closed -> CrewDayUiState.Loaded(CrewDayReportPage.Kept(report, homeId in sending))
                     arrived != null -> CrewDayUiState.Loaded(CrewDayReportPage.Arrived(arrived))
+                    report != null -> CrewDayUiState.Error(NetworkError.Forbidden)
                     else -> missing
                 }
             }.combine(reports.routeAccess.changes) { page, _ ->
@@ -149,9 +158,19 @@ class CrewDayReportViewModel
                 reports.load()
                 val draft = reports.reports.first()[homeId]
                 if (!current) return@launch
+                if (draft != null && draft.businessId != businessId) {
+                    missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
+                    return@launch
+                }
                 val local = draft != null || homeId in reports.sent.value
                 if (local && draft?.closed != true && reports.routeAccess.latest(businessId, homeId) == 0) {
-                    verified.value = true
+                    val recheck = draft != null && !draft.isEmpty && online.value
+                    if (recheck && repository.deniesDraft(homeId)) {
+                        if (current) reports.homeRefused(homeId, NetworkError.Forbidden)
+                        missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
+                    } else {
+                        verified.value = current
+                    }
                     return@launch
                 }
                 missing.value = CrewDayUiState.Loading
@@ -176,7 +195,7 @@ class CrewDayReportViewModel
                 stored.value = CrewDaySentReport(home)
             } else {
                 _words.value = home.agreedWork(home.included)
-                reports.keepHome(homeId, home.morning(businessId, home.day?.id.orEmpty(), _words.value), reader)
+                reports.keepHome(homeId, home.morning(businessId, home.day?.id.orEmpty(), _words.value), reader, businessId)
                 if (current) reports.begin(home, businessId, _words.value)
             }
             verified.value = current
@@ -271,7 +290,7 @@ class CrewDayUnsentReportsViewModel
         private val reports: CrewDayReports,
     ) : ViewModel() {
         val unsent: Flow<List<CrewDayReport>> =
-            reports.reports.map { all -> all.values.filterNot { it.isEmpty }.sortedBy { it.begunAt } }
+            reports.reports.map { all -> all.values.filterNot { it.closed || it.isEmpty }.sortedBy { it.begunAt } }
 
         /** Stops nobody is known to have heard of, the oldest first. */
         val stops: Flow<List<CrewDayKeptStop>> = reports.stops.map { all -> all.values.sortedBy { it.pressedAt } }
