@@ -94,6 +94,20 @@ async function named(card, intent, booking) {
   return `${NAMES[wallet]} (${String(card.brand || 'card').replace(/^\w/, (c) => c.toUpperCase())})`.slice(0, 40);
 }
 
+// Opening a guest's first form assigns its customer without changing the
+// object we read. Verify the stored assignment and no other terms changed.
+async function formMetadata(booking, day, pay, customer) {
+  const wallets = pay.wallets.join(',');
+  const digest = (visit) => terms(visit, day, pay.use, wallets);
+  let visit = booking;
+  if (!booking.household_user_id && !booking.card_customer_id) {
+    visit = await require('./money').readBooking(booking.id);
+    if (!customer || visit?.card_customer_id !== customer ||
+        digest(visit) !== digest({ ...booking, card_customer_id: customer })) return null;
+  }
+  return { wallets, wallet_use: pay.use, wallet_terms: digest(visit) };
+}
+
 /** POST /visits/:id/card-setup: the card form as ever, and which wallets may be in it. What was offered stands at the payment company, so nothing else can be saved with this form. */
 async function setup(booking, day, body = {}) {
   const form = await require('./cards').setup(booking);
@@ -101,8 +115,8 @@ async function setup(booking, day, body = {}) {
   if (!pay) return form;
   if (!pay.wallets.length) return { ...form, pay_with: pay };
   try {
-    const wallets = pay.wallets.join(',');
-    const metadata = { wallets, wallet_use: pay.use, wallet_terms: terms(booking, day, pay.use, wallets) };
+    const metadata = await formMetadata(booking, day, pay, form.customer_id);
+    if (!metadata) return { ...form, pay_with: cardOnly(pay.use) };
     await require('../../stripe/getStripeClient').getStripeClient().setupIntents.update(form.setup_intent_id, { metadata });
     return { ...form, pay_with: pay };
   } catch {
