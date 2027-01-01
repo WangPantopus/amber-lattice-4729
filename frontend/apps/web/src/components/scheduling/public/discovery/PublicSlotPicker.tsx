@@ -16,7 +16,7 @@ import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { FinishBy } from "@/components/quotes/zonedTime";
 import type { BookingSlot, PublicEventType, PublicBookingHost, PublicSlotsResponse } from "@pantopus/types";
-import { authSessionMarker, hasActiveSession, onTokenChange, publicBooking } from "@pantopus/api";
+import { authSessionMarker, hasActiveSession, onTokenChange, publicBooking, scheduling } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
 import {
   SlotPicker,
@@ -92,7 +92,7 @@ function offeredTime(eventType: PublicEventType, start: string, minutes: number)
 
 // The link suggests a time, never a reservation. Read the ordinary public calendar
 // on arrival and again when the customer chooses to continue to the review.
-function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, onReview }: {
+function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, recipient, session, onReview }: {
   slug: string;
   eventType: PublicEventType;
   start: string;
@@ -100,6 +100,8 @@ function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, 
   hostId: string | null;
   tz: string;
   finishBy: string | null;
+  recipient: string | null;
+  session: string;
   onReview: (slot: BookingSlot, minutes: number) => void;
 }) {
   const [phase, setPhase] = useState<"checking" | "available" | "reviewing" | "gone" | "error">("checking");
@@ -107,6 +109,49 @@ function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, 
   const end = at + minutes * 60_000;
   const valid = offeredTime(eventType, start, minutes) && fitsDeadline(at, end, tz, finishBy);
   const [provider, setProvider] = useState("");
+  const [offer, setOffer] = useState<"none" | "eligible" | "saving" | "waiting" | "uncertain">("none");
+  const [deadline, setDeadline] = useState("");
+  const saving = useRef(false);
+  const present = useRef(false);
+  const service = eventType.id;
+  const revision = eventType.terms_revision;
+  const receipt = useCallback((action: "read" | "stay") => {
+    if (!recipient || !revision || !hostId || authSessionMarker() !== session || !hasActiveSession()) return;
+    return scheduling.checkWaitlistOpening({
+      expected_actor_id: recipient, event_type_id: service, requested_host_id: hostId,
+      start_at: start, duration_min: minutes, terms_revision: revision,
+    }, action);
+  }, [recipient, revision, hostId, session, service, start, minutes]);
+
+  useEffect(() => {
+    if (!valid) return;
+    present.current = true;
+    let live = true;
+    receipt("read")?.then((result) => {
+      if (!live || authSessionMarker() !== session || !Number.isFinite(Date.parse(result.desired_to))) return;
+      setDeadline(result.desired_to);
+      setOffer(result.waiting ? "waiting" : "eligible");
+    }).catch(() => {
+      // A shared public link can still show the ordinary calendar.
+    });
+    return () => { live = false; present.current = false; };
+  }, [receipt, session, valid]);
+
+  const stay = async () => {
+    if (!valid || saving.current || offer !== "eligible" || phase === "reviewing") return;
+    saving.current = true;
+    setOffer("saving");
+    try {
+      const result = await receipt("stay");
+      if (present.current && authSessionMarker() === session) {
+        setOffer(result?.waiting && result.desired_to === deadline ? "waiting" : "uncertain");
+      }
+    } catch {
+      if (present.current && authSessionMarker() === session) setOffer("uncertain");
+    } finally {
+      saving.current = false;
+    }
+  };
 
   useEffect(() => {
     if (!valid || (phase !== "checking" && phase !== "reviewing")) return;
@@ -136,11 +181,41 @@ function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, 
     return () => { active = false; };
   }, [valid, phase, slug, eventType, at, end, minutes, hostId, tz, onReview]);
 
+  const answer = offer === "none" || session !== authSessionMarker() ? null : (
+    <div className="space-y-2 text-sm text-app-text">
+      {offer === "uncertain" ? (
+        <p role="status">We couldn’t confirm your request. Check Waiting in My bookings before trying again.</p>
+      ) : (
+        <p role="status">
+          {offer === "waiting" ? "You’re still on the list" : "You can keep waiting"} for the same person and service until{" "}
+          {new Intl.DateTimeFormat(undefined, { timeZone: tz, month: "short", day: "numeric", hour: "numeric",
+            minute: "2-digit", timeZoneName: "short" }).format(new Date(deadline))}.
+        </p>
+      )}
+      {(offer === "saving" || offer === "eligible") && (
+        <button type="button" className="min-h-11 w-full rounded-xl border border-app-border px-4 font-semibold text-primary-700 disabled:opacity-60"
+          disabled={offer === "saving" || phase === "reviewing"} onClick={stay}>
+          {offer === "saving" ? "Checking…" : phase === "gone" ? "Stay on the list" : "No, stay on the list"}
+        </button>
+      )}
+    </div>
+  );
+
+  if (answer && (offer === "waiting" || offer === "uncertain")) {
+    return (
+      <section className="space-y-2 rounded-2xl border border-app-border bg-app-surface p-4">
+        <h2 className="text-lg font-bold">Waitlist</h2>
+        {answer}
+        <p className="text-sm text-app-text-secondary">No appointment was made here. Check other days below.</p>
+      </section>
+    );
+  }
   if (!valid || phase === "gone") {
     return (
-      <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" role="status">
-        This opening is no longer available as shown. Nothing was booked or charged. Check other times below.
-      </p>
+      <section className="space-y-3 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
+        <p role="status">This opening is no longer available as shown. Nothing was booked or charged. Check other times below.</p>
+        {answer}
+      </section>
     );
   }
   if (phase === "error") {
@@ -165,10 +240,12 @@ function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, finishBy, 
       <p className="break-words">{eventType.name} · {durationLabel(minutes)}{provider && ` · with ${provider}`}</p>
       <p className="flex justify-between gap-2">Full price <strong>{eventType.price_text ?? formatCents(eventType.price_cents, eventType.currency)}</strong></p>
       <p className="rounded-xl bg-app-info-bg p-3">Someone else may book this time first. Nothing is held while you review it.</p>
+      {eventType.refund_text && <p className="text-app-text-secondary">{eventType.refund_text}</p>}
       <button type="button" className="min-h-11 w-full rounded-xl bg-primary-600 px-4 font-semibold text-white disabled:opacity-60"
-        disabled={phase === "reviewing"} onClick={() => setPhase("reviewing")}>
+        disabled={phase === "reviewing" || offer === "saving"} onClick={() => setPhase("reviewing")}>
         {phase === "reviewing" ? "Checking the opening…" : "Review this opening"}
       </button>
+      {answer}
     </section>
   );
 }
@@ -213,6 +290,7 @@ export default function PublicSlotPicker({
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
   const [finishBy, setFinishBy] = useState<string | null>(initialFinish?.time ?? null);
+  const recipientLink = listed && !!linkedMinutes && !!requestedHost && query.get("host") === requestedHost;
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [accountOnly, setAccountOnly] = useState(false);
   const [waitlistDay, setWaitlistDay] = useState("");
@@ -244,7 +322,7 @@ export default function PublicSlotPicker({
   }, [session]);
 
   useEffect(() => {
-    if (!waitlistOpen || !accountOnly || viewer || authSessionMarker() !== session || !hasActiveSession()) return;
+    if ((!recipientLink && !(waitlistOpen && accountOnly)) || viewer || authSessionMarker() !== session || !hasActiveSession()) return;
     let alive = true;
     fetchMe()
       .then((me) => {
@@ -261,7 +339,7 @@ export default function PublicSlotPicker({
     return () => {
       alive = false;
     };
-  }, [waitlistOpen, accountOnly, viewer, session]);
+  }, [waitlistOpen, accountOnly, viewer, session, recipientLink]);
 
   // Opened from a mail coupon's "Order" (Wave E); read after mount, the server renders this page without it.
   const [hasCoupon, setHasCoupon] = useState(false);
@@ -461,7 +539,8 @@ export default function PublicSlotPicker({
   return (
     <div className="space-y-3">
       {openingLink && !picked && (
-        <LinkedOpening key={JSON.stringify([slug, eventType.id, start, minutes, hostId, tz, finishBy])}
+        <LinkedOpening key={JSON.stringify([slug, eventType.id, eventType.terms_revision, start, minutes, hostId, tz, finishBy, session])}
+          session={session} recipient={recipientLink && hostId === requestedHost ? viewer?.id ?? null : null}
           slug={slug} eventType={eventType} start={start} minutes={minutes} hostId={hostId} tz={tz} finishBy={finishBy} onReview={handlePick} />
       )}
       {hasCoupon ? (

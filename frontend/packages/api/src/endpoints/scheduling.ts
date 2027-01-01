@@ -845,6 +845,21 @@ export function getMyWaitlist() {
   return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
 }
 
+/** An opening link is public. Verify the receipt against the signed-in customer. */
+export function checkWaitlistOpening(offer: {
+  expected_actor_id: string;
+  event_type_id: string;
+  requested_host_id: string;
+  start_at: string;
+  duration_min: number;
+  terms_revision: string;
+}, action: "read" | "stay") {
+  const path = action === "stay" ? "/my-waitlist/opening/stay" : "/my-waitlist/opening";
+  return post<{ waiting: boolean; desired_from: string; desired_to: string }>(
+    BASE + path, offer, { stayOnUnauthorized: true, suppressDevErrorOverlay: true },
+  );
+}
+
 export function leaveMyWaitlist(id: string) {
   return post<{ waitlist: { id: string; status: "cancelled" } }>(
     `${BASE}/my-waitlist/${encodeURIComponent(id)}/leave`,
