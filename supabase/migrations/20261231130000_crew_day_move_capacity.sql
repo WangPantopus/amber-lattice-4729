@@ -121,6 +121,12 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  -- Once open, the original date anchors both places taken and duty. Moving
+  -- visits uses proposals instead. A date edit would make every home look away.
+  IF TG_OP = 'UPDATE' AND OLD.kind = 'offer' AND OLD.status IN ('open', 'in_progress')
+    AND NEW.service_date IS DISTINCT FROM OLD.service_date THEN
+    RAISE EXCEPTION 'CREW_DAY_DATE_FIXED' USING ERRCODE = 'P0001';
+  END IF;
   -- Only cancellation or completion clears rain. A stale write must not free a
   -- participant's place for a refill, then count it again on the next proposal.
   -- Calling off duty is final too. Keep that date, without losing other updates.
@@ -146,7 +152,7 @@ $$;
 REVOKE ALL ON FUNCTION public.crew_day_rain_places() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE TRIGGER crew_day_rain_places
-  BEFORE INSERT OR UPDATE OF pilot, proposed_dates ON public."CrewDay"
+  BEFORE INSERT OR UPDATE OF pilot, proposed_dates, service_date ON public."CrewDay"
   FOR EACH ROW EXECUTE FUNCTION public.crew_day_rain_places();
 
 CREATE OR REPLACE FUNCTION public.crew_day_places_taken(p_day_id uuid, p_except uuid)
