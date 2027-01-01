@@ -5,11 +5,18 @@
  * will read it. The receipt stays private either way. What is written: the service, the date, what was agreed and the crew;
  * the price only when they tick it. Never photos, notes, tips, a report or access instructions.
  *
- * It takes a verified adult of that home who may read and edit its maintenance record. That is asked first, and again as the
+ * It takes a confirmed adult, verified in that home, who may read and edit its maintenance record. An age nobody knows isn't an adult's. That is asked first, and again as the
  * last thing before anything is told or kept: whoever lost their place in the home meanwhile reads nothing and leaves nothing.
+ *
+ * The save is one step of the database (crew_day_save_to_home): it asks all of it once more behind its locks, and only then the row is there. A server that stops halfway
+ * leaves nothing.
+ *
+ * It is saved for the people it was shown for: `shown` stands for everybody who can read it and for the price, and comes back with the save. When either
+ * isn't what it was, nothing is kept and the payer looks again. Without it nothing is kept either: nobody could say what its payer had read.
  */
 
 const crypto = require('crypto');
+const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
@@ -54,23 +61,42 @@ async function ownersOf(homeId) {
 }
 
 const NOT_YOURS = 'Only a verified adult who may edit this home\'s record can save to it.';
-/** Whether this person may save to the home's record and read it, as `people` stood when they were read. */
-async function allowed(homeId, userId, people) {
+const NO_AGE = 'Only adults can save to a home\'s record, and we don\'t know your age yet. Add your date of birth in your profile, then try again.';
+const TOO_YOUNG = 'Only adults can save to a home\'s record.';
+const NOT_PAID = 'You can save a visit once it is paid.';
+const TAKEN = 'This visit can\'t be saved to this home.';
+/** Why this account's own date of birth doesn't say 18 or older, or null when it does. That is where a home's age band comes from; a home that never got one has none, and nothing adds it later. */
+async function notAdultByBirth(userId) {
+  const { data, error } = await supabaseAdmin.from('User').select('date_of_birth').eq('id', userId).maybeSingle();
+  if (error) throw store.unavailable('home_age', error);
+  const born = data?.date_of_birth ? DateTime.fromISO(String(data.date_of_birth).slice(0, 10)) : null;
+  if (!born?.isValid) return NO_AGE;
+  return born <= DateTime.now().minus({ years: 18 }) ? null : TOO_YOUNG;
+}
+/** Why this person may not save to the home's record, as `people` stood when they were read, or null. */
+async function whyNot(homeId, userId, people) {
   const me = people.find((one) => String(one.user_id) === String(userId));
-  if (!me || me.verification_status !== 'verified' || ['child', 'teen'].includes(me.age_band)) return false;
+  if (!me || me.verification_status !== 'verified' || ['child', 'teen'].includes(me.age_band)) return NOT_YOURS;
   const { data, error } = await supabaseAdmin.rpc('home_record_context', { p_home_id: homeId, p_user_id: userId });
   if (error) throw store.unavailable('home_context', error);
-  return data?.allowed === true && data.private !== true && ['maintenance.view', 'maintenance.edit'].every((one) => (data.permissions || []).includes(one));
+  if (!(data?.allowed === true && data.private !== true && ['maintenance.view', 'maintenance.edit'].every((one) => (data.permissions || []).includes(one)))) return NOT_YOURS;
+  // Only a confirmed adult: by the home's own band, or where it has none by this account's date of birth. An age nobody knows isn't enough.
+  return me.age_band === 'adult' ? null : notAdultByBirth(userId);
 }
-const stillAllowed = async (homeId, userId) => allowed(homeId, userId, await peopleOf(homeId));
+/** What an app can help with, by a key: 'age' leads to the profile. Every other reason has none. */
+const keyOf = (why) => (why === NO_AGE ? 'age' : null);
+const cannot = (why) => ({ can_save: false, why, why_key: keyOf(why), saved: false });
+const refusal = (why) => new CrewDayError(403, 'NOT_ALLOWED', why, { why_key: keyOf(why) });
+const nowNot = async (homeId, userId) => whyNot(homeId, userId, await peopleOf(homeId));
 
 /** The visit and why it can't be saved, or null when it can. */
 async function look(bookingId, who) {
   const { booking, day } = await bookings.householdBooking(bookingId, who);
-  if (booking.status !== 'paid') return { booking, day, why: 'You can save a visit once it is paid.' };
+  if (booking.status !== 'paid') return { booking, day, why: NOT_PAID };
   if (!who.userId || !booking.home_id) return { booking, day, why: 'Add this home to your account and verify it to save the visit there.' };
   const people = await peopleOf(booking.home_id);
-  if (!await allowed(booking.home_id, who.userId, people)) return { booking, day, why: NOT_YOURS };
+  const not = await whyNot(booking.home_id, who.userId, people);
+  if (not) return { booking, day, why: not };
   return { booking, day, people, why: null };
 }
 
@@ -89,44 +115,80 @@ async function savedRow(booking, userId) {
   return { saved: mine, other: Boolean(data) && !mine };
 }
 
+/** Everybody but this person who can read the home's record now: [{ user_id, name }]. */
+async function readersOf(homeId, userId, people) {
+  const readers = [];
+  const known = new Set(people.map((one) => String(one.user_id)));
+  for (const one of [...people, ...(await ownersOf(homeId)).filter((owner) => !known.has(String(owner.user_id)))]) {
+    // eslint-disable-next-line no-await-in-loop -- a household
+    if (String(one.user_id) !== String(userId) && await may(homeId, one.user_id, 'maintenance.view')) readers.push({ user_id: String(one.user_id), name: one.person?.first_name || one.person?.name || 'Someone in your home' });
+  }
+  return readers;
+}
+/** What the payer was shown, in two parts that say nothing by themselves: who can read it, and the price. The second counts only when the price is kept. */
+function shownFor(booking, readers) {
+  const code = (...parts) => crypto.createHash('sha256').update(JSON.stringify(['pantopus:crew-day-home-shown:v1', String(booking.id), String(booking.home_id), ...parts])).digest('hex').slice(0, 24);
+  return `${code('readers', readers.map((one) => one.user_id).sort())}.${code('price', booking.price_cents - booking.refunded_cents)}`;
+}
+/** Whether what is so now is what the payer was shown. The price counts only when it is kept. */
+function isShown(now, body) {
+  const [is, was] = [String(now).split('.'), String(body.shown).split('.')];
+  return was.length === 2 && was[0] === is[0] && (body.show_price !== true || was[1] === is[1]);
+}
+
+/** What the payer reads: what is or would be written, and who reads it. */
+function page(booking, it, found, saved) {
+  const readers = found.map((one) => one.name);
+  return { can_save: !saved, why: null, why_key: null, saved, entry: it, price_cents: booking.price_cents - booking.refunded_cents, shown: shownFor(booking, found), readers,
+    readers_text: `${readers.length ? `${readers.join(', ')} can read it now.` : 'Only you can read it now.'} People who join this home later can too, with the right to see its record.` };
+}
 /** GET /visits/:id/home-save: what would be written and who reads the record now. */
 async function preview(bookingId, who) {
   const { booking, day, people, why } = await look(bookingId, who);
-  if (why) return { can_save: false, why, saved: false };
-  const readers = [];
-  const known = new Set(people.map((one) => String(one.user_id)));
-  for (const one of [...people, ...(await ownersOf(booking.home_id)).filter((owner) => !known.has(String(owner.user_id)))]) {
-    // eslint-disable-next-line no-await-in-loop -- a household
-    if (String(one.user_id) !== String(who.userId) && await may(booking.home_id, one.user_id, 'maintenance.view')) readers.push(one.person?.first_name || one.person?.name || 'Someone in your home');
-  }
+  if (why) return cannot(why);
+  const found = await readersOf(booking.home_id, who.userId, people);
   const [{ saved, other }, it] = await Promise.all([savedRow(booking, who.userId), entry(booking, day, false)]);
   // The last thing before anything is told.
-  if (!await stillAllowed(booking.home_id, who.userId)) return { can_save: false, why: NOT_YOURS, saved: false };
-  if (other) return { can_save: false, why: 'This visit can\'t be saved to this home.', saved: false };
-  return { can_save: !saved, why: null, saved, entry: it, price_cents: booking.price_cents - booking.refunded_cents, readers,
-    readers_text: `${readers.length ? `${readers.join(', ')} can read it now.` : 'Only you can read it now.'} People who join this home later can too, with the right to see its record.` };
+  const not = await nowNot(booking.home_id, who.userId);
+  if (not) return cannot(not);
+  if (other) return cannot(TAKEN);
+  return page(booking, it, found, saved);
 }
 
-/** POST /visits/:id/home-save { show_price }: once. The price is left out unless it is ticked. */
+const CHANGED = (now) => new CrewDayError(409, 'CHANGED', 'Who can read this, or the price, isn\'t what you saw. Look again before you save.', { preview: now });
+
+const NOT_SHOWN = () => new CrewDayError(409, 'OPEN_AGAIN', 'This isn\'t saved yet. Open this page again to see who can read it, then save. If that doesn\'t help, save it at pantopus.com or update the app.');
+
+const REFUSED = { not_allowed: NOT_YOURS, no_age: NO_AGE, too_young: TOO_YOUNG, not_paid: NOT_PAID, taken: TAKEN };
+// Something that moves all the time isn't chased for ever: then the payer looks again.
+const TRIES = 3;
+
+/**
+ * POST /visits/:id/home-save { show_price, shown }: once. The price is left out unless it is ticked. What the payer was shown is compared here; that it is still so is asked by
+ * the database in the same step that writes it (crew_day_save_to_home). Nothing is there before all of it holds, and nothing has to be taken out again.
+ */
 async function save(bookingId, who, body = {}) {
-  const { booking, day, why } = await look(bookingId, who);
-  if (why) throw new CrewDayError(403, 'NOT_ALLOWED', why);
-  const it = await entry(booking, day, body.show_price === true);
-  if (!await stillAllowed(booking.home_id, who.userId)) throw new CrewDayError(403, 'NOT_ALLOWED', NOT_YOURS);
-  const { data: written, error } = await supabaseAdmin.from('HomeMaintenanceLog').upsert({ id: recordId(booking.id), home_id: booking.home_id, task: `${it.title}: ${it.scope}`.slice(0, 200), performed_at: booking.done_at, performed_by: day.business_user_id,
-    vendor: it.crew, cost: it.price_cents === null ? null : it.price_cents / 100, category: CATEGORY[day.service] || 'generic', notes: null, status: 'completed', recurrence: 'one_time', created_by: who.userId }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
-  if (error) throw store.unavailable('home_save', error);
-  if (!await stillAllowed(booking.home_id, who.userId)) {
-    // Lost their place in the home while it was written: what this very call wrote is taken out again.
-    if (written?.length) {
-      const undone = await supabaseAdmin.from('HomeMaintenanceLog').delete().eq('id', recordId(booking.id)).eq('home_id', booking.home_id).eq('created_by', who.userId);
-      if (undone.error) throw store.unavailable('home_save_undo', undone.error);
-    }
-    throw new CrewDayError(403, 'NOT_ALLOWED', NOT_YOURS);
+  for (let i = 0; i < TRIES; i += 1) {
+    /* eslint-disable no-await-in-loop -- one try after the other, each with everything read anew */
+    const { booking, day, people, why } = await look(bookingId, who);
+    if (why) throw refusal(why);
+    // Saved already: there is nothing more to write, and nobody new to ask about.
+    if ((await savedRow(booking, who.userId)).saved) return preview(bookingId, who);
+    if (body.shown === undefined || body.shown === null) throw NOT_SHOWN();
+    const readers = await readersOf(booking.home_id, who.userId, people);
+    if (!isShown(shownFor(booking, readers), body)) break;
+    const [it, plain] = await Promise.all([entry(booking, day, body.show_price === true), entry(booking, day, false)]);
+    const { data, error } = await supabaseAdmin.rpc('crew_day_save_to_home', { p_booking: booking.id, p_home: booking.home_id, p_user: who.userId, p_updated_at: booking.updated_at, p_readers: readers.map((one) => one.user_id),
+      p_cost_cents: it.price_cents, p_log: recordId(booking.id), p_task: `${it.title}: ${it.scope}`.slice(0, 200), p_vendor: it.crew, p_category: CATEGORY[day.service] || 'generic' });
+    // It is saved whole or not at all. When only the answer was lost, the next tap finds it.
+    if (error) throw store.unavailable('home_save', error);
+    if (data.outcome === 'already') return preview(bookingId, who);
+    // As it was at that very moment: nothing that is read afterwards can turn this into a no.
+    if (data.outcome === 'saved') return page(booking, plain, readers, true);
+    if (REFUSED[data.outcome]) throw refusal(REFUSED[data.outcome]);
+    /* eslint-enable no-await-in-loop */
   }
-  const after = await preview(booking.id, who);
-  if (!after.saved) throw new CrewDayError(409, 'NOT_SAVED', after.why || 'This visit can\'t be saved to this home.');
-  return after;
+  throw CHANGED(await preview(bookingId, who));
 }
 
 module.exports = { preview, save };
