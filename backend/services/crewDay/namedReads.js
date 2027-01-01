@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): four reads, and nothing else. They write nothing, tell nobody, hold
+ * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): five reads, and nothing else. They write nothing, tell nobody, hold
  * nothing and choose nothing. Whoever wants something done goes there by hand (`by_hand`).
  *
  *  - `userId` comes from the server's own sign-in, never from a question. `id` is the day's, the request's or the offer's.
@@ -176,4 +176,30 @@ const explainWorth = named('explain_worth', async (userId, id) => {
   };
 });
 
-module.exports = { mayExplain, explainDay, compareOffers, watchDay, explainWorth };
+/**
+ * What a coming day of this crew has room for, for its crew alone: places and minutes, homes nearby that want this work as a band, what one more would leave, who waits, and whether
+ * the rain date is still free. The same card as on its page Grow my Crew Day (./grow.js), and an estimate: `assumes` belongs beside every amount. It invites nobody and holds nothing.
+ */
+const forecastDay = named('forecast_day', async (userId, id) => {
+  const found = await dayFor(userId, id);
+  if (!found?.crew) return null;
+  const { day, rows } = found;
+  const [{ reader, card }, routes] = await Promise.all([require('./grow').forDay(day, rows, userId), require('./paidRoutes').view('crew')]);
+  const paid = require('./pilot').forCrew(routes, day.business_user_id);
+  const waits = rows.filter((b) => b.status === 'waitlisted').length;
+  const rain = reader.canEdit ? await reads().rainCheck(day) : null;
+  const more = card?.one_more;
+  return {
+    kind: 'crew_day_forecast', id: day.id, title: typed(day.title), date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), state: { key: day.status }, takes_homes: Boolean(card),
+    room: card ? { places_left: card.places_left, places_text: card.places_text, free_minutes: card.free_minutes, free_text: card.free_text, fits: card.fits, fits_text: card.fits_text } : null,
+    interest_text: card?.interest_text || null,
+    one_more: more ? { keeps_cents: more.keeps_cents, per_hour_cents: more.per_hour_cents, minutes: more.minutes, text: more.text, rests_on_text: more.rests_on.text, counted: more.counted, assumes: more.assumes } : null,
+    standby: { homes: waits, text: waits ? `${count(waits, 'home waits', 'homes wait')} for a place.` : 'Nobody waits for a place.' },
+    rain: rain ? { date_text: rules.formatDay(day.pilot.rain_date.date, { long: true }), free: rain.free, held: false, text: rain.text } : null,
+    paid: { open: paid.open, text: paid.open ? null : paid.text || null },
+    why: card ? 'An estimate from what is known now. Nothing is held, and nobody was asked.' : 'This day takes no more homes now.',
+    by_hand: [{ label: 'Open this Crew Day', path: crewPath(day) }, { label: 'Grow my Crew Day', path: `/app/businesses/${day.business_user_id}/crew-days/grow` }],
+  };
+});
+
+module.exports = { mayExplain, explainDay, compareOffers, watchDay, explainWorth, forecastDay };
