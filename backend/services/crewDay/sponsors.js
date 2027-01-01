@@ -28,6 +28,13 @@ const bad = (text, field) => refuse(422, 'VALIDATION', text, { field });
 const mustBeOn = () => { if (!switches.on('sponsor')) throw refuse(404, 'NOT_FOUND', 'This isn\'t available.'); };
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 
+/**
+ * A sponsor pays once. Its payment has one fixed ref, so two people who write it down at the same moment are one entry, and the bank's own reference is its note.
+ * Entries from before have the bank's reference as their ref.
+ */
+const PAYMENT = 'payment';
+const bankRef = (entry) => (entry.kind === 'funded' && entry.ref === PAYMENT && entry.note) || entry.ref;
+
 /** Pure: what a price is made of, to the cent. `collection`: what collecting it really cost; without it, what the setting expects. */
 function sumsOf(terms, collection = null) {
   const cost = collection ?? Math.round((terms.price_cents * terms.fee_bp) / 10000) + terms.fee_fixed_cents;
@@ -90,7 +97,7 @@ async function view(fund) {
     places: { all: fund.places, free: count('open'), promised: count('claimed'), used: count('used'), taken_back: count('reversed') },
     credits: live.map((c) => ({ id: c.id, home: indexOf.has(String(c.booking_id)) ? `Home ${letter(indexOf.get(String(c.booking_id)))}` : 'A home', state: c.state, reason: c.reason, home_sent_at: c.home_sent_at, crew_sent_at: c.crew_sent_at, waits: funds.stillSends(c), to_settle: funds.toSettle(c),
       sign: cardOf(c) && live.some((x) => x.id !== c.id && cardOf(x) === cardOf(c)) ? 'Another credited home has a card with the same last digits.' : null })),
-    entries: entries.map((e) => ({ kind: e.kind, cents: e.cents, at: e.created_at, ref: e.credit_id ? null : e.ref, note: e.note })),
+    entries: entries.map((e) => ({ kind: e.kind, cents: e.cents, at: e.created_at, ref: e.credit_id ? null : bankRef(e), note: bankRef(e) === e.ref ? e.note : null })),
     can: { paid: fund.state === 'draft', stop: fund.state === 'funded', finish: fund.state === 'draft' || fund.state === 'stopped' || (fund.state === 'funded' && over), returned: ended && money.due > 0, taken_back: money.paid && fund.returned_cents < fund.funded_cents },
   };
 }
@@ -137,12 +144,20 @@ async function paid(id, userId, body = {}) {
   const [ref, sum, collection] = [refOf(body), cents(body, 'cents', 'Enter what arrived.'), cents(body, 'collection_cents', 'Enter what collecting it cost, from the bank\'s own record.', { least: 0 })];
   if (sum !== terms.price_cents) throw bad(`The price is ${m(terms.price_cents)}. Another sum can't be taken as payment.`, 'cents');
   if (collection > sum) throw bad('That is more than what arrived.', 'collection_cents');
-  const before = (await entriesOf(fund.id)).find((e) => e.kind === 'funded');
-  if (before && before.ref !== ref) throw refuse(409, 'PAID_ALREADY', 'This sponsor\'s payment is written down already, with another reference.');
+  const written = async () => {
+    const entry = (await entriesOf(fund.id)).find((e) => e.kind === 'funded');
+    if (entry && bankRef(entry) !== ref) throw refuse(409, 'PAID_ALREADY', 'This sponsor\'s payment is written down already, with another reference.');
+    return entry;
+  };
+  const before = await written();
   if (!before && fund.state !== 'draft') throw refuse(409, 'FUND_CLOSED', 'This sponsor has ended.');
   if (!before && !funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet, so don\'t take a sponsor\'s money.');
   // Each step finds what an earlier try did.
-  await funds.move(fund.id, 'funded', sum, ref, { actor: userId });
+  if (!before) {
+    await funds.move(fund.id, 'funded', sum, PAYMENT, { actor: userId, note: ref });
+    // Somebody else may have written it down in the same moment: then theirs stands, and this one goes no further.
+    await written();
+  }
   if (collection) await funds.move(fund.id, 'cost', collection, 'collection', { actor: userId });
   const now = await one(id);
   if (now.state !== 'funded') return page(id);
@@ -164,10 +179,14 @@ async function stop(id, userId, body = {}) {
   return page(id);
 }
 
-/** Pantopus puts in what is missing for `need`. Counted from what is there, so a repeat adds nothing. */
+/**
+ * Pantopus puts in what is missing for `need`. Counted from what is there, so a repeat adds nothing. Its ref says how much was covered before, from the same row:
+ * the same step told twice is one entry, and when other money moved in between, what is missing then gets an entry of its own.
+ */
 async function cover(id, need, ref, actor, note) {
-  const missing = need - funds.freeOf(await one(id));
-  if (missing > 0) await funds.move(id, 'covered', missing, ref, { actor, note });
+  const fund = await one(id);
+  const missing = need - funds.freeOf(fund);
+  if (missing > 0) await funds.move(id, 'covered', missing, `${ref}:${fund.covered_cents}`, { actor, note });
 }
 
 /** POST /sponsors/:id/finish: once the day is over or it was stopped, and nothing is sent by itself any more. What a card refused doesn't hold it up: that money stays kept for its home (./funds.js, settle). */
