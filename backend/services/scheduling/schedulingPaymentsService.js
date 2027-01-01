@@ -111,14 +111,18 @@ async function linkCheckout(booking, paymentId, intentId) {
   if (data.payment_id && data.payment_id === paymentId && !data.refused) return { success: true, paymentId };
   if (!data.refused || data.payment_id) return uncertainCheckout();
 
-  // A durable refusal excludes any concurrent recovery. The client has never
-  // received this intent. Never cancel a card that has moved beyond that state.
-  const intent = await stripeService.retrievePaymentIntent(intentId).catch(() => null);
-  if (intent?.id !== intentId || !['requires_payment_method', 'canceled'].includes(intent.status)
-    || intent.amount_received !== 0 || intent.amount_capturable !== 0
-    || intent.metadata?.booking_attempt !== attempt || intent.metadata.booking_id !== booking.id) return uncertainCheckout();
-  const cancelled = await stripeService.cancelAuthorization(paymentId, { askStripe: true }).catch(() => null);
-  if (!cancelled?.success) return uncertainCheckout();
+  // A durable refusal excludes concurrent recovery. Only the provider check
+  // for this exact refusal can authorize releasing the time. Older payment
+  // workers and unknown outcomes must leave the original hold intact.
+  if (typeof stripeService.cancelRefusedBooking !== 'function') return uncertainCheckout();
+  try {
+    const cancelled = await stripeService.cancelRefusedBooking(paymentId, {
+      bookingId: booking.id, paymentIntentId: intentId, attempt, refused: data.refused,
+    });
+    if (cancelled?.success !== true) return uncertainCheckout();
+  } catch {
+    return uncertainCheckout();
+  }
   const after = await readDecision();
   if (!after?.cancelled || after.refused !== data.refused || after.payment_id) return uncertainCheckout();
   const messages = {
