@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -50,12 +51,27 @@ data class StorefrontShop(
     val places: StorefrontPlaces,
 )
 
+/** A result's location lives only inside the sheet opened by that result. */
+internal val LocalSearchPickup = compositionLocalOf<String?> { null }
+
 /** The shop whose page this is, from the page's own state; null until it is there. */
 @Composable
 internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
     val state by page.state.collectAsStateWithLifecycle()
     val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
-    return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
+    val shop = content.storefront ?: return null
+    val pickup = LocalSearchPickup.current
+    val found = shop.places.places.firstOrNull { it.id == pickup }
+    val places = if (found == null) shop.places else shop.places.copy(places = listOf(found) + (shop.places.places - found))
+    val commerce = shop.commerce
+    val hours = found?.let { places.openNow[it.id] }
+    val open = hours?.let { it && commerce.pausedUntil == null && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) }
+    return StorefrontShop(
+        content.businessId,
+        content.header.displayName,
+        if (open == null) commerce else commerce.copy(openForOrdersNow = open),
+        places,
+    )
 }
 
 /** Its name, on its own page; null over a Moment, where there is no page to ask. */
@@ -143,6 +159,14 @@ internal fun StorefrontHowToGet(
     }
     val address =
         if (shop.places.places.size > 1) listOfNotNull(place?.name, place?.address).joinToString(", ") else place?.address
+    // The main shop accepting orders does not say whether this branch is open.
+    val unknownHours = LocalSearchPickup.current != null && place?.let { shop.places.openNow[it.id] } == null
+    val timing =
+        if (unknownHours && item.batch == null && commerce.pausedUntil == null) {
+            first?.words?.let { "Next time: $it." } ?: "Pickup hours are unavailable. Check with the shop before you go."
+        } else {
+            whenOf(item, commerce, prep, later, first)
+        }
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         modifier = Modifier.testTag("storefront.itemSheet.howToGet"),
@@ -164,7 +188,7 @@ internal fun StorefrontHowToGet(
         Column(
             modifier = Modifier.fillMaxWidth().border(1.dp, palette.border, RoundedCornerShape(Radii.lg)).padding(horizontal = Spacing.s3),
         ) {
-            HowRow(PantopusIcon.Store, "Pickup, free", listOf(whenOf(item, commerce, prep, later, first), address.orEmpty()))
+            HowRow(PantopusIcon.Store, "Pickup, free", listOf(timing, address.orEmpty()))
             HorizontalDivider(color = palette.borderSubtle)
             HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop, item)))
         }

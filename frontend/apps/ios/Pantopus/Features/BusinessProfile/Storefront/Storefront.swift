@@ -133,6 +133,8 @@ struct Storefront: Hashable {
     let categories: [String]
     /// Where it can be picked up; more than one only for a business with several places people go to.
     let places: [Place]
+    /// Current hours from the public page, including holiday exceptions.
+    let openNow: [String: Bool]
 
     /// What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought.
     var isUnread: Bool {
@@ -198,6 +200,7 @@ struct Storefront: Hashable {
               commerce.catalogUnread || (commerce.orderingEnabled && page.storefrontItems.values.contains(where: \.isOrderable))
         else { return nil }
         self.commerce = commerce
+        openNow = page.openNow
         let everywhere = page.locations.map(Place.init)
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }
         items = page.catalog.compactMap { item in

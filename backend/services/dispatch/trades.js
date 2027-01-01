@@ -261,8 +261,40 @@ function businessDoes(categoryKey, texts) {
   return (texts || []).some((text) => trade.business.test(String(text || '').replace(/[_-]+/g, ' ')));
 }
 
+// Cleaning covers many trades. A household request should not use the broad
+// trade keyword alone to pick a shop, even when its category is just "cleaning".
+const HOUSE_CLEANING = /\b(?:maids?|housekeep(?:ing|ers?)?|(?:residential(?: (?:and|&) commercial)?|house(?:hold)?|home|apartment|condo|move in|move out) ?clean(?:s|ing|ers?)?)\b/i;
+const ROOMS = /\b(?:kitchens?|bathrooms?|bedrooms?|(?:living |dining |selected |specific )?rooms?)\b(?! (?:windows?|carpets?|ducts?))/i;
+const SPECIALTY = /\b(?:dry clean\w*|carpets?|upholstery|gutters?|windows?|ducts?|pools?|chimneys?|office|industrial|commercial|janitorial|laundry|vehicles?|cars?|solar|pressure washing)\b/i;
+const PRODUCTS = /\b(?:clean(?:ing|er)? (?:supplies|products?|equipment|energy)|supply store)\b/i;
+
+function cleaningWords(text) {
+  return String(text || '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function asksForHouseCleaning(prompt) {
+  const text = cleaningWords(prompt);
+  if (HOUSE_CLEANING.test(text)) return true;
+  // "Clean the kitchen, skip windows" and "window cleaning in the kitchen"
+  // describe different jobs. Keep the latter on the usual specialty path.
+  const room = text.search(ROOMS);
+  const specialty = text.search(SPECIALTY);
+  if (specialty >= 0) return room >= 0 && room < specialty;
+  if (PRODUCTS.test(text)) return false;
+  if (room >= 0) return true;
+  return /\b(?:homes?|houses?|apartments?|condos?|weekly|biweekly|fortnightly|recurring|every other week)\b/i.test(text);
+}
+
+function offersHouseCleaning(texts) {
+  const fields = texts.map(cleaningWords);
+  if (fields.some((text) => HOUSE_CLEANING.test(text) && !PRODUCTS.test(text))) return true;
+  // Keep general cleaners unless their listing points to a different line of work.
+  return !fields.some((text) => SPECIALTY.test(text) || PRODUCTS.test(text))
+    && fields.some((text) => /\b(?:cleaning|cleaners?)(?: services?)?(?:,? (?:llc|inc\.?))?$/i.test(text));
+}
+
 module.exports = {
   TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, needsOtherLicenseReview, regulatedTradesNamed, regulatedWorkNamed,
   tradesToLicense,
-  businessDoes,
+  businessDoes, asksForHouseCleaning, offersHouseCleaning,
 };
