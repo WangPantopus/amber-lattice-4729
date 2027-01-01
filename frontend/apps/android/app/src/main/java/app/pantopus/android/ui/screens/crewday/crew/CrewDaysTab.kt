@@ -48,6 +48,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
 import app.pantopus.android.ui.screens.crewday.mine.Section
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -87,6 +88,9 @@ class CrewDaysTabViewModel
         private val _calendars = MutableStateFlow(false)
         val calendars: StateFlow<Boolean> = _calendars.asStateFlow()
         private var checkingCalendars: Job? = null
+
+        /** The crew itself is gone for this person: its streets and what the homes wrote go too. */
+        override val leavesWhenClosed: Boolean get() = true
 
         /** The signed-in person can have a calendar even without permission to edit teams. */
         private fun lookForCalendars() {
@@ -314,8 +318,8 @@ private fun CrewDaysList(
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
     }
-    TakeBack(takingBack, busy, problem, { takingBack = null }, viewModel::withdrawOffer)
-    declining?.let { requestId ->
+    TakeBack(takingBack.takeIf { state.loaded != null }, busy, problem, { takingBack = null }, viewModel::withdrawOffer)
+    declining?.takeIf { state.loaded != null }?.let { requestId ->
         CrewPane {
             var note by rememberSaveable { mutableStateOf("") }
             CrewDaySheet(

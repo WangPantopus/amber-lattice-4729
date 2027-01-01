@@ -96,6 +96,9 @@ class CrewDayCalendarViewModel
         var opened: String? = null
             private set
 
+        /** The offer itself is gone, or isn't this person's to answer. A team that is missing closes nothing. */
+        override val leavesWhenClosed: Boolean get() = true
+
         override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> {
             lookForTeams()
             return repository.checkCalendar(id)
