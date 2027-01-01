@@ -98,6 +98,9 @@ struct CrewDayFinishSheet: View {
                 )
             }
             photos
+            if let report, report.proofNeeded?.isEmpty == false || report.needsProofNote == true {
+                CrewDayReportProof(report: report, change: change)
+            }
             if !asked.isEmpty { ticks }
             ForEach(work.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             if let onUnfinished {
@@ -134,7 +137,7 @@ struct CrewDayFinishSheet: View {
 
     private var photos: some View {
         CrewDayField(
-            label: "Photos of the finished work",
+            label: report?.proofNeeded?.isEmpty == false ? "Photos for your report" : "Photos of the finished work",
             hint: "The first one is shown large. Take them from the ground: never climb back up for one.",
             problem: pressed && tray.paths.isEmpty ? "Add at least one photo. Take it from the ground." : nil,
             isGroup: true
@@ -194,6 +197,7 @@ struct CrewDayFinishSheet: View {
 
     private var missing: String? {
         if tray.paths.isEmpty { return "Add at least one photo." }
+        if let report, report.asksWhy, report.why == nil { return "Mark what each photo shows or say why a photo is missing." }
         if !isAllDone { return "Tick what you did." }
         if report?.summary.isEmpty != false { return "Write what you did." }
         return nil
@@ -237,11 +241,51 @@ struct CrewDayFinishSheet: View {
     /// However it was closed. What was made stays; an empty one leaves nothing behind; one that was finished before and still
     /// has all it needs is finished again, since nobody would think of it as a draft.
     private func settle() {
-        if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty {
+        if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty, report.proofNote?.isEmpty != false {
             reports.remove(report)
         } else if wasFinished, !isUnfinished, let report, report.stage == .draft, missing == nil {
             _ = reports.finish(report)
         }
         reports.stopChanging(homeId)
+    }
+}
+
+/// Photo numbers follow the upload tray. Assigning one again moves it, so it cannot stand for two kinds of proof.
+private struct CrewDayReportProof: View {
+    let report: CrewDayReport
+    let change: ((inout CrewDayReport) -> Void) -> Void
+
+    var body: some View {
+        if let needs = report.proofNeeded, !needs.isEmpty {
+            CrewDayHeading(text: "What the photos show")
+            CrewDayChecks(items: needs.map(\.label))
+            ForEach(Array(report.photos.enumerated()), id: \.element.id) { index, photo in
+                CrewDayField(label: "Photo \(index + 1)", isGroup: true) {
+                    CrewDayPills(
+                        choices: needs.map { (Optional($0.key), $0.label) } + [(nil, "Other")],
+                        isOn: { photo.proofKey == $0 },
+                        pick: { set($0, for: photo.id) }
+                    )
+                }
+                .accessibilityIdentifier("crewDay.report.proof.\(index)")
+            }
+        }
+        if report.asksWhy {
+            CrewDayTextBox(
+                label: "Why is there none?",
+                text: Binding(get: { report.proofNote ?? "" }, set: { text in change { $0.proofNote = text } }),
+                hint: report.missingProof.map(\.label).joined(separator: ", "),
+                limit: 300,
+                lines: 2...5,
+                identifier: "crewDay.report.proofNote"
+            )
+        }
+    }
+
+    private func set(_ key: String?, for id: String) {
+        change { next in
+            guard let index = next.photos.firstIndex(where: { $0.id == id }) else { return }
+            next.photos[index].proofKey = key
+        }
     }
 }
