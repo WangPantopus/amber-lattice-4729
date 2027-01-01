@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardDeviceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
@@ -18,6 +19,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
@@ -204,10 +207,28 @@ interface CrewDaysApi {
         @Body body: CrewDayTextBody,
     ): CrewDayVisitResponse
 
+    @POST("api/crew-days/visits/{id}/bank-setup")
+    suspend fun debitSetup(
+        @Path("id") bookingId: String,
+    ): CrewDayDebitSetupDto
+
+    @POST("api/crew-days/visits/{id}/bank")
+    suspend fun saveDebit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayDebitBody,
+    ): CrewDayVisitResponse
+
+    @POST("api/crew-days/visits/{id}/bank-off")
+    suspend fun endDebit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayDebitBody,
+    ): CrewDayVisitResponse
+
     /** What the card sheet opens with. Route backend/routes/crewDays.js:91 */
     @POST("api/crew-days/visits/{id}/card-setup")
     suspend fun cardSetup(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCardDeviceBody,
     ): CrewDayCardSetupDto
 
     /** Route backend/routes/crewDays.js:92 */

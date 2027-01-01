@@ -303,7 +303,7 @@ class CrewDayReserveViewModel
                 when (val setup = repository.reservationCardSetup(id)) {
                     is NetworkResult.Success -> {
                         kept[SETUP] = setup.data.setupIntentId
-                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, "Reserve")
+                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready = null, "Reserve")
                     }
                     is NetworkResult.Failure -> {
                         working(null)
@@ -355,6 +355,8 @@ class CrewDayReserveViewModel
                 } finally {
                     note?.let(notes::landed)
                 }
+            // The server doesn't take the card from this form, whatever else it says: the next press opens a new one.
+            if ((done as? NetworkResult.Failure)?.error?.crewDayCode in FORM_REFUSED) forgetCard()
             val said = done.reservationTry?.takeIf { it.id == note?.tryId }
             when {
                 // With a number only what the server says of that very number ends it.
@@ -468,6 +470,7 @@ class CrewDayReserveViewModel
             const val HOME = "reserveHome"
             private const val CHANGING = "crewDay.reserve.changing"
             private const val SETUP = "crewDay.reserve.setup"
+            private val FORM_REFUSED = setOf("WALLET_NOT_HERE", "WALLET_FORM_OLD")
             private const val CARD_SAVED = "crewDay.reserve.cardSaved"
             private const val SERVER_FAULT = 500
             private const val DONE = "done"

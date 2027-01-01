@@ -375,6 +375,8 @@ dependencies {
 
     // Payments
     implementation(libs.stripe.android)
+    // Linking a bank account in Stripe's sheet, for a Crew Day visit. Its version is Stripe's own.
+    implementation(libs.stripe.financial.connections)
 
     // Maps
     implementation(libs.maps.compose)

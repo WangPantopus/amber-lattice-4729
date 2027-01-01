@@ -754,6 +754,8 @@ data class CrewDayVisitDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** What stands beside a tap that pays; null while the hold that stands can be taken. */
     val pay: CrewDayPayDto? = null,
+    /** Only present on the signed-in payer's own read. */
+    val bank: CrewDayDebitDto? = null,
     /** What was asked as a step of its own, the open ones first. */
     val asks: List<CrewDayAskDto> = emptyList(),
     /** Null while this visit can't ask to move. */
@@ -1167,15 +1169,15 @@ data class CrewDayVisitResponse(
     @Json(name = "try") val tried: CrewDayTryDto? = null,
 )
 
-/** One tap that takes money, by its number. The app goes by [known] and [again]; [outcome] is only for words, and a new one is no error. */
+/** One tap by its number. A card change needs a recognized final outcome and both flags. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTryDto(
     val id: String = "",
     val outcome: String = "",
     /** That tap is over. Else nobody can say yet what became of it. */
     val known: Boolean = false,
-    /** A new tap may be offered, with a number of its own. */
-    val again: Boolean = false,
+    /** Whether a new tap may be offered. Null means the answer omitted this decision. */
+    val again: Boolean? = null,
     val text: String? = null,
 )
 
@@ -1187,9 +1189,53 @@ data class CrewDayApproveDto(
     @Json(name = "publishable_key") val publishableKey: String? = null,
 )
 
+/** An existing choice can still be serviced when new bank choices are unavailable. */
+@JsonClass(generateAdapter = true)
+data class CrewDayDebitDto(
+    val state: String = "",
+    val text: String = "",
+    val account: String? = null,
+    @Json(name = "can_change") val canChange: Boolean = false,
+    val shown: String? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+class CrewDayDebitSetupDto(
+    @Json(name = "setup_intent_id") val setupIntentId: String,
+    @Json(name = "client_secret") val clientSecret: String,
+    @Json(name = "publishable_key") val publishableKey: String? = null,
+    val text: String,
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
+)
+
+/** Both choices echo the exact amount and terms. Only saving a new bank supplies a setup. */
+@JsonClass(generateAdapter = true)
+class CrewDayDebitBody(
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "setup_intent_id") val setupIntentId: String? = null,
+) {
+    init {
+        require(shown.isNotBlank() && totalCents > 0)
+    }
+}
+
+@JsonClass(generateAdapter = true)
+data class CrewDayCardDeviceBody(val device: Map<String, String>? = null)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayPayWithDto(
+    val use: String? = null,
+    val wallets: List<String> = emptyList(),
+    val text: String? = null,
+)
+
 /** `POST /api/crew-days/visits/:id/card-setup`: what the card sheet opens with. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCardSetupDto(
+    @Json(name = "pay_with") val payWith: CrewDayPayWithDto? = null,
     @Json(name = "setup_intent_id") val setupIntentId: String = "",
     @Json(name = "client_secret") val clientSecret: String = "",
     @Json(name = "customer_id") val customerId: String? = null,

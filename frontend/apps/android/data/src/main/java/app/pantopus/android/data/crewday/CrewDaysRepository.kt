@@ -6,9 +6,12 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardDeviceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
@@ -198,7 +201,26 @@ open class CrewDaysRepository
             text: String,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.sendMessage(id, CrewDayTextBody(text)) }
 
-        open suspend fun cardSetup(id: String): NetworkResult<CrewDayCardSetupDto> = crewDayCall { api.cardSetup(id) }
+        open suspend fun debitSetup(id: String): NetworkResult<CrewDayDebitSetupDto> = crewDayCall { api.debitSetup(id) }
+
+        open suspend fun saveDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.saveDebit(id, body) }
+
+        open suspend fun endDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.endDebit(id, body) }
+
+        open suspend fun cardSetup(
+            id: String,
+            googlePay: Boolean = false,
+        ): NetworkResult<CrewDayCardSetupDto> =
+            crewDayCall {
+                val device = if (googlePay) mapOf("google_pay" to "now") else null
+                api.cardSetup(id, CrewDayCardDeviceBody(device))
+            }
 
         /** Reserves with the card just saved, for exactly the total that was shown. */
         open suspend fun reserve(
@@ -403,6 +425,17 @@ val NetworkError.crewDayCode: String?
 val NetworkError.takesAway: Boolean
     get() = crewDayCode.let { it == NOT_ON_ROUTE_TEAM || (it == "NOT_FOUND" && code == NetworkError.NotFound.code) }
 
+private const val WALLET_REFUSAL = 422
+
+/** Only for the direct answer to a numbered card change. Do not coerce strings into permission to try again. */
+fun NetworkError.refusedCrewWallet(number: String?): Boolean {
+    if (code != WALLET_REFUSAL || number.isNullOrBlank()) return false
+    val body = crewDayBody()?.takeIf { it.opt("code") == "WALLET_NOT_HERE" } ?: return false
+    val attempt = body.optJSONObject("try") ?: return false
+    return attempt.opt("id") == number && attempt.opt("outcome") == "refused" &&
+        attempt.opt("known") == true && attempt.opt("again") == true
+}
+
 /** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
 val NetworkError.crewDayField: String?
     get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }
@@ -416,10 +449,10 @@ private val NetworkError.crewDayTry: CrewDayTryDto?
     get() =
         crewDayBody()?.optJSONObject("try")?.let {
             CrewDayTryDto(
-                id = it.optString("id"),
-                outcome = it.optString("outcome"),
-                known = it.optBoolean("known"),
-                again = it.optBoolean("again"),
+                id = it.opt("id") as? String ?: "",
+                outcome = it.opt("outcome") as? String ?: "",
+                known = it.opt("known") == true,
+                again = it.opt("again") as? Boolean,
                 text = it.takeUnless { one -> one.isNull("text") }?.optString("text"),
             )
         }
