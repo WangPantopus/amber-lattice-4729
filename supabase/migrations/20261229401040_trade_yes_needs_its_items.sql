@@ -86,11 +86,10 @@ CREATE TRIGGER trade_completed_by_this_clock BEFORE UPDATE OF status ON public."
 --  * accepted: every item changed in the ten minutes before. Its items were kept in the step before its yes, so one that wasn't touched for longer means an older yes, which no server is still
 --    busy with;
 --  * completed: its items weren't marked sold after it. (An item keeps its sold_at when it comes back on sale. This compares two servers' times, but only together with the order of writing.)
--- It didn't when its items were kept for somebody else since then. A yes keeps all its items in one step, and two items of one trade that were
--- written together, with no other kept item, show such a step until one of them is changed again. So:
---  * another trade's step has one of them, and either has an item that this trade doesn't have, or has all of the other's and came after this trade was written. A trade is always written after
---    its own step, so two items that were changed together after that aren't one;
---  * or, when its own step isn't seen in full any more, another accepted or completed trade that shares an item was written after it, and so was every item of that one.
+-- A newer hold on a different group of items can displace an older one. A matching set
+-- of xmin values alone cannot prove that a proposal took the same items again. Editing
+-- all their titles produces the same evidence. In that case a late release or second
+-- acceptance must fail. The owner can end the existing hold, then accept again.
 -- This changes no row. The function below knows those trades by a fingerprint of their id and the time in their row, as long as nobody has changed it since, and keeps no id. They are new for ten
 -- minutes from here, or one minute when they are completed, and every other trade from before isn't, whatever its time says. After that the fingerprints mean nothing any more.
 DO $upgrade$
@@ -104,14 +103,19 @@ BEGIN
    FROM public."Listing" o WHERE o.id = ANY (i.items) AND o.status = 'pending_pickup') l
   WHERE x.status IN ('proposed', 'accepted', 'completed') AND l.n = cardinality(i.items)
  ), one_step AS MATERIALIZED (
-  SELECT x.id, s.items, age(s.step) AS written, s.items @> (x.offered_listing_ids || x.target_listing_id) AS whole FROM public."ListingTrade" x
+  SELECT x.id, x.status, s.items, age(s.step) AS written, s.items @> (x.offered_listing_ids || x.target_listing_id) AS whole FROM public."ListingTrade" x
   CROSS JOIN LATERAL (SELECT o.xmin AS step, array_agg(o.id) AS items FROM public."Listing" o WHERE o.id = ANY (x.offered_listing_ids || x.target_listing_id) AND o.status = 'pending_pickup' GROUP BY o.xmin) s
   WHERE (x.status = 'proposed' OR (x.status IN ('accepted', 'completed') AND age(s.step) >= age(x.xmin))) AND cardinality(s.items) > 1
    AND NOT EXISTS (SELECT FROM public."Listing" o WHERE o.xmin = s.step AND o.status = 'pending_pickup' AND o.id <> ALL (x.offered_listing_ids || x.target_listing_id))
  )
  SELECT array_agg(t.key) FILTER (WHERE t.status = 'accepted' AND t.first > at - interval '10 minutes'), array_agg(t.key) FILTER (WHERE t.status = 'completed' AND NOT t.sold) INTO accepted, completed
  FROM kept t WHERE NOT EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = ANY (t.items) AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'))
-  AND NOT EXISTS (SELECT FROM one_step s WHERE s.id <> t.id AND s.items && t.items AND (NOT s.items <@ t.items OR (s.whole AND s.written < t.written)))
+  -- A proposal on exactly the same items is not evidence that a previous hold ended.
+  -- A single edit of their titles also gives them one newer xmin. Keep the existing
+  -- guard until its normal expiry or an explicit cancellation, even for a late yes.
+  AND NOT EXISTS (SELECT FROM one_step s WHERE s.id <> t.id AND s.items && t.items
+    AND (NOT s.items <@ t.items OR (s.whole AND s.written < t.written
+      AND (s.status <> 'proposed' OR NOT t.items <@ s.items))))
   AND (EXISTS (SELECT FROM one_step s WHERE s.items @> t.items AND s.items <@ t.items AND s.written >= t.written)
    OR NOT EXISTS (SELECT FROM kept x WHERE x.id <> t.id AND x.status IN ('accepted', 'completed') AND x.items && t.items AND x.written < t.written AND x.first_written < t.written));
  -- From before as well, but by a clock that is ahead.
@@ -145,14 +149,17 @@ END $$;
 CREATE TRIGGER kept_item_stays BEFORE UPDATE OF status ON public."Listing"
  FOR EACH ROW WHEN (OLD.status = 'pending_pickup' AND NEW.status = 'active') EXECUTE FUNCTION public.kept_item_stays();
 
--- As in 20261229400660, but for trades that are completed. It compared the times of two yeses, which two servers may have written: after an older server with a slow clock had said yes, a trade
--- completed before that, whose item had honestly come back on sale, still seemed to have it. Then the trade that stands couldn't be completed, and called off it left the item kept. A
--- completed trade has an item only until it is marked sold (trade_just_took_item).
+-- Do not rank acceptances by the two application clocks. A current hold wins over
+-- an obsolete one. When neither has a recent database stamp, require every item of a
+-- competing acceptance to still be held. If both trades qualify, neither can complete.
 CREATE OR REPLACE FUNCTION public.trade_item_held_elsewhere(p_listing_id uuid, p_trade public."ListingTrade") RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = p_listing_id AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'))
   OR EXISTS (SELECT FROM public."ListingTrade" x WHERE x.id <> p_trade.id AND (x.target_listing_id = p_listing_id OR p_listing_id = ANY (x.offered_listing_ids))
-   AND ((x.status = 'accepted' AND (x.responded_at, x.id) > (coalesce(p_trade.responded_at, '-infinity'::timestamptz), p_trade.id))
+   AND ((x.status = 'accepted' AND (
+      public.trade_is_new(x) OR (NOT public.trade_is_new(p_trade) AND NOT EXISTS (
+        SELECT FROM unnest(x.offered_listing_ids || x.target_listing_id) i
+        WHERE NOT EXISTS (SELECT FROM public."Listing" l WHERE l.id = i AND l.status = 'pending_pickup')))))
     OR (x.status = 'completed' AND public.trade_is_new(x))));
 $$;
 
