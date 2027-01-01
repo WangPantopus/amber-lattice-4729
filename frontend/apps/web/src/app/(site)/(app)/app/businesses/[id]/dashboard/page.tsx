@@ -28,6 +28,7 @@ import BusinessCommandCenter from '@/components/business/home/BusinessCommandCen
 import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
 import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
+import { PayoutHelpForTeam } from '@/components/business/tabs/PaymentsTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
@@ -408,6 +409,7 @@ export default function BusinessDashboardPage() {
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || (!loyaltySetup.isLoading && !loyaltyOff)) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
+        {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
         {tabAllowed && tab === 'overview' && business && (
           <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />

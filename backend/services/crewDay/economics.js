@@ -123,7 +123,7 @@ async function ofStretch({ from, to } = {}) {
   if (!good(to) || to < from) throw invalid('Pick the last day, after the first.', 'to');
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress', 'done', 'cancelled']).gte('service_date', from).lte('service_date', to).order('service_date').order('id').limit(MOST_DAYS + 1);
   if (error) throw store.unavailable('economics_days', error);
-  if (data.length > MOST_DAYS) throw invalid(`More than ${MOST_DAYS} days lie in between. Pick a shorter time.`, 'to');
+  if (data.length > MOST_DAYS) throw invalid(`More than ${MOST_DAYS} Crew Days fall in this time. Pick a shorter one.`, 'to');
   return { from, to, days: data.length, ...await reckon(data) };
 }
 

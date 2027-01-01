@@ -8,7 +8,7 @@ import * as api from '@pantopus/api';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import type { CatalogCategory } from '@pantopus/api';
 import CatalogItemFields from '@/components/business/shared/CatalogItemFields';
-import { catalogItemFields, catalogItemForm } from '@/components/business/shared/catalogItemForm';
+import { catalogItemFields, catalogItemForm, countNow } from '@/components/business/shared/catalogItemForm';
 import { readCatalogItem } from '@/components/business/shared/useBusinessCatalog';
 
 export default function BusinessCatalogEditPage() {
@@ -63,6 +63,9 @@ export default function BusinessCatalogEditPage() {
       await api.businesses.updateCatalogItem(businessId, itemId, checked.fields);
       router.push(catalogHref);
     } catch (e: unknown) {
+      // What was typed stays; saving again is over the count it is now.
+      const stock_was = countNow(e);
+      if (stock_was !== null) setForm((now) => ({ ...now, stock_was }));
       setError(e instanceof Error ? e.message : 'Failed to update item');
     } finally {
       setSaving(false);

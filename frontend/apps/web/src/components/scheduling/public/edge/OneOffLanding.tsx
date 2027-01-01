@@ -40,9 +40,8 @@ import {
   readQuestions,
   validateIntake,
 } from "../confirm/confirmUtils";
-import IntakeForm from "../confirm/IntakeForm";
+import IntakeForm, { BookingSessionChanged, useBookingActor } from "../confirm/IntakeForm";
 import RefundText from "../confirm/RefundText";
-import { renewSignIn } from "../confirm/renewSignIn";
 import { useHomeAddress } from "../confirm/useHomeAddress";
 import StateRouter from "./StateRouter";
 import CheckoutPanel from "../confirm/CheckoutPanel";
@@ -130,6 +129,7 @@ export default function OneOffLanding({
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [termsChanged, setTermsChanged] = useState(false);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
   const [tryAgain, setTryAgain] = useState(false);
@@ -143,7 +143,9 @@ export default function OneOffLanding({
   // Someone signed in books as themselves: the booking, and any money, is theirs only under the account's own email.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
-  const me = useMe({ enabled: signedIn === true }).data;
+  const profile = useMe({ enabled: signedIn === true }).data;
+  const me = signedIn ? profile : undefined;
+  const { changed, setChanged, current, reviewer } = useBookingActor(signedIn, me?.id);
   const [someoneElse, setSomeoneElse] = useState(false);
   useEffect(() => {
     if (!me?.email || someoneElse) return;
@@ -195,16 +197,20 @@ export default function OneOffLanding({
     setConflict(null);
     const session = authSessionMarker();
     try {
-      const renewed = await renewSignIn();
-      const body = { ...buildBookingInput(values, { startAt: slot.start, durationMin, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
+      const actor = await reviewer();
       if (!stillHere()) return;
-      if (session !== authSessionMarker()) {
-        setStep("original");
+      if (actor === undefined) {
         setSubmitting(false);
         return;
       }
+      const body = {
+        ...buildBookingInput(values, { startAt: slot.start, durationMin, timezone: tz, questions, addressNeeded }),
+        expected_actor_id: actor,
+        ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
+        ...(hostId ? { requested_host_id: hostId } : {}),
+      };
       // Keep retries with this visit and sign-in without storing contact details.
-      const guest = asGuest && !renewed;
+      const guest = asGuest && actor === null;
       const scope = `book:o/${token}:${Date.parse(slot.start)}`;
       const what = bookingSession();
       const kept = guest && what ? keptPurchase(scope) : null;
@@ -214,8 +220,9 @@ export default function OneOffLanding({
         : priced && me?.email ? { ...body, email: me.email } : body);
       // A replay can refer to an older appointment at the same start.
       // Keep payment, the receipt and the return link tied to the reviewed visit.
+      if (!current()) return;
       const booking = res?.booking;
-      if (session !== authSessionMarker() || !booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
+      if (!booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
           (booking.status !== "confirmed" && booking.status !== "pending") ||
           Date.parse(booking.start_at) !== Date.parse(slot.start) ||
           Date.parse(booking.end_at) !== Date.parse(slot.end)) {
@@ -240,11 +247,16 @@ export default function OneOffLanding({
     } catch (err) {
       if (!stillHere()) return;
       setSubmitting(false);
-      if (session !== authSessionMarker()) {
-        setStep("original");
+      if (!current()) return;
+      const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_TERMS_CHANGED") {
+        setTermsChanged(true);
         return;
       }
-      const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_SESSION_CHANGED") {
+        setChanged(true);
+        return;
+      }
       if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
         setStep("original");
         return;
@@ -278,7 +290,7 @@ export default function OneOffLanding({
         return;
       }
       if (d.kind === "error" && (d.code === "PAYMENT_REQUIRES_SIGNIN" || d.code === "GUEST_CHECKOUT_OFF")) {
-        setSignedIn(false);
+        if (signedIn) setChanged(true);
         setGuestsOff(true);
         return;
       }
@@ -294,6 +306,22 @@ export default function OneOffLanding({
     if (Object.keys(next).length || !picked) return;
     create(picked);
   };
+
+  if (changed) return <BookingSessionChanged />;
+
+  if (termsChanged) {
+    return (
+      <div role="alert" className="mx-auto max-w-md px-4 py-16 text-center">
+        <h1 className="text-sm font-semibold text-app-text">This service changed</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">
+          Review the current price, terms and available times before booking.
+        </p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm font-semibold text-app-personal underline">
+          Review invitation
+        </button>
+      </div>
+    );
+  }
 
   if (step === "original") {
     return (
@@ -326,7 +354,7 @@ export default function OneOffLanding({
   // ── Checkout (paid) ───────────────────────────────────────────────────
   if (step === "checkout" && created) {
     const sameCheckout = () => {
-      if (!stillHere()) return false;
+      if (!stillHere() || !current()) return false;
       if (created.session === authSessionMarker()) return true;
       setStep("original");
       return false;

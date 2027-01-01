@@ -14,7 +14,7 @@ type Visit = crewDays.CrewDayVisit;
  * Everything a household agrees to, together, and the one press that reserves. What went wrong is said here while the
  * price still stands; once there is nothing left to reserve, the visit's own page says why (`onClose`).
  */
-export default function Review({ visit, who, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
+export default function Review({ visit, who, read, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; /** The visit as it stands now, read by the page behind this one. */ read: () => Promise<{ booking: Visit }>; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
   const { id, day, quote } = visit;
   const crewName = day.crew?.name ?? 'the crew';
   // Joining on the day itself: the crew's next arrival, held right now, in the server's own words.
@@ -114,7 +114,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
               <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
             </StateCard>
           ) : (
-            <CardForm page bookingId={id} who={who} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>

@@ -11,7 +11,7 @@
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { FinishBy } from "@/components/quotes/zonedTime";
@@ -29,7 +29,7 @@ import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
 import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
-import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
+import { safeZone, uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 
 interface PublicSlotPickerProps {
   slug: string;
@@ -88,7 +88,13 @@ export default function PublicSlotPicker({
   // the visitor's own. Either can be changed in the picker.
   // A day passed from the provider's calendar uses that zone even for a visit at the customer's home.
   const placeTz = (preferredDay || eventType.location_mode === "in_person") && placeTimezone ? placeTimezone : null;
-  const [tz, setTz] = useState<string>(() => initialFinish?.zone || placeTz || detectTimezone());
+  const query = useSearchParams();
+  const [tz, setTz] = useState(() => {
+    // Back removes the suggested instant but keeps the clock the visitor chose.
+    const chosen = !preferredDay && safeZone(query.get("slot_tz"));
+    return initialFinish?.zone || chosen || placeTz || detectTimezone();
+  });
+  const [missedSlot, setMissedSlot] = useState(false);
   // Known in the browser only: the server that draws the page first has a clock of its own.
   const [elsewhere, setElsewhere] = useState(false);
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
@@ -240,6 +246,7 @@ export default function PublicSlotPicker({
       if (cutoff === null || end > cutoff) return;
     }
     choice.current.changed = true;
+    setMissedSlot(false);
     setPicked(slot.start);
     const params = new URLSearchParams({
       ...(finishBy === null ? {} : { finish_by: finishBy, finish_tz: tz }),
@@ -263,9 +270,8 @@ export default function PublicSlotPicker({
     );
   };
 
-  // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
-  // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
-  // is still the person's own, on the next screen. A time that is gone, or a value that isn't one, changes nothing.
+  // A link from the embedded calendar or MCP can suggest a time. Only a fresh exact
+  // match opens the form. The customer still reviews and confirms the booking.
   const slotRead = useRef(false);
   useEffect(() => {
     if (slotRead.current) return;
@@ -274,7 +280,9 @@ export default function PublicSlotPicker({
     const asked = here.searchParams.get("slot");
     if (!asked) return;
     // Taken out of the address, so coming back to this page shows the times instead of leaving again.
+    const duration = here.searchParams.get("duration");
     here.searchParams.delete("slot");
+    here.searchParams.delete("duration");
     try {
       window.history.replaceState(window.history.state, "", `${here.pathname}${here.search}${here.hash}`);
     } catch {
@@ -295,10 +303,11 @@ export default function PublicSlotPicker({
         // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
         if (!onScreen.current || choice.current.changed) return;
         const slot = checkedSlots(res, eventType, tz, hostId).find((candidate) => Date.parse(candidate.start) === at);
-        if (slot) handlePick(slot);
+        if (slot && (duration === null || duration === String(eventType.default_duration))) handlePick(slot);
+        else setMissedSlot(true);
       })
       .catch(() => {
-        /* The times below are the page's own read. */
+        if (onScreen.current && !choice.current.changed) setMissedSlot(true);
       });
     // Read once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,6 +344,12 @@ export default function PublicSlotPicker({
           {price && <p className="mt-0.5 text-xs font-medium text-app-text">{price}</p>}
         </div>
       </div>
+
+      {missedSlot && (
+        <p role="status" className="rounded-xl bg-app-surface-muted px-4 py-3 text-sm text-app-text">
+          We couldn’t confirm that time. Choose from the latest openings below.
+        </p>
+      )}
 
       {hostMissing ? (
         <div className="space-y-2 rounded-xl border border-app-border bg-app-surface p-3">
