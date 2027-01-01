@@ -104,6 +104,7 @@ data class CrewDayHoldTextsDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
     @Json(name = "can_edit") val canEdit: Boolean = false,
+    @Json(name = "worth_controls") val worthControls: CrewDayTripControlsDto? = null,
     val readiness: CrewDayReadinessDto = CrewDayReadinessDto(),
     @Json(name = "fee_pct") val feePct: Double? = null,
     @Json(name = "needs_you") val needsYou: List<CrewDayRowDto> = emptyList(),
@@ -209,6 +210,8 @@ data class CrewDayConfirmOfferResponse(
 @JsonClass(generateAdapter = true)
 data class CrewDayTemplateDto(
     val service: String = "",
+    val worth: CrewDayTripTermsDto? = null,
+    @Json(name = "worth_text") val worthText: List<String>? = null,
     @Json(name = "price_options") val priceOptions: List<CrewDayOptionDto> = emptyList(),
     @Json(name = "add_ons") val addOns: List<CrewDayOptionDto> = emptyList(),
     val included: List<String> = emptyList(),
@@ -591,6 +594,21 @@ data class CrewDayWalkUpsBody(
     val on: Boolean,
     @Json(name = "spare_minutes") val spareMinutes: Int,
 )
+
+/** Both switches must be present. Their permissions are independent. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTripControlsDto(
+    @Json(name = "least_proceeds") val leastProceeds: Boolean? = null,
+    @Json(name = "accepts_itself") val acceptsItself: Boolean? = null,
+)
+
+val CrewDayListDto.tripControls: CrewDayTripControlsDto?
+    get() =
+        worthControls?.takeIf {
+            val complete = it.leastProceeds != null && it.acceptsItself != null
+            val available = it.leastProceeds == true || it.acceptsItself == true
+            canEdit && pilot?.on != true && complete && available
+        }
 
 /** The crew's own conditions. A saved preference never confirms a trip. */
 @JsonClass(generateAdapter = true)
