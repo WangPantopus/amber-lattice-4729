@@ -103,7 +103,7 @@ function PostTaskPageContent() {
   const [offered, setOffered] = useState<{ savedAt: number; data: FullDraft } | null>(null);
   /** The edited task as it is saved, and how many bids wait on it. */
   const [saved, setSaved] = useState<{ bids: number; taps: string; when: string }>({ bids: 0, taps: '', when: '' });
-  const { starting, start } = useStartAfterPosting();
+  const { starting, start, next: nextPage } = useStartAfterPosting();
   /** When the draft this page holds was saved. */
   const knownDraft = useRef<number | null>(null);
   /** Where to go once the instructions are on, or the poster has seen that they aren't. */
@@ -130,7 +130,7 @@ function PostTaskPageContent() {
   }, [scope, me, isEditMode, handover, searchParams]);
 
   // First-gig share prompt
-  const [shareModal, setShareModal] = useState<{ gigId: string; title: string } | null>(null);
+  const [shareModal, setShareModal] = useState<{ gigId: string; title: string; /** Whether Pantopus may also book is asked next. */ next: string | null } | null>(null);
 
   // "Post as business" — proxy posting
   const [myBusinesses, setMyBusinesses] = useState<BusinessMembership[]>([]);
@@ -537,14 +537,14 @@ function PostTaskPageContent() {
           const flag = localStorage.getItem(FIRST_GIG_KEY);
           localStorage.setItem(FIRST_GIG_KEY, '1');
           if (!flag) {
-            setShareModal({ gigId: targetGigId, title: title.trim() });
+            setShareModal({ gigId: targetGigId, title: title.trim(), next: nextPage.current });
             return;
           }
         } catch { /* non-critical */ }
       }
 
       toast.success(isEditMode ? 'Task updated' : 'Task posted');
-      router.push(`/app/gigs/${targetGigId}`);
+      router.push((!isEditMode && nextPage.current) || `/app/gigs/${targetGigId}`);
     } catch (err: unknown) {
       const errData = err && typeof err === 'object' ? (err as Record<string, any>) : null;
       const details = Array.isArray(errData?.validationDetails) ? (errData.validationDetails as Record<string, any>[]) : [];
@@ -588,13 +588,13 @@ function PostTaskPageContent() {
       } catch { /* fallback */ }
     }
     toast.success('Task posted');
-    router.push(`/app/gigs/${shareModal.gigId}`);
+    router.push(shareModal.next ?? `/app/gigs/${shareModal.gigId}`);
   }, [shareModal, router]);
 
   const handleSkipShare = useCallback(() => {
     if (!shareModal) return;
     toast.success('Task posted');
-    router.push(`/app/gigs/${shareModal.gigId}`);
+    router.push(shareModal.next ?? `/app/gigs/${shareModal.gigId}`);
   }, [shareModal, router]);
 
   const handleCopyGigLink = useCallback(async () => {
@@ -615,7 +615,7 @@ function PostTaskPageContent() {
     return (
       <div className="mx-auto max-w-md px-4 py-10">
         <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
-          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(`/app/gigs/${posted}`); } }); }} />
+          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(nextPage.current ?? `/app/gigs/${posted}`); } }); }} />
       </div>
     );
   }

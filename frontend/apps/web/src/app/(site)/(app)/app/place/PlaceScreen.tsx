@@ -17,7 +17,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import PlaceDashboard from '@/components/place/PlaceDashboard';
 import PlaceDashboardSkeleton from '@/components/place/PlaceDashboardSkeleton';
 import { PlaceHomeContext, placeHomeParam, placeHomeQuery } from '@/components/archetypes/place';
-import { refreshMe } from '@/lib/me';
+import { refreshMe, useMe } from '@/lib/me';
+import { forgetWayBack, wayBack } from '@/components/verify/wayBack';
 import PrerenderSuspense from '@/components/first-content/PrerenderSuspense';
 
 // Shown once, after a verification: loaded on demand.
@@ -38,6 +39,7 @@ function PlaceRoute() {
   const params = useSearchParams();
   const queryClient = useQueryClient();
   const justVerified = params?.get('verified') === '1';
+  const me = useMe({ enabled: justVerified }).data?.id;
   const previewId = params?.get('preview');
   const savedPlaceId = params?.get('savedPlace');
   const switchedHome = placeHomeParam(params?.get('home'));
@@ -51,7 +53,10 @@ function PlaceRoute() {
           // and your profile, whose residency summary changed.
           queryClient.invalidateQueries({ queryKey: ['place'] });
           void refreshMe();
-          router.replace(`/app/place${placeHomeQuery(switchedHome)}`);
+          // They came from something that needs a verified home: back to that.
+          const back = wayBack(me);
+          forgetWayBack();
+          router.replace(back ?? `/app/place${placeHomeQuery(switchedHome)}`);
         }}
       />
     );

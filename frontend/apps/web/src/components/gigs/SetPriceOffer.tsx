@@ -25,16 +25,21 @@ interface SetPriceOfferProps {
   gigStatus: string;
   price: number;
   currentUserId?: string;
+  /** Which version of the task the page shows. */
+  readKey?: string;
   onChanged: () => void;
   onOpenChat: () => void;
   /** Increment to read the offer again (a socket event). */
   refreshKey?: number;
 }
 
-export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, onChanged, onOpenChat, refreshKey }: SetPriceOfferProps) {
+export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, readKey, onChanged, onOpenChat, refreshKey }: SetPriceOfferProps) {
   const [offer, setOffer] = useState<MyOffer | null>(null);
   const [reservation, setReservation] = useState<api.deals.ReservedForMe | null>(null);
   const [ended, setEnded] = useState<api.deals.EndedReservation | null>(null);
+  const [booking, setBooking] = useState<api.deals.AutomaticBooking | null>(null);
+  /** What they had read when they opened the form for another price. */
+  const [readThen, setReadThen] = useState<string | undefined>();
   const [suggested, setSuggested] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [amount, setAmount] = useState('');
@@ -46,10 +51,11 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
   const load = useCallback(async () => {
     if (!currentUserId) return;
     try {
-      const reply = await api.gigs.getMyBidForGig(gigId) as unknown as { bid: MyOffer | null; price_suggested?: boolean; reservation?: api.deals.ReservedForMe | null; ended_reservation?: api.deals.EndedReservation | null };
+      const reply = await api.gigs.getMyBidForGig(gigId) as unknown as { bid: MyOffer | null; price_suggested?: boolean; reservation?: api.deals.ReservedForMe | null; ended_reservation?: api.deals.EndedReservation | null; automatic_booking?: api.deals.AutomaticBooking | null };
       setOffer(reply.bid);
       setReservation(reply.reservation ?? null);
       setEnded(reply.ended_reservation ?? null);
+      setBooking(reply.automatic_booking ?? null);
       setSuggested(reply.price_suggested === true);
     } catch { /* the buttons still work; the server refuses a second offer */ }
   }, [gigId, currentUserId]);
@@ -73,9 +79,10 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
       setBusy(false);
     }
   };
-  const sayYes = () => run(() => askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount: price, at_posted_price: true })), 'They’ll see your yes.');
-  const suggest = () => run(() => askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount: Number(amount), message: reason.trim() })), 'They’ll see your price.');
-  const backToPrice = (id: string) => run(() => api.gigs.updateBid(gigId, id, { amount: price, message: null }), `You said yes to ${money(price)}.`);
+  const read = (key: string | undefined) => (key ? { read_key: key } : {});
+  const sayYes = () => run(() => askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount: price, at_posted_price: true, ...read(readKey) })), 'They’ll see your yes.');
+  const suggest = () => run(() => askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount: Number(amount), message: reason.trim(), ...read(readThen) })), 'They’ll see your price.');
+  const backToPrice = (id: string) => run(() => api.gigs.updateBid(gigId, id, { amount: price, message: null, ...read(readKey) }), `You said yes to ${money(price)}.`);
   const takeBack = (id: string) => run(() => api.gigs.withdrawBid(gigId, id), 'You took your offer back.');
 
   if (!currentUserId) return null;
@@ -98,9 +105,9 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
           {reservation ? <ReservedForYou reservation={reservation} />
             : waiting.status === 'pending_payment' ? <p className="text-sm text-app-text-secondary">They’re booking you now.</p>
               : waiting.expires_at ? <p className="text-sm text-app-text-secondary">They have until {pickBy(waiting.expires_at)} to pick.</p> : null}
-          {waiting.status !== 'pending_payment' && gigStatus === 'open' && (
+          {gigStatus === 'open' && (
             <>
-              {waiting.is_suggested_price && !reservation && (
+              {waiting.status !== 'pending_payment' && waiting.is_suggested_price && !reservation && (
                 <button type="button" disabled={busy} onClick={() => backToPrice(waiting.id)} className={button}>Do it for {money(price)} instead</button>
               )}
               <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>
@@ -109,7 +116,7 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
         </>
       ) : offer?.status === 'accepted' ? (
         <>
-          <p className="font-semibold text-app-text">You were picked, for {money(offer.bid_amount)}.</p>
+          <p className="font-semibold text-app-text">{booking?.title ?? `You were picked, for ${money(offer.bid_amount)}.`}</p>
           <button type="button" onClick={onOpenChat} className={button}>Open chat</button>
         </>
       ) : gigStatus !== 'open' ? (
@@ -121,7 +128,7 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
           )}
           <button type="button" disabled={busy} onClick={sayYes} className={button}>I’ll do it for {money(price)}</button>
           {!suggested && !suggesting && (
-            <button type="button" disabled={busy} onClick={() => setSuggesting(true)} className={quiet}>Suggest a different price</button>
+            <button type="button" disabled={busy} onClick={() => { setReadThen(readKey); setSuggesting(true); }} className={quiet}>Suggest a different price</button>
           )}
           {suggesting && (
             <form className="space-y-3 border-t border-app-border-subtle pt-3" onSubmit={(event) => { event.preventDefault(); if (canSend) void suggest(); }}>

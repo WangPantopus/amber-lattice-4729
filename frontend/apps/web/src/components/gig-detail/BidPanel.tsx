@@ -27,6 +27,8 @@ interface BidPanelProps {
   quotes?: boolean;
   isOwner: boolean;
   currentUserId: string | undefined;
+  /** Which version of the task the page shows. */
+  readKey?: string;
   onBidChange?: () => void;
   onOpenChat: () => void;
 }
@@ -38,12 +40,15 @@ export default function BidPanel({
   quotes = false,
   isOwner,
   currentUserId,
+  readKey,
   onBidChange,
   onOpenChat,
 }: BidPanelProps) {
   const [bidAmount, setBidAmount] = useState('');
   const [bidMessage, setBidMessage] = useState('');
   const [submittingBid, setSubmittingBid] = useState(false);
+  /** What they had read when this form opened, or was opened anew after an offer went out. */
+  const [readThen, setReadThen] = useState(readKey);
   const [myBid, setMyBid] = useState<AnyObj | null>(null);
   const [, setLoadingMyBid] = useState(false);
 
@@ -84,15 +89,16 @@ export default function BidPanel({
         if (!myBid?.id) throw new Error('No editable bid found');
         const bidsApi = api.gigs as unknown as GigsBidApiExt;
         if (typeof bidsApi.updateBid === 'function') {
-          await bidsApi.updateBid(gigId, String(myBid.id), { amount, message: message || null });
+          await bidsApi.updateBid(gigId, String(myBid.id), { amount, message: message || null, ...(readThen ? { read_key: readThen } : {}) });
           return;
         }
       }
-      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined }));
+      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined, ...(readThen ? { read_key: readThen } : {}) }));
     },
     onMutate: () => setSubmittingBid(true),
     onSuccess: async () => {
       await loadMyBid();
+      setReadThen(readKey);
       toast.success(canEditMyBid ? 'Bid updated' : 'Bid submitted');
       onBidChange?.();
     },
@@ -166,7 +172,7 @@ export default function BidPanel({
   const handleAcceptCounter = async () => {
     if (!myBid?.id) return;
     try {
-      await api.gigs.acceptCounter(gigId, String(myBid.id));
+      await api.gigs.acceptCounter(gigId, String(myBid.id), undefined, readKey);
       toast.success('Counter offer accepted!');
       await loadMyBid();
       onBidChange?.();
@@ -310,6 +316,9 @@ export default function BidPanel({
             >
               Open Chat
             </button>
+          )}
+          {isOpen && myBidStatus === 'pending_payment' && (
+            <button type="button" onClick={() => void handleCancelMyBid()} className="flex-1 bg-app-surface-sunken text-red-600 py-2 rounded-lg hover:bg-app-hover font-medium">Withdraw</button>
           )}
           <button
             onClick={onBidChange}

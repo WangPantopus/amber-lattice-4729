@@ -39,6 +39,8 @@ interface CompletionGigData extends WorkerAcknowledgement {
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
   confirm_note?: string | null;
+  /** Pantopus booked the helper by itself: what each of the two reads about it. */
+  automatic_booking?: api.deals.AutomaticBooking | null;
   completion_problem_at?: string | null;
   /** Ending it by agreement, once work has started. */
   ending?: api.gigs.GigEnding | null;
@@ -103,6 +105,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const acceptedBy = gig?.accepted_by ?? null;
   const completionPhotos = gig.completion_photos ?? [];
   const completionChecklist = gig.completion_checklist ?? [];
+  const booking = gig.automatic_booking ?? null;
+  /** Not yet: the server says from when. */
+  const startsLater = Date.parse(booking?.start_from ?? '') > Date.now();
   const iAmWorkerAssigned = isWorker && isAssigned;
   const iAmWorkerInProgress = isWorker && isInProgress;
   const iAmWorkerCompleted = isWorker && isCompleted;
@@ -432,7 +437,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             >
               Edit this task
             </button>}
-            {launchFeatures.openGigs && isAssigned && (
+            {/* On the card of an automatic booking it is "Cancel this booking". */}
+            {launchFeatures.openGigs && isAssigned && !booking?.cancel && (
               <button
                 onClick={handleReopenBidding}
                 className="w-full bg-app-surface text-amber-700 py-2 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
@@ -519,7 +525,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             {/* An instant-accept task goes to the first helper who accepts; nobody selected them. */}
             {gigStatus === 'cancelled' ? 'This task was called off. There is nothing left to do.'
               : gig?.owner_confirmed_at ? 'The poster confirmed your work.'
-                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The poster picked you.'} ${isCompleted
+                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : booking ? '' : 'The poster picked you.'} ${isCompleted
                   ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
           {isDelivery && (iAmWorkerAssigned || iAmWorkerInProgress) && (
@@ -538,7 +544,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             >
               Message the poster
             </button>
-            {iAmWorkerAssigned ? (
+            {iAmWorkerAssigned && !startsLater ? (
               <button
                 onClick={() => {
                   if (workerBlockedByPaymentAuth) return;
@@ -576,7 +582,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               Waiting for requester payment authorization before you can start.
             </p>
           )}
-          {iAmWorkerAssigned && <button type="button" onClick={() => setStopAction('worker_release')}
+          {iAmWorkerAssigned && !booking?.cancel && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
           {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
@@ -653,7 +659,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                 <p className="text-xs text-blue-700">
-                  Photos and a note help the poster confirm faster. If they don’t answer or report a problem within three days, your work counts as confirmed.
+                  {/* For an automatic booking that depends on whether they have opened it: the server says what counts. */}
+                  Photos and a note help the poster confirm faster.{booking ? '' : ' If they don’t answer or report a problem within three days, your work counts as confirmed.'}
                 </p>
               </div>
             </div>
