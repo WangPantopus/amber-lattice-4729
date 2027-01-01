@@ -4817,7 +4817,11 @@ class ChatConversationViewModel
                         // A link this version can't open shows no button; "Verify it's me" shows under the last reply only.
                         links =
                             aiLinksByMessageId[message.id].orEmpty().filter { link ->
-                                if (link.asksIdentity) message.id == identityAskMessageId() else DeepLinkRouter.canRoute(link.url)
+                                when {
+                                    link.asksIdentity -> message.id == identityAskMessageId()
+                                    link.url == ChatAILink.PICKUP_SEARCH_URL -> true
+                                    else -> DeepLinkRouter.canRoute(link.url)
+                                }
                             },
                     )
                 "text" -> {

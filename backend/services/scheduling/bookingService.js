@@ -346,7 +346,8 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 }
 
 /** The customer, signed in, may book this. */
-const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
+const assertMayBook = (eventType, user, chosenWorkerId = null) =>
+  assertNoBlock(eventType, user?.id, "You can't book with this business.", chosenWorkerId);
 
 // How many of a business's earlier bookings under one email are read for the accounts that made them.
 const EARLIER_BOOKINGS = 50;

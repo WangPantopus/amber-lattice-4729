@@ -85,6 +85,33 @@ function takeStorefrontLink() {
 
 type StorefrontLink = NonNullable<ReturnType<typeof takeStorefrontLink>>;
 
+// One timer for the whole shop. A new catalog at the cutoff also rechecks the memoized bag
+// lines, even if the customer has left the bag open without touching it.
+function useBatchCutoffs(items: PublicCatalogItem[]) {
+  const [through, setThrough] = useState(0);
+  useEffect(() => {
+    let next = Infinity;
+    for (const item of items) {
+      const batch = batchOf(item);
+      if (batch?.state !== 'open') continue;
+      const end = Date.parse(batch.order_until);
+      if (end > through && end < next) next = end;
+    }
+    if (!Number.isFinite(next)) return;
+    // Recheck distant dates before the browser's maximum timeout.
+    const delay = Math.min(2_147_483_647, Math.max(0, next - Date.now()));
+    const timer = setTimeout(() => setThrough(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [items, through]);
+
+  return useMemo(() => through === 0 ? items : items.map((item) => {
+    const batch = batchOf(item);
+    return batch?.state === 'open' && Date.parse(batch.order_until) <= through
+      ? { ...item, batch: { ...batch, state: 'closed' as const } }
+      : item;
+  }), [items, through]);
+}
+
 export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, catalogTotal = 0, locations: seenLocations, signedIn, isTeam, getSource, onOrderLink, children }: {
   business: { id: string; name: string };
   username: string;
@@ -113,7 +140,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   // Options refused as sold out while the page still offered them.
   const [refused, setRefused] = useState<{ itemId: string; optionId: string; at: number }[]>([]);
   const optionOut = useCallback((itemId: string, optionId: string) => setRefused((now) => [...now.filter((one) => one.itemId !== itemId || one.optionId !== optionId), { itemId, optionId, at: Date.now() }]), []);
-  const catalog = useMemo(() => {
+  const items = useMemo(() => {
     const there = new Set(onPage.map((item) => item.id));
     const more = further.filter((item) => !there.has(item.id));
     const all = more.length ? [...onPage, ...more] : onPage;
@@ -122,6 +149,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     return all.map((item) => (refused.some((one) => one.itemId === item.id)
       ? { ...item, modifiers: item.modifiers?.map((group) => ({ ...group, options: group.options.map((option) => (out(item.id, option.id) ? { ...option, sold_out: true } : option)) })) } : item));
   }, [onPage, further, refused]);
+  const catalog = useBatchCutoffs(items);
   const locations = fresh?.locations ?? seenLocations;
   // What can be ordered couldn't be read: the web's server may keep such a page for a minute, so it is asked for again here.
   const unread = commerce?.catalog_unread === true;
@@ -396,7 +424,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
     businessId, businessName: business.name, username, signedIn, commerce: batchOpen ? { ...commerce, batch_open: true } : commerce, catalog, places, place, bag, lines, add,
     openItem: setChoosing, openBag: () => setBagOpen(true), refresh, optionOut,
-  } : null), [open, commerce, batchOpen, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+  } : null), [open, commerce, batchOpen, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh, optionOut]);
 
   const value = isTeam ? null : shop;
   // Said here for a page drawn while it still took orders.

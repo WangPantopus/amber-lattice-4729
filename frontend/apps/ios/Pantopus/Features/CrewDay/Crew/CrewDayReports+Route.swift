@@ -57,12 +57,13 @@ extension CrewDayReports {
         CrewDayAsked(account: account, session: AuthManager.shared.requestSessionGeneration, losses: losses)
     }
 
-    // The client may wait before anything leaves, for a fresh sign-in above all, and a yes may be overtaken meanwhile. So it is
-    // asked once more as the last thing before a report's photo or words go. Then nothing is sent, and the next try asks anew.
+    // The client may wait before anything leaves, for a fresh sign-in above all. A yes may be overtaken meanwhile, or Stop
+    // pressed for that home. So both are asked once more as the last thing before a report's photo or words go. Then nothing is
+    // sent: the stop goes first, and the next try asks anew.
 
     /// One photo of a report, while the yes to it holds.
     func sendPhoto(_ jpeg: Data, home: String, while yes: CrewDayAsked) async throws -> String {
-        try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: home), dispatchGuard: holds(yes))
+        try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: home), dispatchGuard: holds(yes, home: home))
     }
 
     /// The report itself, while the yes to it holds.
@@ -72,13 +73,13 @@ extension CrewDayReports {
             photoPaths: report.photos.compactMap(\.path),
             summary: report.summary,
             capturedAt: report.takenAt,
-            dispatchGuard: holds(yes)
+            dispatchGuard: holds(yes, home: report.homeId)
         ))
     }
 
-    private func holds(_ yes: CrewDayAsked) -> @MainActor @Sendable () throws -> Void {
+    private func holds(_ yes: CrewDayAsked, home: String) -> @MainActor @Sendable () throws -> Void {
         { [weak self] in
-            guard self?.asked == yes else { throw CancellationError() }
+            guard let self, asked == yes, !stops.waits(home) else { throw CancellationError() }
         }
     }
 
