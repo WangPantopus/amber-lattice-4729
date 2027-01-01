@@ -1,4 +1,4 @@
--- Backwards compatible: existing booking and payment writers are unchanged.
+-- Backwards compatible: yes. Existing booking and payment writers are unchanged.
 -- A new checkout links both sides and its coupon before the card form can open.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
