@@ -1846,6 +1846,9 @@ async function runCharges({ now = new Date() } = {}) {
 
 module.exports = {
   goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  // Versioned entry point for the shared rail before a new capture. An old
+  // Crew reader cannot answer for a v1 payment. Reconciliation stays separate.
+  mayCaptureVisit: async invoice => invoice?.crew_visit_terms?.v === 1 && mayCapture(invoice),
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.
