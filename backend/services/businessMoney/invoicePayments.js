@@ -1041,12 +1041,18 @@ async function notifyPaid(invoice, payment) {
   const base = payment.amount_total - tip;
   const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
   const toBusiness = payment.payee_id === invoice.business_user_id;
-  // Paid before a visit, it waits for it.
-  const waits = Date.parse(payment.payout_after) > Date.parse(payment.cooling_off_ends_at || payment.captured_at);
-  const when = waits ? `after ${shared.dayText(payment.payout_after, await shared.businessTimeZone(invoice.business_user_id))}, 48 hours after the visit`
-    : 'after a 48-hour review';
-  const where = (toBusiness && { counter_qr: 'At your counter. ', crew_day: 'Crew Day. ' }[cameBy(invoice)]) || '';
-  const body = `${where}It reaches your ${toBusiness ? 'payout account' : 'wallet'} ${when}.`;
+  // Crew Day may set or pause a payout after this payment was read. Never promise
+  // a fixed delay or bank arrival from the earlier snapshot.
+  let body;
+  if (cameBy(invoice) === 'crew_day') {
+    body = 'Crew Day payment received. Check Money for payout status.';
+  } else {
+    const waits = Date.parse(payment.payout_after) > Date.parse(payment.cooling_off_ends_at || payment.captured_at);
+    const when = waits ? `after ${shared.dayText(payment.payout_after, await shared.businessTimeZone(invoice.business_user_id))}, 48 hours after the visit`
+      : 'after a 48-hour review';
+    const where = toBusiness && cameBy(invoice) === 'counter_qr' ? 'At your counter. ' : '';
+    body = `${where}It reaches your ${toBusiness ? 'payout account' : 'wallet'} ${when}.`;
+  }
   const { createNotification } = require('../notificationService');
   await Promise.all(staff.map((userId) => createNotification({
     userId,

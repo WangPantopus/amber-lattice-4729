@@ -272,6 +272,14 @@ function notesFor({ item, batch, sold, days, hours, settings, profile, moved }) 
   ];
 }
 
+/** Right after a batch is over, stopped by its shop or by its last moment: an order that was already being paid may still come in. */
+function stillPaying(batch, nowMs) {
+  const over = batch?.closed_at || batch?.order_until;
+  const since = nowMs - ms(over);
+  return since >= 0 && since < CHECKOUT_MINUTES * MINUTE_MS ? [{ code: 'taken_back',
+    text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(over, zoneOf(batch))}.` }] : [];
+}
+
 /** The shop's whole answer about one item's batch. */
 async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
   const batch = batchOf(item);
@@ -290,8 +298,7 @@ async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
     pickup_times: days.flatMap((day) => day.slots.map((slot) => ({ start_at: slot.start_at, end_at: slot.end_at, day: day.label, label: slot.label }))),
     customers_see: { ...publicView(item, nowMs), name: item.name, price_cents: item.price_cents, in_stock: storefront().inStock(item), low_stock: storefront().lowStock(item) },
     notes: window ? notesFor({ item, batch, sold, days, hours: hours?.location_id === batch.place_id ? hours : null, settings, profile: profile || {}, moved })
-      : batch?.closed_at && nowMs - ms(batch.closed_at) < CHECKOUT_MINUTES * MINUTE_MS
-        ? [{ code: 'taken_back', text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(batch.closed_at, zoneOf(batch))}.` }] : [],
+      : stillPaying(batch, nowMs),
   };
 }
 
@@ -349,7 +356,7 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
       before: goesOn ? now.before || [] : past.slice(0, MOST_BEFORE),
     };
     const change = {
-      details: { ...details, batch },
+      details: { ...details, batch, ...(offers ? { counted_at: new Date(nowMs).toISOString() } : {}) },
       ...(offers ? { status: 'active', is_orderable: true, track_inventory: true, stock_quantity: left, in_stock: left > 0 } : {}),
       // Sold where it is picked up, also when the shop opens another place later.
       available_at_location_ids: [place.id],
@@ -400,7 +407,13 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
-const OWN = ['batch', 'batch_past'];
+const OWN = ['batch', 'batch_past', 'counted_at', 'count_since'];
+
+/** An item's `details` about to be written, with its batch and the time of its count as `stored` has them: none that was sent, and never without what it has. */
+const ownDetails = (details, stored) => ({
+  ...Object.fromEntries(Object.entries(details || {}).filter(([key]) => !OWN.includes(key))),
+  ...Object.fromEntries(OWN.filter((key) => stored?.[key]).map((key) => [key, stored[key]])),
+});
 
 /**
  * Rows about to be written by something else (the item form, an import), each with the batch its item has at this moment: one that was sent, or read a
@@ -411,10 +424,10 @@ async function keepOwn(businessUserId, rows) {
   const { readByIds } = require('../businessMoney/shared');
   const ids = rows.map(({ id }) => id).filter(Boolean);
   const stored = ids.length ? await readByIds(ids, (some) => supabaseAdmin.from(TABLE).select('id, details').eq('business_user_id', businessUserId).in('id', some)) : [];
-  const own = new Map(stored.map((row) => [row.id, Object.fromEntries(OWN.filter((key) => row.details?.[key]).map((key) => [key, row.details[key]]))]));
-  return rows.map((row) => ({ ...row, details: { ...Object.fromEntries(Object.entries(row.details || {}).filter(([key]) => !OWN.includes(key))), ...(own.get(row.id) || {}) } }));
+  const own = new Map(stored.map((row) => [row.id, row.details]));
+  return rows.map((row) => ({ ...row, details: ownDetails(row.details, own.get(row.id)) }));
 }
 
 module.exports = {
-  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, keepOwn,
+  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, readItem, ordersOf, ownDetails, keepOwn,
 };

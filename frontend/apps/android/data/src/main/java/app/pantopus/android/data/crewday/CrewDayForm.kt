@@ -6,7 +6,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySameWork
 import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTripDto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +49,9 @@ data class CrewDayForm(
     val priceOptions: List<CrewDayOptionDto> =
         listOf(CrewDayOptionDto(label = "One story"), CrewDayOptionDto(label = "Two stories", needsLook = true)),
     val addOns: List<CrewDayOptionDto> = emptyList(),
+    /** Which team goes, and what of its things; null: not said, which the server reads as the usual. */
+    val teamId: String? = null,
+    val equipmentIds: List<String>? = null,
 ) {
     /** The whole form, or only the [fields] an open day may still change. */
     @Suppress("LongMethod")
@@ -83,8 +88,29 @@ data class CrewDayForm(
             )
         return JSONObject().also { body ->
             all.filterKeys { fields == null || it in fields }.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
+            if (fields == null) teamInto(body)
         }
     }
+
+    /** The team and its things, which stay changeable after the form's own fields are not. */
+    fun teamInto(body: JSONObject): JSONObject {
+        teamId?.let { body.put("team_id", it) }
+        equipmentIds?.let { body.put("equipment_ids", JSONArray(it)) }
+        return body
+    }
+
+    /** What the date check is told while [team] is being planned. */
+    fun teamQuery(team: String): Map<String, String> =
+        buildMap {
+            put("team_id", team)
+            put("service", service)
+            put("radius_m", "$radiusM")
+            equipmentIds?.let { put("equipment_ids", it.joinToString(",")) }
+            center?.let {
+                put("latitude", "${it.latitude}")
+                put("longitude", "${it.longitude}")
+            }
+        }
 
     private fun rainJson(): JSONObject =
         JSONObject()
@@ -96,10 +122,12 @@ data class CrewDayForm(
     fun offer(
         note: String,
         hours: Int,
-    ): JSONObject = json(OFFERED).put("note", note.trim()).put("hours", hours)
+    ): JSONObject = teamInto(json(OFFERED)).put("note", note.trim()).put("hours", hours)
 
     /** What a template keeps: nothing about a street, a date or a home. */
-    fun template(): JSONObject = json(KEPT)
+    fun template(): JSONObject =
+        // Said for each day, never by a template.
+        copy(priceOptions = priceOptions.map { it.copy(said = null, trip = null, tripSaid = false) }).json(KEPT)
 
     /** This form with a service's saved prices and work; its own street, date and hours stay. */
     fun using(template: CrewDayTemplateDto): CrewDayForm =
@@ -114,7 +142,7 @@ data class CrewDayForm(
             capacity = template.capacity ?: capacity,
             radiusM = template.radiusM ?: radiusM,
             minutesPerHome = template.minutesPerHome ?: minutesPerHome,
-            priceOptions = template.priceOptions.map { it.copy(id = null) },
+            priceOptions = template.priceOptions.map { it.copy(id = null, usual = null) },
             addOns = template.addOns.map { it.copy(id = null) },
         )
 
@@ -180,6 +208,8 @@ data class CrewDayForm(
             excluded = lines("excluded"),
             outsideOnly = saved.optBoolean("outside_only"),
             prepNote = words("prep_note").orEmpty(),
+            teamId = words("team_id"),
+            equipmentIds = saved.optJSONArray("equipment_ids")?.let { list -> List(list.length()) { list.getString(it) } },
         )
     }
 
@@ -191,13 +221,40 @@ data class CrewDayForm(
             .also { json ->
                 option.id?.let { json.put("id", it) }
                 option.usualItemId?.takeUnless { option.needsLook }?.let { json.put("usual_item_id", it) }
+                option.said?.let { json.put("same_work", if (it.yes) sameWorkJson(it) else JSONObject.NULL) }
+                // A price of a new day has no trip at the server yet.
+                if (option.tripSaid || (option.id == null && option.trip != null)) json.put("trip", tripJson(option.trip))
             }
+
+    private fun sameWorkJson(said: CrewDaySameWork): JSONObject =
+        JSONObject().put("price_cents", said.priceCents).put("tax", said.tax ?: JSONObject.NULL)
+
+    private fun tripJson(trip: CrewDayTripDto?): Any =
+        trip?.let {
+            JSONObject()
+                .put("drive_minutes", it.driveMinutes ?: JSONObject.NULL)
+                .put("setup_minutes", it.setupMinutes ?: JSONObject.NULL)
+        } ?: JSONObject.NULL
+
+    /** What counts for whether a discount is worth it: the work, how it goes ahead, and the prices that are compared. */
+    fun worth(): JSONObject = copy(priceOptions = priceOptions.filter { it.compared }).json(COUNTED)
 
     companion object {
         private val KEPT =
             listOf(
                 "price_options", "add_ons", "included", "excluded", "outside_only", "prep_note", "tax_rate_bp", "capacity", "radius_m",
                 "minutes_per_home",
+            )
+        private val COUNTED =
+            listOf(
+                "service",
+                "tax_rate_bp",
+                "not_taxed",
+                "commitment",
+                "min_homes",
+                "capacity",
+                "minutes_per_home",
+                "price_options",
             )
         private val OFFERED =
             KEPT + listOf("service_date", "window_start", "window_end", "commitment", "min_homes", "rain_date", "not_taxed")
@@ -221,8 +278,10 @@ data class CrewDayForm(
         ): CrewDayForm {
             val conditional = day.commitment == "conditional"
 
-            fun options(list: List<CrewDayOptionDto>?) = list.orEmpty().map { if (repeat) it.copy(id = null) else it }
+            fun options(list: List<CrewDayOptionDto>?) = list.orEmpty().map { if (repeat) it.copy(id = null, usual = null) else it }
             return CrewDayForm(
+                teamId = day.team?.id,
+                equipmentIds = day.team?.equipment?.map { it.id }?.sorted(),
                 service = day.service,
                 streetLabel = day.streetLabel,
                 city = day.city,
@@ -258,6 +317,9 @@ data class CrewDayForm(
         private const val DEFAULT_MINIMUM = 3
     }
 }
+
+/** It stands against one of the crew's own catalog prices. */
+val CrewDayOptionDto.compared: Boolean get() = usualItemId != null && !needsLook && priceCents != null
 
 /**
  * What the crew keeps of a price it types, said beside it while it is only a form: the server's own way (rules.js

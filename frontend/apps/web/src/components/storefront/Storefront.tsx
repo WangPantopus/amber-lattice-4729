@@ -9,9 +9,9 @@ import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/sto
 import { confirmStore } from '@/components/ui/confirm-store';
 import { placeName } from '@/components/business/shared/placeNames';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
+import { addToBag, bagOf, emptyBag, goneOf, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
 import { keepShown } from './originMark';
-import { batchOf } from './batch';
+import { batchOf, whyNot } from './batch';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import ShopNotice from './ShopNotice';
@@ -41,9 +41,13 @@ export interface StorefrontValue {
   openBag: () => void;
   /** What is sold, and whether it can be ordered, read again (never counted as a visit). */
   refresh: () => Promise<void>;
+  /** The server just refused this option as sold out: shown so at once, since the page may be a few minutes old. */
+  optionOut: (itemId: string, optionId: string) => void;
 }
 
 const READ_PAGE = 'read the page again';
+// A browser may keep the page's answer this long (its Cache-Control).
+const PAGE_KEPT_MS = 3 * 60_000;
 
 const StorefrontContext = createContext<StorefrontValue | null>(null);
 export const useStorefront = () => useContext(StorefrontContext);
@@ -64,21 +68,49 @@ function takeStorefrontLink() {
   // A bag an outside AI assistant put together (./prefill.ts).
   const prefill = url.searchParams.get('prefill');
   const pickupAt = url.searchParams.get('pickup_at');
-  // Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md, section 5): the place it is for, and
-  // the price that was shown. Without its mark, neither is read.
-  const suggested = url.searchParams.get('source') === 'assistant'
-    ? { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null } : null;
+  // The place it is for, and the price that was shown: of Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md,
+  // section 5), and of a bag that was put together outside. Only to go to that place and to say that the price is another one now.
+  const told = { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null };
+  const suggested = url.searchParams.get('source') === 'assistant' ? told : null;
+  const handed = suggested ?? (prefill ? told : null);
   // Named beside something sold out at another shop (./Elsewhere.tsx).
   const elsewhere = url.searchParams.get('source') === 'elsewhere';
   if (!order && !bag && !offer && !prefill) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : elsewhere ? ['source'] : [])]) url.searchParams.delete(key);
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested || elsewhere ? ['source'] : []), ...(handed ? ['location', 'seen'] : [])]) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId, prefill, pickupAt, suggested, elsewhere };
+  return { order, bag, offer, itemId, prefill, pickupAt, suggested, handed, elsewhere };
 }
 
 type StorefrontLink = NonNullable<ReturnType<typeof takeStorefrontLink>>;
+
+// One timer for the whole shop. A new catalog at the cutoff also rechecks the memoized bag
+// lines, even if the customer has left the bag open without touching it.
+function useBatchCutoffs(items: PublicCatalogItem[]) {
+  const [through, setThrough] = useState(0);
+  useEffect(() => {
+    let next = Infinity;
+    for (const item of items) {
+      const batch = batchOf(item);
+      if (batch?.state !== 'open') continue;
+      const end = Date.parse(batch.order_until);
+      if (end > through && end < next) next = end;
+    }
+    if (!Number.isFinite(next)) return;
+    // Recheck distant dates before the browser's maximum timeout.
+    const delay = Math.min(2_147_483_647, Math.max(0, next - Date.now()));
+    const timer = setTimeout(() => setThrough(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [items, through]);
+
+  return useMemo(() => through === 0 ? items : items.map((item) => {
+    const batch = batchOf(item);
+    return batch?.state === 'open' && Date.parse(batch.order_until) <= through
+      ? { ...item, batch: { ...batch, state: 'closed' as const } }
+      : item;
+  }), [items, through]);
+}
 
 export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, catalogTotal = 0, locations: seenLocations, signedIn, isTeam, getSource, onOrderLink, children }: {
   business: { id: string; name: string };
@@ -105,11 +137,19 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const onPage = fresh ? fresh.catalog : seenCatalog;
   // What the bag holds from further down a catalog too long for its page.
   const [further, setFurther] = useState<PublicCatalogItem[]>([]);
-  const catalog = useMemo(() => {
+  // Options refused as sold out while the page still offered them.
+  const [refused, setRefused] = useState<{ itemId: string; optionId: string; at: number }[]>([]);
+  const optionOut = useCallback((itemId: string, optionId: string) => setRefused((now) => [...now.filter((one) => one.itemId !== itemId || one.optionId !== optionId), { itemId, optionId, at: Date.now() }]), []);
+  const items = useMemo(() => {
     const there = new Set(onPage.map((item) => item.id));
     const more = further.filter((item) => !there.has(item.id));
-    return more.length ? [...onPage, ...more] : onPage;
-  }, [onPage, further]);
+    const all = more.length ? [...onPage, ...more] : onPage;
+    if (!refused.length) return all;
+    const out = (itemId: string, optionId: string) => refused.some((one) => one.itemId === itemId && one.optionId === optionId);
+    return all.map((item) => (refused.some((one) => one.itemId === item.id)
+      ? { ...item, modifiers: item.modifiers?.map((group) => ({ ...group, options: group.options.map((option) => (out(item.id, option.id) ? { ...option, sold_out: true } : option)) })) } : item));
+  }, [onPage, further, refused]);
+  const catalog = useBatchCutoffs(items);
   const locations = fresh?.locations ?? seenLocations;
   // What can be ordered couldn't be read: the web's server may keep such a page for a minute, so it is asked for again here.
   const unread = commerce?.catalog_unread === true;
@@ -144,6 +184,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // What was opened with "Show more" stays: the page answers its first items only.
     const opened = (page.catalog_total ?? 0) > first.length ? seenCatalog.slice(first.length).filter((item) => !there.has(item.id)) : [];
     setFresh({ commerce: page.commerce ?? null, catalog: [...first, ...opened], locations: page.locations ?? [] });
+    // By then the page knows it itself, and whether it is back.
+    setRefused((now) => (now.length ? now.filter((one) => Date.now() - one.at < PAGE_KEPT_MS) : now));
     if (wasEmpty) onOrderLink();
   }, [username, seen, seenCatalog, onOrderLink]);
 
@@ -195,7 +237,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // A batch is sold at one place: when the bag moves there, the time that was chosen was another place's.
     const now = batchOf(item) && before.lines.length ? placeFor(bagOf(businessId), catalog, places) : null;
     const moved = now && now.id !== placeFor(before, catalog, places)?.id ? now : null;
-    if (moved) setPickup(businessId, null);
+    if (moved) setPickup(businessId, goneOf(bagOf(businessId).pickup));
     if (suggested.current?.itemId === item.id) {
       suggested.current = { itemId: null };
       setBagOpen(true);
@@ -215,7 +257,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
    */
   const openHanded = useCallback(async function openIt(link: StorefrontLink, again: AgainLine[] | null = null): Promise<void> {
     const { prefill, itemId, pickupAt, offer, suggested: suggestion } = link;
-    const { location, seen } = suggestion ?? { location: null, seen: null };
+    const { location, seen } = link.handed ?? { location: null, seen: null };
     const from = again ? 'reorder' : suggestion ? 'assistant' : wayInOf(getSource());
     const asked = [...new Set(again ? again.map((line) => line.itemId.toLowerCase()) : prefill ? idsInPrefill(prefill) : itemId ? [itemId.toLowerCase()] : [])];
     const missing = asked.filter((id) => !catalog.some((item) => item.id.toLowerCase() === id));
@@ -306,7 +348,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // The same bag, opened again: the time they chose stays, unless the link brings another time or another place.
     const moves = here && (!same || location !== placeFor(mine, sold, places)?.id);
     if (moves) setLocation(businessId, location!);
-    if (!same || moves || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
+    // (Another place: setLocation says that their time is to be chosen again.)
+    if (!same || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
     // The price was for all of it.
     setSeen(businessId, gone.length ? null : seen);
     setChanged(businessId, again ? priceMoves(again, sold) : null);
@@ -376,10 +419,12 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     else if (item && link.order) setGone(item.name);
   }, [businessId, catalog, commerce, isTeam, onOrderLink, open, openHanded, unread]);
 
+  // Closed or not, what has a pickup time of its own can still be ordered for it: the page's line says so (storeWords).
+  const batchOpen = catalog.some((item) => item.is_orderable && batchOf(item) && !whyNot(item));
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
-    businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
-    openItem: setChoosing, openBag: () => setBagOpen(true), refresh,
-  } : null), [open, commerce, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+    businessId, businessName: business.name, username, signedIn, commerce: batchOpen ? { ...commerce, batch_open: true } : commerce, catalog, places, place, bag, lines, add,
+    openItem: setChoosing, openBag: () => setBagOpen(true), refresh, optionOut,
+  } : null), [open, commerce, batchOpen, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh, optionOut]);
 
   const value = isTeam ? null : shop;
   // Said here for a page drawn while it still took orders.

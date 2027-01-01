@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling.invitee.discovery.LinkedOpening
 
 /**
  * Models shared by the A6 invitee commit flow (D1 intake → D2 review → D3
@@ -81,6 +82,7 @@ data class InviteeConfirmArgs(
     val oneOffToken: String? = null,
     val eventType: PublicEventTypeView,
     val page: PublicPageView? = null,
+    val opening: LinkedOpening? = null,
     val hostName: String,
     val ownerType: String? = null,
     val questions: List<IntakeQuestion> = emptyList(),

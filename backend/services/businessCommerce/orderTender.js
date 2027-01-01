@@ -159,6 +159,29 @@ function goodsOf(order, payment, giftBack = 0) {
   };
 }
 
+/**
+ * An amount shared out over parts by their weight, whole cents that add up to exactly that amount: up to each part, what the weights so far come
+ * to, rounded, less what the parts before it have. The same parts in the same order always get the same cents. No part gets more
+ * than its weight while the amount is no more than all of them. Without any weight the last part has it all.
+ */
+function shareOut(cents, weights) {
+  const whole = weights.reduce((sum, weight) => sum + weight, 0);
+  let [upTo, given] = [0, 0];
+  return weights.map((weight, i) => {
+    upTo += weight;
+    const until = i === weights.length - 1 ? cents : whole > 0 ? Math.round((cents * upTo) / whole) : 0;
+    const part = until - given;
+    given = until;
+    return part;
+  });
+}
+
+// The bank has decided: what it took is in `refunded_amount`.
+const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
+/** Whether nobody can say yet what stays of a payment: a dispute that is open (its status may still say captured or paid out), one the statement holds, or a refund on its way. */
+const isUnsettled = (payment) => Boolean(payment) && (['disputed', 'refund_pending'].includes(payment.payment_status) || Boolean(payment.dispute_id && !DECIDED.has(payment.dispute_status))
+  || require('../businessStatement').lineOf(payment).bucket === 'disputed_held');
+
 // ── Checkout: placing ────────────────────────────────────────
 
 /** What create refuses before anything is placed: a reward or a gift card the buyer asked for that can't be used. */
@@ -311,7 +334,11 @@ async function capture(order) {
   if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return true;
   try {
     const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
-    if (taken.ok === true) await giftCards.returnFee(order.gift_card_id);
+    if (taken.ok === true) {
+      await giftCards.returnFee(order.gift_card_id);
+      // Not waited for: nobody's Accept is held up by a notice. It never throws; a rejection couldn't escape either.
+      void require('./giftCardReminder').afterSpending(order).catch((err) => logger.warn('giftCards.low_not_told', { orderId: order.id, error: err?.message }));
+    }
     if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
     logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
     return false;
@@ -944,6 +971,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, shareOut, isUnsettled, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

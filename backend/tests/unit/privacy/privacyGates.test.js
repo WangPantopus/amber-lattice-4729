@@ -82,88 +82,91 @@ describe('P0.7 — Gate 3d (raw personal-identity SELECT) rule registry', () => 
 });
 
 describe('P0.7 — synthetic violations fire the gates', () => {
-  // Create a temp file that violates the raw-SELECT rule, drop it under one
-  // of the scan roots, run the gate, and verify it reports the violation.
-  // Clean up after.
-  const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
-  const tmpFiles = [];
-  afterEach(() => {
-    for (const f of tmpFiles) {
-      try { fs.unlinkSync(f); } catch (_) { /* already removed */ }
+  // These guards find their scan roots relative to their own files. Run
+  // unchanged copies in a temporary tree so parallel checks of the real
+  // checkout never see a partial fixture or race its removal.
+  let fixtureRoot;
+  beforeEach(() => {
+    fixtureRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-gates-')));
+    for (const dir of ['scripts/ci', 'routes', 'utils']) {
+      fs.mkdirSync(path.join(fixtureRoot, 'backend', dir), { recursive: true });
     }
-    tmpFiles.length = 0;
+  });
+  afterEach(() => {
+    if (fixtureRoot) fs.rmSync(fixtureRoot, { recursive: true, force: true });
   });
 
+  function fixtureGuard(name) {
+    const source = require.resolve(`../../../scripts/ci/${name}`);
+    const target = path.join(fixtureRoot, 'backend/scripts/ci', path.basename(source));
+    fs.copyFileSync(source, target);
+    return require(target);
+  }
+
   test('a synthetic raw-SQL SELECT violation is caught by Gate 3d', () => {
-    const dir = path.join(REPO_ROOT, 'backend/utils');
+    const dir = path.join(fixtureRoot, 'backend/utils');
     const synthetic = path.join(dir, '__p07_test_violation__.js');
     fs.writeFileSync(synthetic, "module.exports = `SELECT u.name FROM \"public\".\"User\" u WHERE u.id = $1`;\n");
-    tmpFiles.push(synthetic);
-    const violations = rawPersonalSelects.scan();
+    const violations = fixtureGuard('check-raw-personal-selects').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
     expect(hit.rule).toMatch(/raw SQL/i);
   });
 
   test('a synthetic audience-side LocalProfile include is caught by Gate 3d', () => {
-    const dir = path.join(REPO_ROOT, 'backend/routes');
+    const dir = path.join(fixtureRoot, 'backend/routes');
     const synthetic = path.join(dir, '__p07_persona_test_violation__.js');
     fs.writeFileSync(
       synthetic,
       'module.exports = { findUnique: { include: { LocalProfile: true } } };\n',
     );
-    tmpFiles.push(synthetic);
-    const violations = rawPersonalSelects.scan();
+    const violations = fixtureGuard('check-raw-personal-selects').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
     expect(hit.rule).toMatch(/LocalProfile/);
   });
 
   test('a synthetic CREATOR_SELECT re-introduction is caught by Gate 3c', () => {
-    const dir = path.join(REPO_ROOT, 'backend/utils');
+    const dir = path.join(fixtureRoot, 'backend/utils');
     const synthetic = path.join(dir, '__p07_creator_select_violation__.js');
     fs.writeFileSync(synthetic, "const FOO_CREATOR_SELECT = 'id, username, name, email';\n");
-    tmpFiles.push(synthetic);
-    const violations = creatorSelect.scan();
+    const violations = fixtureGuard('check-creator-select').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
   });
 
   test('a synthetic withLegacyPublicIdentityAliases re-introduction is caught by Gate 3a', () => {
-    const dir = path.join(REPO_ROOT, 'backend/utils');
+    const dir = path.join(fixtureRoot, 'backend/utils');
     const synthetic = path.join(dir, '__p07_legacy_alias_violation__.js');
     fs.writeFileSync(
       synthetic,
       'function withLegacyPublicIdentityAliases(identity) { return identity; }\nmodule.exports = withLegacyPublicIdentityAliases;\n',
     );
-    tmpFiles.push(synthetic);
-    const violations = legacyAliases.scan();
+    const violations = fixtureGuard('check-legacy-identity-aliases').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
   });
 
   test('a synthetic legacy-UI-term re-introduction is caught by Gate 3b', () => {
-    const dir = path.join(REPO_ROOT, 'backend/utils');
+    const dir = path.join(fixtureRoot, 'backend/utils');
     const synthetic = path.join(dir, '__p07_ui_term_violation__.js');
     fs.writeFileSync(
       synthetic,
       "module.exports = { error: 'Audience Profile not found' };\n",
     );
-    tmpFiles.push(synthetic);
-    const violations = legacyUiTerms.scan();
+    const violations = fixtureGuard('check-legacy-ui-terms').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
   });
 
   test('a synthetic nested User select in a NEW file is caught by Gate 3e', () => {
-    const dir = path.join(REPO_ROOT, 'backend/utils');
+    const dir = path.join(fixtureRoot, 'backend/utils');
     const synthetic = path.join(dir, '__p07_nested_user_select_violation__.js');
     fs.writeFileSync(
       synthetic,
       "module.exports = `select('id, creator:user_id (id, username, name, city)')`;\n",
     );
-    tmpFiles.push(synthetic);
-    const violations = nestedUserSelects.scan();
+    const violations = fixtureGuard('check-nested-user-selects').scan();
     const hit = violations.find((v) => v.file === synthetic);
     expect(hit).toBeDefined();
   });
@@ -173,7 +176,7 @@ describe('P0.7 — synthetic violations fire the gates', () => {
     // A new offender added to it would not trip the gate — that's the
     // documented technical-debt acceptance. Demonstrate with a temp file
     // path that matches an allowlisted file name.
-    const synthetic = path.join(REPO_ROOT, 'backend/routes', 'chats.js');
+    const synthetic = path.resolve(__dirname, '../../../routes/chats.js');
     // We do NOT actually mutate chats.js — just verify the allowlist
     // contains the entry, which proves the rule would skip it.
     expect(nestedUserSelects.ALLOWLISTED_FILES.has(synthetic)).toBe(true);

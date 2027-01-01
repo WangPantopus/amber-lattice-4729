@@ -22,6 +22,12 @@ extension CrewDayDetailDTO {
 }
 
 extension CrewDayHomeDTO {
+    /// Its visit is on another date than the day it belongs to.
+    func isElsewhere(than date: String) -> Bool {
+        guard let serviceDate, !serviceDate.isEmpty, !visitText.isEmpty else { return false }
+        return serviceDate != date
+    }
+
     /// "About 10:55 AM, 45 minutes": by the crew's own minutes for a home.
     var aboutWhen: String? {
         guard let aboutText, let minutes, minutes > 0 else { return nil }

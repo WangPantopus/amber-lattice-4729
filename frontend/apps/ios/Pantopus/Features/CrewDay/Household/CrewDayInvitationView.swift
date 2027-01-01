@@ -40,6 +40,7 @@ struct CrewDayInvitationView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.invitation")
+        .opensCrewDayAsk()
     }
 
     private func opened(_ visit: CrewDayVisitDTO) {
@@ -61,7 +62,13 @@ struct CrewDayInvitationView: View {
                     .accessibilityAddTraits(.isHeader)
                 CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
             }
-            if let price = offer.priceFrom, let cents = price.priceCents { self.price(price, cents, offer: offer) }
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            if day.viewer?.reserved != true, let price = offer.priceFrom, let cents = price.priceCents {
+                self.price(price, cents, offer: offer)
+                if day.availability == "open" {
+                    CrewDayBothWays(compare: price.compare, of: offer.priceOptions.count > 1 ? price.label : nil)
+                }
+            }
             if let today = day.today {
                 CrewDayWords(text: today.untilText)
                 if day.viewer?.role != "household" {
@@ -94,22 +101,11 @@ struct CrewDayInvitationView: View {
 
     private func price(_ price: CrewDayOptionDTO, _ cents: Int, offer: CrewDayOfferDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            CrewDayBeside(spacing: Spacing.s3) {
-                Text((offer.priceOptions.count > 1 ? "From " : "") + CrewDayMoney.text(cents))
-                    .scaledFont(34, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-                    .wholePrice()
-                if let usual = price.usualPriceCents, let save = price.saveCents, save > 0 {
-                    Text(CrewDayMoney.text(usual))
-                        .scaledFont(17)
-                        .strikethrough()
-                        .wholePrice()
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .accessibilityLabel("Usually \(CrewDayMoney.text(usual))")
-                    CrewDayChip(text: "Save \(CrewDayMoney.text(save))", tone: "good")
-                }
-            }
+            Text((offer.priceOptions.count > 1 ? "From " : "") + CrewDayMoney.text(cents))
+                .scaledFont(34, weight: .bold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+                .wholePrice()
             CrewDayWords(text: price.label + (offer.taxIncluded ? ", including tax." : "."), isQuiet: true)
         }
         .accessibilityElement(children: .combine)
@@ -167,12 +163,27 @@ struct CrewDayInvitationView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 if let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
+                CrewDayByItself(way: day.byItself)
+            } else {
+                CrewDayByItself(way: day.byItself, isMain: true)
             }
             if !isCrew, day.today?.open == false {
-                PrimaryButton(title: "Ask for another day") {
+                let ask: @MainActor () -> Void = {
                     open(.crewDay(.ask(businessId: offer.crew?.businessUserId, crewName: offer.crew?.name)))
                 }
+                // One main button: the way by itself where there is one.
+                Group {
+                    if mine == nil, day.byItself != nil {
+                        GhostButton(title: "Ask for another day", action: ask)
+                    } else {
+                        PrimaryButton(title: "Ask for another day", action: ask)
+                    }
+                }
                 .accessibilityIdentifier("crewDay.invitation.otherDay")
+            }
+            // A home with a visit asks there.
+            if !isCrew, mine == nil, day.viewer?.mayAsk == true {
+                CrewDayAskLine(dayId: offer.id, question: "What do I get, and until when?")
             }
             CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
@@ -190,7 +201,8 @@ struct CrewDayInvitationView: View {
                 "Get your own price. Your address stays between you, the crew and Pantopus.",
                 joins
                     ? "Join with a card. It's held right away, not charged, and only then you have a visit."
-                    : "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
+                    : offer.holdText.map { "Reserve with a card. \($0) A hold isn't a charge." }
+                    ?? "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
                 "Look at the photos after the work. You're charged when you say it looks good, or a day later if nothing's wrong."
             ].enumerated()), id: \.offset) { index, words in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {

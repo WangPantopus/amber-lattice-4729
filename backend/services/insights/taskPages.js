@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
+const { onlyReleasedGigs, releasedGig } = require('../gigSides');
 const { canonicalGigCategory, VALID_CATEGORIES } = require('../magicTaskService');
 const P = require('./page');
 const periods = require('./period');
@@ -55,7 +56,7 @@ const offersOn = (gigIds) => readByIds(gigIds, (some) => supabaseAdmin.from('Gig
 /** GET /api/insights/task/:id: a task you posted; one you did opens on "Tasks I did". */
 async function taskPage(userId, gigId, { now = new Date() } = {}) {
   open();
-  const gig = P.must(await supabaseAdmin.from('Gig').select(COLUMNS).eq('id', gigId).maybeSingle(), 'task');
+  const gig = P.must(await releasedGig(gigId, COLUMNS), 'task');
   if (gig && gig.user_id !== userId && gig.accepted_by === userId) return didPage(userId, { now });
   if (!gig || gig.user_id !== userId) throw P.notFound();
   const [bids, looks] = await Promise.all([offersOn([gigId]), looksAt([gig])]);
@@ -102,8 +103,9 @@ async function taskPage(userId, gigId, { now = new Date() } = {}) {
 async function postedPage(userId, { now = new Date() } = {}) {
   open();
   const zone = await periods.zoneOf(userId);
-  const gigs = await readAllRows((a, b) => supabaseAdmin.from('Gig').select(COLUMNS, { count: 'exact' }).eq('user_id', userId).neq('status', 'draft')
-    .order('created_at', { ascending: false }).order('id').range(a, b));
+  // Count only published Tasks, even while the author can still undo a post.
+  const gigs = await readAllRows((a, b) => onlyReleasedGigs(supabaseAdmin.from('Gig').select(COLUMNS, { count: 'exact' }))
+    .eq('user_id', userId).order('created_at', { ascending: false }).order('id').range(a, b));
   if (!gigs.length) {
     return P.page({ tabs: tabs('posted'), cards: [P.card('happened', { kicker: 'Tasks I posted', title: 'You haven’t posted a task yet.', size: 'large',
       body: 'When you do, you’ll see who looked and what they offered here.', actions: [{ kind: 'new_task', label: 'Post a task' }] })] });

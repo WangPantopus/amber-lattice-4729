@@ -57,6 +57,8 @@ import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
@@ -516,6 +518,10 @@ open class SchedulingRepository
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
 
+        open suspend fun getMyWaitlist(): NetworkResult<MyWaitlistResponse> = safeApiCall { api.getMyWaitlist() }
+
+        open suspend fun leaveMyWaitlist(id: String): NetworkResult<MyWaitlistLeaveResponse> = safeApiCall { api.leaveMyWaitlist(id) }
+
         /** Yes or no to a time a business suggested; the list, read again, says how the booking stands. */
         open suspend fun answerNewTime(
             id: String,
@@ -646,7 +652,8 @@ open class SchedulingRepository
             to: String,
             tz: String? = null,
             asked: String? = null,
-        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked) }
+            durationMin: Int? = null,
+        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked, durationMin) }
 
         open suspend fun publicCreateBooking(
             slug: String,

@@ -1855,7 +1855,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, started_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1875,7 +1875,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
 
     // 3) Attach gig object to each bid for frontend compatibility
     //    Normalize 'assigned' → 'accepted' for backwards compat.
-    //    The assignment terms a Start Work call binds (accepted_at, payment_id)
+    //    The assignment terms bound at start and completion
     //    belong to the assigned worker only; other bidders receive them as null.
     const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
     const merged = safeBids.map((b) => {
@@ -1889,6 +1889,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         gig: gig ? {
           ...shown,
           accepted_at: viewerIsWorker ? gig.accepted_at ?? null : null,
+          started_at: viewerIsWorker ? gig.started_at ?? null : null,
           payment_id: viewerIsWorker ? gig.payment_id ?? null : null,
           // The helper's own: done and not confirmed yet is money still to come.
           owner_confirmed_at: viewerIsWorker ? confirmedAt ?? null : null,
@@ -1953,19 +1954,78 @@ router.get('/bid-stats', verifyToken, async (req, res) => {
  * GET /api/gigs/reliability/:userId
  * Get public reliability stats for a user (for profile badges).
  */
-router.get('/reliability/:userId', async (req, res) => {
+router.get('/reliability/:userId', optionalAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const { userId } = req.params;
+    // A signed-in reader's blocks and preview permissions depend on their identity.
+    // Keep a failed sign-in check distinct from someone opening a public link.
+    const viewer = req.user?.id || null;
+    const staleWebSession = req.cookies?.pantopus_session === '1'
+      && !req.cookies?.pantopus_access && !req.headers.authorization;
+    if (!viewer && (req.authRejected || staleWebSession)) {
+      return res.status(401).json({ error: 'Invalid or expired token', code: 'SESSION_REFRESH_REQUIRED' });
+    }
+    if (!viewer && req.authUnavailable) {
+      return res.status(503).json({ error: 'Could not check your sign-in right now. Please try again.', code: 'AUTH_UNAVAILABLE' });
+    }
 
+    const { previewAudience, previewProfileAccess } = require('../utils/profilePreview');
+    const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+    const linkRule = require('../services/profilePage/oldReads');
     const { data: user, error } = await supabaseAdmin
       .from('User')
       .select(
-        'id, no_show_count, late_cancel_count, gigs_completed, gigs_posted, reliability_score, average_rating, review_count'
+        'id, profile_visibility, account_type, no_show_count, late_cancel_count, gigs_completed, gigs_posted, reliability_score, average_rating, review_count'
       )
-      .eq('id', userId)
-      .single();
+      .eq('id', req.params.userId)
+      .maybeSingle();
 
-    if (error || !user) return res.status(404).json({ error: 'User not found' });
+    if (error && error.code !== '22P02') throw error;
+    if (!user || await isUnpublishedBusiness(user.id)) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const preview = previewAudience(req, user.id);
+    if (preview.refusal) return res.status(preview.refusal.status).json(preview.refusal.body);
+    if (preview.audience || viewer !== user.id) {
+      const hidden = () => res.status(403).json({ error: 'This profile is private' });
+      if (user.account_type === 'system') return hidden();
+      if (preview.audience) {
+        if (!(await previewProfileAccess(preview.audience, user)).canOpen) return hidden();
+      } else {
+        const visibility = user.profile_visibility || 'public';
+        if (visibility !== 'public' && !(viewer && visibility === 'registered')) return hidden();
+        if (!await isSearchable(viewer, user.id)) return hidden();
+        if (viewer) {
+          if (await isScopedBlocked(viewer, user.id, 'any')) return hidden();
+          const blockers = await supabaseAdmin.from('UserBlock').select('blocker_user_id')
+            .eq('blocker_user_id', user.id).eq('blocked_user_id', viewer).limit(1);
+          if (blockers.error || !Array.isArray(blockers.data)) throw blockService.blockCheckUnavailable();
+          if (blockers.data.length) return hidden();
+        }
+      }
+    }
+
+    // The main profile link controls work and review visibility separately.
+    // A badge or completion rate would reconstruct hidden reliability data.
+    if (linkRule.appliesTo(req, preview.audience)) {
+      const parts = await linkRule.savedLinkParts(user.id);
+      if (parts) {
+        const visible = linkRule.limitPublicProfile(user, parts, new Map());
+        return res.json({
+          user_id: user.id,
+          reliability_score: null,
+          completion_rate: null,
+          no_show_count: 0,
+          late_cancel_count: 0,
+          gigs_completed: visible.gigs_completed ?? 0,
+          gigs_posted: visible.gigs_posted ?? 0,
+          average_rating: visible.review_count > 0 ? visible.average_rating ?? 0 : 0,
+          review_count: visible.review_count ?? 0,
+          badge: null,
+          badge_label: null,
+        });
+      }
+    }
 
     // Compute completion rate from gig data
     const totalAttempted =
@@ -2000,8 +2060,11 @@ router.get('/reliability/:userId', async (req, res) => {
         : null,
     });
   } catch (err) {
-    logger.error('Reliability fetch error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch reliability stats' });
+    logger.warn('Reliability unavailable', { errorCode: err.code });
+    res.status(503).json({
+      error: "This profile can't be loaded right now. Please try again.",
+      code: 'PROFILE_UNAVAILABLE',
+    });
   }
 });
 
@@ -5736,11 +5799,6 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
  */
 router.post('/:gigId/worker-release', verifyToken, stopCommand('worker_release'));
 
-/**
- * POST /api/gigs/:gigId/mark-completed
- * Worker marks gig completed: in_progress -> completed
- * Body: { note?, photos?: string[], checklist?: { item: string, done: boolean }[] }
- */
 router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => {
   res.set({ 'Cache-Control': 'private, no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
   try {
@@ -5752,6 +5810,24 @@ router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => 
   }
 });
 
+// Older clients send proof alone. New clients bind the assignment they saw,
+// including the time the helper actually started, even when retrying a save.
+const completionTermFields = [...START_TERM_FIELDS, 'expectedStartedAt'];
+// Joi's ISO conversion drops the last three digits of a database timestamp.
+// Echo the exact values, including on Android where UTC arrives as Z.
+const completionTime = Joi.string().isoDate().raw().allow(null);
+const completionTermsSchema = startTermsSchema.keys({
+  expectedAcceptedAt: completionTime,
+  expectedStartedAt: completionTime,
+}).and(...completionTermFields);
+
+function matchesCompletionTerms(gig, terms) {
+  return matchesExpectedStartTerms(gig, terms)
+    && serverUtcForm(gig.accepted_at) === serverUtcForm(terms.expectedAcceptedAt)
+    && serverUtcForm(gig.started_at) === serverUtcForm(terms.expectedStartedAt);
+}
+
+/** POST /api/gigs/:gigId/mark-completed with optional proof and the four assignment fields together. */
 router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
   try {
     const { gigId } = req.params;
@@ -5769,6 +5845,14 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
     if (!isWorker)
       return res.status(403).json({ error: 'Only the assigned worker can mark completion' });
+
+    const provided = completionTermFields.filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
+    const { value: displayed, error: malformed } = completionTermsSchema.validate(
+      Object.fromEntries(provided.map(field => [field, req.body[field]])));
+    if (malformed) return res.status(400).json({ error: 'Invalid expected completion terms' });
+    if (provided.length && !matchesCompletionTerms(gig, displayed)) {
+      return res.status(409).json({ code: 'ASSIGNMENT_CHANGED', error: 'The assignment changed. Refresh this task before marking it complete.' });
+    }
 
     if (!['in_progress', 'completed'].includes(gig.status)) {
       return res
@@ -5824,6 +5908,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     }
     const updatedGig = result.gig;
     if (!updatedGig || updatedGig.id !== gig.id || !matchesWorkerCompletion(updatedGig, userId, proof)
+      || (provided.length && !matchesCompletionTerms(updatedGig, displayed))
       || !Array.isArray(result.notifications) || typeof result.reused !== 'boolean') {
       return res.status(503).json({ error: 'Completion could not be confirmed. Please retry.' });
     }

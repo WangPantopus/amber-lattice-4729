@@ -32,7 +32,11 @@ final class GigDetailViewModelTests: XCTestCase {
     /// Viewer is NOT the owner so `load()` issues exactly two requests:
     /// detail + questions (no owner-only bids fetch).
     private func makeVM() -> GigDetailViewModel {
-        GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1")
+        // Use the fixture's session for worker refreshes, even on a signed-in simulator.
+        let identity: () -> GigStopViewModel.Identity? = {
+            .init(actor: "viewer-1", session: "viewer-session", origin: "synthetic-origin")
+        }
+        return GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1", tipIdentity: identity)
     }
 
     private static func gigEnvelope(saved: Bool) -> String {
@@ -334,9 +338,15 @@ final class GigDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.activePhase, .assigned)
         XCTAssertTrue(vm.showWorkerAck)
         XCTAssertTrue(vm.canStartTask)
-        let error = await vm.sendWorkerAck()
+        guard let target = vm.workerAckTarget else { return XCTFail("Missing assignment") }
+        let error = await vm.sendWorkerAck(target)
         XCTAssertNil(error)
-        XCTAssertTrue(SequencedURLProtocol.capturedRequests.contains { $0.url?.path == "/api/gigs/g1/worker-ack" })
+        let ack = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/worker-ack" }
+        let body = String(data: ack?.httpBodyData() ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains(#""expected_assignment":{"#))
+        XCTAssertTrue(body.contains(#""accepted_at":null"#))
+        XCTAssertTrue(body.contains(#""worker_ack_updated_at":null"#))
+        XCTAssertTrue(body.contains(#""worker_ack_status":null"#))
         XCTAssertFalse(vm.showWorkerAck, "Ack affordance hides once acknowledged.")
     }
 
@@ -1021,10 +1031,15 @@ final class GigDetailViewModelTests: XCTestCase {
     // MARK: - Phase 5b — running late
 
     func testRunningLatePostsEtaAndSurfacesBadgeForBothRoles() async {
+        let accepted = #","accepted_at":"2026-09-15T12:00:00.123456+00:00""#
+        let previous = #","worker_ack_status":"starting_now","worker_ack_updated_at":"2026-09-15T12:01:10.654321+00:00""#
         stubRoutes([
             "/api/gigs/g1": [
-                .status(200, body: workerGig("assigned")),
-                .status(200, body: workerGig("assigned", extra: #","worker_ack_status":"running_late","worker_ack_eta_minutes":20"#))
+                .status(200, body: workerGig("assigned", extra: accepted + previous)),
+                .status(
+                    200,
+                    body: workerGig("assigned", extra: accepted + #","worker_ack_status":"running_late","worker_ack_eta_minutes":20"#)
+                )
             ],
             "/api/gigs/g1/questions": [
                 .status(200, body: Self.questionsJSON),
@@ -1046,12 +1061,16 @@ final class GigDetailViewModelTests: XCTestCase {
         await vm.load()
         XCTAssertTrue(vm.canReportRunningLate)
         XCTAssertNil(vm.runningLateLabel)
-        let error = await vm.sendRunningLate(etaMinutes: 20, note: "Stuck in traffic")
+        guard let target = vm.workerAckTarget else { return XCTFail("Missing assignment") }
+        let error = await vm.sendWorkerAck(target, etaMinutes: 20, note: "Stuck in traffic")
         XCTAssertNil(error)
         let ackRequest = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/worker-ack" }
         XCTAssertEqual(ackRequest?.httpMethod, "POST")
         let body = String(data: ackRequest?.httpBodyData() ?? Data(), encoding: .utf8) ?? ""
         XCTAssertTrue(body.contains(#""status":"running_late""#))
+        XCTAssertTrue(body.contains(#""accepted_at":"2026-09-15T12:00:00.123456+00:00""#))
+        XCTAssertTrue(body.contains(#""worker_ack_status":"starting_now""#))
+        XCTAssertTrue(body.contains(#""worker_ack_updated_at":"2026-09-15T12:01:10.654321+00:00""#))
         XCTAssertTrue(body.contains(#""eta_minutes":20"#))
         XCTAssertTrue(body.contains("Stuck in traffic"))
         XCTAssertEqual(vm.runningLateLabel, "Running ~20 min late")

@@ -23,6 +23,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const batches = require('./batch');
+const stockCheck = require('./stockCheck');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -37,7 +38,7 @@ const SAY_SHOWN = new Set(['business_map', 'search', 'global_search', 'business_
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in SAY_SHOWN.
 const WAYS_IN = new Set([...SAY_SHOWN, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
-  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, details';
+  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -73,9 +74,10 @@ function bagFrom(items) {
 
 /**
  * The options chosen for one item: each id is an option's id (or "group:option" where two groups share an id), every
- * required group has one, no group has more than its max. Answers { selected, cents } or throws 400.
+ * required group has one, no group has more than its max, none is sold out (`soldOutToo`: it may be, for somebody who waits for it).
+ * Answers { selected, cents } or throws 400.
  */
-function chosenOptions(item, optionIds) {
+function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
   const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
   const picked = new Map(groups.map((g) => [String(g.id), []]));
   // Which line of the bag it is, so an app can offer to choose again right there.
@@ -93,6 +95,10 @@ function chosenOptions(item, optionIds) {
     const option = has(group, optionId);
     const list = picked.get(String(group.id));
     if (full(group) || list.some((o) => String(o.id) === optionId)) throw bad();
+    if (option.sold_out === true && !soldOutToo) {
+      throw invalid('items', `${String(option.name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
+        { details: { ...line.details, option_sold_out: String(option.name || ''), sold_out_option_id: optionId } });
+    }
     list.push(option);
   }
   const selected = [];
@@ -252,6 +258,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     discovered: origin.proven({ ...shownTo, wayIn, claimed: SAY_SHOWN.has(wayIn), mark: body.origin_mark, coupon }),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
+    stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
   };
 }
 

@@ -57,6 +57,8 @@ import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyBookingTokenDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
@@ -686,6 +688,17 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** GET /api/scheduling/my-waitlist — backend/routes/scheduling.js:1914. */
+    @GET("api/scheduling/my-waitlist")
+    suspend fun getMyWaitlist(): MyWaitlistResponse
+
+    /** POST /api/scheduling/my-waitlist/:id/leave — backend/routes/scheduling.js:1945. */
+    @POST("api/scheduling/my-waitlist/{id}/leave")
+    suspend fun leaveMyWaitlist(
+        @Path("id") id: String,
+        @Body body: Map<String, String> = emptyMap(),
+    ): MyWaitlistLeaveResponse
 
     /** `POST /api/scheduling/my-bookings/:id/new-time` — takes, or doesn't, the time that was on the screen. */
     @POST("api/scheduling/my-bookings/{id}/new-time")

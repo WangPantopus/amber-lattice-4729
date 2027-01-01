@@ -59,6 +59,8 @@ internal val BuyerOrderDto.endedMoneyLine: String?
             isUnconfirmed -> "Nobody marked it as picked up, so it was closed after a day. If you didn't get it, ask $businessName."
             // The bank sent a refund back: why it ended says what became of the money.
             refund != null -> null
+            // The server's words, which its notice says too.
+            !endedText.isNullOrBlank() -> endedText
             // Paid at the counter, or not at all: nothing here knows of money.
             !isPrepaid -> if (status == OrderStatus.NO_SHOW) null else "Nothing was charged."
             paymentState == "partially_refunded" -> "$backText of your payment is on its way back to your card."

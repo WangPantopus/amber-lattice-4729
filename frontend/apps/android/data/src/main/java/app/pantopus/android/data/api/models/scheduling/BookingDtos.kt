@@ -284,6 +284,7 @@ data class CreateRecurringRequest(
     @Json(name = "invitee_timezone") val inviteeTimezone: String? = null,
     @Json(name = "owner_type") val ownerType: String? = null,
     @Json(name = "owner_id") val ownerId: String? = null,
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 /** Body for `POST /bookings/:id/decline` and `…/cancel` (optional reason). */

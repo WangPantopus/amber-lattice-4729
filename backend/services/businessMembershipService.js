@@ -478,10 +478,17 @@ async function applyRolePreset({ businessUserId, userId, preset, actorId }) {
   return { applied: true, error: null };
 }
 
+/** However far a change got, whoever may not see the business's orders any more stops hearing them live. */
+const andOrders = (change) => async (opts) => {
+  const result = await change(opts);
+  void require('./businessCommerce/orderEvents').teamChanged(opts.businessUserId);
+  return result;
+};
+
 module.exports = {
   addMember,
   ensureSeat,
-  updateMemberRole,
-  removeMember,
-  applyRolePreset,
+  updateMemberRole: andOrders(updateMemberRole),
+  removeMember: andOrders(removeMember),
+  applyRolePreset: andOrders(applyRolePreset),
 };

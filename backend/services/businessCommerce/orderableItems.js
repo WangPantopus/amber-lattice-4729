@@ -97,4 +97,48 @@ async function turnOn(businessId, itemIds) {
   return updated;
 }
 
-module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn };
+// ── Which items the shop brings itself (delivery.js) ─────────
+
+const DELIVERY = 'local_delivery';
+/** What a customer is told of how an item can be had. Delivery isn't offered to anybody yet. */
+const publicModes = (modes) => { const shown = (Array.isArray(modes) ? modes : []).filter((mode) => mode !== DELIVERY); return shown.length ? shown : ['pickup']; };
+
+/** { brought, orderable }: of the items people can order, how many the shop brings. Null when they can't be counted. */
+async function brought(businessId) {
+  const from = () => supabaseAdmin.from(TABLE).select('id', { count: 'exact', head: true }).eq('business_user_id', businessId).eq('status', 'active').eq('is_orderable', true);
+  const read = await Promise.all([from().contains('fulfillment_modes', [DELIVERY]), from()]);
+  return read.some((one) => one.error || one.count == null) ? null : { brought: read[0].count, orderable: read[1].count };
+}
+
+/**
+ * The shop brings these items from now on, or doesn't any more. How else each can be had stays as it is, also when somebody changes that at the
+ * same moment, and asking twice changes nothing more. Answers how many changed.
+ */
+async function setBrought(businessId, itemIds, on) {
+  let updated = 0;
+  for (let i = 0; i < itemIds.length; i += CHUNK) {
+    const ids = itemIds.slice(i, i + CHUNK);
+    for (let attempt = 0, left = true; left && attempt < 4; attempt += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data: rows, error } = await supabaseAdmin.from(TABLE).select('id, fulfillment_modes').eq('business_user_id', businessId).in('id', ids);
+      if (error) throw new Error(error.message);
+      const groups = new Map();
+      for (const row of rows) {
+        const now = row.fulfillment_modes || [];
+        if (now.includes(DELIVERY) !== on) groups.set(now.join(), { now, ids: [...(groups.get(now.join())?.ids || []), row.id] });
+      }
+      left = groups.size > 0;
+      for (const { now, ids: same } of groups.values()) {
+        const next = on ? [...(now.length ? now : ['pickup']), DELIVERY] : now.filter((mode) => mode !== DELIVERY);
+        // eslint-disable-next-line no-await-in-loop
+        const { data, error: failed } = await supabaseAdmin.from(TABLE).update({ fulfillment_modes: next.length ? next : ['pickup'], updated_at: new Date().toISOString() })
+          .eq('business_user_id', businessId).in('id', same).filter('fulfillment_modes', 'eq', `{${now.join()}}`).select('id');
+        if (failed) throw new Error(failed.message);
+        updated += data.length;
+      }
+    }
+  }
+  return updated;
+}
+
+module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn, publicModes, brought, setBrought };

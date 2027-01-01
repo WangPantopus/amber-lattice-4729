@@ -44,6 +44,10 @@ const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+/** The marks by which a crew's ratings tell the same guest again (./guestRating.js), the one for new ones first. Nobody without the key can try addresses against one. */
+const guestMarks = (businessId, who) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-guest:v1:${businessId}:${String(who).toLowerCase()}`).digest('hex').slice(0, 24));
+/** The signs by which a photo's name tells its sender again (./photos.js), the one for new photos first. */
+const photoSigns = (id, sender) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-photo:v1:${id}:${sender}`).digest('hex').slice(0, 24));
 const linkText = (booking) => `pantopus:crew-day-link:v1:${booking.id}:${booking.link_version}`;
 
 /** The private link's token: the booking's id, then its signature. */
@@ -219,4 +223,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
+module.exports = { guestMarks, photoSigns, tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };

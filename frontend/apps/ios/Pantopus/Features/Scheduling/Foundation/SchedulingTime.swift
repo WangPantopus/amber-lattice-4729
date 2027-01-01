@@ -111,3 +111,74 @@ public enum SchedulingTime {
         return formatter.string(from: date)
     }
 }
+
+extension SchedulingTime {
+    enum VisitCadence: String, CaseIterable, Identifiable {
+        case weekly = "Weekly"
+        case biweekly = "Every 2 weeks"
+        case monthly = "Monthly"
+
+        var id: Self {
+            self
+        }
+    }
+
+    /// Count local calendar days, then require exactly one matching instant for every visit.
+    struct VisitPattern {
+        let cadence: VisitCadence
+        let weekdayIndex: Int
+        let timeOfDay: Date
+        let count: Int
+        let throughDate: Date?
+        static let maxCount = 52
+
+        func dates(from now: Date, calendar cal: Calendar) -> (dates: [Date], problem: String?) {
+            let maxCount = Self.maxCount
+            let day = cal.startOfDay(for: now)
+            let delta = (weekdayIndex + 1 - cal.component(.weekday, from: day) + 7) % 7
+            let minute = cal.component(.hour, from: timeOfDay) * 60 + cal.component(.minute, from: timeOfDay)
+            let elapsed = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+            let days = delta == 0 && minute <= elapsed ? 7 : delta
+            guard let first = cal.date(byAdding: .day, value: days, to: day) else {
+                return ([], "Choose another first day.")
+            }
+            var dates: [Date] = []
+            for step in 0..<(throughDate == nil ? count : maxCount + 1) {
+                let offset = cadence == .monthly ? step : step * (cadence == .weekly ? 7 : 14)
+                guard let date = cal.date(byAdding: cadence == .monthly ? .month : .day, value: offset, to: first) else {
+                    return ([], "Choose another day or repeat interval.")
+                }
+                if let throughDate, cal.compare(date, to: throughDate, toGranularity: .day) == .orderedDescending { break }
+                if cadence == .monthly && cal.component(.day, from: date) != cal.component(.day, from: first) {
+                    return ([], "That date is missing in a shorter month. Choose another first day or repeat interval.")
+                }
+                guard let start = Self.uniqueStart(on: date, minute: minute, calendar: cal) else {
+                    return (
+                        [],
+                        "The clocks change on \(SchedulingTime.isoDay(date, tz: cal.timeZone.identifier)). Choose another day or time."
+                    )
+                }
+                dates.append(start)
+            }
+            guard (1...maxCount).contains(dates.count) else {
+                return ([], "Choose an end date that includes 1 to 52 visits.")
+            }
+            return (dates, nil)
+        }
+
+        private static func uniqueStart(on date: Date, minute: Int, calendar cal: Calendar) -> Date? {
+            func resolve(_ policy: Calendar.RepeatedTimePolicy) -> Date? {
+                cal.date(
+                    bySettingHour: minute / 60,
+                    minute: minute % 60,
+                    second: 0,
+                    of: date,
+                    matchingPolicy: .strict,
+                    repeatedTimePolicy: policy
+                )
+            }
+            guard let start = resolve(.first), start == resolve(.last), cal.isDate(start, inSameDayAs: date) else { return nil }
+            return start
+        }
+    }
+}

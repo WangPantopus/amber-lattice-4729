@@ -21,6 +21,7 @@ const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 const { businessMapOn } = require('../services/businessMap/on');
 const saleOrigin = require('../services/businessCommerce/saleOrigin');
+const { townOrZip } = require('../services/businessDiscovery/townOrZip');
 const { elsewhere } = require('../services/businessDiscovery/elsewhere');
 const { clientIpKey } = require('../utils/clientIpKey');
 
@@ -85,6 +86,51 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
     }
     logger.error('Item search error', { error: err.message });
     return res.status(500).json({ error: 'Search failed', code: 'INTERNAL_ERROR' });
+  }
+});
+
+// ── What can still be picked up near a place on a day, for the web's public page (/pickup). Signed in or out, the same answer. ──
+//
+//   ?near=  a town and state or a ZIP code, just as the lists of them say it (businessDiscovery/townOrZip.js): nothing else gets into an address. What
+//           somebody typed goes to POST /items/pickup-place first, in the body, and comes back as that
+//   &day=   today, tomorrow, a weekday or weekend; left out: the next seven days
+//   &q=     a thing; left out: everything that can be ordered for then, three of a shop at most
+
+const DAYS = ['today', 'tomorrow', 'weekend', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const pickupLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `items-to-pick-up:${clientIpKey(req)}`,
+  // The web's own server draws the page for its visitors (as routes/publicBusinesses.js).
+  skip: (req) => req.viaWebServer === true,
+  message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
+});
+
+/** What somebody typed as their place: { near } as the page's address may carry it, or 404. It isn't repeated, kept or logged, and nobody else is asked. */
+router.post('/items/pickup-place', pickupLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const place = townOrZip(req.body?.near);
+  return place ? res.json({ near: place.near }) : res.status(404).json({ error: 'Try a town and state, like Camas, WA, or a ZIP code.', code: 'NO_SUCH_PLACE' });
+});
+
+router.get('/items/to-pick-up', pickupLimiter, async (req, res) => {
+  const day = DAYS.includes(req.query.day) ? req.query.day : null;
+  const words = storefrontItems.searchText(typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : null);
+  // What somebody looks for is kept nowhere on the way.
+  res.set('Cache-Control', 'no-store');
+  const area = townOrZip(req.query.near);
+  if (!area || area.near !== req.query.near) return res.status(area ? 400 : 404).json({ error: 'Try a town and state, like Camas, WA, or a ZIP code.', code: 'NO_SUCH_PLACE' });
+  try {
+    const look = (on) => publicItemSearch.searchItems({
+      lat: area.lat, lon: area.lon, orderableOnly: true, inStockOnly: true, pageSize: MAX_PAGE_SIZE, kinds: storefrontItems.PICKED_UP,
+      text: `${words || 'anything'} on ${on || 'today'}`, withinDays: on ? null : 7, exclude: null,
+    });
+    const { items, total } = await look(day);
+    // Nothing for that day: the first day there is something, so that nobody has to try them all.
+    const [next] = items.length || !day ? [] : (await look(null)).items.map((item) => item.ready_on).sort();
+    return res.json({ area: area.label, day, items, total, next_day: next || null });
+  } catch (err) {
+    logger.error('Items to pick up error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't look right now. Please try again.", code: 'UNAVAILABLE' });
   }
 });
 

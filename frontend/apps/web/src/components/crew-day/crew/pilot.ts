@@ -7,6 +7,9 @@ type Pilot = crewDays.CrewDayPilot;
 type Day = crewDays.CrewDayPilotDate;
 
 /** The limits, where this crew takes part in the first paid days. Anybody else only drafts and answers, and nothing is said of days and hours. */
+/** Everything is there but payouts: enough to offer to a pool, where both sides read that booking isn't open yet. */
+export const onlyPayouts = (readiness: crewDays.CrewDayList['readiness'] | null | undefined) => Boolean(readiness?.documents_verified && readiness.offer_missing?.length && readiness.offer_missing.every((one) => one === 'set_up_payouts'));
+
 export const limitsOf = (pilot: Pilot | null | undefined): Pilot | null => (pilot?.on && pilot.takes_part ? pilot : null);
 
 /** The limits for one day's own dates and hours: null on a day that was opened before them. */

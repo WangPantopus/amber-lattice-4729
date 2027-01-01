@@ -168,16 +168,8 @@ private const val NO_HOMES_YET = "Gathering interest"
  * (backend/services/crewDay/reads.js, `commitmentCard` and `bookBy`).
  */
 private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
-    val options =
-        priceOptions.orEmpty().map {
-            it.copy(
-                saveCents =
-                    it.usualPriceCents?.let {
-                            usual ->
-                        it.priceCents?.let { price -> usual - price }
-                    },
-            )
-        }
+    // No saving here: the server says one to homes, once the crew confirmed that it is the same work.
+    val options = priceOptions.orEmpty().map { it.copy(usualPriceCents = null, saveCents = null) }
     val needed = minHomes ?: 0
     val conditional = commitment == "conditional"
     val card =

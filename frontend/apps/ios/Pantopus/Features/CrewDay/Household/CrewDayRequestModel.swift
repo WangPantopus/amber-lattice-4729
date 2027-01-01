@@ -28,6 +28,12 @@ final class CrewDayRequestModel {
         return nil
     }
 
+    /// Pulled to read anew: what a tap was refused for was read, and doesn't stand over what is true now.
+    func refresh() async {
+        problem = nil
+        await load()
+    }
+
     func load() async {
         guard busy == nil else { return }
         do {

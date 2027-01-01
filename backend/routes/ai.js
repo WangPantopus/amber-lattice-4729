@@ -183,6 +183,8 @@ const pulseSchema = Joi.object({
 router.get('/health', (req, res) => {
   res.json({
     status: 'ok',
+    // Protocol support only. Each read checks identity and current access.
+    crew_day_reads: 1,
     models: {
       chat: CHAT_MODEL,
       draft: DRAFT_MODEL,

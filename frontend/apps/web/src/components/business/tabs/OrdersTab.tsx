@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { PackageCheck, Settings2, Store, Tags, X } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
@@ -10,6 +11,8 @@ import { apiError } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
+import DayCount from '../orders/DayCount';
+import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
@@ -17,7 +20,7 @@ import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
-import { useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { mayNotSee, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
 type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
@@ -53,6 +56,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
+  // The shop's own delivery: a page of its own within Orders.
+  const onDelivery = useSearchParams().get('panel') === 'delivery';
   const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
@@ -120,10 +125,21 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15}
       onChanged={onChanged} onStale={refresh} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
   );
+  // They handled orders until a moment ago: nothing of a customer stays, on the lists or on a sheet over them.
+  if (mayNotSee(queue.error)) {
+    return (
+      <div className="rounded-2xl border border-app-border bg-app-surface p-8 text-center" role="alert" data-testid="orders-gone">
+        <p className="text-sm text-app-text-secondary">{apiError(queue.error).message}</p>
+        <button type="button" onClick={() => void queue.refetch()} className="mt-3 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+      </div>
+    );
+  }
   const quiet = 'inline-flex h-10 items-center gap-1.5 rounded-lg border border-app-border-strong px-3 text-sm font-medium text-app-text hover:bg-app-hover';
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
+
+  if (onDelivery) return <DeliverySettings businessId={businessId} />;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">
@@ -184,6 +200,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           </button>
         ))}
       </div>
+
+      {shownView === 'completed' && <DayCount key={businessId} businessId={businessId} />}
 
       {(list ?? queue).isPending ? (
         <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading orders">{[0, 1].map((n) => <div key={n} className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" />)}</div>

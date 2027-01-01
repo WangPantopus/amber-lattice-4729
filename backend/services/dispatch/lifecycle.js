@@ -29,6 +29,7 @@ const store = require('./store');
 const notices = require('./notices');
 const quoteLink = require('./quoteLink');
 const views = require('./views');
+const homes = require('./homes');
 const requests = require('./requests');
 const afterDone = require('./afterDone');
 const { fail, notFound, unavailable, invalidState, notAvailable, validation, isUuid, same } = require('./errors');
@@ -284,6 +285,7 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
     const crewInvite = isUuid(inviteId) ? await store.readInvite(inviteId) : null;
     const booked = ['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status) && dispatch.terms_digest === termsDigest;
     if (dispatch.status !== 'changed' && !booked && (!crewInvite || !same(crewInvite.dispatch_id, dispatch.id) || !['quoted', 'accepted'].includes(crewInvite.status))) throw notFound();
+    if (!booked) await homes.requireResident(dispatch.home_id, user.id);
     const access = dispatch.status === 'changed' ? null : accessColumns(dispatch, { accessKind, accessInstructions });
     return require('./crewDays').approve({ user, dispatch, invite: crewInvite, termsDigest, access: accessKind ? access : null });
   }
@@ -318,6 +320,7 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
     await quotes().checkVisitFree(quote).catch((err) => { throw Object.assign(err, { dispatchId: dispatch.id }); });
   }
 
+  await homes.requireResident(dispatch.home_id, user.id);
   // Step 1: the database binds the digest, accepts this invite and closes the others, under the dispatch's lock.
   const approved = await quoteLink.approveInDatabase(dispatch, invite, termsDigest);
   dispatch = approved.dispatch;
@@ -367,6 +370,7 @@ async function setAccess({ user, dispatchId, accessKind = null, accessInstructio
     return { dispatchId: dispatch.id };
   }
   if (!accessKind) throw validation('access_kind', 'Choose how they get in.');
+  await homes.requireResident(dispatch.home_id, user.id);
   let window = accessWindow(dispatch);
   // The job ran past its day (the computed window is over): giving access again opens it from now, for a day.
   if (Date.parse(window.access_expires_at) <= Date.now()) {
