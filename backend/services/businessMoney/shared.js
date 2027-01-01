@@ -7,7 +7,7 @@
  *  - isBusinessInsider: nobody pays their own business (money invariant 6). The business itself, and anyone on its
  *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
  *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
- *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
+ *    brought them for a verified first Task assignment or when the customer's record says
  *    Pantopus brought them and this is their first paid purchase (how a Crew Day arranged by hand counts: its households
  *    are marked on that record, crewDayHouseholds); a customer Pantopus surfaced with no record yet (`discovered`) counts
  *    too. Everything else is the business's own. A failed read answers 'own', so nobody is charged a newcomer's rate on a
@@ -75,10 +75,9 @@ const OWN_BUSINESS = { status: 400, code: 'OWN_BUSINESS', error: "You can't pay 
 
 /**
  * 'pantopus' or 'own' for a sale to `customerUserId` (see the file's notes).
- * @param {{ businessUserId: string, customerUserId: string|null, lead?: boolean, discovered?: boolean }} opts
+ * @param {{ businessUserId: string, customerUserId: string|null, gigId?: string|null, discovered?: boolean }} opts
  */
-async function feeBasisFor({ businessUserId, customerUserId, lead = false, discovered = false }) {
-  if (lead) return 'pantopus';
+async function feeBasisFor({ businessUserId, customerUserId, gigId = null, discovered = false }) {
   if (!businessUserId || !customerUserId) return discovered ? 'pantopus' : 'own';
   const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('first_basis, paid_count')
     .eq('business_user_id', businessUserId).eq('user_id', customerUserId).maybeSingle();
@@ -86,8 +85,17 @@ async function feeBasisFor({ businessUserId, customerUserId, lead = false, disco
     logger.warn('businessMoney.fee_basis_read_failed', { businessUserId, error: error.message });
     return 'own';
   }
-  if (data) return data.first_basis === 'pantopus' && Number(data.paid_count || 0) === 0 ? 'pantopus' : 'own';
-  return discovered ? 'pantopus' : 'own';
+  // The existing relationship wins over a Task reference, including when previewing a bill.
+  // Deposits and balances already carry their original sale basis in the callers.
+  if (data) return data.first_basis === 'pantopus' && data.paid_count === 0 ? 'pantopus' : 'own';
+  if (!gigId) return discovered ? 'pantopus' : 'own';
+
+  // A reference in an invoice draft is not evidence of an introduction. The customer
+  // must have actually hired this business for the referenced Task.
+  const { data: task, error: taskError } = await supabaseAdmin.from('Gig').select('id')
+    .eq('id', gigId).eq('user_id', customerUserId).eq('accepted_by', businessUserId)
+    .not('accepted_at', 'is', null).in('status', ['assigned', 'in_progress', 'completed']).maybeSingle();
+  return !taskError && task ? 'pantopus' : 'own';
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */

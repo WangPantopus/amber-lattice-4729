@@ -399,7 +399,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const visitBasis = isCrewDayVisit(invoice) ? invoice.fee_basis : null;
   let basis = crewDayBasis || quoteBasis || visitBasis || 'own';
   if (!crewDayBasis && !quoteBasis && !visitBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
-    basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) });
+    basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, gigId: invoice.gig_id });
   }
   // A person's name never goes on the payer's card statement.
   const suffix = person ? null : statementSuffix(businessName);

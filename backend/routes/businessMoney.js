@@ -391,7 +391,7 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
     }
     const [basis, ready] = await Promise.all([
       req.body.pay_link ? 'own'
-        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, gigId: req.body.gig_id }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
     const [quote, bookingText] = await Promise.all([
