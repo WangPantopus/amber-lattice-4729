@@ -1388,6 +1388,11 @@ class AuthRepository
             return generation != null && (lockdownGeneration == generation || deletionGeneration == generation)
         }
 
+        /** An ordinary expiry keeps the reports. What ends the session for good removes them also when it comes second. */
+        private suspend fun eraseReportsKeptByExpiry(reason: SessionEndReason?) {
+            if (_state.value == State.SignedOut && shouldEraseReports(reason)) stopReports(erase = true)
+        }
+
         private suspend fun stopReports(erase: Boolean) {
             // A failure cleaning local files must not strand the session or skip other device cleanup.
             runCatching {
@@ -1417,14 +1422,9 @@ class AuthRepository
                     }
                     val (access, refresh) =
                         sessionWrites.withLock {
-                            // Another 401 can finish before deletion or lockdown returns.
-                            if (!manual && _state.value == State.SignedOut) {
-                                if (shouldEraseReports(reason)) stopReports(erase = true)
-                                return@withContext false
-                            }
-                            if (generation != sessionGeneration) {
-                                // An expiry that ended this session first kept the reports. A chosen sign-out still removes them.
-                                if (manual && _state.value == State.SignedOut) stopReports(erase = true)
+                            // Another 401 can finish before deletion, lockdown or a chosen sign-out gets here.
+                            if (generation != sessionGeneration || (!manual && _state.value == State.SignedOut)) {
+                                eraseReportsKeptByExpiry(reason)
                                 return@withContext false
                             }
                             val access = tokenStorage.accessToken()
