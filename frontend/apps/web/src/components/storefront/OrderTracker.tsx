@@ -21,6 +21,7 @@ import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp, { reportsItems } from '@/components/orderHelp/OrderHelp';
+import ReorderReminder from './ReorderReminder';
 import { asMyself } from './asMyself';
 import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
@@ -385,6 +386,8 @@ export default function OrderTracker({ id }: { id: string }) {
           {order.can_cancel && <button type="button" onClick={() => void cancel()} disabled={busy !== null} data-testid="order-cancel" className={`${action} text-red-600`}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}</button>}
         </div>
       )}
+
+      {order.status === 'completed' && !guest && getAuthToken() !== null && <ReorderReminder key={order.id} orderId={order.id} pickedUpAt={order.completed_at} zone={order.pickup_timezone} />}
 
       {order.help && !guest && (
         <OrderHelp key={order.id} order={order} reporting={reporting} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}

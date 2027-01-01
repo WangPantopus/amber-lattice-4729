@@ -921,6 +921,35 @@ export const askOrderHelp = (orderId: string, data: { reason: string; words: str
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
+
+/* "Remind me to order this again" (docs/product/order-again-reminder/api.md). Dates are plain days where the shop is. */
+export interface ReorderChoice { every_days: 7 | 14 | 28; weekday: number; ends_on: string }
+export interface ReorderReminder extends ReorderChoice { id: string; order_id: string; state: 'on' | 'paused'; next_on: string | null; line: string; next_line: string }
+/** Every request about one order answers with this. `can` false: show nothing. */
+export interface ReorderReminderAnswer {
+  can: boolean;
+  /** How the server stood when this was read; it goes back with a choice. */
+  version: string | null;
+  limit: number;
+  everything_paused: boolean;
+  offer: { latest_end: string; first_on: Record<string, Record<string, string>> } | null;
+  reminder: ReorderReminder | null;
+  /** A skip or a resume left no date before the end. */
+  ended?: boolean;
+}
+export type ReorderReminderListed = ReorderReminder & { shop_name: string; what?: string | null };
+const reorderReminder = (orderId: string) => `${order(orderId)}/reorder-reminder`;
+export const getReorderReminder = (orderId: string) => apiRequest<ReorderReminderAnswer>('GET', reorderReminder(orderId), undefined, PUBLIC_PAGE);
+/** Sets it, or changes it. The same choice sent again changes nothing, so a lost answer can be sent once more as it was. */
+export const setReorderReminder = (orderId: string, choice: ReorderChoice & { version: string | null }) =>
+  post<ReorderReminderAnswer>(reorderReminder(orderId), choice, PUBLIC_PAGE);
+export const skipReorderReminder = (orderId: string, nextOn: string | null) =>
+  post<ReorderReminderAnswer>(`${reorderReminder(orderId)}/skip`, { next_on: nextOn }, PUBLIC_PAGE);
+export const pauseReorderReminder = (orderId: string) => post<ReorderReminderAnswer>(`${reorderReminder(orderId)}/pause`, {}, PUBLIC_PAGE);
+export const resumeReorderReminder = (orderId: string) => post<ReorderReminderAnswer>(`${reorderReminder(orderId)}/resume`, {}, PUBLIC_PAGE);
+export const endReorderReminder = (orderId: string) => del<ReorderReminderAnswer>(reorderReminder(orderId), undefined, PUBLIC_PAGE);
+/** The person's own reminders, soonest first. */
+export const listReorderReminders = () => get<{ limit: number; reminders: ReorderReminderListed[] }>('/api/orders/reorder-reminders', undefined, PUBLIC_PAGE);
 /** "We can't refund this": the customer reads the note. 409 ALREADY_ANSWERED, with the order. */
 export const declineRefundAsk = (businessId: string, orderId: string, note: string | null) =>
   post<{ order: QueueOrder }>(`${store(businessId)}/${encodeURIComponent(orderId)}/refund-ask/decline`, { note });
