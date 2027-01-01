@@ -24,6 +24,7 @@ import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import javax.inject.Inject
 
 private const val PLAN_VERSION = 181
@@ -31,6 +32,24 @@ internal const val MAX_HOMES = 100
 
 internal val CrewDayListDto.creditDays: List<CrewDayRowDto>
     get() = if (canEdit) (active + needsYou).filter { it.id.isNotBlank() }.distinctBy { it.id } else emptyList()
+
+private val spaces = Regex("[\\s\\p{Z}]+")
+
+private fun CrewSeasonLineDto.placeName(): String =
+    Normalizer.normalize(label.orEmpty(), Normalizer.Form.NFKC)
+        .filterNot { it.category == CharCategory.FORMAT }
+        .replace(spaces, " ")
+        .trim()
+        .lowercase()
+
+/** The location must be unique both on the wire and in the words the person can see. */
+internal fun CrewSeasonPlanDto.location(id: String): CrewSeasonLineDto? {
+    val line = plans.singleOrNull { it.locationId == id } ?: return null
+    val name = line.placeName()
+    return line.takeIf { name.isNotEmpty() && plans.count { it.placeName() == name } == 1 }
+}
+
+internal fun CrewSeasonPlanDto.hasMonth(id: String): Boolean = id.isNotBlank() && cycles.singleOrNull { it.id == id } != null
 
 private val CrewSeasonLineDto.bound: Boolean
     get() {
@@ -66,11 +85,14 @@ internal fun CrewSeasonLineDto.action(): CrewSeasonReview? {
 /** An explicitly selected day needs exactly one current, authorized location, plan and paid month. */
 private fun CrewSeasonPlanDto.target(day: CrewDayRowDto): CrewSeasonReview? {
     val target = creditTarget?.takeIf { it.crewDayId == day.id && it.cycleId.isNotBlank() } ?: return null
-    val line = plans.singleOrNull { it.locationId == target.locationId }?.takeIf { it.takesCredits } ?: return null
+    val line = location(target.locationId)?.takeIf { it.takesCredits } ?: return null
     val cycle =
-        cycles.singleOrNull { it.id == target.cycleId && it.locationId == line.locationId }
-            ?.takeUnless { it.over || it.refundedCents != 0 } ?: return null
-    val allowed = credits?.takeIf { it.canEdit }?.cycles?.singleOrNull { it.cycleId == cycle.id && it.locationId == line.locationId }
+        cycles.singleOrNull { it.id == target.cycleId }
+            ?.takeIf { it.locationId == line.locationId && it.priceCents == line.priceCents && !it.over && it.refundedCents == 0 }
+            ?: return null
+    val allowed =
+        credits?.takeIf { it.canEdit }?.cycles?.singleOrNull { it.cycleId == cycle.id }
+            ?.takeIf { it.locationId == line.locationId }
     return allowed?.text?.takeIf(String::isNotBlank)?.let {
         CrewSeasonReview(line, it, day = day, cycle = cycle, allowance = allowed)
     }
@@ -141,22 +163,26 @@ internal class CrewSeasonViewModel
 
         fun openMonth(id: String) =
             ask {
-                if (id.isNotBlank() && page.loaded?.cycles?.any { it.id == id } == true) {
-                    value(repository.seasonStatement(business, id))?.let { statement = it }
-                }
+                if (page.loaded?.hasMonth(id) != true) return@ask
+                statement = null
+                val month = value(repository.seasonStatement(business, id)) ?: return@ask
+                if (month.id == id) statement = month else problem = "The statement changed. Open the month again."
             }
 
         fun csv(
             month: CrewSeasonStatementDto,
             save: suspend (String) -> Unit,
         ) = ask {
-            if (statement === month) value(repository.seasonCsv(business, month.id))?.let { save(it) }
+            if (showing(month)) {
+                value(repository.seasonCsv(business, month.id))?.let { if (showing(month)) save(it) }
+            }
         }
 
-        fun showing(month: CrewSeasonStatementDto): Boolean = statement === month && person === auth.state.value
+        fun showing(month: CrewSeasonStatementDto): Boolean =
+            statement === month && person === auth.state.value && page.loaded?.hasMonth(month.id) == true
 
         fun pick(action: CrewSeasonReview) {
-            val currentLine = page.loaded?.plans?.singleOrNull { it.locationId == action.line.locationId }
+            val currentLine = page.loaded?.location(action.line.locationId)
             if (!busy && currentLine?.action() == action && person === auth.state.value) {
                 problem = null
                 review = action
@@ -242,7 +268,7 @@ internal class CrewSeasonViewModel
                 val plan = load(day?.id) ?: return false
                 val fresh =
                     if (day == null) {
-                        plan.plans.singleOrNull { it.locationId == choice.line.locationId }?.action()
+                        plan.location(choice.line.locationId)?.action()
                     } else {
                         latest?.let { plan.target(it) }
                     }
