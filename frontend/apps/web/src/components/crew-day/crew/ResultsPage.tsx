@@ -166,12 +166,16 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
     if (costed !== undefined) ask(() => crewDays.readSeasons(businessId), isServerBehind).then((r) => { if (live) setSeasons(r); }).catch(() => { if (live) setSeasons(null); });
     return () => { live = false; };
   }, [businessId, costed, ask]);
-  // Back on the page: payments settle meanwhile. Not under a form that is being filled in.
+  // Back on the page: payments settle meanwhile. Under a form that is being filled in nothing changes: there it only asks whether the person may still see money.
   useEffect(() => {
-    const back = () => { if (document.visibilityState === 'visible' && !sheet) void load(); };
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!sheet) { void load(); return; }
+      ask(() => crewDays.readResults(businessId), isServerBehind).catch((error) => { if (!current()) failed(error); });
+    };
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
-  }, [load, sheet]);
+  }, [load, sheet, businessId, ask, current, failed]);
   const more = async () => {
     if (!next || busy) return;
     setBusy('more');
