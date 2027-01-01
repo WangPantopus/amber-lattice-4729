@@ -66,6 +66,10 @@ const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['pric
 /** A home at the truck whose card is being asked (./walkUp.js): its place is taken, and nobody at the crew knows of it yet. */
 const asking = (b) => b.status === 'booked' && b.proposal?.walk_up?.state === 'asking';
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Somebody's own words inside a sentence of ours: without the mark they end in, which ours would follow. */
+const inLine = (words) => String(words ?? '').replace(/[\s.,;:!?\u2026]+$/, '') || String(words ?? '');
+/** "Cedar's", and "Cedar Gutters'". */
+const whose = (name) => `${name}${/s$/i.test(name) ? '\'' : '\'s'}`;
 /** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
 const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
 /** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
@@ -370,6 +374,8 @@ module.exports = {
   withoutAmounts,
   basePart,
   dueCents,
+  inLine,
+  whose,
   todayIn,
   formatDay,
   formatMonth,

@@ -13,9 +13,11 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +44,7 @@ class CrewDayBoardViewModel
         private val repository: CrewDayCrewRepository,
         private val teams: BusinessTeamRepository,
         private val reports: CrewDayReports,
+        private val crews: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -129,22 +132,35 @@ class CrewDayBoardViewModel
 
         fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
 
-        fun loadTeam() {
+        /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
+        fun loadTeam(asked: Boolean = true) {
             if (_team.value != null) return
-            clearProblem()
+            if (asked) clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
                     is NetworkResult.Success ->
                         _team.value =
-                            result.data.members.mapNotNull { member ->
-                                member.user?.let { user ->
-                                    CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
-                                }
-                            }
+                            ofDaysTeam(
+                                result.data.members.mapNotNull { member ->
+                                    member.user?.let { user ->
+                                        CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
+                                    }
+                                },
+                            )
                     // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
-                    is NetworkResult.Failure -> say(result.error.crewDayMessage)
+                    is NetworkResult.Failure -> if (asked) say(result.error.crewDayMessage)
                 }
             }
+        }
+
+        /** A day with a team picks from that team's people, and whoever is on the day already. */
+        private suspend fun ofDaysTeam(everybody: List<CrewDayTeammate>): List<CrewDayTeammate> {
+            val day = state.value.loaded ?: return everybody
+            val its = day.team ?: return everybody
+            val page = (crews.teams(businessId) as? NetworkResult.Success)?.data
+            val members = page?.teams?.firstOrNull { it.id == its.id }?.people ?: return everybody
+            val may = members.map { it.id }.toSet() + day.assignedUserIds.orEmpty()
+            return everybody.filter { it.id in may }
         }
 
         // ── The next stop ──

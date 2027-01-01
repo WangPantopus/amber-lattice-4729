@@ -127,6 +127,7 @@ fun BusinessCatalogScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val countNow by viewModel.countNow.collectAsStateWithLifecycle()
     val access by viewModel.access.collectAsStateWithLifecycle()
     // A check too slow to go unnoticed counts as no access: its controls go, and the notice says why.
     val isSlowCheck = rememberSlowAccessCheck(access.isChecking)
@@ -240,6 +241,8 @@ fun BusinessCatalogScreen(
                     isEditing = target is CatalogEditorTarget.Edit,
                     categories = state.categoryRows,
                     isSaving = isMutating,
+                    countNow = countNow?.takeIf { it.itemId == (target as? CatalogEditorTarget.Edit)?.row?.id },
+                    onCountTaken = viewModel::countTaken,
                     onClose = closeSubview,
                     onSave = { draft ->
                         when (target) {

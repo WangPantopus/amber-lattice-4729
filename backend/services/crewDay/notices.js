@@ -87,10 +87,10 @@ async function cardStill(day, booking) {
 async function household(day, booking, { type, title, body, button = 'Open your visit', rows = [], mail = true, push = true, key = null, facts = null, link = guests.pagePath(booking) }) {
   const card = facts || [day.title, words.visitText(booking)];
   if (!booking.household_user_id) {
-    if (!booking.contact_email) return;
-    queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
-      footer: GUEST_FOOTER }));
-    return;
+    if (!booking.contact_email) return null;
+    // For whoever asks: { mailed }, a promise of whether the email was taken.
+    return { mailed: queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
+      footer: GUEST_FOOTER })) };
   }
   const told = await notify([booking.household_user_id], { type, title, body, link, push, key, metadata: { crew_day_id: day.id, booking_id: booking.id } });
   if (mail && told.length) {
@@ -98,6 +98,7 @@ async function household(day, booking, { type, title, body, button = 'Open your 
       for (const to of await addressesOf(told)) await email(to, { subject: title, lead: body, facts: card, rows, button, link, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); // eslint-disable-line no-await-in-loop
     });
   }
+  return { mailed: told.length > 0 };
 }
 
 /** The crew's people for a day: its owner, whoever set it up, and those on its route. */
@@ -286,7 +287,7 @@ async function skipped(day, booking) {
   await household(day, booking, { type: visit('skipped'), title: `${await crewName(day)} will try again today`, body: 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', button: 'Gate is ready' });
 }
 async function extraProposed(day, booking) {
-  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
+  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${rules.inLine(booking.extra.description)}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
 }
 /**
  * The one reminder about extra work. `leaving` is asked in the moment it goes: false when the proposal is no longer open.
@@ -295,7 +296,7 @@ async function extraProposed(day, booking) {
  */
 async function extraReminder(day, booking, leaving, stillOpen) {
   const title = 'The crew is waiting for your answer';
-  const body = `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
+  const body = `${rules.inLine(booking.extra.description)}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
   const link = guests.pagePath(booking);
   const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Approve or decline', link };
   if (!booking.household_user_id) {
@@ -324,7 +325,7 @@ async function extraReminder(day, booking, leaving, stillOpen) {
 /** A proposal ended without the household's answer: taken back, out of time, or no longer fitting the route. */
 async function extraEnded(day, booking) {
   const { status, description, why } = booking.extra;
-  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${description}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
+  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${rules.inLine(description)}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
   if (status === 'expired') await crew(day, { type: visit('extra_answered'), title: 'No answer: go on with the original work', body: description, booking });
 }
 /** A worker found something: whoever may set a price hears, never the household. */
@@ -378,8 +379,9 @@ async function reviewStuck(day, booking) {
 /** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
 async function workLate(day, booking) {
   const name = await crewName(day);
-  await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
-  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` });
+  const told = await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
+  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` }).catch((err) => logger.warn('crewDay.late_team_not_told', { bookingId: booking.id, error: err.message }));
+  return told;
 }
 /** The visit's hours are over and nobody tapped Start: maybe the work is done and only the report is missing. Once. */
 async function reportDue(day, booking) {

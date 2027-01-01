@@ -52,6 +52,9 @@ There is no switch: once merged and released it is available, and it does nothin
    goes ahead, nothing takes that back.
 7. **Rain, a locked gate or a missed visit** is an offer of new dates to each home, answered one by one. Silence at the
    deadline releases that spot, free.
+   Where a home asked for another day itself, the crew's time goes to as many as fit, also when two say yes in the same moment:
+   a visit first writes that it is on its way there, then looks, and no bank is asked before the time is its own. Whoever comes
+   second keeps its visit and its hold. A look that broke off holds nobody up for longer than a minute (`backend/services/crewDay/sameTime.js`).
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
@@ -104,8 +107,12 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
-   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
-   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
@@ -124,6 +131,12 @@ There is no switch: once merged and released it is available, and it does nothin
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
     Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
     called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
+24. **What fits a home is what it said, with the reason beside it.** A home that compares offers can put them by fit, by day or as they
+    came; the page's own order stays. Fit goes by its months, its kind of day, its area and whether a price is listed for a home like
+    it. Never by the price, a rating, what neighbors say or what a crew pays, and no offer is recommended. A person with more than one home on
+    the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
+    where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
+    `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
 
 ## What every app must do
 

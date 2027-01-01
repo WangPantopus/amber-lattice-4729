@@ -66,10 +66,17 @@ struct GiftCardBuySheet: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s5) {
-                Text("A gift card for \(model.businessName). It can be used only there.")
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text("A gift card for \(model.businessName). \(model.offer.worksText ?? "It can be used only there.")")
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                    if let back = model.offer.backText {
+                        Text(back)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 amounts
                 recipient
                 if let problem = model.problem {

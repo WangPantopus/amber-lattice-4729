@@ -62,7 +62,39 @@ export interface BusinessProfile {
   active_until?: string | null;
 }
 
+export type LocationPlanTier = 'core' | 'growth' | 'pro';
+
+/** Comparison only. Each action still checks the current role, consent and location on the server. */
+export interface BusinessLocationPlan {
+  revision: number;
+  location_id: string;
+  tier: LocationPlanTier;
+  reason: string;
+  features: Array<{
+    key: string;
+    label: string;
+    tier: LocationPlanTier;
+    included: boolean;
+    reason: string;
+  }>;
+  billing_owner?: string | null;
+  paid_through?: string | null;
+  trial_ends_at?: string | null;
+  paused?: boolean;
+  cancel_at_period_end?: boolean;
+  next_tier?: LocationPlanTier | null;
+}
+
+/** Missing on older servers and public pages. Never infer a paid feature from a cached tier. */
+export function currentLocationPlan(location: BusinessLocation): BusinessLocationPlan | undefined {
+  const plan = location.location_plan;
+  return plan?.revision === 181 && plan.location_id === location.id && Array.isArray(plan.features)
+    ? plan
+    : undefined;
+}
+
 export interface BusinessLocation {
+  location_plan?: BusinessLocationPlan | null;
   id: string;
   business_user_id: string;
   label: string;
@@ -683,6 +715,8 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   /** Both null: the photo is taken off. */
   image_file_id: string | null;
   image_url: string | null;
+  /** Beside a changed count: the one the form opened with (null: uncounted). 409 COUNT_CHANGED when it has moved. */
+  seen_quantity: number | null;
   gallery_file_ids: string[];
   status: string;
   is_featured: boolean;

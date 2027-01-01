@@ -94,6 +94,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const [step, setStep] = useState<Step>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  /** Said to a screen reader after a tap that has no words of its own. */
+  const [news, setNews] = useState('');
   /** The last message that asked for something not yet filled in. It goes, or changes, as that is filled. */
   const [asked, setAsked] = useState('');
   const [cents, setCents] = useState<number | null>(null);
@@ -128,13 +130,15 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
     if (busy) return;
     setBusy(key);
     setProblem('');
+    setNews('');
     try {
-      setHome((await call()).home);
+      const { home: next } = await call();
+      setHome(next);
       if (step) drafts.current.delete(step);
       typed.current = {};
       setStep(null);
       top.current?.scrollIntoView({ block: 'nearest' });
-      if (done) toast.success(done);
+      if (done) toast.success(done); else setNews([next.state.label, next.state.line].filter(Boolean).join('. '));
       onChanged();
       then?.();
     } catch (error) {
@@ -332,6 +336,6 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
           </div>
         )}
       </BottomSheet>
-    </div>{stopSheet}</>
+    </div><p role="status" className="sr-only">{news}</p>{stopSheet}</>
   );
 }

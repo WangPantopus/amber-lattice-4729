@@ -41,6 +41,11 @@ type Doubt = { tap: SentTap; text: string | null };
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean };
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
 
+/** What the page newly says after a tap: how the extra work ended, or where the visit stands now. Empty when neither changed. */
+const newsOf = (was: Visit, now: Visit) => {
+  if (was.extra && !now.extra && now.extra_last) return now.extra_last.text;
+  return was.state.title === now.state.title && was.state.body === now.state.body ? '' : `${now.state.title.replace(/\.$/, '')}. ${now.state.body}`;
+};
 /** Whether the server offers terms for a date at this moment. */
 const offersDate = (visit: Visit) => Boolean(visit.yes?.date || visit.yes?.new_date);
 /** Exactly the terms that stood beside the button. */
@@ -70,6 +75,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  /** Said to a screen reader after a tap that has no words of its own. */
+  const [news, setNews] = useState('');
   const [draft, setDraft] = useState<HomeDraft>(emptyDraft);
   const [missing, setMissing] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -227,6 +234,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     if (busy) return false;
     setBusy(key);
     setProblem('');
+    setNews('');
     if (!/^(ask|date)_/.test(key) && key !== 'photos') setAnsweredAsk(null);
     try {
       const { booking } = await (pays ? tapped(pays.way, pays.about, step) : step());
@@ -234,7 +242,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       wasRead(booking);
       setSheet(null);
       const said = typeof done === 'function' ? done(booking) : done;
-      if (said) toast.success(said);
+      if (said) toast.success(said); else setNews(newsOf(visit, booking));
       return true;
     } catch (error) {
       const gone = who ? goneLink(error) : null;
@@ -831,8 +839,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         )}
       </BottomSheet>
       <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' && visit.problem.note ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : visit.problem?.status === 'open' ? 'The charge is paused. Take your time with the details.' : visit.status === 'done' ? 'Sending this pauses the charge for your home.' : 'The crew and Pantopus support hear about it.'} tall>
-        <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => ours(() => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who))); }}>
-          {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
+        <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => ours(() => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)), visit.problem?.status === 'open' && visit.problem.note ? 'Added to your report.' : undefined); }}>
+          {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined} aria-describedby={pressed && !choice ? 'crew-day-wrong-missing' : undefined}>{pressed && !choice && <p id="crew-day-wrong-missing" className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
           <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => ours(() => crewDays.uploadVisitPhoto(id, file, 'problem', who))} forget={(path) => ours(() => crewDays.leaveOutVisitPhoto(id, path, who))} />
           <Problem>{problem}</Problem>
@@ -848,6 +856,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>{noDay ? 'Wait for another day' : agreement ? 'Keep my visit' : 'Keep it open'}</button>
         </div>
       </BottomSheet>
+      <p role="status" className="sr-only">{news}</p>
     </div>
   );
 }

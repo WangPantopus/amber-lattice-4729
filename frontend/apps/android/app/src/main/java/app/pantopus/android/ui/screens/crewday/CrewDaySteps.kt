@@ -174,7 +174,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         if (error.code in REFUSALS) refresh()
     }
 
-    private companion object {
+    protected companion object {
         val REFUSALS = 400..499
     }
 }

@@ -987,6 +987,32 @@ data class CrewDayRequestDto(
     val pool: CrewDayPoolDto? = null,
     /** The same, to a crew that may not offer there yet. */
     val pooled: Boolean = false,
+    /** Why each running offer fits this home, and orders it may choose; null with fewer than two, and while it is off. */
+    @Json(name = "fit_order") val fitOrder: CrewDayFitDto? = null,
+)
+
+/** [text] stands under every order: no crew can pay for a place, and Pantopus recommends none. */
+@JsonClass(generateAdapter = true)
+data class CrewDayFitDto(
+    val reasons: List<CrewDayFitReasonDto> = emptyList(),
+    val orders: List<CrewDayFitChoiceDto> = emptyList(),
+    val text: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayFitReasonDto(
+    @Json(name = "offer_id") val offerId: String,
+    /** Null: nothing to say about this one. */
+    val text: String? = null,
+)
+
+/** One order: [ids] are the running offers in it, [text] says how it was made. */
+@JsonClass(generateAdapter = true)
+data class CrewDayFitChoiceDto(
+    val key: String,
+    val label: String,
+    val text: String = "",
+    val ids: List<String> = emptyList(),
 )
 
 /** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
