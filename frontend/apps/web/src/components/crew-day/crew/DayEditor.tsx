@@ -73,17 +73,23 @@ function Editor({ businessId, dayId, notice, reload }: {
   const { ask, revoke, current } = useCrewAccess(denied);
   const from = dayId ?? repeat;
   const read = useCallback(async () => {
-    const [found, saved] = await ask(() => Promise.all([crewDays.crewList(businessId), from ? crewDays.readDay(from) : null]));
-    if (found.can_edit !== true || (from && (saved?.can_edit !== true || saved.id !== from || saved.business_user_id !== businessId))) {
+    const noAccess = (): never => {
       revoke();
       throw new Error('Reload to check your access.');
-    }
+    };
+    // A transient failure in one request must not swallow the other request's later denial.
+    const [found, saved] = await Promise.all([
+      ask(() => crewDays.crewList(businessId)).then((list) => list?.can_edit === true ? list : noAccess()),
+      from ? ask(() => crewDays.readDay(from)).then((day) =>
+        day?.can_edit === true && day.id === from && day.business_user_id === businessId ? day : noAccess()) : null,
+    ]);
+    if (!current()) noAccess();
     return { found, saved };
-  }, [ask, revoke, businessId, from]);
+  }, [ask, current, revoke, businessId, from]);
   useEffect(() => {
     let live = true;
     read().then(({ found, saved }) => {
-      if (!live) return;
+      if (!live || !current()) return;
       if (request && !dayId && (!found.requests.some((r) => r.id === request) || (offerTo && request !== offerTo))) {
         setProblem('This request has changed. Return to Crew Days and check the street again.');
         return;
@@ -163,7 +169,7 @@ function Editor({ businessId, dayId, notice, reload }: {
             router.replace(`/app/businesses/${businessId}/crew-days/d/${made.id}`);
           }} />
       )}
-      {calendar.prompt}
+      {start && list && calendar.prompt}
     </div>
   );
 }
