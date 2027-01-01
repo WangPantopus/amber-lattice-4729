@@ -71,25 +71,13 @@ function bookingWayIn(booking) {
 /** Whether Pantopus brought this guest, as it is for an order or a quote that came the same way (the fee's basis). */
 const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(bookingWayIn(booking));
 
-// An interrupted writer may leave the intent recorded without the booking link.
-// Bind its recovery to the original customer, slot and tender. Only an opaque
-// digest goes in intent metadata. The database compares the locked row too.
-function checkoutTerms(booking) {
-  const { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
-    event_type_id, start_at, end_at, location_mode, policy_snapshot } = booking;
-  const expected = { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
-    event_type_id, start_at, end_at, location_mode, policy_snapshot };
-  const attempt = require('node:crypto').createHash('sha256').update(JSON.stringify(expected)).digest('hex');
-  return { expected, attempt };
-}
-
 const uncertainCheckout = () => ({
   success: false, keep: true, status: 503, error: 'BOOKING_UNAVAILABLE',
   message: "We couldn't check this checkout. Check your booking before trying again.",
 });
 
 async function linkCheckout(booking, paymentId, intentId) {
-  const { expected, attempt } = checkoutTerms(booking);
+  const { expected, attempt } = stripeService.bookingCheckoutTerms(booking);
   const readDecision = async () => {
     try {
       const { data, error } = await supabaseAdmin.rpc('link_booking_checkout', {
@@ -136,7 +124,8 @@ async function linkCheckout(booking, paymentId, intentId) {
 // Never create an intent on retry. Old workers did not record the terms needed
 // for recovery, so a partial link from one of them stays intact for repair.
 async function recoverCheckout(booking, payment) {
-  if (!payment.stripe_payment_intent_id || payment.metadata?.booking_attempt !== checkoutTerms(booking).attempt) {
+  if (typeof stripeService.bookingCheckoutTerms !== 'function' || !payment.stripe_payment_intent_id
+      || payment.metadata?.booking_attempt !== stripeService.bookingCheckoutTerms(booking).attempt) {
     return uncertainCheckout();
   }
   return linkCheckout(booking, payment.id, payment.stripe_payment_intent_id);
@@ -149,6 +138,8 @@ async function recoverCheckout(booking, payment) {
  */
 async function createPaymentForBooking({ booking, eventType, coupon = null, guest = null }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
+  // Never start an intent with an older payment service unable to verify this attempt.
+  if (typeof stripeService.bookingCheckoutTerms !== 'function') return uncertainCheckout();
   // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
   if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
     return { success: false, error: 'CURRENCY_UNSUPPORTED', message: "This booking can't be paid for right now: its price isn't in US dollars." };
@@ -200,7 +191,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
     homeId: null,
     feeRateSubjectId: businessId || payeeId,
     metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
-      booking_attempt: checkoutTerms(booking).attempt,
+      booking_attempt: stripeService.bookingCheckoutTerms(booking).attempt,
       ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}),
       // Booked with a mail coupon (Wave E): `eventType` already carries the price less the coupon.
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}) },
