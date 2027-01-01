@@ -221,7 +221,11 @@ class CrewDayVisitViewModel
             return when {
                 own != null -> sending(own) { wordOfBank(own.about, own.tryId) { own.isSame(notes.of(id)) } }
                 fromBank && bank.opening == null && bank.nothingStands -> wordOfBank(bank.about, number = null) { bank.nothingStands }
-                note?.cardChange == true && !notes.isUnderWay(note) -> note.tryId?.let { repository.settleTry(id, it) }
+                note?.cardChange == true && !notes.isUnderWay(note) -> {
+                    // After restart an older server has no number to ask about. Only the visit can be read.
+                    if (note.tryId == null && mayRefresh && !cardTerms.statusOnly.value) discardChange()
+                    note.tryId?.let { repository.settleTry(id, it) }
+                }
                 // Over, but something else was still open: what may be tapped now and the visit come in one answer.
                 note?.known == true -> note.tryId?.let { repository.settleTry(id, it) }
                 else -> null
@@ -931,14 +935,13 @@ class CrewDayVisitViewModel
             clearProblem()
             working(CARD)
             goesOut()
-            val once = cardTerms.read.value?.pays == true || visit?.numbers(CrewDayPayTap.Card) == true
             viewModelScope.launch {
-                val note = if (once) noted(CrewDayPayTap.Card) ?: return@launch else null
+                val note = noted(CrewDayPayTap.Card) ?: return@launch
                 cardTerms.sending()
-                val body = CrewDayCardBody(card, yes = terms.yes(), tryId = note?.tryId)
-                val answer = if (note == null) repository.changeCard(id, body) else sending(note) { repository.changeCard(id, body) }
+                val body = CrewDayCardBody(card, yes = terms.yes(), tryId = note.tryId)
+                val answer = sending(note) { repository.changeCard(id, body) }
                 if (!sameCardPayer()) return@launch
-                if (note != null && !judged(note, answer)) {
+                if (!judged(note, answer)) {
                     if (cardTerms.chosen.value == card) discardChange()
                     working(null)
                     return@launch unknown()
@@ -950,7 +953,7 @@ class CrewDayVisitViewModel
                         working(null)
                         went(CARD, answer.data)
                     }
-                    is NetworkResult.Failure -> yesRefused(answer.error, note?.ofMine(answer))
+                    is NetworkResult.Failure -> yesRefused(answer.error, note.ofMine(answer))
                 }
             }
         }
@@ -969,18 +972,10 @@ class CrewDayVisitViewModel
             return false
         }
 
-        /** A missing reply or a duplicate setup authorizes a status read only. */
-        private suspend fun readCardStatus() {
-            discardChange()
-            working(null)
-            refresh()
-        }
-
         private suspend fun yesRefused(
             error: NetworkError,
             tried: CrewDayTryDto?,
         ) {
-            if (error.unconfirmedCard) return readCardStatus()
             if (wallet.refused(error.crewDayCode) || error.crewDayCode in CARD_REFUSED) cardTerms.drop()
             cardTerms.refused(error.crewDayCode)
             working(null)
@@ -1157,39 +1152,23 @@ class CrewDayVisitViewModel
                 return approveExtra(answer)
             }
             val quoteNo = kept.get<Int>(QUOTE_NO)
-            if (quoteNo == null && visit?.numbers(CrewDayPayTap.Card) == true) {
+            if (quoteNo == null) {
                 forgetCard()
                 working(null)
                 return paying(CARD, CrewDayPayTap.Card) { repository.changeCard(id, CrewDayCardBody(setup, tryId = it)) }
             }
             val revision = kept.get<String>(PACKAGE_REVISION)
-            if (quoteNo != null && !currentPrice(quoteNo, revision)) return reviewPackage()
-            val result =
-                if (quoteNo != null) {
-                    val body =
-                        CrewDayCardBody(
-                            setup,
-                            quoteNo,
-                            kept[TOTAL],
-                            consent = true,
-                            mayArrange = kept[MAY_ARRANGE],
-                            packageRevision = revision,
-                        )
-                    repository.reserve(id, body)
-                } else {
-                    // The setup must not be restored for a second submission after a lost reply.
-                    forgetCard()
-                    repository.changeCard(id, CrewDayCardBody(setup))
-                }
-            if (quoteNo != null || sameCardPayer()) cardAnswered(result, revision, reserving = quoteNo != null)
-        }
-
-        private suspend fun cardAnswered(
-            result: NetworkResult<CrewDayVisitResponse>,
-            revision: String?,
-            reserving: Boolean,
-        ) {
-            when (result) {
+            if (!currentPrice(quoteNo, revision)) return reviewPackage()
+            val body =
+                CrewDayCardBody(
+                    setup,
+                    quoteNo,
+                    kept[TOTAL],
+                    consent = true,
+                    mayArrange = kept[MAY_ARRANGE],
+                    packageRevision = revision,
+                )
+            when (val result = repository.reserve(id, body)) {
                 is NetworkResult.Success -> {
                     forgetCard()
                     result.data.booking?.let(::show)
@@ -1206,17 +1185,13 @@ class CrewDayVisitViewModel
                     val answered = result.error.code != null
                     if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
-                    cardRefused(result.error, reserving)
+                    reservationRefused(result.error)
                 }
             }
         }
 
         /** Says why and reads the visit again, whatever went wrong: the server may have booked it before the answer was lost. */
-        private suspend fun cardRefused(
-            error: NetworkError,
-            reserving: Boolean,
-        ) {
-            if (!reserving && error.unconfirmedCard) return readCardStatus()
+        private suspend fun reservationRefused(error: NetworkError) {
             wallet.refused(error.crewDayCode)
             val gone = error.crewDayCode == TIME_TAKEN
             say(error.crewDayMessage + if (gone) " If your bank still shows a hold, it's being let go." else "")
@@ -1224,8 +1199,8 @@ class CrewDayVisitViewModel
             val lost = error.gotNoAnswer
             val now = visit ?: return
             // On the day itself the last opening can go while the card is asked: nothing is left to hold, and the page says so.
-            if (reserving && now.agreement == null && !now.canReserve()) return finish(CARD)
-            if (lost && reserving && now.agreement != null) {
+            if (now.agreement == null && !now.canReserve()) return finish(CARD)
+            if (lost && now.agreement != null) {
                 forgetCard()
                 clearProblem()
                 finish(CARD)
