@@ -16,6 +16,7 @@ import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
 import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
 import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import { rateOf } from './TaxSaid';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
 import { useCrewAccess } from './useCrewAccess';
 
 type Input = crewDays.CrewDayTemplateInput;
@@ -26,7 +27,7 @@ const draftKey = (businessId: string, service: string) => `pantopus.crew-day-tem
 const readDraft = (key: string): { form: Input; tax: string } | null => { try { return JSON.parse(window.sessionStorage.getItem(key) || 'null'); } catch { return null; } };
 
 /** What a crew keeps for one kind of work. Nothing about a street, a date or a home belongs here. */
-function TemplateForm({ businessId, service, list, ask, onDone }: { ask: ReturnType<typeof useCrewAccess>['ask']; businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
+function TemplateForm({ businessId, service, list, ask, current, onClosed, onDone }: Pick<ReturnType<typeof useCrewAccess>, 'ask' | 'current'> & { /** Refused for good: this form goes with the page, which says why. */ onClosed: (error: unknown) => void; businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
   const kept = list.templates?.find((one) => one.service === service.key);
   const key = draftKey(businessId, service.key);
   const [draft] = useState(() => readDraft(key));
@@ -64,7 +65,7 @@ function TemplateForm({ businessId, service, list, ask, onDone }: { ask: ReturnT
       try { window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ }
       toast.success('Template saved');
       onDone();
-    } catch (error) { setProblem(apiError(error).message); setBusy(false); }
+    } catch (error) { if (!current()) { onClosed(error); return; } setProblem(apiError(error).message); setBusy(false); }
   };
   return (
     <form noValidate className={`${aboveFoot} flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8`} onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -111,8 +112,8 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   // Refused, out of the business, or somebody else signed in: the prices go, and only opening the page again starts over.
   const [closed, setClosed] = useState(false);
-  const denied = useCallback(() => { setClosed(true); setList(null); setRemoving(null); setProblem('You no longer have access to this page. Load it again to check.'); }, []);
-  const { ask } = useCrewAccess(denied);
+  const denied = useCallback(() => { setClosed(true); setList(null); setRemoving(null); setProblem(CLOSED); }, []);
+  const { ask, current } = useCrewAccess(denied);
   const failed = useCallback((error: unknown) => { if (!(error instanceof NotMine)) setProblem(apiError(error).message); }, []);
   const load = useCallback(() => { setProblem(''); ask(() => crewDays.crewList(businessId), isServerBehind).then(setList).catch(failed); }, [businessId, ask, failed]);
   useEffect(load, [load]);
@@ -130,10 +131,10 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
       {back}
       <h1 ref={heading} tabIndex={-1} className="outline-none mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{service ? service.label : 'Templates'}</h1>
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{service ? 'New days and offers for this work start from here. Days that are already open don\'t change.' : 'Your prices and what\'s included, kept for each kind of work. New days and offers start from them.'}</p>
-      {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem>{!closed && <button type="button" className={secondaryButton} onClick={load}>Try again</button>}</div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
+      {!list && (problem ? <div className="space-y-3"><Problem>{closed ? closedText(problem) : problem}</Problem>{closed ? <ReloadButton /> : <button type="button" className={secondaryButton} onClick={load}>Try again</button>}</div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
       {list && !list.can_edit && <p className="text-sm leading-5 text-app-text-secondary">Only owners and editors keep templates.</p>}
       {list?.can_edit && !list.templates && <p className="text-sm leading-5 text-app-text-secondary">Templates aren&apos;t open yet. Try again in a while.</p>}
-      {list?.can_edit && list.templates && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} ask={ask} onDone={() => { load(); show(null); }} /> : (
+      {list?.can_edit && list.templates && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} ask={ask} current={current} onClosed={failed} onDone={() => { load(); show(null); }} /> : (
         <div className="space-y-3">
           <Problem>{problem}</Problem>
           {templates.map((kept) => (

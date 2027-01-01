@@ -10,6 +10,7 @@ import { isServerBehind } from '@/lib/optionalRead';
 import { NotMine } from '../lostTap';
 import { useShown } from '../newest';
 import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
 import { useCrewAccess } from './useCrewAccess';
 
 type Statement = crewDays.CrewDayStatement;
@@ -40,7 +41,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
   const [again, setAgain] = useState(false);
   // Refused, out of the business, or somebody else signed in: what was open goes, and only opening the page again starts over.
   const [closed, setClosed] = useState(false);
-  const denied = useCallback(() => { setClosed(true); setNow(null); setProblem({ text: 'You no longer have access to this page. Load it again to check.' }); }, [setNow]);
+  const denied = useCallback(() => { setClosed(true); setNow(null); setProblem({ text: CLOSED }); }, [setNow]);
   const { ask, current } = useCrewAccess(denied);
   const load = useCallback(() => { const turn = begin(); return ask(() => crewDays.readStatement(dayId), isServerBehind).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
     if (error instanceof NotMine || (current() && !turn.wanted())) return;
@@ -57,7 +58,8 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
       <div className={page}>{back}
         {!problem ? <p className="py-10 text-center text-sm text-app-text-secondary" role="status">Opening the statement…</p> : (
           <div className="mt-4 max-w-xl">
-            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : problem.text} /></div>
+            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : closed ? closedText(problem.text) : problem.text} /></div>
+            {closed && <ReloadButton className="mt-3 !w-auto" />}
             {!refused && !closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={again} onClick={() => { setAgain(true); void load().finally(() => setAgain(false)); }}><Busy on={again}>Try again</Busy></button>}
           </div>)}
       </div>

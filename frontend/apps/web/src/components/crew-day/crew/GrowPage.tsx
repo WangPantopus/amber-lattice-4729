@@ -10,6 +10,7 @@ import { isServerBehind } from '@/lib/optionalRead';
 import { NotMine } from '../lostTap';
 import { useShown } from '../newest';
 import { Busy, Chip, StateCard, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
 import { useCrewAccess } from './useCrewAccess';
 
 /** Each step stands on the page that has it: nothing is sent from here. One this page doesn't know is left out. */
@@ -45,7 +46,7 @@ export default function GrowPage({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   // Out of the business, or somebody else signed in: what was open goes, and only opening the page again starts over.
   const [closed, setClosed] = useState(false);
-  const denied = useCallback(() => { setClosed(true); setPage(null); setProblem('You no longer have access to this page. Load it again to check.'); }, [setPage]);
+  const denied = useCallback(() => { setClosed(true); setPage(null); setProblem(CLOSED); }, [setPage]);
   const { ask, current } = useCrewAccess(denied);
   const load = useCallback(() => { const turn = begin(); return ask(() => crewDays.readGrow(businessId), isServerBehind).then((r) => { if (turn.show(r)) setProblem(''); }, (error) => { if (!(error instanceof NotMine) && (!current() || turn.wanted())) setProblem(isServerBehind(error) ? (error as Error).message : apiError(error).message); }); }, [businessId, begin, ask, current]);
   useEffect(() => {
@@ -61,7 +62,7 @@ export default function GrowPage({ businessId }: { businessId: string }) {
       <p className="mt-0.5 text-sm leading-5 text-app-text-secondary">What your coming days still have room for. Nothing is sent until you send it.</p>
       <div className="mt-5 space-y-5">
         {!page && !problem && <p role="status" className="py-10 text-center text-sm text-app-text-secondary">Looking at your coming days…</p>}
-        {problem && <div className="max-w-xl"><div role="alert"><StateCard tone="neutral" title={page ? "We couldn't read this again" : "This page didn't open"} body={page ? `${problem} What you see may be old.` : problem} /></div>{!closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy} onClick={() => { setBusy(true); void load().finally(() => setBusy(false)); }}><Busy on={busy}>Try again</Busy></button>}</div>}
+        {problem && <div className="max-w-xl"><div role="alert"><StateCard tone="neutral" title={page ? "We couldn't read this again" : "This page didn't open"} body={page ? `${problem} What you see may be old.` : closed ? closedText(problem) : problem} /></div>{closed ? <ReloadButton className="mt-3 !w-auto" /> : <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy} onClick={() => { setBusy(true); void load().finally(() => setBusy(false)); }}><Busy on={busy}>Try again</Busy></button>}</div>}
         {page?.paid_routes && !page.paid_routes.open && page.paid_routes.text && <StateCard tone="neutral" title="Homes can't reserve right now" body={page.paid_routes.text} />}
         {page && (page.days.length > 0 ? <div className="grid gap-4 lg:grid-cols-2 lg:items-start">{page.days.map((day) => <GrowDay key={day.id} businessId={businessId} day={day} />)}</div>
           : <StateCard tone="neutral" title="No coming day takes homes" body={page.empty_text} />)}

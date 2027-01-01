@@ -13,6 +13,7 @@ import GuestRatings from './GuestRatings';
 import { NotMine } from '../lostTap';
 import { useTurns } from '../newest';
 import { Busy, Card, Field, Problem, Rows, StateCard, TextArea, TextInput, besideRound, crewButton, quietButton, secondaryButton, toFirstMissing } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
 import { useCrewAccess } from './useCrewAccess';
 
 type Result = crewDays.CrewDayResult;
@@ -133,7 +134,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const [seasons, setSeasons] = useState<{ seasons: crewDays.CrewDaySeason[]; text: string } | null>(null);
   // Refused, out of the business, or somebody else signed in: what was open goes, what was typed too, and only opening the page again starts over.
   const [closed, setClosed] = useState(false);
-  const denied = useCallback(() => { setClosed(true); setDays(null); setOne(null); setSheet(null); setDrafts({}); setSeasons(null); setProblem({ text: 'You no longer have access to this page. Load it again to check.' }); }, []);
+  const denied = useCallback(() => { setClosed(true); setDays(null); setOne(null); setSheet(null); setDrafts({}); setSeasons(null); setProblem({ text: CLOSED }); }, []);
   const { ask, current } = useCrewAccess(denied);
   const failed = useCallback((error: unknown) => {
     if (error instanceof NotMine) return;
@@ -225,7 +226,8 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
     return (
       <div className={page}>{back}
         {!problem ? <p className="py-10 text-center text-sm text-app-text-secondary" role="status">Opening your results…</p> : (
-          <div className="mt-4 max-w-xl"><div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "Your results didn't open"} body={refused ? 'Ask the owner if you need to.' : problem.text} /></div>
+          <div className="mt-4 max-w-xl"><div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "Your results didn't open"} body={refused ? 'Ask the owner if you need to.' : closed ? closedText(problem.text) : problem.text} /></div>
+            {closed && <ReloadButton className="mt-3 !w-auto" />}
             {!refused && !closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy === 'again'} onClick={() => { setBusy('again'); void load().finally(() => setBusy('')); }}><Busy on={busy === 'again'}>Try again</Busy></button>}</div>)}
       </div>
     );
