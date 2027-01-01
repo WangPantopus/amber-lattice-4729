@@ -69,7 +69,9 @@ internal fun GigOfferPicksPanel(viewModel: GigDetailViewModel) {
     val inFlight by viewModel.bidActionInFlight.collectAsStateWithLifecycle()
     val checkout by viewModel.bidCheckout.state.collectAsStateWithLifecycle()
     var passing by remember { mutableStateOf<GigBidDto?>(null) }
-    val shown = offers.filter { it.status?.lowercase(Locale.US) in OFFERS_SHOWN }
+    val shown = offers.filter { it.beingBooked == true || it.status?.lowercase(Locale.US) in OFFERS_SHOWN }
+    // Pantopus is asking the bank for one of them: until it answers nobody else can be paid either.
+    val isBooking = shown.any { it.beingBooked == true }
     val needNow = viewModel.gigSnapshot()?.priceStyle == GigPriceStyle.NEED_NOW
 
     PriceSection(title = if (shown.isEmpty()) "Offers" else "Offers (${shown.size})", testTag = "gigDetail.bids") {
@@ -94,7 +96,7 @@ internal fun GigOfferPicksPanel(viewModel: GigDetailViewModel) {
             OfferRow(
                 offer = offer,
                 ranking = rankings[offer.id],
-                busy = inFlight != null || checkout.blocksNewBidActions,
+                busy = inFlight != null || checkout.blocksNewBidActions || isBooking,
                 onPick = { viewModel.acceptBidAsOwner(offer.id) },
                 onPass = { passing = offer },
             )
@@ -191,6 +193,8 @@ private fun OfferRow(
         )
         DealBadge(offer.badge)
         offer.message?.takeIf { it.isNotBlank() }?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
+        // The badge says that it is being booked, and there is nothing to tap.
+        if (offer.beingBooked == true) return@PriceCard
         when (offer.status?.lowercase(Locale.US)) {
             "accepted" ->
                 if (offer.badge == null) {
@@ -294,6 +298,8 @@ internal fun GigMyOfferPanel(
                         },
                     )
                 }
+            }
+            if ((open && viewModel.viewerCanEditBid()) || viewModel.viewerIsBeingBooked()) {
                 BidActionButton(
                     label = "Withdraw offer",
                     prominent = false,

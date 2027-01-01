@@ -465,11 +465,11 @@ function BidsModal({
                       <div className="text-right">
                         <p className="text-2xl font-bold text-green-600">${bid.amount || bid.bid_amount}</p>
                         <p className={`text-xs px-2 py-1 rounded-full mt-1 font-semibold ${
-                          bid.status === 'pending' ? 'bg-amber-50 text-amber-700' :
+                          ['pending', 'checking'].includes(bid.status) ? 'bg-amber-50 text-amber-700' :
                           bid.status === 'accepted' ? 'bg-teal-50 text-teal-700' :
                           'bg-red-50 text-red-600'
                         }`}>
-                          {bid.status?.toUpperCase()}
+                          {bid.status === 'checking' ? 'CHECKING PAYMENT' : bid.status?.toUpperCase()}
                         </p>
                       </div>
                     </div>

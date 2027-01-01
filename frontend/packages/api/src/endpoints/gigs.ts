@@ -325,6 +325,8 @@ export async function placeBid(data: {
   message?: string;
   /** A yes to the price on the screen: refused if the price has moved since. */
   at_posted_price?: boolean;
+  /** `read_key` of the task's page as they read it, unchanged; left out where the task wasn't shown. */
+  read_key?: string;
   /** When, and what it includes (`gig_scope`). */
   starts_at?: string | null;
   ends_at?: string | null;
@@ -354,11 +356,13 @@ export async function updateBid(
     starts_at?: string | null;
     ends_at?: string | null;
     scope?: BidScope;
+    read_key?: string;
   }
 ): Promise<{ bid: GigBid }> {
   const payload = {
     bid_amount: data.amount ?? data.bid_amount,
     message: data.message ?? null,
+    ...(data.read_key ? { read_key: data.read_key } : {}),
     // With a scope the server writes this line from the bid's own time.
     ...(data.scope ? { scope: data.scope, starts_at: data.starts_at ?? null, ends_at: data.ends_at ?? null } : { proposed_time: data.proposed_time ?? null }),
   };
@@ -581,8 +585,8 @@ export async function counterBid(
 /**
  * Accept a counter-offer (bidder only). `include`: the work it also asked for, as it was shown.
  */
-export async function acceptCounter(gigId: string, bidId: string, include?: string[]): Promise<{ bid: GigBid }> {
-  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length ? [{ include }] : []));
+export async function acceptCounter(gigId: string, bidId: string, include?: string[], readKey?: string): Promise<{ bid: GigBid }> {
+  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length || readKey ? [{ ...(include?.length ? { include } : {}), ...(readKey ? { read_key: readKey } : {}) }] : []));
 }
 
 /**

@@ -37,6 +37,8 @@ interface OffersPanelProps {
   refreshKey?: number;
   /** Compare bids is there: a bid opens on it, with what it includes, before it can be booked. */
   compare?: boolean;
+  /** The bid that Pantopus asks the poster's bank for by itself: nobody goes on with its payment by hand. */
+  asked?: api.deals.ComparedBid | null;
 }
 
 export default function OffersPanel(props: OffersPanelProps) {
@@ -50,6 +52,7 @@ function ScopedOffersPanel({
   isOwner,
   refreshKey,
   compare = false,
+  asked = null,
 }: OffersPanelProps) {
   const router = useRouter();
   const mounted = useRef(true);
@@ -242,7 +245,7 @@ function ScopedOffersPanel({
                         </span>
                       )}
                     </div>
-                    {o.badge ? <Badge badge={o.badge} /> : <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
+                    {o.id === asked?.id || o.badge ? <Badge badge={o.id === asked?.id ? asked?.badge : o.badge} /> : <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
                       {o.status === 'pending_payment' ? 'AUTHORIZING' : String(o.status || 'pending').toUpperCase()}
                     </span>}
                   </div>
@@ -283,7 +286,8 @@ function ScopedOffersPanel({
                     </p>
                   )}
 
-                  {o.status === 'pending_payment' && (
+                  {/* Not while Pantopus asks the bank by itself: there is no payment of theirs to go on with. */}
+                  {o.status === 'pending_payment' && o.id !== asked?.id && (
                     <button onClick={() => handleAcceptBid(o.id)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-white">
                       Resume payment
                     </button>

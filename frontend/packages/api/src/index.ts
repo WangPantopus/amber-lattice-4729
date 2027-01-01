@@ -492,6 +492,8 @@ export type { BlockStatus, BlockMeter, BlockInviteRecipient, BlockInviteResult }
 export * as realRent from './endpoints/realRent';
 export type { RentReport } from './endpoints/realRent';
 
+export * as identityCheck from './endpoints/identityCheck'; // Who somebody is, before Pantopus books or says yes by itself
+
 // Faster home verification (FASTVERIFY): the verify sheet's choices and the fast checks, behind database flags.
 export * as homeVerify from './endpoints/homeVerify';
 export type {

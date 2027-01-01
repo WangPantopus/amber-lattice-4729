@@ -14,6 +14,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import TaskFees from './TaskFees';
 import TaskEndings from './TaskEndings';
+import TaskBookings from './TaskBookings';
 import RequestProblems from './RequestProblems';
 
 type Problem = api.admin.HandoverProblemRow;
@@ -87,6 +88,7 @@ export default function AdminHandoversPage() {
             {fee || task ? null : <RequestProblems only={request} />}
             {fee || request ? null : <TaskEndings only={task} />}
             {task || request ? null : <TaskFees only={fee} />}
+            {fee || task || request || one ? null : <TaskBookings />}
             {fee || task || request ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
             {fee || task || request ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>

@@ -12,7 +12,7 @@ import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import { allowPath, hoursPath } from './paths';
 
 /** What it may do by itself for this search, on the search's page: the way to allow it, or what is allowed with "Take this back" right beside it. */
-export default function TakeBack({ dealId, permission, opens = false, onChanged }: { dealId: string; permission: dealHolds.HoldPermission; /** The card leads to its page. */ opens?: boolean; onChanged: () => void }) {
+export default function TakeBack({ dealId, permission, opens = false, done = 'Taken back. I ask you before I agree to anything.', onChanged }: { dealId: string; permission: dealHolds.HoldPermission; /** The card leads to its page. */ opens?: boolean; /** What is said once it is. */ done?: string; onChanged: () => void }) {
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export default function TakeBack({ dealId, permission, opens = false, onChanged 
     if (!back || busy || !(await askFirst({ title: back.confirm.title, description: back.confirm.body, confirmLabel: back.confirm.yes, cancelLabel: back.confirm.no }))) return;
     setBusy(true); setProblem(null);
     // It can be pressed again and changes nothing the second time, so a lost answer is simply said.
-    try { await dealHolds.takeBackHold(dealId); toast.success('Taken back. I ask you before I agree to anything.'); } catch (error) { setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED); } finally { setBusy(false); onChanged(); }
+    try { await dealHolds.takeBackHold(dealId); toast.success(done); } catch (error) { setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED); } finally { setBusy(false); onChanged(); }
   };
   return (
     <div className="space-y-2.5" data-testid="deal.permission" data-state={permission.state}>

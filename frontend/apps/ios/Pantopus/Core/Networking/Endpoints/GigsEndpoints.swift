@@ -544,11 +544,11 @@ public extension GigsEndpoints {
     /// amount and the bid reverts to `pending`. Returns `{bid}`.
     /// Route `backend/routes/gigs.js:5187`.
     /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
-    static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
+    static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil, readKey: String? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",
-            body: include.map(AcceptCounterBody.init(include:))
+            body: include == nil && readKey == nil ? nil : AcceptCounterBody(include: include, readKey: readKey)
         )
     }
 }
@@ -828,6 +828,8 @@ public struct PlaceBidBody: Encodable, Sendable {
     public let startsAt: String?
     public let endsAt: String?
     public let scope: GigBidScope?
+    /// `read_key` of the task as it was read, unchanged. Nil where the page didn't have one.
+    public let readKey: String?
 
     public init(
         bidAmount: Double,
@@ -836,7 +838,8 @@ public struct PlaceBidBody: Encodable, Sendable {
         atPostedPrice: Bool? = nil,
         startsAt: String? = nil,
         endsAt: String? = nil,
-        scope: GigBidScope? = nil
+        scope: GigBidScope? = nil,
+        readKey: String? = nil
     ) {
         self.bidAmount = bidAmount
         self.message = message
@@ -845,10 +848,12 @@ public struct PlaceBidBody: Encodable, Sendable {
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.scope = scope
+        self.readKey = readKey
     }
 
     enum CodingKeys: String, CodingKey {
         case bidAmount = "bid_amount"
+        case readKey = "read_key"
         case message
         case proposedTime = "proposed_time"
         case atPostedPrice = "at_posted_price"

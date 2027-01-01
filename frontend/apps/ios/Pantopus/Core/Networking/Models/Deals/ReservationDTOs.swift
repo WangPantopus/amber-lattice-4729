@@ -98,3 +98,16 @@ public extension GigCompareResponse {
         }
     }
 }
+
+/// A yes to a counter-offer that also asks for more work names that work.
+public struct AcceptCounterBody: Encodable, Sendable {
+    /// Nil where it asks for a price alone.
+    public let include: [String]?
+    /// The task as it was read.
+    public var readKey: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case include
+        case readKey = "read_key"
+    }
+}

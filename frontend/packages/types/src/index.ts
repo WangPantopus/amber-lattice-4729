@@ -944,6 +944,8 @@ export interface GigBid {
   // Withdrawal tracking
   withdrawal_reason?: string | null;
   withdrawn_at?: string | null;
+  /** On the helper's own bid while it is being paid: Withdraw stands beside it. Where the poster pays by hand, the server then says that the payment comes first. */
+  can_withdraw?: boolean;
   // Counter-offer
   counter_amount?: number | null;
   counter_message?: string | null;

@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.deals.compare.LocalCovering
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -295,12 +298,13 @@ private fun LoadedFrame(
                 activeGlassActions = activeGlassActions,
             )
         }
+        val covering = LocalCovering.current
         StickyDock(
             dock = content.dock,
             onPrimary = onPrimaryAction,
             onSecondary = onSecondaryAction,
             onQuiet = onQuietAction,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { covering?.from = it.boundsInWindow().top },
         )
     }
 }
