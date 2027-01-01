@@ -802,14 +802,16 @@ async function useCard(bookingId, who, body = {}) {
   const needsNone = ![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status);
   const stays = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at);
   // The same tap again, its answer lost: it hears what the first one did, whatever the visit takes by now.
+  const choose = () => cards.chosen(booking, body, { readRepeat: true });
   if ((needsNone || stays) && body.yes) {
-    const card = await cards.chosen(booking, body).catch(() => null);
-    if (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
+    const card = await choose().catch(() => null);
+    if (card?.repeated || (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card))) return { booking, approve: null };
   }
   // Every refusal here has the visit as it is now with it.
   if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
-  const card = await cards.chosen(booking, body);
+  const card = await choose();
+  if (card.repeated) return { booking, approve: null };
   // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
   const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
   ({ booking } = agreed);
