@@ -3,16 +3,19 @@
 import { useState } from 'react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
+import { isServerBehind } from '@/lib/optionalRead';
 import PackageAnswers, { PackageSummary, answersOf } from '../PackageAnswers';
 import { Busy, Card, Field, Problem, StateCard, TextArea, inputClass, secondaryButton } from '../parts';
+import { useCrewAccess, type CrewScope } from './useCrewAccess';
 
 type Scope = NonNullable<crewDays.CrewDayHome['package']>;
 
 /** Checking the scope writes nothing. Only the usual extra-work flow can change the total. */
-export default function PackageWork({ homeId, scope, busy, propose }: {
-  homeId: string; scope: Scope; busy: boolean;
+export default function PackageWork({ homeId, scope, board, busy, propose }: {
+  homeId: string; scope: Scope; board: CrewScope; busy: boolean;
   propose?: (cents: number, minutes: number | null) => void;
 }) {
+  const { ask, current } = useCrewAccess(board.revoke, board.current);
   const [checking, setChecking] = useState(false);
   const [answers, setAnswers] = useState(() => answersOf(scope));
   const [result, setResult] = useState<crewDays.CrewDayPackageCheck | null>(null);
@@ -23,8 +26,8 @@ export default function PackageWork({ homeId, scope, busy, propose }: {
     setPending(true);
     setProblem('');
     setResult(null);
-    try { setResult(await crewDays.checkPackage(homeId, answers)); }
-    catch (error) { setProblem(apiError(error).message); }
+    try { setResult(await ask(() => crewDays.checkPackage(homeId, answers), isServerBehind)); }
+    catch (error) { if (current()) setProblem(apiError(error).message); }
     finally { setPending(false); }
   };
   return (

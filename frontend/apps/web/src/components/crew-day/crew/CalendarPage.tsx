@@ -92,7 +92,8 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
       <Problem>{problem}</Problem>
       {found?.date === date ? <DayStrip date={date} jobs={found.jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
       {teams.page?.teams.length ? <TeamWeek key={businessId + date + revision} businessId={businessId} date={date} /> : null}
-      {!teams.loading && !teams.page?.teams.length && found?.date === date && !past && (free ? (
+      {teams.error && <div className="space-y-2.5"><Problem>{teams.error}</Problem><button type="button" className={secondaryButton} onClick={teams.refresh}>Try again</button></div>}
+      {!teams.loading && !teams.error && !teams.page?.teams.length && found?.date === date && !past && (free ? (
         <div className="space-y-2.5"><p className="text-sm leading-5 text-app-text-strong">Longest free stretch: {clock(free[0])} to {clock(free[1])}.</p>
           <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1&date=${date}&from=${free[0]}&to=${free[1]}`} className={crewButton}>Fill this gap</Link></div>
       ) : <p className="text-sm leading-5 text-app-text-strong">No free hour is left between 8 AM and 5 PM.</p>)}
