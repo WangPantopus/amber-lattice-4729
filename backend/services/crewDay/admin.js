@@ -15,6 +15,7 @@ const words = require('./words');
 const money = require('./money');
 const reads = require('./reads');
 const photos = require('./photos');
+const photoOut = require('./photoOut');
 const problems = require('./problems');
 const bookings = require('./bookings');
 const cases = require('./cases');
@@ -181,7 +182,8 @@ async function detail(dayId, operatorId) {
   const [facts, people, totals, staff] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows), caseFile.staff()]);
   const broughtBy = await require('./brought').of(rows);
   const rated = await require('./guestRating').forStaff(rows).catch(() => new Map());
-  const visits = await Promise.all(rows.map(async (b) => ({ guest_rating: rated.get(String(b.id)) || null, brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
+  const out = await photoOut.forStaff(rows).catch((err) => { logger.warn('crewDay.photos_out_unread', { crewDayId: day.id, error: err.message }); return null; });
+  const visits = await Promise.all(rows.map(async (b) => ({ photo_out: photoOut.view(b), photos_out: out && (out.get(String(b.id)) || []), guest_rating: rated.get(String(b.id)) || null, brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
   // Null when it can't be read: the rest of the day's page comes all the same.
   const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });

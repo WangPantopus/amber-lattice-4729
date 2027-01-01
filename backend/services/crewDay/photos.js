@@ -55,6 +55,31 @@ async function remove(path) {
   if (error) throw new Error(error.message);
 }
 
+/** Check the file itself, not just its name or a signed link. Only the first bytes of a private upload are needed. */
+async function readableReportPhoto(booking, path) {
+  const folder = `crew-day/${booking.crew_day_id}/${booking.id}/`;
+  if (typeof path !== 'string' || !path.startsWith(folder) || !/^(done|answer)-[\w-]+\.(jpg|png)$/.test(path.slice(folder.length))) return false;
+  const target = await bucket();
+  const { data, error } = await target.download(path, undefined, { headers: { Range: 'bytes=0-7' } });
+  if (Number(error?.statusCode) === 404) return false;
+  if (error || !data) throw unavailable();
+  return data.size >= 8 && Object.hasOwn(EXTENSIONS, data.type);
+}
+
+/** Whether a file is there. Throws when nobody can say. */
+async function isThere(target, path) {
+  const { data, error } = await target.createSignedUrl(path, 60);
+  if (data?.signedUrl) return true;
+  if (/not.?found/i.test(`${error?.message} ${error?.error}`) || [404, '404'].includes(error?.statusCode)) return false;
+  throw new CrewDayError(503, 'UNAVAILABLE', error?.message || 'No answer');
+}
+/** Gives a file another name, so that every link to it ends. Again, or without a file, changes nothing. */
+async function setAside(path, to) {
+  const target = await bucket();
+  const { error } = await target.move(path, to);
+  if (error && !await isThere(target, to) && await isThere(target, path)) throw new CrewDayError(503, 'UNAVAILABLE', error.message);
+}
+
 /** Stores one photo for a booking and answers its path. `sender`: who sends it (./photoGone.js). */
 async function store({ booking, purpose, buffer, sender = null }) {
   if (!PURPOSES.includes(purpose)) throw new CrewDayError(422, 'VALIDATION', 'Say what the photo is for.', { field: 'purpose' });
@@ -100,4 +125,4 @@ async function signedUrls(paths = []) {
   }
 }
 
-module.exports = { store, sentBy, remove, validPaths, signedUrls, PURPOSES };
+module.exports = { store, sentBy, remove, setAside, validPaths, readableReportPhoto, signedUrls, PURPOSES };

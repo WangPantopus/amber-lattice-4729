@@ -63,6 +63,10 @@ There is no switch: once merged and released it is available, and it does nothin
    time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
    gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
    (`backend/services/crewDay/photoGone.js`).
+   A face seen only after the report was sent: the crew, or staff, take that one photo out of it (`backend/services/crewDay/photoOut.js`).
+   It is gone for the home and the crew at once, and so is every link to it. Both read that a photo was taken out, by which side and
+   when, never why. A report keeps at least one photo, so its last one goes only with another in its place. The file itself stays
+   for staff alone and isn't deleted, because a problem can still be reported for two weeks after the charge.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
