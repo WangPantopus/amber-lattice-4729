@@ -55,7 +55,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, withoutInviteAndSeries } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -411,7 +411,7 @@ function normalizeGigItems(items) {
 
 function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
-  const safe = { ...gig };
+  const safe = withoutInviteAndSeries(gig);
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
@@ -1429,7 +1429,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     // Parse location back to coordinates
     const response = {
-      ...gig,
+      ...withoutInviteAndSeries(gig),
       location: conversion ? parsePostGISPoint(gig.exact_location)
         : location ? { latitude: location.latitude, longitude: location.longitude } : null,
     };
@@ -4691,7 +4691,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-accepted');
     emitGigUpdate(req, gigId, 'status-change');
     return res.json({
-      gig: updatedGig || null,
+      gig: withoutInviteAndSeries(updatedGig) || null,
       bid: { ...bid, status: 'accepted' },
       roomId,
       paymentRequired: false,
@@ -4779,7 +4779,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
     emitGigUpdate(req, gigId, 'status-change');
 
     return res.json({
-      gig: updatedGig || null,
+      gig: withoutInviteAndSeries(updatedGig) || null,
       bid: { ...bid, status: 'accepted', pending_payment_expires_at: null, pending_payment_intent_id: null },
       roomId,
       message: finalized.reused ? 'Bid acceptance already confirmed' : 'Bid accepted and gig assigned.',
@@ -7684,7 +7684,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     });
     res.json({
       incident,
-      gig: updatedGig,
+      gig: withoutInviteAndSeries(updatedGig),
       fee: chargedFeeCents / 100,
       holdRelease,
       ...(!isPoster ? { feeCharge } : {}),
