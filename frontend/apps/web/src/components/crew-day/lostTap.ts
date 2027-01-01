@@ -10,6 +10,8 @@ export interface SentTap {
   way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, extra work, or a new date. */ about: 'pay' | 'hold' | 'extra' | 'date';
   /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
   was: string; session: string;
+  /** A duplicate cannot establish the original card change. A numbered read may also temporarily bar another tap. */
+  statusOnly?: 'duplicate' | 'read';
   /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
   /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
 }
@@ -100,13 +102,34 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
 /** Over. Another tap's note stays, and another person's. */
 export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
+/** Only a decision about this request can settle a card change. A visit read cannot resolve a lost unnumbered reply. */
+export function pendingCard(tap: SentTap, became: crewDays.CrewDayTry | null) {
+  if (tap.way !== 'card') return false;
+  if (!tap.numbered) return !tap.ended;
+  // A partial or unrecognized decision must not fall through to the visit's independent paid status.
+  return became?.id !== tap.id || became.known !== true || typeof became.again !== 'boolean'
+    || !['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'].includes(became.outcome);
+}
+
+/** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
+export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
+  if (tap.way !== 'card') return false;
+  if (tap.statusOnly === 'duplicate') return true;
+  if (tap.numbered && became?.id === tap.id && became.known === true) {
+    if (became.outcome === 'refused' && became.again === false) return true;
+    if (became.again === true) return false;
+  }
+  return tap.statusOnly === 'read';
+}
+
 /**
  * What the server says of a tap: `over`, a new one may be offered; `ended`, its end is known and nothing may be tapped yet; `open`, nobody knows.
- * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page decides, once it stands otherwise.
+ * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page can decide other kinds of taps once it stands otherwise.
  */
 export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
   // What nobody can read is set aside only by hand.
-  if (tap.raw !== undefined) return 'open';
+  if (tap.raw !== undefined || pendingCard(tap, became)) return 'open';
+  if (cardStatusOnly(tap, became)) return 'ended';
   if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
   if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';
   // A tap without a number that was refused waits only for the page to be read.
@@ -127,7 +150,7 @@ const termsOf = (visit: crewDays.CrewDayVisit) => {
   const { card, date, new_date: dates } = visit.yes ?? {};
   const { pay, agreement, extra } = visit;
   if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
-  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
+  return JSON.stringify([visit.bank?.state, visit.bank?.account, visit.bank?.text, visit.bank?.shown, visit.bank?.total_cents, card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
     // Another date that is offered or asked for, with its own terms.
     date ? [date.shown, date.total_cents] : null, dates ? Object.entries(dates).map(([day, one]) => [day, one.shown, one.total_cents]) : null]);
 };

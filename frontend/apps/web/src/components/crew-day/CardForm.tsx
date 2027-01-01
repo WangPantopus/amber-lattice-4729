@@ -7,9 +7,12 @@ import { crewDays } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from '@/components/money/money';
 import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
-import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, personOf } from './lostTap';
-import { Busy, Card, Choice, Problem, besidePlus, footBar, primaryButton, secondaryButton } from './parts';
+import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, lostTap, personOf } from './lostTap';
+import { Busy, Card, Choice, Problem, besidePlus, dollars, footBar, primaryButton, secondaryButton } from './parts';
 
+/** Issued only by the visit after the original numbered refusal and a matching authorized read. */
+export class UseTypedCard extends NotKnown {}
+type ChangeChecks = { cardReady?: () => boolean; checkTyped?: (active: () => boolean) => Promise<boolean> };
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
 
 /** The card itself was refused: only another one helps, and a card form is used once. */
@@ -39,10 +42,28 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return then();
 }
 
-function Form({ onBusy, onClose, setupId, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: {
-  setupId: string; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
+// A capability check never opens the wallet or authorizes a later charge.
+async function walletsHere(): Promise<crewDays.CrewDayWalletDevice> {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!key || !window.isSecureContext || !window.PaymentRequest) return {};
+  try {
+    const stripe = await loadStripe(key);
+    const ready = await stripe?.paymentRequest({
+      country: 'US', currency: 'usd', total: { label: 'Crew Day', amount: 0 },
+    }).canMakePayment();
+    return {
+      ...(ready?.applePay === true ? { apple_pay: 'now' as const } : {}),
+      ...(ready?.googlePay === true ? { google_pay: 'now' as const } : {}),
+    };
+  } catch { return {}; }
+}
+
+function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: ChangeChecks & {
+  setupId: string; payWith?: crewDays.CrewDayCardSetup['pay_with']; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onClose?: () => void;
 }) {
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const stripe = useStripe();
   const elements = useElements();
   /* Stripe's own script can be blocked or never arrive, and then nothing at all stands in the card box: say so. */
@@ -59,7 +80,8 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
   const [untouched, setUntouched] = useState(false);
   const tick = useRef<HTMLDivElement>(null);
   // A tick is for the words and the quote it was given to: a new price asks again.
-  useEffect(() => { setAgreed(false); setUntouched(false); }, [consent, consentTo]);
+  const typedTerms = checkTyped ? terms?.shown : undefined;
+  useEffect(() => { setAgreed(false); setUntouched(false); }, [consent, consentTo, typedTerms]);
   useEffect(() => { setMayArrange(false); }, [permission]);
   const unticked = (permission && !mayArrange) || (consent && !agreed);
   const [busy, setBusy] = useState(false);
@@ -77,6 +99,7 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
     : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(read ?? (() => crewDays.readVisit(bookingId, who)))) : undefined))).booking);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
+    const current = () => live.current && mine() && cardReady?.() === true;
     if (unticked) {
       setUntouched(true);
       tick.current?.querySelector<HTMLInputElement>('input:not(:checked)')?.focus();
@@ -87,8 +110,13 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
     let sent = false;
     let asked = false;
     try {
+      if (cardReady && (!current() || (checkTyped && (!await checkTyped(current) || !current())))) {
+        if (live.current) onClose?.();
+        return;
+      }
       if (!saved) {
         const { error } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: window.location.href } });
+        if (cardReady && !current()) { if (live.current) onClose?.(); return; }
         if (error) { setProblem(error.message || "Your card couldn't be saved. Try another card."); return; }
         setSaved(true);
       }
@@ -100,7 +128,11 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
       await approved(approve, booking);
     } catch (error) {
       // The page behind this sheet says it, and closes the sheet.
-      if (error instanceof NotKnown) { if (error instanceof NotMine) setProblem(error.message); return; }
+      if (error instanceof NotKnown) {
+        if (cardReady && live.current && !(error instanceof UseTypedCard)) onClose?.();
+        else if (error instanceof NotMine) setProblem(error.message);
+        return;
+      }
       // A hold at a server that knows no numbers: the same card and the same terms stay, to be sent once more.
       if (sent && !asked && terms && nobodyKnows(error)) { setProblem(NOT_HEARD); return; }
       const { message, code } = apiError(error);
@@ -123,10 +155,13 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
   if (bank) return <BankAsks note={bankNote} busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
   const missing = !untouched || !unticked ? '' : permission && !mayArrange ? 'Tick the box that says you may arrange this work.' : 'Tick the box so we may use your card this way.';
   /* The consent below is ours and says exactly what this card is saved for; Stripe's own line speaks of future payments. */
-  const card = <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
+  const wallets = payWith?.use === 'now' && Array.isArray(payWith.wallets) ? payWith.wallets : [];
+  const card = <PaymentElement options={{ wallets: { applePay: wallets.includes('apple_pay') ? 'auto' : 'never',
+    googlePay: wallets.includes('google_pay') ? 'auto' : 'never', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
   return (
     <form className={page ? 'contents lg:block lg:space-y-4' : 'space-y-4'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       {page ? <Card title="Your card">{card}</Card> : card}
+      {payWith?.text && <p className="text-sm leading-5 text-app-text-secondary">{payWith.text}</p>}
       {(consent || permission) && <div ref={tick} className="space-y-2.5">
         {permission && <Choice type="checkbox" checked={mayArrange} onChange={() => setMayArrange((v) => !v)} title={<span className="text-sm font-normal leading-5">{permission}</span>} />}
         {consent && <Choice type="checkbox" describedBy={consentIds} checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
@@ -134,7 +169,7 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
       <div className={page ? `${footBar} ${who ? '' : besidePlus} space-y-2.5` : 'space-y-4'}>
         <Problem>{problem || unloaded || missing}</Problem>
         {note && !problem && !unloaded && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
-        {terms && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
+        {terms && !checkTyped && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
         {!waits && <button type="submit" className={primaryButton} disabled={busy || !stripe || !elements}><Busy on={busy}>{busy ? 'One moment' : typeof button === 'function' ? button(terms) : button}</Busy></button>}
         {waits && onClose && <button type="button" className={secondaryButton} onClick={onClose}>Close</button>}
       </div>
@@ -146,7 +181,8 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, setupFor, read, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: {
+export default function CardForm({ bookingId, who, setupFor, read, cardReady, checkTyped, typedOnly, claimSetup, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: ChangeChecks & {
+  typedOnly?: string; claimSetup?: (setupId: string) => boolean;
   bookingId: string; who: crewDays.CrewDayHousehold; /** Where there is no visit yet: how a card form is asked for instead. Keep it the same between renders. */ setupFor?: () => Promise<crewDays.CrewDayCardSetup>; /** How whoever opened the form reads the visit before the bank is asked again. */ read?: () => Promise<Result>; consent?: string | null; /** Where the words stand that the tick is for, when they are elsewhere on the page. */ consentIds?: string; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. Whoever opens the form changes them only after a refusal. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
@@ -158,25 +194,54 @@ export default function CardForm({ bookingId, who, setupFor, read, consent = nul
   const [setup, setSetup] = useState<crewDays.CrewDayCardSetup | null>(null);
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
+  const [fallback, setFallback] = useState('');
+  const cardOnly = typedOnly || fallback;
+  const close = useRef(onClose);
+  const check = useRef(checkTyped);
+  useEffect(() => { close.current = onClose; check.current = checkTyped; }, [onClose, checkTyped]);
   useEffect(() => {
     let live = true;
     setSetup(null);
     setProblem('');
-    (setupFor ? setupFor() : crewDays.cardSetup(bookingId, who)).then((made) => { if (live) setSetup(made); }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    const person = personOf(who);
+    const open = async () => {
+      const current = () => live && isPerson(who, person) && (!cardReady || cardReady());
+      if (cardReady && !current()) throw new NotMine();
+      if (typedOnly && (!check.current || !await check.current(current) || !current())) throw new NotKnown();
+      const device: crewDays.CrewDayWalletDevice = cardOnly || setupFor ? {} : await Promise.race([
+        walletsHere(), new Promise<crewDays.CrewDayWalletDevice>((resolve) => setTimeout(() => resolve({}), 1200)),
+      ]);
+      const made = await askingAs(current)(() =>
+        setupFor ? setupFor() : crewDays.cardSetup(bookingId, who, Object.keys(device).length ? device : undefined));
+      if (cardReady && (!made.client_secret?.trim() || !claimSetup?.(made.setup_intent_id))) throw new NotKnown();
+      const pay = made.pay_with;
+      const allowed = pay?.use === 'now' && Array.isArray(pay.wallets) && made.publishable_key === process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+        ? pay.wallets.filter((name) => device[name] === 'now') : [];
+      if (live) setSetup({ ...made, pay_with: pay && { ...pay, wallets: allowed } });
+    };
+    void open().catch((error) => {
+      if (!live) return;
+      if (cardReady && (typedOnly || error instanceof NotKnown)) { close.current?.(); return; }
+      setProblem(apiError(error).message);
+    });
     return () => { live = false; };
-  }, [bookingId, who, setupFor, round]);
+  }, [bookingId, who, setupFor, round, cardOnly, cardReady, typedOnly, claimSetup]);
   if (problem) {
     return <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={primaryButton} onClick={() => setRound((n) => n + 1)}>Try again</button></div>;
   }
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      {cardOnly && <Problem>{cardOnly}</Problem>}
+      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={typedOnly ? terms?.text ?? null : consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
           } catch (error) {
-            if (REFUSED.includes(String(apiError(error).code))) {
+            if (!cardReady && apiError(error).code === 'WALLET_NOT_HERE') {
+              setFallback(apiError(error).message);
+              setRound((value) => value + 1);
+            } else if (REFUSED.includes(String(apiError(error).code))) {
               setProblem(apiError(error).message);
             }
             throw error;
@@ -184,4 +249,120 @@ export default function CardForm({ bookingId, who, setupFor, read, consent = nul
         }} />
     </StripeProvider>
   );
+}
+
+
+/** Withdrawing a bank instruction can make the card due immediately. Older reads are display only. */
+export function withdrawalFor(visit: crewDays.CrewDayVisit): crewDays.CrewDayYes | null {
+  const { agreement, bank } = visit;
+  if (visit.is_guest || !agreement?.card_text?.trim() || bank?.state !== 'chosen' || bank.can_change !== true
+    || !bank.text?.trim() || typeof bank.shown !== 'string' || !bank.shown.trim()
+    || typeof bank.total_cents !== 'number' || !Number.isSafeInteger(bank.total_cents) || bank.total_cents <= 0
+    || bank.total_cents !== agreement.total_cents || !['booked', 'on_the_way', 'done'].includes(visit.status)) return null;
+  return { shown: bank.shown, total_cents: bank.total_cents };
+}
+
+export function bankReview(visit: crewDays.CrewDayVisit) {
+  return JSON.stringify([visit.id, visit.day.id, visit.is_guest, visit.status, visit.state.key, visit.visit, visit.address, visit.agreement?.total_cents,
+    visit.agreement?.card_text, visit.agreement?.accepted_at, visit.problem?.status, visit.bank]);
+}
+
+function BankAccountForm({ busy, save }: { busy: boolean; save: (confirm: () => Promise<void>) => void }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [problem, setProblem] = useState('');
+  const confirm = async () => {
+    if (!stripe || !elements) throw new Error('The bank form is unavailable. Reload this visit.');
+    const { setupIntent, error } = await stripe.confirmSetup({ elements, redirect: 'if_required',
+      confirmParams: { return_url: window.location.origin + window.location.pathname } });
+    if (error || !setupIntent) throw new Error(error?.message || 'Check your bank account and try again.');
+  };
+  return <>
+    <PaymentElement options={{ wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }}
+      onLoadError={() => setProblem('The bank form did not load. Please reload this visit.')} />
+    <Problem>{problem}</Problem>
+    <button type="button" className={primaryButton} disabled={Boolean(busy || problem || !stripe || !elements)}
+      onClick={() => save(confirm)}><Busy on={busy}>Use this bank account</Busy></button>
+  </>;
+}
+
+export function BankChoice({ visit, mine, onBusy, onDone, onReload }: {
+  onReload: (message: string) => void;
+  visit: crewDays.CrewDayVisit; mine: () => boolean; onBusy: (busy: boolean) => void; onDone: (now: crewDays.CrewDayVisit) => void;
+}) {
+  const [setup, setSetup] = useState<crewDays.CrewDayBankSetup | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const active = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; onBusy(false); };
+  }, [onBusy]);
+  const { bank, agreement, id } = visit;
+  if (visit.is_guest || !bank || !agreement) return null;
+  const off = withdrawalFor(visit);
+  if (!off && bank.state !== 'can_choose') return null;
+  const send = async (confirm?: () => Promise<void>) => {
+    if (sending.current || problem) return;
+    const check = askingAs(() => active.current && mine() && !lostTap(id, null));
+    const fresh = async () => {
+      const { booking } = await check(() => crewDays.readVisit(id));
+      if (bankReview(booking) !== bankReview(visit)) throw new Error('The payment changed. Review the visit again.');
+      return booking;
+    };
+    sending.current = true;
+    setBusy(true);
+    onBusy(true);
+    try {
+      const current = await fresh();
+      if (off) {
+        const now = withdrawalFor(current);
+        if (!now || now.shown !== off.shown || now.total_cents !== off.total_cents) throw new Error('Check the amount and card again.');
+        const { booking } = await check(() => crewDays.bankOff(id, now));
+        if (booking?.id !== id) throw new Error('Check the payment on this visit.');
+        onDone(booking);
+      } else if (!setup) {
+        const form = await check(() => crewDays.bankSetup(id));
+        if (!form.text?.trim() || !form.shown || !form.client_secret || !form.setup_intent_id || !form.publishable_key
+          || form.total_cents !== agreement.total_cents || form.total_cents <= 0) {
+          throw new Error('The payment details could not be confirmed. Reload this visit.');
+        }
+        setSetup(form);
+      } else if (!agreed) {
+        setAgreed(true);
+      } else if (confirm) {
+        await check(confirm);
+        await fresh();
+        const { setup_intent_id, total_cents, shown } = setup;
+        onDone((await check(() => crewDays.chooseBank(id, { setup_intent_id, total_cents, shown }))).booking);
+      }
+    } catch (error) {
+      // A new private read closes this confirmation. Never reuse it after an uncertain answer.
+      if (!active.current) return;
+      if (off || !mine()) {
+        onReload(mine() ? apiError(error).message : 'Your sign-in changed. Check this visit again.');
+        return;
+      }
+      setSetup(null);
+      setAgreed(false);
+      setProblem(apiError(error).message);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+      onBusy(false);
+    }
+  };
+  return <div className="space-y-4 pb-4">
+    <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{setup?.text ?? bank.text}</p>
+    {problem ? <>
+      <Problem>{problem}</Problem>
+      <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload and check my payment</button>
+    </> : agreed && setup ? <StripeProvider key={setup.setup_intent_id} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
+      <BankAccountForm busy={busy} save={(confirm) => void send(confirm)} />
+    </StripeProvider> : <button type="button" className={primaryButton} disabled={busy} onClick={() => void send()}>
+      <Busy on={busy}>{off ? `Confirm ${dollars(off.total_cents)} on ${agreement.card_text}` : setup ? 'I agree' : 'Review bank payment'}</Busy>
+    </button>}
+  </div>;
 }
