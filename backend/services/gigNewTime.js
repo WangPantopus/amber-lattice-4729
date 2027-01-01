@@ -109,6 +109,10 @@ async function tell(gig, order, side, key, { title, body }) {
 async function suggest({ gigId, actor, start, note }) {
   const at = new Date(start || NaN);
   if (Number.isNaN(at.getTime())) throw fail('PAST', REFUSED.PAST[0], 400);
+  // Of a booking that Pantopus made by itself: not before its helper has read the address, with time to come (21-hiring-hold-contract.md, section 10).
+  const { data: booked } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  const soon = booked?.user_id === actor.id ? await require('./deals/spend/taskBooking').moveRefusal(booked, at.getTime()) : null;
+  if (soon) throw fail(soon.code, soon.error);
   const { gig, order, first } = await rpc('suggest_gig_new_time', { p_gig_id: gigId, p_actor_id: actor.id, p_start: at.toISOString(), p_note: note || null });
   if (first) {
     const old = await agreedStartOf(gig);
