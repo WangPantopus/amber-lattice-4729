@@ -68,6 +68,8 @@ data class SlotPickerArgs(
     val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
     val preferredDay: LocalDate? = null,
+    /** A notice named somebody or a service that is no longer offered: these are the ordinary times. */
+    val openingGone: Boolean = false,
 )
 
 /** A visit can have a listed price even when no money is due at booking. Keep the public wording intact. */
@@ -126,6 +128,8 @@ data class LinkedOpening(
 
     companion object {
         internal const val PROVIDER_CHANGED = "That choice changed. Go back to My bookings to check again."
+        internal const val OPENING_GONE =
+            "This opening is no longer available: the person or the service changed. Nothing was booked. Check other times below."
         internal const val OPENING_CHANGED = "This opening changed. Go back to check the service again."
         private val utcTime = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z""")
         private val lengths = 5..1440

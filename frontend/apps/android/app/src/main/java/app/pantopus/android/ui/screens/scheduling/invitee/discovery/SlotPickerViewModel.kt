@@ -331,7 +331,8 @@ class SlotPickerViewModel
                 if (link != null && result is NetworkResult.Success) {
                     val slots = link.slots(result.data, service, selectedHostId)
                     if (slots == null) {
-                        _state.value = SlotPickerUiState.Error(link.changedMessage)
+                        val notice = link.openingRevision != null
+                        _state.value = if (notice) SlotPickerUiState.OpeningGone else SlotPickerUiState.Error(link.changedMessage)
                     } else {
                         readHosts(result.data.hosts)
                     }
@@ -422,6 +423,7 @@ class SlotPickerViewModel
                     showsPlaceTimes = showsPlaceTimes(),
                     canWaitlist = canWaitlist,
                     waitsForProvider = args.waitsForProvider,
+                    openingGone = args.openingGone,
                     offer = if (slotsLoading) null else args.waitlistOffer(selectedHostId, selectedSlotStart ?: takenSlotStart),
                     waitlist =
                         if (canWaitlist && daySlots.none { it.start != takenSlotStart }) {
@@ -570,9 +572,13 @@ sealed interface SlotPickerUiState {
         val selectedHostId: String? = null,
         val canWaitlist: Boolean = false,
         val waitsForProvider: Boolean = false,
+        val openingGone: Boolean = false,
         val waitlist: WaitlistJoinArgs? = null,
         val offer: WaitlistOfferQuery? = null,
     ) : SlotPickerUiState
+
+    /** A notice's person or service is no longer offered; the page opens the ordinary times instead. */
+    data object OpeningGone : SlotPickerUiState
 
     data class Error(
         val message: String,

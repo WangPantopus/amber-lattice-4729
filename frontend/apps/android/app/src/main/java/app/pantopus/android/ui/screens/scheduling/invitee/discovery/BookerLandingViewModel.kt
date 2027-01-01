@@ -69,14 +69,22 @@ class BookerLandingViewModel
             get() = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() && termsRefresh == 0 }
 
         /** The start of the time a link asked for, for [service]. */
-        private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
+        private val wantedStart: String?
+            get() = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() && !openingGone }
 
-        private val openingHost = savedStateHandle.get<String>(SchedulingRoutes.ARG_OPENING_HOST)
+        /** The person or service of a notice is no longer offered. The page is an ordinary one from then on, also when restored. */
+        private val openingGone: Boolean get() = savedStateHandle.get<Boolean>(OPENING_GONE) == true
+
+        private val linkedMinutes: String?
+            get() = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null && !openingGone }
+
+        private val openingHost: String?
+            get() = savedStateHandle.get<String>(SchedulingRoutes.ARG_OPENING_HOST).takeUnless { openingGone }
         private val publicHost = savedStateHandle.get<String>(SchedulingRoutes.ARG_PUBLIC_HOST)
         private val publicEvent = savedStateHandle.get<String>(SchedulingRoutes.ARG_PUBLIC_EVENT)
         private val returningToProvider = publicHost != null || publicEvent != null
 
-        private val namedChoice = openingHost != null || returningToProvider
+        private val namedChoice: Boolean get() = openingHost != null || returningToProvider
         private var publicPage: PublicBookingPageResponse? = null
         private var opening: LinkedOpening? = null
         private var oneOffEventType: PublicEventTypeView? = null
@@ -163,13 +171,20 @@ class BookerLandingViewModel
             savedStateHandle[PAYING] = manageToken
         }
 
-        fun load() {
+        /** [withoutOpening]: the calendar found that a notice's person or service is no longer offered. */
+        fun load(withoutOpening: Boolean = false) {
+            if (withoutOpening && openingHost == null) return
             fetchJob?.cancel()
-            val mixedOpening = returningToProvider || isOneOff || termsRefresh > 0
+            val mixedOpening = returningToProvider || isOneOff
             if (openingHost != null && mixedOpening) {
                 opening = null
                 _state.value = BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
                 return
+            }
+            if (openingHost != null && (withoutOpening || termsRefresh > 0)) {
+                savedStateHandle[OPENING_GONE] = true
+                opening = null
+                _picking.value = null
             }
             // A rebooking gets its provider and terms from My bookings. A generic refresh
             // would lose that choice, including when Android restores the route.
@@ -235,12 +250,14 @@ class BookerLandingViewModel
         private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
 
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
-            val raw = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null }
+            val raw = linkedMinutes
+            val person = openingHost
             opening =
-                if (openingHost != null) {
+                if (person != null) {
                     val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
-                    val choice = namedNotice(pageSlug, event, openingHost, savedStateHandle)
-                    choice ?: return BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
+                    val choice = namedNotice(pageSlug, event, person, savedStateHandle)
+                    if (choice == null) savedStateHandle[OPENING_GONE] = true
+                    choice
                 } else if (returningToProvider) {
                     val length =
                         raw.takeIf {
@@ -278,6 +295,7 @@ class BookerLandingViewModel
                 packages = if (flags.paidSchedulingEnabled && !namedChoice) packages.map { it.toRowUi() } else emptyList(),
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
+                openingGone = openingGone,
             )
         }
 
@@ -317,6 +335,7 @@ class BookerLandingViewModel
                 wantedStart = wantedStart.takeIf { row.slug == service },
                 termsRefresh = termsRefresh,
                 preferredDay = day,
+                openingGone = openingGone && row.slug == service,
                 waitlistActor = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.id,
             )
         }
@@ -375,6 +394,7 @@ class BookerLandingViewModel
             const val PAYING = "payingForBooking"
             const val PAYING_REVIEWER = "bookingPaymentReviewer"
             const val TERMS_REFRESH = "bookingTermsRefresh"
+            const val OPENING_GONE = "namedOpeningGone"
             const val PROVIDER_TERMS = "returningProviderTerms"
         }
     }
@@ -449,6 +469,7 @@ sealed interface BookerLandingUiState {
         val pageTimezone: String?,
         /** Sessions sold in advance; empty hides the section. */
         val packages: List<PackageRowUi> = emptyList(),
+        val openingGone: Boolean = false,
     ) : BookerLandingUiState
 
     data class DirectPicker(

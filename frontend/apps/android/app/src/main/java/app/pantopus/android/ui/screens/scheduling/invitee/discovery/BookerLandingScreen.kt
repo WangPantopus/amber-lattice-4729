@@ -98,6 +98,7 @@ fun BookerLandingScreen(
             args = picking,
             onBack = leavePicker,
             onContinue = viewModel::confirm,
+            onOpeningGone = { viewModel.load(withoutOpening = true) },
         )
     } else {
         BookerLandingBody(
@@ -107,7 +108,7 @@ fun BookerLandingScreen(
                 (state as? BookerLandingUiState.Landing)?.let { viewModel.pick(viewModel.pickerArgsFor(row, it)) }
             },
             onPickPackage = { onNavigate(viewModel.buyRoute(it)) },
-            onRetry = viewModel::load,
+            onRetry = { viewModel.load() },
             onTerminalBack = onBack,
         )
         // One-off links skip the landing list and go straight to the picker.
@@ -188,6 +189,7 @@ private fun LandingLoaded(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s3),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            if (state.openingGone) OpeningGoneNote(modifier = Modifier.padding(top = Spacing.s2))
             when {
                 state.isPaused -> LandingPausedCard(hostName = state.hostName)
                 state.eventTypes.isEmpty() -> LandingEmptyCard(hostName = state.hostName)

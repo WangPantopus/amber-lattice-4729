@@ -71,11 +71,15 @@ fun SlotPickerScreen(
     args: SlotPickerArgs,
     onBack: () -> Unit,
     onContinue: (SlotSelection) -> Unit,
+    onOpeningGone: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SlotPickerViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(args) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) {
+        if (state == SlotPickerUiState.OpeningGone) onOpeningGone()
+    }
     var showTzSheet by remember { mutableStateOf(false) }
     val waitlist = (state as? SlotPickerUiState.Content)?.waitlist
     var showWaitlist by remember(args, waitlist) { mutableStateOf(false) }
@@ -150,7 +154,7 @@ fun SlotPickerContent(
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         PickerTopBar(onBack = onBack)
         when (state) {
-            is SlotPickerUiState.Loading ->
+            SlotPickerUiState.Loading, SlotPickerUiState.OpeningGone ->
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(Spacing.s4),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -253,6 +257,17 @@ private fun SlotPickerLoaded(
     }
 }
 
+/** Said over the ordinary times and services that open instead of a notice's own. */
+@Composable
+internal fun OpeningGoneNote(modifier: Modifier = Modifier) {
+    Text(
+        text = LinkedOpening.OPENING_GONE,
+        modifier = modifier.fillMaxWidth().testTag("slotPicker.openingGone"),
+        style = PantopusTextStyle.caption,
+        color = PantopusColors.warning,
+    )
+}
+
 /** Why no button for the waitlist stands under a full day. */
 private fun SlotPickerUiState.Content.noWaitlistMessage(): String =
     when {
@@ -346,6 +361,7 @@ private fun SummaryHeader(
                 color = PantopusColors.appTextSecondary,
             )
         }
+        if (state.openingGone) OpeningGoneNote()
         TimezoneChip(label = state.tzLabel, onClick = onTimezoneClick)
         // Frame 5 (DST hint): INFO banner when clocks change within the visible month.
         if (state.dstHint != null) {
