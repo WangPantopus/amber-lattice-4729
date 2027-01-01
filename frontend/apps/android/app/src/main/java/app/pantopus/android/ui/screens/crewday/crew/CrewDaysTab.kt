@@ -47,6 +47,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
 import app.pantopus.android.ui.screens.crewday.mine.Section
@@ -84,9 +85,22 @@ class CrewDaysTabViewModel
         val teamNames: StateFlow<Map<String, String>?> = _teamNames.asStateFlow()
 
         private var askedForTeams = false
+        private var askingForTeams: Job? = null
         private val _calendars = MutableStateFlow(false)
         val calendars: StateFlow<Boolean> = _calendars.asStateFlow()
         private var checkingCalendars: Job? = null
+
+        /** The crew itself is gone for this person: its streets and what the homes wrote go too. */
+        override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() {
+            askingForTeams?.cancel()
+            checkingCalendars?.cancel()
+            askedForTeams = false
+            _teamNames.value = null
+            _calendars.value = false
+            clearProblem()
+        }
 
         /** The signed-in person can have a calendar even without permission to edit teams. */
         private fun lookForCalendars() {
@@ -105,14 +119,15 @@ class CrewDaysTabViewModel
         private fun lookForTeams() {
             if (askedForTeams && _teamNames.value == null) return
             askedForTeams = true
-            viewModelScope.launch {
-                when (val result = teams.teams(businessId)) {
-                    is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
-                    // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
-                    is NetworkResult.Failure ->
-                        if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
+            askingForTeams =
+                viewModelScope.launch {
+                    when (val result = teams.teams(businessId)) {
+                        is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
+                        // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
+                        is NetworkResult.Failure ->
+                            if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
+                    }
                 }
-            }
         }
 
         override suspend fun read(): NetworkResult<CrewDayListDto> {
@@ -233,6 +248,10 @@ private fun CrewDaysList(
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
+    CrewDayWhenClosed(state) {
+        declining = null
+        takingBack = null
+    }
     LifecycleResumeEffect(Unit) {
         viewModel.arrive()
         onPauseOrDispose { }

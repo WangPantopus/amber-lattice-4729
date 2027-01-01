@@ -25,6 +25,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
@@ -54,6 +55,14 @@ internal class CrewCalendarReview(
 
     fun leave() {
         visit = null
+        drop()
+    }
+
+    /** An open question can name a teammate: a loss found on another page takes both away. */
+    suspend fun watch(losses: Flow<*>) = losses.collect { if (pending.value != null) mayStep() }
+
+    /** The question goes unanswered. The page is still in front, and may ask another once it was read again. */
+    fun drop() {
         pending.value?.answer?.complete(false)
         pending.value = null
     }
