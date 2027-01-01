@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrewAccess } from './useCrewAccess';
 import { useCalendarCheck } from './CalendarCheck';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
@@ -193,6 +194,22 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
 export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
+  const key = businessId + ':' + dayId;
+  const [denied, setDenied] = useState<string | null>(null);
+  const close = useCallback(() => setDenied(key), [key]);
+  // Unmount the entire private view, including the phone sheet title, messages and signed photos.
+  if (denied === key) return (
+    <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">
+      <Problem>We couldn’t verify your access to this day. Reload to check again.</Problem>
+      <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload</button>
+      <Link href={businessTabHref(businessId, 'crew-days')} className={quietButton}>Crew Days</Link>
+    </div>
+  );
+  return <DayBoard key={key} businessId={businessId} dayId={dayId} onDenied={close} />;
+}
+
+function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: string; onDenied: () => void }) {
+  const { ask, current, revoke } = useCrewAccess(onDenied);
   const calendar = useCalendarCheck(businessId + ':' + dayId);
   const router = useRouter();
   const asked = useSearchParams();
@@ -223,7 +240,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const read = useCallback(async () => {
     const turn = begin();
     try {
-      const fresh = await crewDays.readDay(dayId);
+      const fresh = await ask(() => crewDays.readDay(dayId));
+      if (fresh.id !== dayId || fresh.business_user_id !== businessId) { revoke(); return null; }
       if (!turn.show(fresh)) return null;
       const count = early(fresh);
       setReviewed((was) => was && count && was.id === fresh.id && was.homes === count.homes && was.occupied === count.occupied ? was : null);
@@ -231,10 +249,10 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       setProblem('');
       return fresh;
     } catch (error) {
-      if (turn.wanted()) { setUnread(true); setReviewed(null); setProblem(apiError(error).message); }
+      if (current() && turn.wanted()) { setUnread(true); setReviewed(null); setProblem(apiError(error).message); }
       return null;
     }
-  }, [dayId, begin]);
+  }, [dayId, businessId, ask, current, revoke, begin]);
   const load = useCallback(async () => { await read(); }, [read]);
   useEffect(() => {
     void load();
@@ -287,12 +305,14 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     setBusy(key);
     setProblem('');
     try {
-      const answer = await call();
+      const answer = await ask(call);
+      if (answer.crew_day.id !== dayId || answer.crew_day.business_user_id !== businessId) { revoke(); return; }
       setDay(answer.crew_day);
       setSheet(null);
       const words = said?.(answer.result ?? {});
       if (words) toast.success(words);
     } catch (error) {
+      if (!current()) return;
       team.refused(error);
       if (concernsTeam(error)) {
         if (apiError(error).code === 'TEAM_NEEDED') setSheet('team');
@@ -320,8 +340,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     if (!day) return;
     if (askTax && (taxOpen(tax) || rateOf(tax.rate) === null)) { setTaxPressed(true); setTimeout(() => toFirstMissing(taxBox.current), 0); return; }
     void run('open', async () => {
-      if (askTax && !tax.none) setDay((await crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 })).crew_day);
-      return calendar.check((checked) => crewDays.openDay(day.id, { ...checked, ...(askTax && tax.none ? { not_taxed: true } : {}) }));
+      if (askTax && !tax.none) setDay((await ask(() => crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 }))).crew_day);
+      return calendar.check((checked) => ask(() => crewDays.openDay(day.id, { ...checked, ...(askTax && tax.none ? { not_taxed: true } : {}) })));
     }, () => 'Your Crew Day is open. Share the link.');
   };
   const late = (minutes: number, date: string) => void run(`late${minutes}`, () => crewDays.runningLate(dayId, minutes, date), ({ moved = 0, text, homes = [] }) => {
@@ -383,7 +403,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const fixing = count?.fixing_text;
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel onDenied={onDenied} key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
