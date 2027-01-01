@@ -870,7 +870,9 @@ async function jobsFor(businessUserId, date, street = null) {
   }
   const jobs = [
     ...bookings.map((b) => { const [first, last] = [b.guard_start || b.start_at, b.guard_end || b.end_at]; const around = Date.parse(first) < Date.parse(b.start_at) || Date.parse(last) > Date.parse(b.end_at);
-      const job = timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last); return job && b.host_user_id ? { ...job, host: String(b.host_user_id) } : job; }),
+      const job = timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last);
+      const host = teams.hostOf(b, businessUserId);
+      return job && host ? { ...job, host } : job; }),
     ...asked.map((d) => timed(d.id, 'Accepted request', d.scheduled_start_at, d.scheduled_end_at)),
     ...days.map((d) => { const span = placed(d, d.timezone); return span && { id: d.id, what: d.title, ...span, team: d.assigned_user_ids || [], ...whose(d), ...asBefore(d) }; }),
     ...moved.values(),

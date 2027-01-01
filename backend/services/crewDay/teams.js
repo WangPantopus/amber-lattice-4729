@@ -171,6 +171,12 @@ async function pick(businessUserId, body = {}, day = null) {
 
 // ── What takes a team's time ───────────────────────────────────
 
+/** Older appointments name the business itself when the whole crew is busy. */
+function hostOf(booking, businessUserId) {
+  const host = booking.host_user_id && String(booking.host_user_id).toLowerCase();
+  return host && host !== String(businessUserId).toLowerCase() ? host : null;
+}
+
 /** Of the crew's jobs on a date (./days.js, jobsFor), those that take this day's team, its people or its equipment. Any other day's, or none, reads them all, as before. */
 async function only(day, all) {
   const jobs = require('./calendars').others(day, all);
@@ -568,7 +574,10 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   }).filter(Boolean);
   const routes = spans.filter((one) => dates.includes(one.date)).map((one) => ({ team_id: one.team_id, people: one.userIds || [], equipment: idsOf(one.equipment_ids), all: !one.team_id && !one.userIds,
     list: [told(one.moved ? 'moved_visit' : 'crew_day', one.date, { start: rules.hhmm(one.window_start), end: rules.hhmm(one.window_end) }, { title: one.title, crew_day_id: one.day_id, shares: shares(one) })] }));
-  const appointments = bookings.map((b) => ({ team_id: null, people: b.host_user_id ? [String(b.host_user_id)] : [], equipment: held.filter((row) => String(row.booking_id) === String(b.id)).map((row) => String(row.unit_id)), all: !b.host_user_id, list: timed('appointment', b.guard_start || b.start_at, b.guard_end || b.end_at) }));
+  const appointments = bookings.map((b) => {
+    const host = hostOf(b, businessUserId);
+    return { team_id: null, people: host ? [host] : [], equipment: held.filter((row) => String(row.booking_id) === String(b.id)).map((row) => String(row.unit_id)), all: !host, list: timed('appointment', b.guard_start || b.start_at, b.guard_end || b.end_at) };
+  });
   const outside = (await require('./calendars').jobs(businessUserId, start.toMillis(), end.toMillis())).map((job) => ({ team_id: job.team_id, people: job.team, equipment: [], all: false, list: timed('calendar', job.startMs, job.endMs) }));
   const all = [...routes, ...appointments, ...outside, ...asked.map((d) => ({ team_id: null, people: [], equipment: [], all: true, list: timed('request', d.scheduled_start_at, d.scheduled_end_at) }))];
   const inOrder = (list) => list.flatMap((one) => one.list).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
@@ -602,4 +611,4 @@ async function setFar(teamId, operatorId, { allowed, note } = {}) {
   return { team: data };
 }
 
-module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
+module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
