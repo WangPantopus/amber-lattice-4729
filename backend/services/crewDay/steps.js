@@ -114,4 +114,8 @@ function visit(booking, day) {
   return out;
 }
 
-module.exports = { PERMISSION, card, whoSees, visit };
+/** Of a trip that isn't sure yet, for a home that has a visit on it: what decides it, and until when. */
+const unsure = (day) => (!day.min_homes || !day.decide_by ? 'It isn\'t certain yet.' : rules.byHeldCards(day) ? `It goes ahead if ${day.min_homes} homes' cards hold by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`
+  : `It goes ahead with ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`);
+
+module.exports = { unsure, PERMISSION, card, whoSees, visit };

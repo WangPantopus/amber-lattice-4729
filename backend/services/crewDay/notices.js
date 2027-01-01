@@ -528,6 +528,12 @@ async function dateAsked(day, booking, text) {
   const { note, due_at: due } = booking.proposal.date_ask;
   await crew(day, { type: visit('date_asked'), title: 'A home asks for another day', body: `${text}.${note ? ` ${note}` : ''} Answer by ${by(due, day)}. Without an answer the visit stays.`, booking, mail: true, button: 'Answer them' });
 }
+/** The home took another open day of the same crew by itself (./anotherDay.js): `from` the day it left, `day` the one it is on. */
+async function otherDay(from, day, booking) {
+  await household(day, booking, { type: visit('visit_moved'), title: `Your visit is on ${rules.formatDay(booking.service_date, { long: true })} now`,
+    body: `Same crew, same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : `We'll hold it on ${cards.label(booking)} before the new day.`}` });
+  await crew(day, { type: visit('visit_moved'), title: `A home moved to ${rules.formatDay(booking.service_date)}`, body: `From your day on ${rules.formatDay(from.service_date)}. Same work, same price.`, booking });
+}
 /** Both agreed, and the visit moves once the home's bank has answered. */
 async function dateWaits(day, booking, text) {
   await household(day, booking, { type: visit('date_waits'), title: `Your visit moves to ${text}`, body: `${await crewName(day)} agreed. Your bank hasn't confirmed yet that the first hold is gone, so your visit stays on ${rules.formatDay(booking.service_date)} until it does. We tell you when it has moved. You don't have to do anything.` });
@@ -758,6 +764,37 @@ async function yesOpened(day, userId, name) {
     metadata: { crew_day_id: day.id, code: day.share_code }, key: `crew-day-interest:${day.id}`, mail: true, facts: [day.title], why: JOINED });
 }
 /** A yes ends soon, and only its home can renew it. */
+// ── A home that reserved before its crew's yes (./reservations.js) ──
+const reservationOf = (one) => ({ metadata: { reservation_id: one.id, request_id: one.request_id } });
+async function reservationVisit(day, booking, one) {
+  await household(day, booking, { type: visit('reservation_visit'), title: `Your crew ${day.confirmed_at ? 'comes on' : 'said yes to'} ${rules.formatDay(booking.service_date, { long: true })}`,
+    body: `${day.confirmed_at ? 'The crew said yes to the day you reserved.' : `It is the day you reserved. ${require('./steps').unsure(day)}`} ${require('./cards').heldLine(day, booking)}`, key: `crew-day-reservation-visit:${one.id}:${booking.id}` });
+}
+async function reservationAssigned(request, one, offer, name) {
+  await people([String(one.user_id)], { type: visit('reservation_assigned'), title: `${name} is checking its calendar`, body: `There are enough homes for ${rules.formatDay(offer.service_date, { long: true })}. It answers by ${by(offer.confirm_by, request)}. Nothing is held yet, and you can still leave free.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-assigned:${one.id}:${offer.id}:${offer.chosen_at}` });
+}
+/** The crew, about the homes that are ready for its offer: never whose they are. */
+async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
+  const day = rules.formatDay(offer.service_date, { long: true });
+  const many = homes === 1 ? '1 home is' : `${homes} homes are`;
+  const [title, body, mail] = {
+    ready: [`${many} ready for ${day}`, `They reserved your day near ${request.street_label}. Check your calendar, phone jobs too, and answer by ${by(offer.confirm_by, request)}.`, true],
+    short: [`${many} still ready for ${day}`, `Homes left, so there are fewer than you said. You can come all the same, or let it go. Answer by ${by(offer.confirm_by, request)}.`, true],
+    over: ['The group fell apart', `Too few homes were left for ${day}. Nobody was booked, and it doesn't count against you.`, false],
+  }[what];
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
+  if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
+}
+async function reservationAgain(request, one, text) {
+  await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
+}
+async function reservationEnded(request, one, title, text) {
+  await people([String(one.user_id)], { type: visit('reservation_ended'), title, body: text, link: requestLink(request), button: 'See your street', ...reservationOf(one), key: `crew-day-reservation-ended:${one.id}`, mail: true, facts: [request.title], why: JOINED });
+}
+async function reservationEnding(request, one, ends) {
+  const told = await notify([String(one.user_id)], { type: visit('reservation_ending'), title: 'Your reservation ends in a week', body: `No crew has said yes yet. It ends on ${rules.formatDay(ends.toISOString().slice(0, 10))}. To keep it, check your days and say yes again.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-ending:${one.id}:${one.consent_at}` });
+  return told.length > 0;
+}
 async function yesEnding(request, row, ends) {
   const told = await notify([String(row.user_id)], { type: visit('yes_ending'), title: `Does ${rules.formatDay(row.proposal.service_date)} still work for you?`, body: `You said so a while ago. Say it again by ${by(ends.toISOString(), request)}, or we delete it.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: row.proposal.id }, key: `crew-day-yes:${row.id}:${row.updated_at}` });
   return told.length > 0;
@@ -865,6 +902,7 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = {
+  reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,

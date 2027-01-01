@@ -462,6 +462,7 @@ async function editorOf(businessUserId, userId) {
  * POST / { business_id, …the form, open?, repeat_of?, request_id? }: a new day, as a draft or opened now. `operatorId`:
  * Pantopus sets it up for the crew, which approves it before anyone can open the link.
  */
+/** `from`: the offer a day is opened from. Its options and extras keep their ids: homes agreed to exactly these (./reservations.js). */
 async function create(userId, body = {}, { operatorId = null, from = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
