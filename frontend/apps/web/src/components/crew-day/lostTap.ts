@@ -102,10 +102,9 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
 /** Over. Another tap's note stays, and another person's. */
 export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
-/** Only a decision about this request can settle a card change. A visit read cannot resolve a lost unnumbered reply. */
+/** Only the server's own word about this number settles a card change: no reload does, and no visit that looks paid. A tap without a number has no such word, and the page decides. */
 export function pendingCard(tap: SentTap, became: crewDays.CrewDayTry | null) {
-  if (tap.way !== 'card') return false;
-  if (!tap.numbered) return !tap.ended;
+  if (tap.way !== 'card' || !tap.numbered) return false;
   // A partial or unrecognized decision must not fall through to the visit's independent paid status.
   return became?.id !== tap.id || became.known !== true || typeof became.again !== 'boolean'
     || !['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'].includes(became.outcome);
@@ -113,8 +112,8 @@ export function pendingCard(tap: SentTap, became: crewDays.CrewDayTry | null) {
 
 /** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
 export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
-  if (tap.way !== 'card') return false;
-  const said = tap.numbered && became?.id === tap.id && became.known === true ? became : null;
+  if (tap.way !== 'card' || !tap.numbered) return false;
+  const said = became?.id === tap.id && became.known === true ? became : null;
   // The server settled this very number and lets the home go on, also after a duplicate.
   if (said?.again === true) return false;
   if (tap.statusOnly === 'duplicate' || (said?.outcome === 'refused' && said.again === false)) return true;
@@ -155,6 +154,9 @@ const termsOf = (visit: crewDays.CrewDayVisit) => {
 };
 /** Whether an approval that came with the visit `before` is still for exactly what stands on it `now`. */
 export const sameTerms = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before); return terms !== null && terms === termsOf(now); };
+/** Whether a yes given to `before` may go out once more: the same terms, and neither paid, held nor changed since. */
+export const asShown = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => sameTerms(before, now) && standing(before) === standing(now)
+  && (before.agreement?.card_status ?? null) === (now.agreement?.card_status ?? null);
 /**
  * Before the bank is asked once more with an approval from before: the visit is read anew, and card, sum, terms and the note that stands here (`own`: the one of this very press, null for none)
  * have to be the same. Else the bank isn't asked: `Elsewhere` brings the visit as it stands now, for a yes of its own.

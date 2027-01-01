@@ -33,11 +33,14 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, beforeAgain, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, asShown, askingAs, beforeAgain, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
+const LOOK_FIRST = 'Your visit changed since you pressed, so nothing was sent again. Look at it before you use a card.';
+/** No answer that says what became of it. */
+const noAnswer = (error: unknown) => nobodyKnows(error) || [408, 429].includes(Number(apiError(error).status));
 const pendingCardText = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
   tap.numbered && became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
 const waitsForBank = ({ state, bank, status, pay }: Visit) => state.key === 'bank_pays' || Boolean(bank && bank.state !== 'can_choose'
@@ -126,7 +129,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
   const [unsure, setUnsure] = useState<Doubt | null>(() => { const tap = lostTap(first.id, who); return tap && { tap, text: null }; });
   // Show the unresolved change separately even if the visit was paid or refunded by another request.
-  const statusOnly = Boolean(unsure?.tap.statusOnly || (unsure?.tap.way === 'card' && !unsure.tap.ended));
+  const statusOnly = Boolean(unsure?.tap.numbered && (unsure.tap.statusOnly || (unsure.tap.way === 'card' && !unsure.tap.ended)));
   const doubt = useRef(unsure);
   const setDoubt = useCallback((next: Doubt | null) => { doubt.current = next; setUnsure(next); }, []);
   const standing = useRef<HTMLDivElement>(null);
@@ -427,15 +430,40 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     }
     return false;
   };
+  // Cards and approvals that went out without a number and got no answer: they never take one later, and a card goes once more only after the visit was read again.
+  const plain = useRef(new Set<string>());
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
   const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
     const about = cardFor.status === 'payment_failed' ? 'pay' : 'hold';
     const send = (tryId?: string) => ours(() => crewDays.changeCard(id, { setup_intent_id: setupId, ...(yes ? { yes } : {}) }, who, tryId));
+    const before = plain.current.has(setupId);
+    const numbered = !before && Boolean(visit.tries?.includes('card'));
     try {
-      // Even an unnumbered change can return status only. Keep its note until the answer is known.
-      return await tapped('card', about, send);
+      if (before) {
+        const { booking } = await readForBank().catch((error) => { throw error instanceof NotKnown ? error : new NotStarted("We couldn't read your visit, so nothing was sent. Please try again."); });
+        if (!asShown(cardFor, booking) || lostTap(id, who)) {
+          setVisit(booking);
+          setSheet(null);
+          setProblem(booking.status === 'paid' ? '' : LOOK_FIRST);
+          showStanding();
+          throw new NotKnown();
+        }
+      }
+      // A hold at a server that knows no numbers can be asked for once more as it is: the sheet says so.
+      return await (about === 'pay' || numbered ? tapped('card', about, send, undefined, before) : send());
     } catch (error) {
+      if (!numbered && noAnswer(error) && !(error instanceof NotMine)) plain.current.add(setupId);
       if (error instanceof NotKnown || error instanceof NotStarted) throw error;
+      // Neutral, as for a numbered one: nobody says what became of this card change.
+      if (apiError(error).code === 'CARD_STATUS_ONLY') {
+        const { message } = apiError(error);
+        const now = await ours(() => crewDays.readVisit(id, who)).then((r) => r.booking).catch((failed) => { if (failed instanceof NotMine) throw failed; return null; });
+        if (now) setVisit(now);
+        setSheet(null);
+        setProblem(message || CARD_STATUS);
+        showStanding();
+        throw new NotKnown();
+      }
       // The yes was for terms that are gone, also after a refused card, or the earlier hold is being let go: the visit as it stands now.
       const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE', 'CHANGED', 'TOO_MANY_CARDS'].includes(String(apiError(error).code));
       if (!cardAsked && !stale) throw error;
@@ -467,14 +495,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
    * One tap that takes money or holds it: written down first, then sent with its number. It answers, or fails, only once the server has said how that very tap ended. Where nobody knows
    * it, the page says so in the place of every button that pays, looks it up at once, and this ends with `NotKnown`.
    */
-  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void, tap?: SentTap) => Promise<T>, shown?: string): Promise<T> => {
+  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void, tap?: SentTap) => Promise<T>, shown?: string, /** It went out before without a number, and stays without. */ bare = false): Promise<T> => {
     if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
     const before = lostTap(id, who);
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
-    const tap = noteTap(visit, who, way, about, shown);
+    const tap = noteTap(bare ? { ...visit, tries: undefined } : visit, who, way, about, shown);
     if (!tap) throw new NotStarted();
     const open = async (text: string | null = null) => {
-      if (way === 'card') {
+      if (way === 'card' && tap.numbered) {
         if (left.current.signal.aborted || key.current !== who || !mine()) return new NotMine();
         setMoveBank(null);
         setProblem('');
@@ -513,13 +541,13 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (error instanceof Elsewhere) { setVisit(error.visit); dropTap(id, tap); return { booking: error.visit } as T; }
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
       const became = tryOf(error);
-      if (way === 'card' && apiError(error).code === 'CARD_STATUS_ONLY') {
+      if (way === 'card' && tap.numbered && apiError(error).code === 'CARD_STATUS_ONLY') {
         const data = (error as { data?: { message?: string; error?: string } }).data;
         throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true, became);
       }
-      if (way === 'card' && apiError(error).code === 'WALLET_NOT_HERE') {
+      if (way === 'card' && tap.numbered && apiError(error).code === 'WALLET_NOT_HERE') {
         const { status, message } = apiError(error);
-        if (typedOnly || status !== 422 || !tap.numbered || became?.id !== tap.id || became.outcome !== 'refused'
+        if (typedOnly || status !== 422 || became?.id !== tap.id || became.outcome !== 'refused'
           || became.known !== true || became.again !== true) throw await currentCardStatus(null, CARD_STATUS, true);
         if (await reviewEntry(tap)) {
           setRestriction({ id, who, text: typeof message === 'string' && message.trim() ? message : 'Type your card details to continue.' });
@@ -529,13 +557,6 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       }
       if (tap.numbered && pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
       if (cardStatusOnly(tap, became)) throw await currentCardStatus(visitOf(error), became?.text);
-      if (way === 'card' && !tap.numbered) {
-        // A timeout, throttling or a lost response cannot prove what happened to this setup.
-        const { status, code } = apiError(error);
-        if (nobodyKnows(error) || status === 408 || status === 429 || code === 'TRY_ASKED') throw await open();
-        // Only a definitive hold reply still belongs to the original sheet.
-        if (about === 'hold') { dropTap(id, tap); throw error; }
-      }
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
         const heard = await ours(() => crewDays.settleTap(id, tap.id, who)).catch(() => null);
@@ -595,9 +616,9 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     };
     const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, readForBank).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined);
     const shownAnew = (answer: { booking: Visit }) => { if (changed && answer.booking.status !== 'paid') setProblem(TERMS_CHANGED); return answer; };
-    if (about === 'hold' && !visit.tries?.includes('card-check')) {
+    if (about === 'hold' && (plain.current.has(approve.client_secret) || !visit.tries?.includes('card-check'))) {
       if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
-      return ask().catch((error) => { if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error; });
+      return ask().catch((error) => { if (noAnswer(error)) plain.current.add(approve.client_secret); if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error; });
     }
     try { return shownAnew(await tapped('card-check', about, ask, was?.shown)); } catch (error) {
       // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own.
