@@ -88,16 +88,25 @@ internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key 
 /** It was paid, also where the money went back since: no tap from before can take any more. */
 internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
 
+/** Payment for completed work stays due even when new paid visits are closed. A walk-up must already have joined. */
+private val CrewDayVisitDto.canReviewCard: Boolean
+    get() =
+        when (status) {
+            "payment_failed" -> walkUp == null || walkUp?.state == "joined"
+            "booked", "on_the_way" -> paidRoutes?.open != false && walkUp == null
+            else -> false
+        }
+
 private val CrewDayVisitDto.offersReplacement: Boolean
     get() =
-        status in setOf("booked", "on_the_way", "payment_failed") && !bankWaiting && paidRoutes?.open != false &&
-            (walkUp == null || walkUp?.state == "asking") && numbers(CrewDayPayTap.Card) &&
+        canReviewCard && !bankWaiting && numbers(CrewDayPayTap.Card) &&
             actions.singleOrNull { it.key == "fix_card" } != null && (cardTerms?.totalCents ?: 0) > 0 &&
             (day.viewer == null || day.viewer?.role == "household")
 
 /** The same card action must still be offered, on the same terms, after the refusal. */
 internal fun CrewDayVisitDto.canReplaceCardFrom(before: CrewDayVisitDto): Boolean =
     before.offersReplacement && offersReplacement && id == before.id && day.id.isNotBlank() && day.id == before.day.id &&
+        visit.startsAt == before.visit.startsAt && visit.endsAt == before.visit.endsAt && visit.off == before.visit.off &&
         day.viewer?.role == before.day.viewer?.role && status == before.status && walkUp?.state == before.walkUp?.state &&
         actions.singleOrNull { it.key == "fix_card" } == before.actions.singleOrNull { it.key == "fix_card" } &&
         cardTerms == before.cardTerms &&
