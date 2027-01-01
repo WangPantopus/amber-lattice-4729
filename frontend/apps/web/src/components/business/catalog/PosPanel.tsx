@@ -130,6 +130,22 @@ function Provider({ businessId, row, canManage, payoutsHref, onChanged, onStale,
     onSynced();
   });
   const change = (data: Parameters<typeof posSync.updateConnection>[2]) => run(async () => { onChanged((await posSync.updateConnection(businessId, row.provider, data)).connection); });
+  // Items somebody set to other places move only once the shop has read which, and said yes to that many.
+  const choosePlace = (placeId: string) => run(async () => {
+    for (let seen: number | undefined; ;) {
+      try {
+        onChanged((await posSync.updateConnection(businessId, row.provider, { place_id: placeId, ...(seen ? { replace_places: seen } : {}) })).connection);
+        onSynced();
+        return;
+      } catch (error) {
+        const refused = apiError(error);
+        const { count, place } = (error as { data?: { details?: { count?: number; place?: string } } } | null)?.data?.details ?? {};
+        if (refused.code !== 'POS_PLACES_SET' || !count || count === seen) throw error;
+        if (!(await confirmStore.open({ title: `Sell ${count === 1 ? 'it' : 'them'} at ${place} only?`, description: refused.message, confirmLabel: 'Yes, only there', cancelLabel: 'Change nothing', givesUp: true }))) return;
+        seen = count;
+      }
+    }
+  });
   const sync = () => run(async () => {
     const answer = await posSync.syncNow(businessId, row.provider);
     const moved = answer.created_count + answer.updated_count + answer.archived_count;
@@ -190,6 +206,17 @@ function Provider({ businessId, row, canManage, payoutsHref, onChanged, onStale,
                 {!row.external_location_id && <option value="">Choose a location to start</option>}
                 {row.available_locations?.map((place) => <option key={place.id} value={place.id}>{place.name}</option>)}
               </select>
+            </div>
+          )}
+          {row.place && (
+            <div data-testid={`pos-${row.provider}-place`}>
+              <label htmlFor={`${id}-ours`} className="mb-1 block text-xs font-medium text-app-text-secondary">{row.place.question}</label>
+              <select id={`${id}-ours`} aria-describedby={`${id}-ours-text`} value={row.place.problem ? '' : row.place.chosen ?? ''} disabled={busy || !canManage} onChange={(e) => void choosePlace(e.target.value)} className="h-10 w-full rounded-lg border border-app-border bg-app-surface px-3 text-sm text-app-text">
+                {(!row.place.chosen || row.place.problem) && <option value="" disabled>Choose a place</option>}
+                {row.place.places.map((place) => <option key={place.id} value={place.id}>{place.name}</option>)}
+                <option value="all">All of my places</option>
+              </select>
+              <p id={`${id}-ours-text`} role={row.place.problem ? 'alert' : undefined} className={`mt-1 text-xs ${row.place.problem ? 'text-amber-700' : 'text-app-text-secondary'}`}>{row.place.problem ?? row.place.text}</p>
             </div>
           )}
           {toggles.map((toggle) => (

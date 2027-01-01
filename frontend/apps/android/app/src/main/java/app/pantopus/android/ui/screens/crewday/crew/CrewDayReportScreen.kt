@@ -44,12 +44,12 @@ import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheckHost
-import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayShownPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.rememberCrewDayCamera
@@ -99,7 +99,7 @@ fun CrewDayReportScreen(
                 }
         }
     }
-    if (deleting) {
+    if (deleting && state.loaded is CrewDayReportPage.Kept) {
         CrewPane {
             CrewDaySheet("Delete this report?", { deleting = false }, "crewDay.report.delete") {
                 Text(
@@ -131,6 +131,8 @@ private fun missing(
         unchecked > 0 -> "Check your new photos first. They aren't in the report yet."
         reading > 0 -> "Your photos are still being added."
         report.photos.isEmpty() -> "Add one to ${CrewDayReportViewModel.MAX_PHOTOS} photos of the finished work."
+        report.unshown != null && report.proofNote.isBlank() ->
+            "Add a photo for \u201c${report.unshown?.label}\u201d, or say why there is none."
         report.agreed.any { it !in report.ticked } -> NOT_ALL
         report.agreed.isEmpty() && report.note.isBlank() -> "Write a short note about what you did."
         else -> null
@@ -151,10 +153,13 @@ private fun Writing(
     val unchecked by viewModel.check.photos.collectAsStateWithLifecycle()
     val unread by viewModel.check.unread.collectAsStateWithLifecycle()
     val missing = missing(report, reading, unchecked.size)
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Where(report)
-            if (!online) {
+            if (skipped) {
+                Skipped(online)
+            } else if (!online) {
                 CrewDayStateCard(
                     "warn",
                     "No signal. You can still finish",
@@ -164,22 +169,31 @@ private fun Writing(
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("Photos of the finished work", style = smallBold)
-                ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+                val room = report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS
+                if (report.proofNeeded.isEmpty()) {
+                    ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+                } else {
+                    NamedPhotos(report, room, viewModel)
+                }
                 CrewDayProblem(CREW_DAY_UNREADABLE.takeIf { unread })
                 CrewDayPhotoCheckHost(viewModel.check, viewModel::useChecked)
-                if (report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS) AddPhotos(viewModel)
+                if (report.proofNeeded.isEmpty() && room) AddPhotos(viewModel)
                 CrewDayCaution("Take photos from the ground. Never climb back up for one.")
             }
             if (report.agreed.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("What was done?", style = smallBold)
-                    report.agreed.forEach { line ->
-                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, line, multiple = true)
+                    val words by viewModel.words.collectAsStateWithLifecycle()
+                    report.agreed.forEachIndexed { at, line ->
+                        val shown = words.takeIf { it.size == report.agreed.size }?.get(at) ?: line
+                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, shown, multiple = true)
                     }
                 }
             }
+            val more by viewModel.more.collectAsStateWithLifecycle()
+            more.forEach { CrewDayQuiet(it) }
             CrewDayField(
-                label = if (report.agreed.isEmpty()) "Note for the household" else "Note for the household (optional)",
+                label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,
                 onValue = viewModel::write,
                 placeholder = "Back left downspout was slow. It drains now.",
@@ -205,29 +219,82 @@ private fun Writing(
     }
 }
 
+private fun wayInFirst(online: Boolean): String =
+    (if (online) "Say that there is a way in first." else "When you have a signal again, say that there is a way in first.") +
+        " Then your report can go."
+
+/** Said where it is written, so that nobody is surprised by the refusal. */
+@Composable
+private fun Skipped(online: Boolean) =
+    CrewDayStateCard(
+        "warn",
+        "You marked this home as skipped",
+        wayInFirst(online),
+        Modifier.testTag("crewDay.report.skipped"),
+    )
+
 @Composable
 private fun Where(report: CrewDayReport) =
     CrewDayQuiet(listOfNotNull(report.label, report.details).filter(String::isNotBlank).joinToString(", "))
 
+/** One place for each photo the work needs, and why one is missing. */
 @Composable
-private fun AddPhotos(viewModel: CrewDayReportViewModel) {
+private fun NamedPhotos(
+    report: CrewDayReport,
+    room: Boolean,
+    viewModel: CrewDayReportViewModel,
+) {
+    report.proofNeeded.forEach { needed ->
+        CrewDayQuiet(needed.label)
+        val its = report.copy(photos = report.photos.filter { it.key == needed.key })
+        ReportPhotoGrid(its, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+        if (room) AddPhotos(viewModel, needed.key)
+    }
+    // Added before the home's page said which photos it wants.
+    val other = report.photos.filter { photo -> report.proofNeeded.none { it.key == photo.key } }
+    ReportPhotoGrid(report.copy(photos = other), viewModel::photo, viewModel::removePhoto, tag = "On this phone")
+    if (report.unshown != null) {
+        CrewDayField(
+            label = "Why is there none?",
+            value = report.proofNote,
+            onValue = viewModel::writeProofNote,
+            hint = "Only if you couldn't take one. The household reads it.",
+            lines = 2,
+            testTag = "crewDay.report.proofNote",
+        )
+    }
+}
+
+@Composable
+private fun AddPhotos(
+    viewModel: CrewDayReportViewModel,
+    /** What they will show, where the work names it. */
+    key: String? = null,
+) {
     val context = LocalContext.current
     val library =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(CrewDayReportViewModel.MAX_PHOTOS)) {
             viewModel.addPhotos(context, it)
         }
     val camera = rememberCrewDayCamera { viewModel.addPhotos(context, listOf(Uri.fromFile(it)), original = it) }
+    val of = key?.let { ".$it" }.orEmpty()
     CrewDayButton(
         "Take a photo",
-        camera,
-        Modifier.testTag("crewDay.report.camera"),
+        {
+            viewModel.showing(key)
+            camera()
+        },
+        Modifier.testTag("crewDay.report.camera$of"),
         CrewDayButtonStyle.Secondary,
         PantopusIcon.Camera,
     )
     CrewDayButton(
         "Choose photos",
-        { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        Modifier.testTag("crewDay.report.library"),
+        {
+            viewModel.showing(key)
+            library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        Modifier.testTag("crewDay.report.library$of"),
         CrewDayButtonStyle.Quiet,
         PantopusIcon.Image,
     )
@@ -242,6 +309,7 @@ private fun Waiting(
     viewModel: CrewDayReportViewModel,
 ) = CrewDayColumn(stands = "${report.stage}$sending") {
     val unsure = report.posted.isNotEmpty()
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Where(report)
     if (sending) {
         CrewDayStateCard("info", "Sending your report", "Keep the app open if you can. If it stops, it goes on by itself.")
@@ -250,10 +318,11 @@ private fun Waiting(
             "warn",
             if (unsure) "We don't know yet if it arrived" else "Saved on this phone. Not sent yet",
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
-                if (online) {
-                    "We couldn't get through, and keep trying."
-                } else {
-                    "It goes by itself once you're online, also if you close the app."
+                when {
+                    skipped -> wayInFirst(online)
+                    report.problem != null -> report.problem
+                    online -> "We couldn't get through, and keep trying."
+                    else -> "It goes by itself once you're online, also if you close the app."
                 },
             icon = PantopusIcon.Smartphone,
         ) {
@@ -316,7 +385,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty() && !report.tried) "Not yet" else "Not known yet"),
             ),
         )
     }
@@ -346,7 +415,7 @@ private fun Arrived(
     }
     if (home.photos.isNotEmpty() || !home.summary.isNullOrBlank()) {
         CrewDayCard(title = "What the household sees") {
-            CrewDayPhotos(home.photos, "Photo of the finished work")
+            CrewDayShownPhotos(home.photos, home.proof, home.proofNote)
             home.summary?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
     }
@@ -362,6 +431,8 @@ internal fun CrewDayUnsentReports(
     homeId: String? = null,
     /** False: only stops nobody is known to have heard of. */
     withReports: Boolean = true,
+    /** False: a stop doesn't say which home it is about, for whoever may not see that home any more. */
+    named: Boolean = true,
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
     val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
@@ -372,7 +443,7 @@ internal fun CrewDayUnsentReports(
     if (halted.isNotEmpty()) {
         // It stands over the page, so it scrolls by itself before it could push the page away.
         Column(modifier = Modifier.heightIn(max = STOPS_HEIGHT).verticalScroll(rememberScrollState())) {
-            halted.forEach { stop -> key(stop.homeId) { UnsentStop(stop, viewModel) } }
+            halted.forEach { stop -> key(stop.homeId) { UnsentStop(stop, viewModel, named) } }
         }
     }
     val all by viewModel.unsent.collectAsStateWithLifecycle(emptyList())

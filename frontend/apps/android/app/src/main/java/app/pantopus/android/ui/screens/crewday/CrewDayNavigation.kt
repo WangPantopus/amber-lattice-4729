@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.data.ideas.AskWords
+import app.pantopus.android.ui.screens.crewday.crew.CrewCalendarsScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardSheet
@@ -28,6 +29,8 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDayStatementScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewScheduleScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewTeamsScreen
 import app.pantopus.android.ui.screens.crewday.invite.AskCrew
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationActions
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
@@ -109,6 +112,11 @@ object CrewDayRoutes {
     /** What can still be done for the coming days. */
     const val GROW = "businesses/{$BUSINESS}/crew-days/grow"
 
+    /** The crew's teams, and each one's time. */
+    const val TEAMS = "businesses/{$BUSINESS}/crew-days/teams"
+    const val CALENDARS = "businesses/{$BUSINESS}/crew-days/calendars"
+    const val SCHEDULE = "businesses/{$BUSINESS}/crew-days/schedule"
+
     /** Every dollar of one day, by home. */
     const val STATEMENT = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/statement"
 
@@ -156,6 +164,12 @@ object CrewDayRoutes {
     ): String = "businesses/${Uri.encode(businessId)}/crew-days/results?$DAY=${Uri.encode(dayId.orEmpty())}"
 
     fun grow(businessId: String): String = crewList(businessId) + "/grow"
+
+    fun teams(businessId: String): String = crewList(businessId) + "/teams"
+
+    fun calendars(businessId: String): String = crewList(businessId) + "/calendars"
+
+    fun schedule(businessId: String): String = crewList(businessId) + "/schedule"
 
     fun statement(
         businessId: String,
@@ -291,6 +305,8 @@ fun crewDaysTabActions(
     onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
     onResults = { businessId -> nav.navigate(CrewDayRoutes.results(businessId)) },
     onGrow = { businessId -> nav.navigate(CrewDayRoutes.grow(businessId)) },
+    onTeams = { businessId -> nav.navigate(CrewDayRoutes.teams(businessId)) },
+    onCalendars = { businessId -> nav.navigate(CrewDayRoutes.calendars(businessId)) },
 )
 
 private fun NavHostController.openCrewDayReport(
@@ -484,6 +500,24 @@ private fun NavGraphBuilder.crewLists(
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     composable(CrewDayRoutes.CREW_LIST, CrewDayRoutes.words(business)) {
         CrewDaysTab(crewDaysTabActions(nav, external, onBack = { nav.popBackStack() }))
+    }
+    composable(CrewDayRoutes.TEAMS, CrewDayRoutes.words(business)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewTeamsScreen(
+            onBack = { nav.popBackStack() },
+            onOpenDay = { nav.navigate(CrewDayRoutes.board(businessId, it)) },
+            onSchedule = { nav.navigate(CrewDayRoutes.schedule(businessId)) },
+        )
+    }
+    composable(CrewDayRoutes.CALENDARS, CrewDayRoutes.words(business)) {
+        CrewCalendarsScreen(onBack = { nav.popBackStack() })
+    }
+    composable(CrewDayRoutes.SCHEDULE, CrewDayRoutes.words(business)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewScheduleScreen(
+            onBack = { nav.popBackStack() },
+            onOpenDay = { nav.navigate(CrewDayRoutes.board(businessId, it)) },
+        )
     }
     composable(CrewDayRoutes.GROW, CrewDayRoutes.words(business)) { entry ->
         val businessId = entry.arguments?.getString(business).orEmpty()

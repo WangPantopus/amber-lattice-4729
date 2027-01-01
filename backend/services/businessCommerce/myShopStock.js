@@ -20,7 +20,7 @@ const storefront = require('./storefront');
 const MOST_SHOPS = 8;
 const MOST_ITEMS = 12;
 const MOST_OUT = 8;
-const ITEM_COLUMNS = 'id, name, price_cents, price_max_cents, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, details, updated_at';
+const ITEM_COLUMNS = 'id, name, price_cents, price_max_cents, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, last_synced_at, details, updated_at';
 
 const UNKNOWN = { state: 'unknown', says: "We couldn't read your shop just now. Please try again." };
 const SIGN_IN = { state: 'sign_in', says: 'Sign in to see your shop.' };
@@ -68,8 +68,6 @@ async function shopOf(userId, { shopId = null, text = '', permission }) {
 const itemsOf = (shopId) => readAllRows((from, to) => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
   .eq('business_user_id', shopId).eq('status', 'active').eq('is_orderable', true).order('sort_order').order('id').range(from, to));
 
-const oldLine = 'This count is over a week old. Check it first.';
-
 /** `work`, or `unknown` for a read that failed. */
 async function told(userId, name, work) {
   if (!userId) return SIGN_IN;
@@ -107,7 +105,7 @@ const whatIsLeft = (userId, { text = '', shopId = null } = {}) => told(userId, '
     state: 'left', ...head,
     items: some.slice(0, MOST_ITEMS).map((item) => ({
       name_text: item.name, left: item.stock_quantity, left_line: `${item.stock_quantity} left`,
-      price_line: item.price_cents == null ? null : money(item.price_cents), note: storefront.oldCount(item) ? oldLine : null,
+      price_line: item.price_cents == null ? null : money(item.price_cents), note: storefront.oldCountNote(item),
     })),
     items_more: Math.max(0, some.length - MOST_ITEMS),
     out_text: out.slice(0, MOST_OUT).map(({ name }) => name), out_more: Math.max(0, out.length - MOST_OUT),

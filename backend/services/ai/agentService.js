@@ -45,7 +45,7 @@ const { actionCardDefinitions, playdateCardDefinitions, PLAN_CARD_TOOLS, draftPl
 const {
   appGuide, buttonRule, buttonLink, needsDefaultHome, replyWithoutButtons, splitButtonLines, VERIFY_LINK, VERIFIED_SCREEN_URLS,
 } = require('./appGuide');
-const { homesOf } = require('./assistantKit');
+const { homesOf, isUuid } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
@@ -62,7 +62,7 @@ const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
 const { homeNameFor } = require('../../utils/homeMailAccess');
-const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, currentOrderCard, careLineLeftOut } = require('./readToolsIdeas');
 const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
@@ -141,6 +141,7 @@ function launchScopedChatTools({
       // One good idea for right now follows the person's `finding_things` switch.
       // One order to look at is another switch's, `suggest_orders`, beside it.
       if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
+      if (tool.name === 'my_shop_orders') return identity && links && ideas && orders;
       if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
@@ -178,7 +179,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false, pickupSearch = false,
   ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
@@ -209,7 +210,7 @@ function launchScopedChatInstructions({
     ideas,
     orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
+    buttons: links ? buttonRule({ pickupSearch, plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
       identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
@@ -276,6 +277,7 @@ const TOOL_STATUS = {
   find_moments: 'Looking at Moments…',
   get_moment: 'Looking at the Moment…',
   get_wallet: 'Checking your Wallet…',
+  my_shop_orders: 'Checking your orders…',
   find_payments: 'Looking at your payments…',
   find_chats: 'Looking at your chats…',
   read_chat: 'Reading the chat…',
@@ -671,6 +673,7 @@ async function streamChat({
     memory: shown.has('memory'),
     // Apps with the rules list (phase 3, standing rules) can open it from a link.
     rules: shown.has('rules'),
+    pickupSearch: shown.has('pickup_search') && shown.has('link'),
     // Cards for any occasion, each on its own page, for a client that opens them.
     cardSheet: shown.has('card_sheet'),
     // The app's identity check for Mail and the Wallet has passed (or, on the web, the sign-in is that check).
@@ -755,6 +758,7 @@ async function streamChat({
     newMenu: clientKind === 'web' || shown.has('new_menu'),
     // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
     askBar: shown.has('ask_bar'),
+    pickupSearch: toolContext.pickupSearch,
     cardSheet: toolContext.cardSheet,
     reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.
@@ -1920,16 +1924,24 @@ function storedResults(messages) {
  * Each item says when it was said (`at`): its message's time, or for a turn saved before times were
  * kept, the time of the item before it or else `startedAt`, the conversation's start.
  */
-function displayMessages(stored, { cards = [], startedAt } = {}) {
+async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
   const shown = new Set(cards);
   const items = [];
   const history = sanitizeHistory(stored);
   const results = storedResults(history);
+  // Bound the read to one suggestion regardless of transcript length. A
+  // missing or unavailable shop must not prevent opening the conversation.
+  const latestOrder = shown.has('order') && history.flatMap(message =>
+    message.role === 'assistant' && Array.isArray(message.content) ? message.content : []
+  ).findLast(block => block.type === 'tool_use' && block.name === ORDER_TOOL_NAME);
+  const order = latestOrder
+    ? await currentOrderCard(userId, latestOrder, results.get(latestOrder.id)).catch(() => null)
+    : null;
   let at = startedAt;
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
+  const buttonContext = { pickupSearch: shown.has('pickup_search'), plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button
@@ -1948,6 +1960,8 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   }
   const flushLinks = () => {
     if (turnAsked && asksIdentity) turnLinks.push({ ...VERIFY_LINK });
+    // Stored show_link replies may have been written by a newer client.
+    if (!buttonContext.pickupSearch) turnLinks = turnLinks.filter((link) => link.url !== 'pantopus://pickup');
     if (!turnLinks.length) return;
     const own = items.slice(turnStart).reverse().find((item) => item.role === 'assistant' && typeof item.text === 'string');
     if (own) own.links = [...(own.links || []), ...turnLinks];
@@ -2006,8 +2020,20 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       if (block.type !== 'tool_use') continue;
       const result = results.get(block.id);
       if (result?.identity_needed) turnAsked = true;
+      // Restore only the order page. It checks the current viewer on open.
+      if (block.name === 'my_shop_orders' && shown.has('identity') && shown.has('link')
+        && typeof result?.link?.url === 'string' && result.link.url.startsWith('pantopus://order/')
+        && isUuid(result.link.url.slice('pantopus://order/'.length))) {
+        turnLinks.push({ label: 'View order', url: result.link.url });
+      }
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
+      if (order && block === latestOrder) {
+        if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
+        text = '';
+        items.push({ role: 'assistant', draft: { type: 'order', draft: order }, at });
+        continue;
+      }
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
@@ -2066,7 +2092,7 @@ async function getConversationMessages(userId, conversationId, { cards = [] } = 
   }
   if (!data) return null;
   const startedAt = new Date(data.created_at).toISOString();
-  const messages = displayMessages(data.messages, { cards, startedAt });
+  const messages = await displayMessages(data.messages, { cards, startedAt, userId });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
   return { conversationId: data.id, title: data.title, messages };

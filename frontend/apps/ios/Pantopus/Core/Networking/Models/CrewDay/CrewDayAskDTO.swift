@@ -67,20 +67,22 @@ struct CrewDayAskDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// `POST /visits/:id/ask-answer`. `cardOk` is the sum and the card that stood beside the yes.
+/// `POST /visits/:id/ask-answer`. `yes` is what stood beside the button; `cardOk` the same for a server from before it.
 struct CrewDayAskAnswerBody: Encodable, Hashable {
     let id: String
     let answer: String
+    let yes: CrewDayYes?
     let cardOk: CrewDayChargeOk?
 
-    init(_ ask: CrewDayAskDTO, answer: String) {
+    init(_ ask: CrewDayAskDTO, answer: String, shown: CrewDayYesTerms?) {
         id = ask.id
         self.answer = answer
+        yes = answer == "yes" ? CrewDayYes(shown) : nil
         cardOk = answer == "yes" ? ask.card.flatMap { CrewDayChargeOk($0) } : nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, answer
+        case id, answer, yes
         case cardOk = "card_ok"
     }
 }
@@ -127,9 +129,11 @@ struct CrewDayWishBody: Encodable, Hashable {
 
     let dates: [Day]
     let note: String?
+    let yes: CrewDayYes?
     let cardOk: CrewDayChargeOk?
 
-    init(_ dates: [Day], note: String, shown: CrewDayCanAskDateDTO) {
+    init(_ dates: [Day], note: String, shown: CrewDayCanAskDateDTO, terms: CrewDayYesTerms?) {
+        yes = CrewDayYes(terms)
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         self.dates = dates
         self.note = words.isEmpty ? nil : words
@@ -137,7 +141,7 @@ struct CrewDayWishBody: Encodable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case dates, note
+        case dates, note, yes
         case cardOk = "card_ok"
     }
 }

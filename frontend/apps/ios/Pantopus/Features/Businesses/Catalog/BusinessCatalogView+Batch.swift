@@ -20,6 +20,18 @@ extension BusinessCatalogView {
         Task { await viewModel.setInStock(inStock, itemId: row.id, option: option) }
     }
 
+    /// Old counts, for whoever may mark an item sold out.
+    @ViewBuilder var oldCounts: some View {
+        let rows = viewModel.countsToAsk
+        if rights.changesStock, !rows.isEmpty {
+            BusinessCatalogOldCounts(rows: rows, waits: viewModel.acceptsByItself, saving: viewModel.changingStock) { count, row in
+                Task { await viewModel.keepCount(count, of: row) }
+            } onKeepAll: { rows in
+                Task { await viewModel.keepCounts(of: rows) }
+            }
+        }
+    }
+
     @ViewBuilder var offerBatchButton: some View {
         if viewModel.knowsPage {
             Button { batching = OfferBatchTarget() } label: {

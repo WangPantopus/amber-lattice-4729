@@ -101,9 +101,11 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         public let provider: String
         public let externalOrderId: String?
         public let error: String?
+        /// The order ended, and somebody has to cancel it in the register too.
+        public let todo: String?
 
         private enum CodingKeys: String, CodingKey {
-            case provider, error
+            case provider, error, todo
             case externalOrderId = "external_order_id"
         }
     }
@@ -164,6 +166,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
     public let counts: Counts?
     public let nextCursor: String?
     public let settings: CommerceSettingsDTO?
+    public let serverTime: String?
 
     public struct Counts: Decodable, Sendable, Hashable {
         public let placed: Int
@@ -194,6 +197,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         case orders, counts
         case nextCursor = "next_cursor"
         case settings = "commerce_settings"
+        case serverTime = "server_time"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -202,6 +206,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         counts = c.lenient(Counts.self, forKey: .counts)
         nextCursor = c.lenient(String.self, forKey: .nextCursor)
         settings = c.lenient(CommerceSettingsDTO.self, forKey: .settings)
+        serverTime = c.lenient(String.self, forKey: .serverTime)
     }
 }
 
@@ -357,6 +362,17 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     public let inStock: Bool
     /// Only this size or extra; nil is the whole item.
     public let option: Option?
+    /// How many there are, typed in or said to be still right; nil leaves the count.
+    public var stockQuantity: Int?
+    /// The number they saw: the server refuses (409 `COUNT_CHANGED`) when something was sold since.
+    public var seenQuantity: Int?
+
+    public init(inStock: Bool, option: Option? = nil, stockQuantity: Int? = nil, seenQuantity: Int? = nil) {
+        self.inStock = inStock
+        self.option = option
+        self.stockQuantity = stockQuantity
+        self.seenQuantity = seenQuantity
+    }
 
     public struct Option: Encodable, Sendable, Hashable {
         public let groupId: String
@@ -371,5 +387,7 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case option
         case inStock = "in_stock"
+        case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
     }
 }

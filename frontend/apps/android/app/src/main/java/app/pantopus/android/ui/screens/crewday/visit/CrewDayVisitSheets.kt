@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -29,12 +30,14 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetailsForm
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
+import app.pantopus.android.ui.screens.crewday.CrewDayPackageCard
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -69,7 +72,14 @@ internal fun CrewDayVisitSheets(
     val proposal = visit.proposal
     when (sheet) {
         null -> Unit
-        CrewDayVisitSheet.Reserve -> if (quote != null) ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Reserve ->
+            if (quote != null) {
+                if (visit.packagePrice) {
+                    key(visit.address, visit.pack, quote) { ReserveSheet(visit, quote, viewModel, busy, problem, onClose) }
+                } else {
+                    ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
+                }
+            }
         CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
@@ -101,7 +111,7 @@ private fun ReserveSheet(
     // What was ticked, not that something was: another price, or other words for the hold, is agreed to again.
     val today = visit.walkUp?.takeIf { it.state == "price" }
     val consentText = today?.consentText ?: quote.consentText
-    val terms = "${quote.no}|${quote.totalCents}|$consentText"
+    val terms = "${quote.no}|${quote.totalCents}|$consentText" + quote.packageRevision?.let { "|$it" }.orEmpty()
     var agreedTo by rememberSaveable { mutableStateOf<String?>(null) }
     var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
     var mayArrange by rememberSaveable { mutableStateOf(false) }
@@ -127,7 +137,7 @@ private fun ReserveSheet(
                 {
                     if (missing == null) {
                         viewModel.useCard(
-                            quote,
+                            visit,
                             button,
                             mayArrange.takeIf { quote.permissionText != null },
                         )
@@ -151,7 +161,9 @@ private fun ReserveSheet(
                 lined = true,
             )
             TaxInside(quote)
+            CrewDayCredit(visit.credit)
         }
+        CrewDayPackageCard(visit.pack)
         quote.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayChecks(day.included)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -372,20 +384,29 @@ private fun DatesSheet(
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
     val price = visit.agreement?.let { "Same ${crewDollars(it.totalCents)}. " }.orEmpty()
+    val terms = visit.yes?.newDate?.get(picked)?.takeIf { it.isWhole }
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    val note by viewModel.payNote.collectAsStateWithLifecycle()
     CrewDaySheet("Pick a date", onClose, "crewDay.dates", subhead = price + "Answer by ${proposal.deadlineText.orEmpty()}.") {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             proposal.dates.forEach { date ->
                 CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
             }
         }
-        proposal.cardText?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayProblem(problem)
-        CrewDayButton(
-            "Book this date",
-            { viewModel.pickDate(picked) },
-            busy = busy == CrewDayVisitViewModel.DATES,
-            enabled = picked.isNotEmpty(),
-        )
+        if (old || note != null) {
+            TermsAgain(checking, viewModel::checkAgain)
+        } else {
+            (terms?.text ?: proposal.cardText)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+            CrewDayButton(
+                "Book this date",
+                { viewModel.pickDate(picked, terms) },
+                Modifier.testTag("crewDay.dates.book"),
+                busy = busy == CrewDayVisitViewModel.DATES,
+                enabled = picked.isNotEmpty(),
+            )
+        }
         if (visit.instead.isNotEmpty()) {
             CrewDayButton("See ${visit.day.crew?.name ?: "this crew"}'s other days", ways.onOtherDays, style = CrewDayButtonStyle.Quiet)
         }

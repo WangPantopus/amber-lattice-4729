@@ -94,7 +94,11 @@ private fun WorkAndTime(
             ui.otherService?.let { CrewDayCaution(it) }
         }
     }
-    if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
+    if (ui.can("service_date")) {
+        WhereAndWhen(ui, viewModel)
+    } else if (ui.asksTeam) {
+        CrewDayCard { CrewDayFormTeam(ui, viewModel) }
+    }
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
     if (ui.can("rain_date")) RainDate(ui, viewModel)
 }
@@ -138,6 +142,7 @@ private fun RainDate(
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
             rain?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+            CrewDayDateLookLines(ui.rainLook, ui.asked(rain = true), "crewDay.editor.rain")
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -204,6 +209,8 @@ private fun WhereAndWhen(
             viewModel.change { it.at(start, end) }
         }
         picked?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+        CrewDayDateLookLines(ui.look, ui.asked(rain = false), "crewDay.editor")
+        if (ui.asksTeam) CrewDayFormTeam(ui, viewModel)
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
@@ -253,7 +260,9 @@ private fun Street(
     }
     val most = ui.limits?.maxRadiusM ?: Int.MAX_VALUE
     // What a draft already says stays in the list, also when it is too far.
-    val usual = REACH.filter { it.first <= most || it.first == form.radiusM }
+    // The far distance, for a team Pantopus said yes to; its words are the server's.
+    val far = ui.teams?.reaches?.firstOrNull { it.needsYes && ui.team?.far?.allowed == true }
+    val usual = (REACH + listOfNotNull(far?.let { it.meters to it.label })).filter { it.first <= most || it.first == form.radiusM }
     val reach = usual.takeIf { all -> all.any { it.first == form.radiusM } } ?: (usual + (form.radiusM to "${form.radiusM} meters"))
     CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
     if (form.radiusM > most) CrewDayCaution("$most meters at most for now.")
@@ -318,7 +327,13 @@ private fun OfferWords(
         if (range != null) {
             val picked by viewModel.offerDays.collectAsStateWithLifecycle()
             val days = (OFFER_DAYS.filter { it in range.least..range.usual } + range.least + range.usual).distinct().sortedDescending()
-            CrewDaySelect("How long your offer stands", days.map { it to "$it days" }, picked ?: range.usual, viewModel::offerForDays)
+            CrewDaySelect(
+                "How long your offer stands",
+                days.map { it to "$it days" },
+                picked ?: range.usual,
+                viewModel::offerForDays,
+                Modifier.testTag("crewDay.form.offerDays"),
+            )
         } else {
             CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
         }
@@ -340,15 +355,20 @@ private fun OtherWork(
     viewModel: CrewDayEditorViewModel,
 ) {
     val form = ui.form
-    val jobs = ui.jobs
+    val jobs = ui.jobs?.filterNot { it.otherTeam }
+    val others = ui.jobs.orEmpty().filter { it.otherTeam }
     when {
         form.serviceDate.isEmpty() -> CrewDayQuiet("Pick the date to see your other jobs.")
         jobs == null -> Unit
         jobs.isEmpty() -> CrewDayQuiet("Nothing is on your Pantopus calendar that day. Add the hours you're busy.")
         else -> CrewDayQuiet("On your calendar: ${jobs.map { "${it.what}, ${it.timeText}" }.distinct().joinToString("; ")}.")
     }
+    if (others.isNotEmpty()) {
+        val each = others.joinToString("; ") { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }
+        CrewDayIconLine(PantopusIcon.Users, "Other teams then: $each. That time stays open for this one.")
+    }
     form.busy.forEachIndexed { at, job ->
-        Framed {
+        CrewDayFramed {
             CrewDayHeading("Other job ${at + 1}", style = smallBold)
             CrewDayHours(job.start, job.end) { start, end ->
                 viewModel.change { it.copy(busy = it.busy.mapIndexed { i, b -> if (i == at) CrewDayBusyDto(start, end) else b }) }
@@ -394,7 +414,7 @@ private fun HomeMinutes(
 
 /** What was refused about this very field, as long as nothing else was said since. */
 @Composable
-private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
+internal fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
     val at by refusedAt.collectAsStateWithLifecycle()
     val said by problem.collectAsStateWithLifecycle()
     return at?.takeIf { it.field == field && it.text == said }
@@ -403,7 +423,7 @@ private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedFie
 /** A place on the page that it goes to when something is refused there. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
+internal fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(refused?.press) { if (refused != null) place.bringIntoView() }
     return place
@@ -501,11 +521,23 @@ private fun Prices(
                 multiple = true,
             )
         }
-        CrewDayHeading("Kinds of homes", style = smallBold)
-        ui.homes.forEachIndexed { at, line ->
-            PriceRow(ui, line, "Home", at, viewModel::setHome, onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 })
+        val packs = ui.packs
+        if (packs != null) {
+            CrewDayPackageRows(packs, ui.packNames, viewModel::setPacks)
+        } else {
+            CrewDayHeading("Kinds of homes", style = smallBold)
+            ui.homes.forEachIndexed { at, line ->
+                PriceRow(
+                    ui,
+                    line,
+                    "Home",
+                    at,
+                    viewModel::setHome,
+                    onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 },
+                )
+            }
+            if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         }
-        if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         CrewDayHeading("Extras", style = smallBold)
         ui.extras.forEachIndexed { at, line -> PriceRow(ui, line, "Extra", at, viewModel::setExtra) { viewModel.removeLine(line.key) } }
         if (ui.extras.size < MOST_EXTRAS) Add("Add an extra", viewModel::addExtra)
@@ -531,7 +563,7 @@ private fun PriceRow(
     onLine: (CrewDayPriceLine) -> Unit,
     onRemove: (() -> Unit)?,
 ) {
-    Framed {
+    CrewDayFramed {
         CrewDayField(
             label = "$kind ${at + 1}",
             value = line.label,
@@ -658,7 +690,7 @@ private fun Lines(
 }
 
 @Composable
-private fun Framed(content: @Composable () -> Unit) {
+internal fun CrewDayFramed(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)).padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),

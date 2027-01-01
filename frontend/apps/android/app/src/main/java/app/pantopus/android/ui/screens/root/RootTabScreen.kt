@@ -251,6 +251,7 @@ import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
 import app.pantopus.android.ui.screens.crewday.CrewDayExternalRoutes
 import app.pantopus.android.ui.screens.crewday.CrewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayKeptWork
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crewDayRoutes
 import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
@@ -1423,7 +1424,7 @@ private object ChildRoutes {
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
                 opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
                 opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
-                opening.suggested?.placeId?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
+                (opening.suggested?.placeId ?: opening.searchPlaceId)?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
                 opening.suggested?.seenCents?.let { "$BUSINESS_PROFILE_SEEN_KEY=$it" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -4449,7 +4450,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot))
+                navController.navigate(
+                    SchedulingRoutes.publicBooking(
+                        pending.slug,
+                        pending.service,
+                        pending.slot,
+                        pending.minutes,
+                        preferredDay = pending.preferredDay,
+                    ),
+                )
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6661,6 +6670,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = ""
                             },
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
+                            optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_HOST),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_EVENT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -8104,6 +8117,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             StorefrontOpening(
                                 itemId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_ITEM_KEY),
                                 marksItem = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_MARK_KEY) == true,
+                                searchPlaceId =
+                                    backStackEntry.arguments?.getString(BUSINESS_PROFILE_PLACE_KEY)?.takeIf {
+                                        val source = backStackEntry.arguments?.getString(BUSINESS_PROFILE_SOURCE_KEY)
+                                        source == BusinessBeaconSource.GlobalSearch.key
+                                    },
                                 bag = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_BAG_KEY) == true,
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
                                 prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
@@ -9272,9 +9290,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.businessProfile(id, source = BusinessBeaconSource.Search.key))
                                 },
                                 // As Search's Items open it.
-                                onItem = { businessId, itemId, orderable ->
+                                onItem = { businessId, itemId, orderable, placeId ->
                                     navController.navigate(
-                                        routeForUniversalSearch(UniversalSearchDestination.Item(businessId, itemId, orderable)),
+                                        routeForUniversalSearch(UniversalSearchDestination.Item(businessId, itemId, orderable, placeId)),
                                     )
                                 },
                                 onMap =
@@ -11959,6 +11977,9 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.BookingDetail,
         DeepLinkRouter.Destination.MyBookings,
         DeepLinkRouter.Destination.MyPackages,
+        is DeepLinkRouter.Destination.BookPage,
+        is DeepLinkRouter.Destination.BookOneOff,
+        is DeepLinkRouter.Destination.ManageBooking,
         -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
@@ -12416,7 +12437,12 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
             ChildRoutes.businessProfile(
                 destination.businessId,
                 source = BusinessBeaconSource.GlobalSearch.key,
-                opening = StorefrontOpening(itemId = destination.itemId, bag = destination.orderable),
+                opening =
+                    StorefrontOpening(
+                        itemId = destination.itemId,
+                        bag = destination.orderable,
+                        searchPlaceId = destination.placeId.takeIf { destination.orderable },
+                    ),
             )
     }
 
@@ -12641,13 +12667,29 @@ private fun BusinessModeTab(
                 },
             ).filter { access?.isPublished != false },
     ) {
+        // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+        val kept: @Composable () -> Unit = {
+            if (access == null && accessFailed) {
+                CrewDayKeptWork(businessId, onOpen = { navController.navigate(CrewDayRoutes.crewList(businessId)) })
+            }
+        }
         if (tab == BusinessTab.Home) {
-            BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            Column {
+                kept()
+                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            }
             return@BusinessTabScaffold
         }
         // Until the access read answers, the sub-tab isn't known yet: a skeleton rather than the wrong one.
         if (access == null) {
-            if (accessFailed) ErrorState(onRetry = onRetryAccess) else BusinessTabLoading()
+            if (accessFailed) {
+                Column {
+                    kept()
+                    ErrorState(onRetry = onRetryAccess)
+                }
+            } else {
+                BusinessTabLoading()
+            }
             return@BusinessTabScaffold
         }
         when (sub) {

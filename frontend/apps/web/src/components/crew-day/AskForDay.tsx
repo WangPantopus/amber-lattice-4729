@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { myHomesQuery } from '@/lib/myHomes';
 import HomeFit from './HomeFit';
 import Months from './Months';
+import UsualPrice from './UsualPrice';
 import { Busy, Card, Choice, Field, Problem, TextArea, aboveFoot, besidePlus, footBar, primaryButton } from './parts';
 
 const SERVICES = [['gutter_cleaning', 'Gutter cleaning'], ['leaf_cleanup', 'Leaf cleanup'], ['roof_moss', 'Roof moss'], ['window_washing', 'Window washing'], ['pressure_washing', 'Pressure washing'], ['holiday_lights', 'Holiday lights'], ['other', 'Something else']] as const;
@@ -56,6 +57,8 @@ export default function AskForDay() {
           <fieldset className="grid gap-2 sm:grid-cols-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">What kind of work?</legend>{SERVICES.map(([key, label]) => <Choice key={key} name="crew-day-service" checked={service === key} onChange={() => { setService(key); setFit({ days: fit.days }); }} title={label} />)}</fieldset>
           {list.length > 1 && <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Which street?</legend>{list.map((home) => <Choice key={home.id} name="crew-day-ask-home" checked={chosen === home.id} onChange={() => setHomeId(home.id)} title={home.address} />)}</fieldset>}
           <HomeFit service={service} fit={fit} onFit={setFit} />
+          {/* Under the home's questions: it is asked again with each answer, and would move the choices above it. */}
+          <UsualPrice service={service} homeId={chosen} fit={fit} />
           <Months months={months} onMonths={setMonths} />
           {crewId && <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Who may answer?</legend>
             <Choice name="crew-day-who" checked={only} onChange={() => setOnly(true)} title={`Only ${crewName ?? 'this crew'}`} detail="They have 48 hours. After that you can ask other local crews too." />

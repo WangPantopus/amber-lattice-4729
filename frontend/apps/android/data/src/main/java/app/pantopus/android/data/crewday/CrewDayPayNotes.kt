@@ -3,6 +3,7 @@ package app.pantopus.android.data.crewday
 import android.content.Context
 import app.pantopus.android.data.auth.AuthRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,8 @@ data class CrewDayPayNote(
     val numbered: Boolean = false,
     /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
     val known: Boolean = false,
+    /** With the bank's own page: the server's code for the card it was opened for. It says nothing about the card, and another one has another. */
+    val about: String? = null,
 ) {
     val tryId: String? get() = id.takeIf { numbered }
 
@@ -90,6 +93,9 @@ class CrewDayPayNotes
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.takeIf { it !== leaving }?.user?.id
 
+        /** Whose taps are noted now; null while nobody is signed in, or somebody is signing out. */
+        fun person(): String? = account()
+
         private fun fileOf(visitId: String) = File(root, visitId.filter { it.isLetterOrDigit() || it == '-' })
 
         /** Null only where no file is. One whose person can't be read has none: it counts for whoever is signed in. */
@@ -108,6 +114,7 @@ class CrewDayPayNotes
                 id = number ?: said.text("id") ?: local,
                 numbered = number != null,
                 known = number != null && said.optBoolean("known"),
+                about = said.text("about"),
             )
         }
 
@@ -132,6 +139,7 @@ class CrewDayPayNotes
                         .put("id", note.id)
                         .put("numbered", note.numbered)
                         .put("known", note.known)
+                        .putOpt("about", note.about)
                 val fresh = File(root, "${fileOf(visitId).name}$FRESH")
                 FileOutputStream(fresh).use {
                     it.write(text.toString().toByteArray())
@@ -149,21 +157,31 @@ class CrewDayPayNotes
             visitId: String,
             kind: String,
             numbered: Boolean,
-        ): CrewDayPayNote? =
-            withContext(Dispatchers.IO) {
-                synchronized(disk) {
-                    val me = account()
-                    if (me == null || of(visitId) != null) return@synchronized null
-                    val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
-                    // Before any page can read it.
-                    leaves(note)
-                    val written = write(visitId, note)
-                    if (written && account() == me) return@synchronized note
-                    landed(note)
-                    if (written) fileOf(visitId).delete()
-                    null
+            about: String? = null,
+        ): CrewDayPayNote? {
+            var noted: CrewDayPayNote? = null
+            try {
+                return withContext(Dispatchers.IO) {
+                    synchronized(disk) {
+                        val me = account()
+                        if (me == null || of(visitId) != null) return@synchronized null
+                        val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered, about = about)
+                        // Before any page can read it.
+                        noted = note
+                        leaves(note)
+                        val written = write(visitId, note)
+                        if (written && account() == me) return@synchronized note
+                        landed(note)
+                        if (written) fileOf(visitId).delete()
+                        null
+                    }
                 }
+            } catch (gone: CancellationException) {
+                // The page was left meanwhile: nothing goes out for it. The note stays, and is asked about as any open one.
+                noted?.let(::landed)
+                throw gone
             }
+        }
 
         /** That the tap in [note] is over, also for when the app is opened again. It still takes the place of a new one. */
         suspend fun known(

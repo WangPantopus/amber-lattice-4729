@@ -50,6 +50,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
 import app.pantopus.android.ui.screens.crewday.CrewDayField
@@ -153,7 +154,9 @@ fun CrewDayOfferView(
             day.joining?.untilText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            day.priceFrom?.let { price -> price.priceCents?.let { Price(day, price, it) } }
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            day.priceFrom?.takeUnless { day.viewer?.reserved == true }?.let { price -> price.priceCents?.let { Price(day, price, it) } }
+            CrewDayCredit(day.credit.takeUnless { day.viewer?.reserved == true })
             // The crew is coming anyway: said beside the price. A day that needs homes, or is full or off, says so in a box.
             day.card?.takeIf { it.tone == "good" && day.joining == null }?.let {
                 Text(listOfNotNull("${it.title}.", it.body).joinToString(" "), style = smallBold, color = PantopusColors.appText)
@@ -372,6 +375,7 @@ private fun PriceStep(
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             StepHead(if (isOpen) "Check my price" else "Join the waitlist", day)
+            CrewDayCredit(day.credit.takeUnless { day.viewer?.reserved == true })
             // Nobody can come and look first today: only listed prices.
             val options = if (day.joins) day.priceOptions.filter { it.id in day.today?.optionIds.orEmpty() } else day.priceOptions
             val addOns = if (day.joins) day.addOns.filterNot { it.needsLook } else day.addOns

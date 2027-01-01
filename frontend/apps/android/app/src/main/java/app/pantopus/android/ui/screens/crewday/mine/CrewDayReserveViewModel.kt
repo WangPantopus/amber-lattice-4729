@@ -4,15 +4,19 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayMyReservationDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReserveOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReservePickBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayPayNote
+import app.pantopus.android.data.crewday.CrewDayPayNotes
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.reservationTry
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardAsk
@@ -54,6 +58,7 @@ class CrewDayReserveViewModel
     @Inject
     constructor(
         private val repository: CrewDaysRepository,
+        private val notes: CrewDayPayNotes,
         private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayReservationDto>() {
         private val id: String = kept.get<String>(CrewDayRequestViewModel.REQUEST_ID_KEY).orEmpty()
@@ -84,14 +89,71 @@ class CrewDayReserveViewModel
 
         override suspend fun read(): NetworkResult<CrewDayReservationDto> {
             val home = kept.get<String>(HOME)?.takeIf(String::isNotBlank)
-            return repository.reservation(id, home).also { if (it is NetworkResult.Success) arrived(it.data) }
+            val answer = repository.reservation(id, home)
+            val page = (answer as? NetworkResult.Success)?.data ?: return answer
+            return NetworkResult.Success(lookedUp(page)).also { arrived(it.data) }
+        }
+
+        // ── A yes whose answer got lost ──
+
+        private val _unsure = MutableStateFlow(false)
+
+        /** A yes went out, and nobody knows yet what became of it: until that is known no other one does. */
+        val unsure: StateFlow<Boolean> = _unsure.asStateFlow()
+
+        /** Where that yes is noted, on the disk before it goes out. */
+        private fun place(homeId: String?) = "reserve-$id-${homeId.orEmpty()}"
+
+        /** Also after the app was closed: what is noted for this home is asked about by its very number. */
+        private suspend fun lookedUp(page: CrewDayReservationDto): CrewDayReservationDto {
+            val note = notes.of(place(page.homeId))
+            if (note != null && !notes.isUnderWay(note)) return settled(page.homeId, note) ?: page
+            _unsure.value = note != null && busy.value != YES
+            return page
+        }
+
+        /** Asking closes a yes that never arrived. No card is charged or held by any of it. Null: no answer to that either. */
+        private suspend fun settled(
+            homeId: String?,
+            note: CrewDayPayNote,
+        ): CrewDayReservationDto? {
+            val number = note.tryId
+            val answer = number?.let { repository.settleReservation(id, homeId, it) }
+            val said = answer?.reservationTry?.takeIf { it.id == number }
+            // A note that can't be read has no number: the page that was just read says how it stands.
+            val known = number == null || said?.known == true
+            if (known) notes.forget(place(homeId), note)
+            _unsure.value = !known
+            when {
+                !known -> say(UNSURE)
+                said?.outcome == DONE -> over()
+                else -> say(said?.text)
+            }
+            return (answer as? NetworkResult.Success)?.data?.reservation
+        }
+
+        fun checkAgain() {
+            val home = state.value.loaded?.homeId
+            if (busy.value != null) return
+            working(CHECK)
+            viewModelScope.launch {
+                val note = notes.of(place(home))
+                // Asked about while it is still on its way, its number would be closed under it.
+                val open = note != null && notes.isUnderWay(note)
+                if (open) say(UNSURE)
+                val now = note?.takeUnless { open }?.let { settled(home, it) }
+                now?.let(::show)
+                working(null)
+                if (now == null && notes.of(place(home)) == null) refresh()
+            }
         }
 
         private fun arrived(page: CrewDayReservationDto) {
             // A yes whose answer got lost did work: nothing waits to be sent again, now or after this home leaves.
             val stands = page.mine?.let { it.status != RESERVATION_ENDED } == true
             val waits = kept.get<Boolean>(CARD_SAVED) == true && !changing.value
-            if (stands && waits && busy.value == null) over()
+            val quiet = busy.value == null && !_unsure.value
+            if (stands && waits && quiet) over()
             begin(page)
         }
 
@@ -213,7 +275,7 @@ class CrewDayReserveViewModel
 
         /** The yes: with a new card, or, for a change, with the one that is there. */
         fun reserve(newCard: Boolean) {
-            if (busy.value != null || _preview.value == null) return
+            if (busy.value != null || _unsure.value || _preview.value == null) return
             if (!_agreed.value) return say(TICK_FIRST)
             clearProblem()
             working(YES)
@@ -260,17 +322,47 @@ class CrewDayReserveViewModel
                 freshWords("Read it once more before you reserve. Your card is saved.")
                 return working(null)
             }
-            when (val done = repository.reserve(id, yes, change = changing.value)) {
-                is NetworkResult.Success -> {
-                    over()
-                    show(done.data)
-                    working(null)
+            val way = if (changing.value) "change" else "make"
+            // A number belongs to one home, and the server asks for that home with it.
+            val numbered = yes.homeId != null && way in state.value.loaded?.tries.orEmpty()
+            val note = if (numbered) notes.keep(place(yes.homeId), way, numbered = true) ?: return notSent() else null
+            val done =
+                try {
+                    repository.reserve(id, yes.copy(tryId = note?.tryId), change = changing.value)
+                } finally {
+                    note?.let(notes::landed)
                 }
-                is NetworkResult.Failure -> {
-                    notReserved(done.error)
-                    working(null)
+            val said = done.reservationTry?.takeIf { it.id == note?.tryId }
+            when {
+                // With a number only what the server says of that very number ends it.
+                note != null && said?.known != true -> settled(yes.homeId, note)?.let(::show)
+                else -> {
+                    note?.let { notes.forget(place(yes.homeId), it) }
+                    answered(done, went = note == null || said?.outcome == DONE, said?.text)
                 }
             }
+            working(null)
+        }
+
+        private suspend fun answered(
+            done: NetworkResult<CrewDayReservationResponse>,
+            went: Boolean,
+            text: String?,
+        ) {
+            when (done) {
+                is NetworkResult.Success -> {
+                    if (went) over() else say(text)
+                    show(done.data.reservation)
+                }
+                is NetworkResult.Failure -> notReserved(done.error)
+            }
+        }
+
+        /** It couldn't be noted, or another one is noted already: then nothing goes out, and the page looks how that one stands. */
+        private suspend fun notSent() {
+            working(null)
+            say("Nothing was sent. Try again in a moment.")
+            refresh()
         }
 
         private suspend fun notReserved(error: NetworkError) {
@@ -332,17 +424,20 @@ class CrewDayReserveViewModel
             listOf(SETUP, CARD_SAVED).forEach { kept.remove<Any>(it) }
         }
 
-        fun leave() =
+        fun leave() {
+            if (_unsure.value) return say(UNSURE)
             step(LEAVE) {
                 // The same yes sent after this would be a new reservation: none may be left waiting.
                 repository.leaveReservation(id, state.value.loaded?.mine?.homeId).also { if (it is NetworkResult.Success) over() }
             }
+        }
 
         companion object {
             const val OFFER_KEY = "reserveOffer"
             const val WORDS = "words"
             const val YES = "yes"
             const val LEAVE = "leave"
+            const val CHECK = "check"
 
             /** Said beside the tick itself. */
             const val TICK_FIRST = "Tick this first, so that we know you read it."
@@ -352,6 +447,8 @@ class CrewDayReserveViewModel
             private const val SETUP = "crewDay.reserve.setup"
             private const val CARD_SAVED = "crewDay.reserve.cardSaved"
             private const val SERVER_FAULT = 500
+            private const val DONE = "done"
+            private const val UNSURE = "We don't know yet whether that worked. Nothing is done twice. Check again in a moment."
         }
     }
 

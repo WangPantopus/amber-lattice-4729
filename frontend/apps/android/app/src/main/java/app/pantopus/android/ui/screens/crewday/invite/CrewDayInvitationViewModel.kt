@@ -109,7 +109,7 @@ class CrewDayInvitationViewModel
                 is NetworkResult.Success -> {
                     val first = _state.value.loaded == null
                     _state.value = CrewDayUiState.Loaded(result.data)
-                    if (first) details.begin(code, result.data.priceOptions)
+                    if (first) details.begin(code, result.data.priceOptions, questions = result.data.packages)
                 }
                 is NetworkResult.Failure ->
                     if (_state.value.loaded == null) _state.value = CrewDayUiState.Error(result.error)
@@ -135,7 +135,12 @@ class CrewDayInvitationViewModel
             attempt = body to id
             _ui.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
-                when (val result = repository.start(code, body.copy(clientRequestId = id, via = via))) {
+                val result = repository.start(code, body.copy(clientRequestId = id, via = via))
+                if (body.answers != null && body != details.body()) {
+                    _ui.update { it.copy(sending = false) }
+                    return@launch
+                }
+                when (result) {
                     is NetworkResult.Success -> {
                         // Answered: asking again, even in the same words, is a new request (a cancelled visit isn't reopened).
                         attempt = null

@@ -39,11 +39,13 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
+import app.pantopus.android.ui.screens.crewday.CrewDayPackageCard
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPair
 import app.pantopus.android.ui.screens.crewday.CrewDayPaused
@@ -101,11 +103,15 @@ private fun CrewDayVisitSheet.fits(
      * older server, which knows no yes, still opens the sheet without them.
      */
     card: CrewDayCardRead?,
+    /** A tap whose end nobody knows. */
+    open: Boolean,
 ): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
         CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
-        CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
+        // While nobody knows whether a date was taken, the page says so, and not a sheet over it.
+        CrewDayVisitSheet.Dates -> visit.proposal != null && !open
+        CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
         else -> true
@@ -143,11 +149,14 @@ fun CrewDayVisitScreen(
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
-    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayRefreshing {
+        viewModel.refresh(quiet = viewModel.state.value.loaded != null)
+        viewModel.openLateBankPage()
+    }
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
@@ -214,7 +223,7 @@ fun CrewDayVisitScreen(
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, checking, viewModel::checkAgain)
+                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain)
                 }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
@@ -270,6 +279,9 @@ fun CrewDayVisitScreen(
                         // Done, and settled for nothing: the photos and words stay readable.
                         Work(page, "The finished work")
                         PriceCard(page)
+                        CrewDayPackageCard(page.pack)
+                        CrewDayCredit(page.credit)
+                        BothWays(page.quote?.compare)
                         ByItself(page.byItself, page.day.crew?.name.orEmpty(), actions.onAskCrew)
                         Included(page)
                         PricePhotos(page, viewModel)
@@ -474,7 +486,6 @@ private fun PriceCard(visit: CrewDayVisitDto) {
     CrewDayCard(title = priceTitle(visit), modifier = Modifier.testTag("crewDay.price")) {
         CrewDayRows(visitRows(visit) + priceRows(terms) + cardRows(agreement), lined = true)
         TaxInside(terms)
-        BothWays(visit.quote?.compare)
         terms.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
     }
 }

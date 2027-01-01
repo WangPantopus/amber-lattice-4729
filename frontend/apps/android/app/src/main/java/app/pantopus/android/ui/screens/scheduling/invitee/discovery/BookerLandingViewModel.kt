@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -234,21 +235,31 @@ class BookerLandingViewModel
         fun pickerArgsFor(
             row: EventTypeRowUi,
             landing: BookerLandingUiState.Landing,
-        ): SlotPickerArgs =
-            SlotPickerArgs(
+        ): SlotPickerArgs {
+            val hint = savedStateHandle.get<String>(SchedulingRoutes.ARG_PREFERRED_DAY)
+            val day =
+                if (row.slug == service && wantedStart == null && opening == null) {
+                    publicPage?.preferredBusinessDay(hint)
+                } else {
+                    null
+                }
+            return SlotPickerArgs(
                 slug = slug,
                 oneOffToken = null,
                 eventTypeSlug = row.slug,
+                waitlistService = publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked() },
                 eventTypeName = row.name,
                 hostName = landing.hostName,
                 durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
                 opening = opening?.takeIf { row.slug == service },
                 locationIcon = row.locationIcon,
-                placeTimezone = landing.pageTimezone.takeIf { row.isVisit },
+                placeTimezone = landing.pageTimezone.takeIf { row.isVisit || day != null },
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
                 wantedStart = wantedStart.takeIf { row.slug == service },
+                preferredDay = day,
             )
+        }
 
         /** Build the picker args for a one-off link (single event type, no landing list). */
         fun oneOffPickerArgs(eventType: PublicEventTypeView): SlotPickerArgs =
@@ -300,6 +311,22 @@ class BookerLandingViewModel
             const val PAYING = "payingForBooking"
         }
     }
+
+private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+private const val MAX_SERVICE_DAYS = 730L
+
+/** A day is in the business calendar, even for work at the customer's home. No fallback to the phone's zone. */
+private fun PublicBookingPageResponse.preferredBusinessDay(raw: String?): LocalDate? {
+    val timezone = page?.timezone ?: return null
+    if (page?.ownerType != "business" || raw == null || !DAY.matches(raw)) return null
+    return runCatching {
+        val zone = ZoneId.of(timezone)
+        val today = LocalDate.now(zone)
+        LocalDate.parse(raw).takeIf {
+            it in today..today.plusDays(MAX_SERVICE_DAYS) && it.atStartOfDay(zone).toLocalDate() == it
+        }
+    }.getOrNull()
+}
 
 /** The first two characters of the host's name, for the avatar disc. */
 internal fun initialsOf(name: String): String = name.trim().take(2).uppercase()

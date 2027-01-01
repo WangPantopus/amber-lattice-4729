@@ -22,6 +22,13 @@ internal enum class CrewDayPayTap(
     /** Another card, for a hold or for a payment that failed. */
     Card("card"),
 
+    /** The yes to the day the crew agreed to, and one of the crew's dates: each can hold the card anew. */
+    AskAnswer("ask-answer"),
+    NewDate("new-date"),
+
+    /** The yes to another open day of the same crew. */
+    Instead("instead"),
+
     /** The word after the bank's own page has closed. Its note is written before that page opens. */
     Check("card-check"),
 }
@@ -48,3 +55,23 @@ internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key 
 
 /** It was paid, also where the money went back since: no tap from before can take any more. */
 internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
+
+/**
+ * The visit still waits for the very card the bank's page was opened for, by the server's code for it ([about]). Another one may have been
+ * given meanwhile, from another phone. Without a code, then or now, nobody can tell: that never counts as the same.
+ */
+internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null && !isPaid && cardTerms?.shown == about
+
+/** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
+internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
+    val card = cardTerms?.takeUnless { isPaid } ?: return null
+    return listOf(
+        card.shown,
+        card.totalCents,
+        card.text,
+        agreement?.cardText,
+        agreement?.totalCents,
+        pay,
+        extra?.let { listOf(it.id, it.totalCents, it.additionalCents) },
+    )
+}

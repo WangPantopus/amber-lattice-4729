@@ -37,7 +37,7 @@ internal fun OtherDays(
     viewModel: CrewDayVisitViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val said by viewModel.moving.collectAsStateWithLifecycle()
+    val note by viewModel.payNote.collectAsStateWithLifecycle()
     val hiding by viewModel.hiding.collectAsStateWithLifecycle()
     val putAway by viewModel.putAway.collectAsStateWithLifecycle()
     // The very day that was read: a page that looks again by itself must not change it under the yes.
@@ -45,9 +45,8 @@ internal fun OtherDays(
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayVisitViewModel.MOVE) picked = null } }
     val stands = !visit.visit.off
     val days = visit.instead.filter { it.code != hiding?.code && it.code !in putAway }
-    if (days.isNotEmpty() || said != null || hiding != null) {
+    if (days.isNotEmpty() || hiding != null) {
         CrewDayCard(title = "Other days ${visit.day.crew?.name ?: "this crew"} comes", modifier = modifier.testTag("crewDay.instead")) {
-            CrewDayProblem(said.takeIf { picked == null })
             if (days.isNotEmpty()) {
                 CrewDayQuiet(
                     when {
@@ -59,7 +58,7 @@ internal fun OtherDays(
             }
             days.forEachIndexed { at, day ->
                 if (at > 0) HorizontalDivider(color = PantopusColors.appBorder)
-                OneDay(day, busy == null, { viewModel.hideDay(day) }) { picked = day }
+                OneDay(day, busy == null && note == null, { viewModel.hideDay(day) }) { picked = day }
             }
             hiding?.let {
                 CrewDayQuiet("We don't show ${it.dateText} any more.")
@@ -67,7 +66,7 @@ internal fun OtherDays(
             }
         }
     }
-    picked?.let { MoveQuestion(it, stands, busy == CrewDayVisitViewModel.MOVE, said, viewModel) { picked = null } }
+    picked?.let { MoveQuestion(it, stands, it in visit.instead, busy == CrewDayVisitViewModel.MOVE, viewModel) { picked = null } }
 }
 
 @Composable
@@ -100,18 +99,28 @@ private fun OneDay(
 private fun MoveQuestion(
     day: CrewDayInsteadDto,
     stands: Boolean,
+    /** It still is there, word for word. */
+    same: Boolean,
     moving: Boolean,
-    said: String?,
     viewModel: CrewDayVisitViewModel,
     onClose: () -> Unit,
 ) {
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val note by viewModel.payNote.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
     // Once the yes is on its way, closing the sheet wouldn't stop it.
     CrewDaySheet("Move your visit to ${day.dateText}, ${day.windowText}?", { if (!moving) onClose() }, "crewDay.instead.sheet") {
         val terms = listOfNotNull(day.text, day.priceText?.let { "$it." }).joinToString(" ")
         Text(terms, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         day.cardText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
-        if (moving) said?.let { CrewDayQuiet(it) }
-        CrewDayButton("Yes, move it", { viewModel.moveTo(day) }, Modifier.testTag("crewDay.instead.yes"), busy = moving)
+        CrewDayProblem(problem)
+        when {
+            old || note != null -> TermsAgain(checking, viewModel::checkAgain)
+            // What was read isn't there any more in these words: no yes to it.
+            !same && !moving -> CrewDayQuiet("This day just changed. Close this and look at it again.")
+            else -> CrewDayButton("Yes, move it", { viewModel.moveTo(day) }, Modifier.testTag("crewDay.instead.yes"), busy = moving)
+        }
         CrewDayButton(if (stands) "Keep my day" else "Not now", onClose, style = CrewDayButtonStyle.Secondary, enabled = !moving)
     }
 }

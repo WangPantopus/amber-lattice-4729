@@ -332,19 +332,37 @@ private fun ReadAndAgree(
         }
         CrewDayBottomBar {
             if (!untold) CrewDayProblem(problem)
-            CrewDayButton(
-                "Reserve",
-                {
-                    if (!agreed) missed++
-                    viewModel.reserve(newCard = !changing)
-                },
-                Modifier.testTag("crewDays.reserve.yes"),
-                busy = busy == CrewDayReserveViewModel.YES,
-            )
+            val unsure by viewModel.unsure.collectAsStateWithLifecycle()
+            if (unsure) {
+                CheckAgain(busy, viewModel)
+            } else {
+                CrewDayButton(
+                    "Reserve",
+                    {
+                        if (!agreed) missed++
+                        viewModel.reserve(newCard = !changing)
+                    },
+                    Modifier.testTag("crewDays.reserve.yes"),
+                    busy = busy == CrewDayReserveViewModel.YES,
+                )
+            }
             CrewDayQuiet("You can leave free until the crew starts the work.")
         }
     }
 }
+
+/** In place of any other yes, while nobody knows what became of the last one. */
+@Composable
+private fun CheckAgain(
+    busy: String?,
+    viewModel: CrewDayReserveViewModel,
+) = CrewDayButton(
+    "Check again",
+    viewModel::checkAgain,
+    Modifier.testTag("crewDays.reserve.check"),
+    CrewDayButtonStyle.Secondary,
+    busy = busy == CrewDayReserveViewModel.CHECK,
+)
 
 @Composable
 private fun AgreedDay(
@@ -396,6 +414,8 @@ private fun Mine(
             deadline = mine.answerByText ?: mine.endsText,
         )
         CrewDayProblem(problem)
+        val unsure by viewModel.unsure.collectAsStateWithLifecycle()
+        if (unsure) CheckAgain(busy, viewModel)
         mine.bookingId?.let { visit ->
             CrewDayButton("Open my visit", { onOpenVisit(visit) }, Modifier.testTag("crewDays.reserve.visit"))
         }

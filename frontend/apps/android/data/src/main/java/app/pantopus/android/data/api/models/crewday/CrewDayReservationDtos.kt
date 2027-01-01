@@ -10,6 +10,8 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class CrewDayReservationResponse(
     val reservation: CrewDayReservationDto = CrewDayReservationDto(),
+    /** What became of a yes that came with its number. */
+    @Json(name = "try") val tried: CrewDayTryDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -24,6 +26,8 @@ data class CrewDayReservationDto(
     val homes: List<CrewDayReserveHomeDto> = emptyList(),
     val offers: List<CrewDayReserveOfferDto> = emptyList(),
     val mine: CrewDayMyReservationDto? = null,
+    /** `make` and `change`, where the server takes a number for that yes; null from one that doesn't. */
+    val tries: List<String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -170,4 +174,12 @@ data class CrewDayReserveChoiceBody(
     val version: String? = null,
     val consent: Boolean? = null,
     @Json(name = "setup_intent_id") val setupIntentId: String? = null,
+    /** This very yes: however often it comes, it is done once. */
+    @Json(name = "try_id") val tryId: String? = null,
+)
+
+/** Whose yes is asked about. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReservationHomeBody(
+    @Json(name = "home_id") val homeId: String?,
 )

@@ -31,4 +31,10 @@ public enum GiftCardEndpoints {
     public static func mine() -> Endpoint {
         Endpoint(method: .get, path: "/api/gift-cards/mine", cachePolicy: .reloadIgnoringLocalCacheData)
     }
+
+    /// `PUT /api/gift-cards/low-balance { on }` — the person's reminder when one of their cards gets low. Route
+    /// `backend/routes/businessGiftCards.js`.
+    public static func lowBalance(on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/gift-cards/low-balance", body: GiftCardReminderBody(on: on))
+    }
 }

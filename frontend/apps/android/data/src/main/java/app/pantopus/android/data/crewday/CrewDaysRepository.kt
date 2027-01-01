@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
@@ -29,6 +30,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationHomeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
@@ -81,7 +84,8 @@ open class CrewDaysRepository
         open suspend fun quote(
             code: String,
             body: CrewDayQuoteBody,
-        ): NetworkResult<CrewDayQuoteResponse> = crewDayCall { api.quote(code, body) }
+        ): NetworkResult<CrewDayQuoteResponse> =
+            crewDayCall { body.answers?.let { api.quoteAnswered(code, body.answered(it).body()) } ?: api.quote(code, body) }
 
         open suspend fun forBusiness(businessId: String): NetworkResult<List<CrewDayPublicDto>> =
             crewDayCall { api.forBusiness(businessId).days }
@@ -89,7 +93,8 @@ open class CrewDaysRepository
         open suspend fun start(
             code: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.start(code, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.startAnswered(code, body.answered(it).body()) } ?: api.start(code, body) }
 
         open suspend fun mine(): NetworkResult<MyCrewDaysResponse> = crewDayCall { api.mine() }
 
@@ -162,8 +167,16 @@ open class CrewDaysRepository
             requestId: String,
             choice: CrewDayReserveChoiceBody,
             change: Boolean,
-        ): NetworkResult<CrewDayReservationDto> =
-            crewDayCall { (if (change) api.changeReservation(requestId, choice) else api.reserveFirst(requestId, choice)).reservation }
+        ): NetworkResult<CrewDayReservationResponse> =
+            crewDayCall { if (change) api.changeReservation(requestId, choice) else api.reserveFirst(requestId, choice) }
+
+        /** What became of the yes with this number. */
+        open suspend fun settleReservation(
+            requestId: String,
+            homeId: String?,
+            tryId: String,
+        ): NetworkResult<CrewDayReservationResponse> =
+            crewDayCall { api.settleReservation(requestId, tryId, CrewDayReservationHomeBody(homeId)) }
 
         open suspend fun leaveReservation(
             requestId: String,
@@ -177,7 +190,8 @@ open class CrewDaysRepository
         open suspend fun setDetails(
             id: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setDetails(id, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.setDetailsAnswered(id, body.answered(it).body()) } ?: api.setDetails(id, body) }
 
         open suspend fun sendMessage(
             id: String,
@@ -209,8 +223,10 @@ open class CrewDaysRepository
 
         open suspend fun checkCard(
             id: String,
+            /** Of the card the bank's page was opened for. */
+            shown: String,
             tryId: String? = null,
-        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.checkCard(id, CrewDayPayBody(tryId = tryId)) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.checkCard(id, CrewDayCheckBody(shown, tryId)) }
 
         open suspend fun leave(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.leave(id) }
 
@@ -221,12 +237,11 @@ open class CrewDaysRepository
 
         open suspend fun gateReady(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.gateReady(id) }
 
-        /** [choice]: one of the dates offered, or `cancel`. */
+        /** One of the dates offered, or `cancel`. */
         open suspend fun pickDate(
             id: String,
-            proposalId: String,
-            choice: String,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.pickDate(id, CrewDayNewDateBody(proposalId, choice)) }
+            body: CrewDayNewDateBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pickDate(id, body) }
 
         open suspend fun answerExtra(
             id: String,
@@ -258,7 +273,7 @@ open class CrewDaysRepository
         open suspend fun answerAsk(
             id: String,
             body: CrewDayAskAnswerBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerAsk(id, body) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.answerAsk(id, body) }
 
         open suspend fun askDate(
             id: String,
@@ -341,6 +356,14 @@ fun NetworkResult<CrewDayVisitResponse>.visitAlone(): NetworkResult<CrewDayVisit
                 ?: NetworkResult.Failure(NetworkError.Decoding(IllegalArgumentException("no booking in the answer")))
     }
 
+/** The same for a reservation's yes, see [tried]. */
+val NetworkResult<CrewDayReservationResponse>.reservationTry: CrewDayTryDto?
+    get() =
+        when (this) {
+            is NetworkResult.Success -> data.tried
+            is NetworkResult.Failure -> error.crewDayTry
+        }
+
 /** What became of the tap with a number; null where the answer doesn't say, and without one. */
 val NetworkResult<CrewDayVisitResponse>.tried: CrewDayTryDto?
     get() =
@@ -372,6 +395,13 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 /** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/**
+ * A refused step that takes a home or a day away: off its route, or a visit or day that isn't there for this person. Any other no is
+ * about the step alone, and a 404 without a code is a server that doesn't know the step yet.
+ */
+val NetworkError.takesAway: Boolean
+    get() = crewDayCode.let { it == NOT_ON_ROUTE_TEAM || (it == "NOT_FOUND" && code == NetworkError.NotFound.code) }
 
 /** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
 val NetworkError.crewDayField: String?

@@ -111,6 +111,17 @@ public enum StorefrontEndpoints {
         )
     }
 
+    /// `GET /api/businesses/:businessId/pickup-day?day=` — one pickup day counted; without a day, the latest with
+    /// pickups. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func pickupDay(businessId: String, day: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/pickup-day",
+            query: day.map { ["day": $0] } ?? [:],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST …/orders/:orderId/accept { prep_minutes }` — a card order is charged here. Route
     /// `backend/routes/businessOrders.js` (businessRouter).
     public static func accept(businessId: String, orderId: String, prepMinutes: Int?) -> Endpoint {
@@ -167,6 +178,15 @@ public enum StorefrontEndpoints {
             method: .patch,
             path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
             body: CatalogItemStockBody(inStock: inStock, option: option)
+        )
+    }
+
+    /// The same route with a number: how many there are, only if the count is still what they saw.
+    public static func keepCount(businessId: String, itemId: String, count: Int, seen: Int) -> Endpoint {
+        Endpoint(
+            method: .patch,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
+            body: CatalogItemStockBody(inStock: count > 0, stockQuantity: count, seenQuantity: seen)
         )
     }
 
@@ -239,6 +259,16 @@ public enum StorefrontEndpoints {
         if let radiusMiles { query["radius_miles"] = String(format: "%.1f", min(max(radiusMiles, 0.5), 30)) }
         if shops { query["shops"] = "1" }
         return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
+    }
+
+    /// `GET /api/businesses/:businessId/items/:itemId/elsewhere?location_id=` — something like a thing that can't be
+    /// ordered at its shop now, at one other shop near it. Signed in or out. Route `backend/routes/businessItemSearch.js`.
+    public static func itemElsewhere(businessId: String, itemId: String, locationId: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/items/\(itemId)/elsewhere",
+            query: locationId.map { ["location_id": $0] } ?? [:]
+        )
     }
 
     /// `GET /api/marketplace/saved-searches?shops=1` — "Watch for this": the person's watches for what shops sell, which the

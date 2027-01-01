@@ -33,6 +33,8 @@ internal fun GroupToAnswer(
     now: CrewDayReadyGroupDto,
     busy: String?,
     problem: String?,
+    /** The yes was heard, and somebody at Pantopus is still missing. */
+    heard: String?,
     viewModel: CrewDayCalendarViewModel,
     onDecline: () -> Unit,
 ) {
@@ -51,6 +53,7 @@ internal fun GroupToAnswer(
                 CrewDayButton("Read it again", viewModel::readAgain, Modifier.testTag("crewDay.group.again"))
             } else {
                 CrewDayProblem(problem)
+                DutyNotice(heard)
                 Answers(group, check.canConfirm, busy, viewModel, onDecline)
             }
         }

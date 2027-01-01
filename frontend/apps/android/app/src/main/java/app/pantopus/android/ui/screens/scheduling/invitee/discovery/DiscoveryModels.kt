@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 
@@ -47,6 +48,8 @@ data class SlotPickerArgs(
     val hostName: String?,
     val durationMin: Int?,
     val locationIcon: PantopusIcon,
+    /** Only offered for an active service on its public booking page. */
+    val waitlistService: PublicEventTypeView? = null,
     /**
      * The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
      * person's own, so it has none.
@@ -57,6 +60,8 @@ data class SlotPickerArgs(
     val opening: LinkedOpening? = null,
     /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
     val wantedStart: String? = null,
+    /** A day in the business calendar. It can be full and never represents a selected time. */
+    val preferredDay: LocalDate? = null,
 )
 
 /** A notice asks for a particular service and length. It never reserves a slot or picks a provider. */

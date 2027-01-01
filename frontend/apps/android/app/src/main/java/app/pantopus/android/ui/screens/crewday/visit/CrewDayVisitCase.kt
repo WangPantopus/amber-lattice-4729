@@ -61,7 +61,8 @@ internal fun Report(
             }
         }
     }
-    report.comingBack?.let { back ->
+    // While the return visit is only agreed, the card at the top of the page says so already.
+    report.comingBack?.takeIf { it.status != "booked" }?.let { back ->
         CrewDayComingBack(back)
         if (back.status == "reported" && report.can.answer) IsItRight(visit.payBeside("answer"), busy, viewModel)
     }

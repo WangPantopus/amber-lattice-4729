@@ -119,6 +119,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let soldAt: [String]
     /// Offered as one batch, open or over.
     public let batch: ItemBatchDTO?
+    /// Its count is old, or nobody has said when it was made; nil for one to go by, and for a register's.
+    public let countAsk: CountAsk?
 
     public init(
         id: String,
@@ -144,8 +146,10 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         imageUrl: String? = nil,
         imageFileId: String? = nil,
         soldAt: [String] = [],
-        batch: ItemBatchDTO? = nil
+        batch: ItemBatchDTO? = nil,
+        countAsk: CountAsk? = nil
     ) {
+        self.countAsk = countAsk
         self.soldAt = soldAt
         self.batch = batch
         self.imageUrl = imageUrl
@@ -225,7 +229,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     /// How many are left, as typed; empty when nobody counts.
     public var stock = ""
     /// What `stock` was when the editor opened: only a change is sent.
-    private var seededStock = ""
+    var seededStock = ""
     /// How long one takes to make, in minutes, as typed; empty for the business's usual time.
     public var prepMinutes = ""
     /// Its choices: sizes, milks, extras.
@@ -371,7 +375,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             prepMinutes: Int(prepMinutes.trimmingCharacters(in: .whitespaces)),
             modifiers: options.compactMap(\.asGroup)
         ) : nil
-        return .init(isOrderable: orderable, stock: count, making: making)
+        return .init(isOrderable: orderable, stock: count, seen: Int(seededStock), making: making)
     }
 
     public var isValid: Bool {
