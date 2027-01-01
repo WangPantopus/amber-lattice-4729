@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
@@ -250,7 +251,11 @@ open class CrewDayCrewRepository
             notTaxed: Boolean = false,
         ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed })) }
 
-        open suspend fun confirm(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId) }
+        /** [homes]: how many the page said are sure; null where the server didn't say. */
+        open suspend fun confirm(
+            dayId: String,
+            homes: Int? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId, CrewDayConfirmBody(homes)) }
 
         open suspend fun cancel(
             dayId: String,

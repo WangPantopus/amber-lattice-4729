@@ -402,6 +402,8 @@ data class CrewDayHomeDto(
     val id: String = "",
     val label: String = "",
     val state: CrewDayStateDto = CrewDayStateDto(),
+    /** "Moved to Tue, Jan 12", while this home's visit is on another date; [state] may say something else by then. */
+    @Json(name = "moved_text") val movedText: String? = null,
     val actions: List<CrewDayActionDto> = emptyList(),
     val details: String? = null,
     val note: String? = null,
@@ -552,6 +554,13 @@ data class CrewDayMoneyDto(
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
     /** Homes whose work stopped: in no sum until a price is agreed. */
     @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
+    /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */
+    val moved: CrewDayMovedMoneyDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMovedMoneyDto(
+    val text: String? = null,
 )
 
 /** What the crew may do about the whole day now. */
@@ -583,6 +592,22 @@ data class CrewDayWalkUpsBody(
     @Json(name = "spare_minutes") val spareMinutes: Int,
 )
 
+/** The crew's own conditions. A saved preference never confirms a trip. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTripTermsDto(
+    @Json(name = "min_proceeds_cents") val minProceedsCents: Int? = null,
+    @Json(name = "max_stops") val maxStops: Int? = null,
+    val minutes: Int? = null,
+    @Json(name = "travel_minutes") val travelMinutes: Int? = null,
+    val stories: List<Int>? = null,
+    val packages: List<String>? = null,
+    @Json(name = "accepts_itself") val acceptsItself: Boolean? = null,
+)
+
+// Moshi uses these defaults only for an omitted field. A present null also hides the second minimum.
+private val absentTerms = CrewDayTripTermsDto()
+private val absentText = ArrayList<String>()
+
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
@@ -612,6 +637,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    val worth: CrewDayTripTermsDto? = absentTerms,
+    @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */
     @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
@@ -655,6 +682,8 @@ data class CrewDayDetailDto(
     @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     /** Null where a late crew moves every home alike: an older server, or a day from before the pilot. */
     @Json(name = "running_late") val runningLate: CrewDayRunningLateDto? = null,
+    /** Moshi applies this default only for an absent key. An explicit null means no early confirmation. */
+    @Json(name = "confirm_with") val confirmWith: CrewDayConfirmWithDto? = CrewDayConfirmWithDto(legacy = true),
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -666,6 +695,13 @@ data class CrewDayDetailDto(
     /** The team that goes, with what it brings; null without teams. */
     val team: CrewDayDayTeamDto? = null,
 ) {
+    val hasTripConditions: Boolean get() = worth !== absentTerms || worthText !== absentText
+
+    val publicMinimum: Int? get() = minHomes?.takeIf { !hasTripConditions && commitment == "conditional" && it >= 2 }
+
+    val publicCondition: String
+        get() = publicStanding?.text?.takeIf(String::isNotBlank) ?: "Goes ahead once enough work is booked on this street."
+
     /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
     val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
 }
@@ -875,6 +911,23 @@ data class CrewDayStopReportBody(
 data class CrewDayDamageBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+/** [homes] counts only the homes a crew can count on: not one whose card was refused, which [fixingText] names. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmWithDto(
+    val homes: Int = 0,
+    val button: String = "",
+    val title: String = "",
+    val fixing: Int = 0,
+    @Json(name = "fixing_text") val fixingText: String? = null,
+    @Transient val legacy: Boolean = false,
+)
+
+/** The number the button said; the server counts again and refuses when fewer homes are sure. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmBody(
+    val homes: Int? = null,
 )
 
 /** [notTaxed]: said while opening a day somebody else prepared. */
