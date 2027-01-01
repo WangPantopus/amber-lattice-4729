@@ -23,6 +23,23 @@ const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending
 
 type Reading = crewDays.CrewDayOfferCheck & { holds?: crewDays.CrewDayList['hold_texts'] };
 
+// The calendar is keyed by offer alone. First prove the offer belongs to this business.
+// A pooled street may collect several requests under a different street representative.
+function listedRequest(list: crewDays.CrewDayList, offerId: string) {
+  if (list.can_edit !== true || !Array.isArray(list.requests)) return null;
+  let requestId: string | null = null;
+  for (const street of list.requests) {
+    if (street.my_offers != null && !Array.isArray(street.my_offers)) return null;
+    for (const offer of [street.my_offer, ...(street.my_offers ?? [])]) {
+      if (!offer || offer.id !== offerId) continue;
+      if (typeof offer.request_id !== 'string' || !offer.request_id.trim() ||
+          (requestId && requestId !== offer.request_id)) return null;
+      requestId = offer.request_id;
+    }
+  }
+  return requestId;
+}
+
 // The version identifies the members. It does not replace checking what the person actually saw.
 const termsOf = (page: Reading) => JSON.stringify([page.offer, page.jobs, page.clash, page.can_confirm, page.text, page.holds]);
 const positive = (n?: number): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
@@ -108,16 +125,16 @@ function OfferAnswer({ businessId, offerId }: { businessId: string; offerId: str
   }, [subject]);
 
   const read = useCallback(async (): Promise<Reading> => {
+    const list = await ask(() => crewDays.crewList(businessId));
+    const requestId = listedRequest(list, offerId);
+    if (!requestId) {
+      revoke();
+      throw new Error('Check this offer in the business that sent it.');
+    }
     const page = await ask(() => crewDays.checkOffer(offerId));
-    if (page.offer?.id !== offerId || !page.offer.can) {
+    if (page.offer?.id !== offerId || page.offer.request_id !== requestId || !page.offer.can) {
       revoke();
       throw new Error('Check your access to this offer.');
-    }
-    if (!page.offer.group && !privateTrip(page.offer)) return page;
-    const list = await ask(() => crewDays.crewList(businessId));
-    if (list.can_edit !== true) {
-      revoke();
-      throw new Error('Only editors can answer for this business.');
     }
     return { ...page, holds: list.hold_texts };
   }, [ask, revoke, offerId, businessId]);
