@@ -114,6 +114,8 @@ const TEXT = {
   needs_bank: 'Your bank wants you to approve this first.',
 };
 const ENDED = ['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'];
+const statusOnly = line => line.error?.code === 'CARD_STATUS_ONLY';
+const currentVisit = async (id, who) => (await require('./bookings').householdBooking(id, who, { readOnly: true })).booking;
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
 const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
@@ -167,6 +169,11 @@ const allPaid = (b) => ['paid', 'refunded'].includes(b.status) && b.problem_stat
  * same answer, may offer payments again. Until then the app keeps its note of the tap, and no button.
  */
 function view(line, booking) {
+  // The duplicate request ended. Its earlier wallet attempt remains
+  // unproven, even if a later visit read shows a hold or payment.
+  if (statusOnly(line)) {
+    return { id: line.try_id, outcome: 'refused', known: true, again: false, text: line.error.message };
+  }
   const outcome = ENDED.includes(line.state) ? line.state : 'asked';
   return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && !pending(booking, line.try_id) && !allPaid(booking), text: TEXT[outcome] || null };
 }
@@ -179,6 +186,7 @@ const OVERTAKEN = {
 /** The same, with those words where they are true. Never only because a hold is there: the clock may have held the visit's earlier card meanwhile. */
 async function inWords(line, booking) {
   const shown = view(line, booking);
+  if (statusOnly(line)) return shown;
   const { before, way } = line;
   if (!['refused', 'needs_bank'].includes(shown.outcome) || !before) return shown;
   const moved = DATES.includes(way) && hoursOf(booking) !== hoursOf(before);
@@ -273,6 +281,7 @@ async function settle(bookingId, who, raw) {
   }
   line = await look(booking.id, line, LEFT_ALONE_MS.own);
   const now = ENDED.includes(line.state) ? await unnoted(booking.id, id) : await money().readBooking(booking.id);
+  if (statusOnly(line)) return { booking: await currentVisit(booking.id, who), try: view(line, now) };
   return { booking: now, try: await inWords(line, now) };
 }
 
@@ -282,12 +291,14 @@ const refuse = (code, message, line, booking) => Object.assign(new CrewDayError(
 const NOT_NOW = 'Another payment tap of this visit is still under way, so nothing was asked for this one.';
 
 /** The same number once more: what the first one did, and nothing else. */
-async function repeated(booking, line, asked) {
+async function repeated(booking, line, asked, who) {
   if (line.state === 'void') throw refuse('TRY_CLOSED', 'This tap was closed before it reached us. Nothing was asked of your card. Look at the terms and tap again.', line, booking);
   const other = UNSAID.includes(line.way) && (line.price_cents !== booking.price_cents || line.payment_method_id !== booking.payment_method_id);
   if (line.asked !== asked || other) throw refuse('TRY_CHANGED', 'This isn\'t the request it was before, so nothing was asked. Look at the terms and tap again.', line, booking);
   if (!ENDED.includes(line.state)) throw refuse('TRY_ASKED', 'This is still under way. Nothing is asked twice.', line, booking);
-  if (line.error) throw Object.assign(new CrewDayError(line.error.status, line.error.code, line.error.message), { try: await inWords(line, booking) });
+  if (line.error) throw Object.assign(new CrewDayError(line.error.status, line.error.code, line.error.message), {
+    try: await inWords(line, booking), ...(statusOnly(line) ? { now: await currentVisit(booking.id, who) } : {}),
+  });
   return { booking, try: await inWords(line, booking) };
 }
 /** The visit notes this tap, or somebody else's that is still under way refuses it. */
@@ -330,7 +341,7 @@ async function run(way, { bookingId, who, body }, act) {
   const asked = digest(way, said);
   const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null, ...(said.yes?.shown ? { yes: { shown: String(said.yes.shown) } } : {}),
     before: { crew_day_id: booking.crew_day_id, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
-  if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked);
+  if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked, who);
   const note = { id, at: line.at };
   if (!await noted(booking.id, note)) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
@@ -339,7 +350,7 @@ async function run(way, { bookingId, who, body }, act) {
   const open = await turn(booking.id, line, 'asked');
   if (!open) {
     const now = await unnoted(booking.id, id);
-    return repeated(now, await read(booking.id, id), asked);
+    return repeated(now, await read(booking.id, id), asked, who);
   }
 
   const ctx = { booking_id: booking.id, note, line: open, asking: false, asked: false, missed: false, over: false, terms: UNSAID.includes(way) ? { price_cents: line.price_cents, payment_method_id: line.payment_method_id } : null };
@@ -354,6 +365,7 @@ async function run(way, { bookingId, who, body }, act) {
     const now = await money().readBooking(booking.id);
     let end = null;
     if (!failure) end = answered(now, await withLater(booking.id, ctx.line), result, ctx);
+    else if (failure.code === 'CARD_STATUS_ONLY') end = 'refused';
     // Refused by its bank, or by us before any card was asked.
     else if (failure.status === 402) end = 'declined';
     else if (failure instanceof CrewDayError && failure.status < 500 && !ctx.asked) end = pending(now, id) ? null : 'refused';
