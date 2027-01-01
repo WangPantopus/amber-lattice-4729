@@ -315,7 +315,9 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   }
   // Beside a delivery, what the coupon would take off a pickup of the same bag.
   const pickupCoupon = bring && priced.coupon ? await pricing.couponFor({ body: { ...body, scheduled_for_at: null }, businessUserId, viewer, paymentMode: mode, subtotalCents: priced.subtotalCents,
-    lineItems: priced.lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })) }) : null;
+    lineItems: priced.lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
+    // A bag with a batch of a later day is a later pickup, which takes no coupon yet (pricing.price asks the same).
+    forLater: batches.nowRefusal(priced.window, priced.prepMinutes)?.code === 'PICKUP_TIME_NEEDED' }) : null;
   const ways = location ? delivery.options({ ctx, priced, pickupCouponCents: pickupCoupon?.applied ? pickupCoupon.discountCents : 0 }) : null;
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);

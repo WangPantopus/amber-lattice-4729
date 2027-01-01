@@ -31,14 +31,24 @@ async function found(look, thing, text) {
   return (await look(words, { withChoices: true })).filter((item) => answers(item, thing) && (!said.length || saysSo(item, said)));
 }
 
+/** Whether something that was asked for is only in choices that are sold out. Of "small or large" one that is left is enough. */
+function goneBesides(item, thing) {
+  const left = (option) => option.sold_out !== true;
+  const has = (option, word) => mentionsAll([option.name], word);
+  const missing = askedWords(thing).filter((word) => !mentions(item, word, choicesOf(item, left)));
+  const other = askedWords(thing).filter((word) => !mentions(item, word, []));
+  const instead = (word) => (Array.isArray(item.modifiers) ? item.modifiers : []).some(({ options }) => (options || [])
+    .some((sold) => !left(sold) && has(sold, word) && options.some((option) => left(option) && other.some((said) => has(option, said) && !has(sold, said)))));
+  return missing.some((word) => !instead(word));
+}
+
 /**
  * The thing in the choice that was asked for: with its name (`choice`), at its price, and sold out where just that is. As it was where no choice was said.
  */
 function inChoice(item, thing) {
   const chosen = [...choicesSaid(item, thing).values()];
   // "Size 10", and the one that is called "US 10" is sold out.
-  const gone = chosen.some((option) => option.sold_out === true)
-    || (answers(item, thing) && !mentions(item, thing, choicesOf(item, (option) => option.sold_out !== true)));
+  const gone = chosen.some((option) => option.sold_out === true) || (answers(item, thing) && goneBesides(item, thing));
   if (!chosen.length && !gone) return item;
   const more = chosen.reduce((sum, option) => sum + (Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0), 0);
   return {
