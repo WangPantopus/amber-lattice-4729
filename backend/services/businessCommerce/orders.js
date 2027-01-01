@@ -1713,9 +1713,9 @@ const limitOf = (value, fallback, max) => {
 
 async function queueCounts(businessUserId) {
   const count = (statuses) => supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
-    .eq('business_user_id', businessUserId).in('status', statuses);
+    .eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null);
   const [placed, progress, ready, scheduled] = await Promise.all([count(['placed']), count(['accepted', 'preparing']), count(['ready']),
-    count(QUEUE_FILTERS.scheduled).not('placed_at', 'is', null).gt('scheduled_for_at', new Date().toISOString())]);
+    count(QUEUE_FILTERS.scheduled).gt('scheduled_for_at', new Date().toISOString())]);
   if (placed.error || progress.error || ready.error) throw unavailable();
   // The scheduled count never fails the queue: unread is none.
   return { placed: placed.count || 0, in_progress: progress.count || 0, ready: ready.count || 0, scheduled: scheduled.error ? 0 : scheduled.count || 0 };
