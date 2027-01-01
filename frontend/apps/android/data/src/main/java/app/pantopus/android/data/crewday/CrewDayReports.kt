@@ -41,6 +41,7 @@ import javax.inject.Singleton
 // The phone's own words on a report that waits or was turned down.
 private const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
 private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
+private val GONE = setOf(403, 404)
 private const val NOT_TAKEN = "No report is taken for this home any more."
 private const val NOT_YET = "Something else has to happen at this home first. Your report goes by itself once it can."
 
@@ -76,6 +77,18 @@ private fun CrewDayMornings.lookAfterKept(context: Context) {
     if (times.isEmpty()) return
     CrewDayReportWorker.lookAfter(context)
     CrewDayReportWorker.lookAfterAt(context, times)
+}
+
+private suspend fun CrewDayMornings.keepCurrent(
+    actor: String,
+    homes: List<CrewDayMorningHome>,
+    stops: CrewDayStops,
+    replaced: (CrewDayMorningHome) -> Boolean,
+    current: () -> Boolean,
+) {
+    if (!current()) return
+    stops.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet(), current)
+    keep(actor, homes.filterNot { stops.isLost(it.homeId, it.businessId) }, current, replaced)
 }
 
 /** The end of that home's day, as its page or the kept home says it; null: nobody said. Also for work that has begun. */
@@ -200,6 +213,100 @@ private fun MutableStateFlow<Map<String, CrewDayReport>>.strip(theirs: (CrewDayR
     update { reports -> reports.mapValues { if (theirs(it.value)) it.value.offRoute() else it.value } }
 }
 
+private fun MutableStateFlow<Map<String, CrewDayReport>>.linkDays(
+    businessId: String,
+    days: Map<String, String>,
+    asked: CrewDayReadTicket,
+    current: () -> Boolean,
+) = update { reports ->
+    if (!current()) return@update reports
+    reports.mapValues { (id, draft) ->
+        val day = days[id]
+        val matches = draft.accountId == asked.account && draft.businessId == businessId
+        if (matches && !day.isNullOrBlank() && draft.dayId != day) draft.copy(dayId = day) else draft
+    }
+}
+
+private fun MutableStateFlow<Map<String, CrewDayReport>>.move(
+    homeId: String,
+    stage: String,
+    actor: String?,
+) = update { reports ->
+    val now = reports[homeId]?.takeIf { !it.closed && it.accountId == actor } ?: return@update reports
+    reports + (homeId to now.copy(stage = stage, problem = null))
+}
+
+/** Closing a screen must not cancel the write that keeps its draft private after a restart. */
+private suspend fun CrewDayReports.onDenial(
+    error: NetworkError,
+    asked: CrewDayReadTicket = beforeReading(),
+    close: suspend () -> Unit,
+) {
+    if (error.code !in GONE) return
+    withContext(NonCancellable) {
+        load()
+        val now = beforeReading()
+        if (now.account != null && asked.account == now.account && asked.session == now.session) close()
+    }
+}
+
+/** Only a fresh authorized read can reopen a revoked draft. The user must review and send it. */
+private suspend fun MutableStateFlow<Map<String, CrewDayReport>>.reopen(
+    draft: CrewDayReport,
+    stops: CrewDayStops,
+    current: () -> Boolean,
+): Boolean {
+    stops.theirsAgain(setOf(draft.homeId, draft.businessId), current)
+    val writing = draft.copy(stage = CrewDayReport.WRITING, closed = false, problem = null)
+    update { reports ->
+        if (reports[draft.homeId] !== draft || !current()) return@update reports
+        reports + (draft.homeId to writing)
+    }
+    return value[draft.homeId] === writing
+}
+
+private fun CrewDayReport.writableBy(actor: String?): Boolean = !closed && stage == CrewDayReport.WRITING && accountId == actor
+
+private fun Map<String, CrewDayReport>.beginDraft(
+    home: CrewDayHomeDto,
+    actor: String,
+    businessId: String,
+    dayId: String?,
+    work: List<String>,
+    byCodes: Boolean,
+    until: String?,
+): Map<String, CrewDayReport> {
+    val kept = get(home.id)?.takeIf { it.accountId == actor }
+    if (kept != null) {
+        if (kept.businessId != businessId || kept.dayId != null || dayId == null) return this
+        return this + (home.id to kept.copy(dayId = dayId))
+    }
+    val report =
+        CrewDayReport(
+            accountId = actor,
+            homeId = home.id,
+            businessId = businessId,
+            label = home.label,
+            dayId = dayId,
+            details = home.details,
+            agreed = work.filter(String::isNotBlank).distinct(),
+            begunAt = System.currentTimeMillis(),
+            until = until,
+            byCodes = byCodes,
+        )
+    return this + (home.id to report)
+}
+
+private suspend fun CrewDayReportStore.readPhoto(
+    photoId: String,
+    draft: () -> CrewDayReport?,
+): ByteArray? {
+    val report = draft() ?: return null
+    return withContext(Dispatchers.IO) { photo(report, photoId) }?.takeIf { draft()?.accountId == report.accountId }
+}
+
+private val CrewDayReport.queued: Boolean get() = !closed && stage == CrewDayReport.WAITING
+
 private fun CrewDayReport.offRoute(): CrewDayReport =
     stripped().copy(stage = if (stage == CrewDayReport.WAITING) CrewDayReport.WRITING else stage, closed = true)
 
@@ -220,6 +327,23 @@ class CrewDayRouteAccess internal constructor() {
     }
 
     internal fun homes(day: String): Set<String> = days.filterValues { it == day }.keys
+
+    /** A legacy draft with no known route could belong to this day. Keep known other routes available offline. */
+    internal fun refusedHomes(
+        dayId: String,
+        businessId: String,
+        drafts: Map<String, CrewDayReport>,
+        kept: List<CrewDayMorningHome>,
+    ): Set<String> {
+        val mornings = kept.associate { it.homeId to it.dayId }
+        val affected = homes(dayId).toMutableSet()
+        affected.addAll(mornings.filterValues { it == dayId }.keys)
+        drafts.forEach { (id, draft) ->
+            val day = draft.dayId ?: days[id] ?: mornings[id]
+            if (day == dayId || (day.isNullOrBlank() && draft.businessId == businessId)) affected.add(id)
+        }
+        return affected
+    }
 
     internal fun crewHomes(crew: String?): Set<String> = businesses.filterValues { it == crew }.keys
 
@@ -315,7 +439,9 @@ class CrewDayReports
 
         /** Homes of coming days where the signed-in person is on the route, for when they can't be read. */
         val mornings: Flow<List<CrewDayMorningHome>> =
-            combine(ahead.kept, auth.state) { homes, _ -> homes.takeIf { account() != null }.orEmpty() }
+            combine(ahead.kept, auth.state, all) { homes, _, drafts ->
+                homes.takeIf { account() != null }.orEmpty().filterNot { drafts[it.homeId]?.closed == true }
+            }
 
         fun beforeReading() = CrewDayReadTicket(account(), sessions.get(), losses.get())
 
@@ -325,6 +451,19 @@ class CrewDayReports
 
         /** Nothing was lost since it was asked either: else nothing of the answer is restored or written. */
         private fun stillStands(asked: CrewDayReadTicket): Boolean = isAskers(asked) && asked.losses == losses.get()
+
+        /** A current route can identify an older report even when there is no morning to keep. It cannot reopen it. */
+        suspend fun rememberDays(
+            businessId: String,
+            days: Map<String, String>,
+            asked: CrewDayReadTicket,
+        ) {
+            load()
+            if (!stillStands(asked)) return
+            days.forEach { (id, day) -> routeAccess.remember(day, id, businessId) }
+            all.linkDays(businessId, days, asked) { stillStands(asked) }
+            writeChanged()
+        }
 
         /** A day was just read: its homes as they are now take the place of what was kept for it. */
         suspend fun keepDay(
@@ -341,9 +480,15 @@ class CrewDayReports
             homeId: String,
             home: CrewDayMorningHome?,
             asked: CrewDayReadTicket,
+            businessId: String,
+            dayId: String?,
         ) {
-            load()
+            if (home != null && (home.homeId != homeId || home.businessId != businessId)) return
+            if (dayId.isNullOrBlank()) return
+            rememberDays(businessId, mapOf(homeId to dayId), asked)
             keepMornings(listOfNotNull(home?.let(ahead::withWhatWasKnown)), asked) { it.homeId == homeId }
+            val draft = all.value[homeId]?.takeIf { it.closed && it.accountId == asked.account } ?: return
+            if (draft.businessId == businessId && all.reopen(draft, halts) { stillStands(asked) }) keep(homeId)
         }
 
         /** This person's own stops at that crew were read: they take the place of every kept home the list speaks for. */
@@ -352,10 +497,11 @@ class CrewDayReports
             list: CrewDayMyStopsDto,
             asked: CrewDayReadTicket,
         ) {
-            load()
+            val days = list.stops.associate { it.id to it.dayId }
+            rememberDays(businessId, days, asked)
             val me = account() ?: return
             if (!stillStands(asked)) return
-            val named = list.stops.map { it.id }.toSet()
+            val named = days.keys
             halts.theirsAgain(named + businessId) { stillStands(asked) }
             val before = ahead.kept.value.filter { it.businessId == businessId }.map { it.homeId }
             var taken = false
@@ -401,24 +547,22 @@ class CrewDayReports
             writeChanged()
         }
 
-        /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
+        /** A legacy report without a known route could belong to this day. Keep it closed until its own home authorizes it. */
         suspend fun dayRefused(
             dayId: String,
+            businessId: String,
             error: NetworkError,
-        ) {
-            if (error.code !in GONE) return
-            load()
-            val known = ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }
-            lost(routeAccess.homes(dayId) + known, day = dayId)
-            forgetMornings { it.dayId == dayId }
+            asked: CrewDayReadTicket,
+        ) = onDenial(error, asked) {
+            val homes = routeAccess.refusedHomes(dayId, businessId, all.value, ahead.kept.value)
+            lost(homes, day = dayId)
+            forgetMornings { it.dayId == dayId || it.homeId in homes }
         }
 
         suspend fun homeRefused(
             homeId: String,
             error: NetworkError,
-        ) {
-            if (error.code !in GONE) return
-            load()
+        ) = onDenial(error) {
             lost(setOf(homeId))
             forgetMorning(homeId)
         }
@@ -437,11 +581,8 @@ class CrewDayReports
             asked: CrewDayReadTicket,
             replaced: (CrewDayMorningHome) -> Boolean,
         ) {
-            load()
             val me = account() ?: return
-            if (!stillStands(asked)) return
-            halts.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet()) { stillStands(asked) }
-            ahead.keep(me, homes.filterNot { halts.isLost(it.homeId, it.businessId) }, { stillStands(asked) }, replaced)
+            ahead.keepCurrent(me, homes, halts, replaced) { stillStands(asked) }
             ahead.lookAfterKept(context)
         }
 
@@ -515,7 +656,7 @@ class CrewDayReports
                 CrewDayReportWorker.scheduleStop(context, it.homeId, fresh = false)
                 scope.launch { deliver(it.homeId) }
             }
-            all.value.values.filter { it.stage == CrewDayReport.WAITING && it.accountId == account() }.forEach {
+            all.value.values.filter { it.queued && it.accountId == account() }.forEach {
                 CrewDayReportWorker.schedule(context, it.homeId)
                 scope.launch { deliver(it.homeId) }
             }
@@ -610,28 +751,19 @@ class CrewDayReports
             agreed: List<String>,
             /** [agreed] is in the app's own words for Pantopus's keys. */
             byCodes: Boolean = false,
+            dayId: String? = home.day?.id,
         ) {
+            val asked = beforeReading()
             load()
-            val me = account() ?: return
-            if (halts.isLost(home.id, businessId)) return
-            routeAccess.remember(home.day?.id, home.id, businessId)
+            val me = asked.account ?: return
+            if (!stillStands(asked) || halts.isLost(home.id, businessId)) return
+            val day = dayId?.takeIf(String::isNotBlank)
+            routeAccess.remember(all.value[home.id]?.dayId ?: day, home.id, businessId)
             _sent.update { it - home.id }
             val until = ahead.endOf(home)
             all.update { reports ->
-                if (reports[home.id]?.accountId == me) return@update reports
-                val report =
-                    CrewDayReport(
-                        accountId = me,
-                        homeId = home.id,
-                        businessId = businessId,
-                        label = home.label,
-                        details = home.details,
-                        agreed = agreed.filter(String::isNotBlank).distinct(),
-                        begunAt = System.currentTimeMillis(),
-                        until = until,
-                        byCodes = byCodes,
-                    )
-                reports + (home.id to report)
+                if (!stillStands(asked)) return@update reports
+                reports.beginDraft(home, me, businessId, day, agreed, byCodes, until)
             }
             keep(home.id)
             CrewDayReportWorker.lookAfter(context)
@@ -644,7 +776,7 @@ class CrewDayReports
             change: (CrewDayReport) -> CrewDayReport,
         ) {
             all.update { reports ->
-                val now = reports[homeId]?.takeIf { it.stage == CrewDayReport.WRITING } ?: return@update reports
+                val now = reports[homeId]?.takeIf { it.writableBy(account()) } ?: return@update reports
                 reports + (homeId to change(now))
             }
             scope.launch { keep(homeId) }
@@ -659,8 +791,7 @@ class CrewDayReports
             val written =
                 disk.withLock {
                     // Asked for under the lock: after a sign-out there is no report any more, and nothing to write.
-                    val report = all.value[homeId] ?: return false
-                    if (report.stage != CrewDayReport.WRITING || report.accountId != account()) return false
+                    val report = all.value[homeId]?.takeIf { it.writableBy(account()) } ?: return false
                     withContext(Dispatchers.IO) { runCatching { store.savePhoto(report, photo.id, jpeg) } }.isSuccess
                 }
             if (written) edit(homeId) { it.copy(photos = it.photos + photo) }
@@ -670,7 +801,7 @@ class CrewDayReports
         suspend fun photo(
             homeId: String,
             photoId: String,
-        ): ByteArray? = all.value[homeId]?.let { report -> withContext(Dispatchers.IO) { store.photo(report, photoId) } }
+        ): ByteArray? = store.readPhoto(photoId) { all.value[homeId]?.takeIf { !it.closed && it.accountId == account() } }
 
         /** A fresh tap on the current draft. Null if a stop or another change interrupted review. */
         suspend fun send(reviewed: CrewDayReport): Boolean? {
@@ -678,14 +809,15 @@ class CrewDayReports
             val asked = beforeReading()
             if (reviewed.stage == CrewDayReport.WAITING || mine(id) != null || halts.isPressed(id)) return null
             return turn(id).withLock {
-                if (halts.isLost(id, reviewed.businessId)) return@withLock null
+                if (reviewed.closed || halts.isLost(id, reviewed.businessId)) return@withLock null
                 val same = stillStands(asked) && reviewed.accountId == account() && all.value[id] === reviewed
                 if (!same || mine(id) != null || halts.isPressed(id)) return@withLock null
-                move(id, CrewDayReport.WAITING)
+                all.move(id, CrewDayReport.WAITING, asked.account)
                 if (!keep(id)) {
-                    move(id, CrewDayReport.WRITING)
+                    all.move(id, CrewDayReport.WRITING, asked.account)
                     return@withLock false
                 }
+                if (!waiting(id)) return@withLock null
                 CrewDayReportWorker.schedule(context, id)
                 scope.launch { deliver(id) }
                 true
@@ -696,23 +828,15 @@ class CrewDayReports
         fun change(homeId: String) {
             scope.launch {
                 // Waits for a delivery under way: what it sent can't be changed any more.
-                turn(homeId).withLock { move(homeId, CrewDayReport.WRITING) }
+                turn(homeId).withLock { all.move(homeId, CrewDayReport.WRITING, account()) }
                 keep(homeId)
             }
-        }
-
-        private fun move(
-            homeId: String,
-            stage: String,
-        ) = all.update { reports ->
-            val now = reports[homeId] ?: return@update reports
-            reports + (homeId to now.copy(stage = stage, problem = null, closed = false))
         }
 
         /** Deletes it from this phone. */
         suspend fun discard(homeId: String) {
             CrewDayReportWorker.cancel(context, homeId)
-            turn(homeId).withLock { drop(homeId) }
+            turn(homeId).withLock { if (all.value[homeId]?.closed == false) drop(homeId) }
         }
 
         /** Nothing was written after all. */
@@ -794,7 +918,7 @@ class CrewDayReports
                     return@withLock Delivery.LATER
                 }
                 if (halts.isPressed(homeId)) return@withLock Delivery.LATER
-                val report = all.value[homeId]?.takeIf { it.stage == CrewDayReport.WAITING && it.accountId == account() }
+                val report = all.value[homeId]?.takeIf { it.queued && it.accountId == account() }
                 if (report == null) {
                     Delivery.DONE
                 } else {
@@ -865,8 +989,13 @@ class CrewDayReports
             if (!stillStands(asked)) return Delivery.LATER
             return when (answer) {
                 is NetworkResult.Success -> answered(report, answer.data)
-                // An older server doesn't know the question. Any other answer is none.
-                is NetworkResult.Failure -> if (answer.error.code == NOT_THERE) byItsPage(report, asked) else Delivery.LATER
+                is NetworkResult.Failure ->
+                    when {
+                        answer.error.code == NOT_THERE -> byItsPage(report, asked)
+                        answer.error is NetworkError.Forbidden && answer.error.crewDayCode == "NOT_ON_ROUTE_TEAM" ->
+                            failed(report.homeId, answer.error)
+                        else -> Delivery.LATER
+                    }
             }
         }
 
@@ -878,7 +1007,7 @@ class CrewDayReports
             // Its no counts no more than the first answer would.
             if (!stillStands(asked)) return Delivery.LATER
             return when (home) {
-                is NetworkResult.Success -> null
+                is NetworkResult.Success -> Delivery.LATER.takeUnless { home.data.id == report.homeId }
                 is NetworkResult.Failure -> failed(report.homeId, home.error)
             }
         }
@@ -888,7 +1017,7 @@ class CrewDayReports
             report: CrewDayReport,
             answer: CrewDayMyStopAnswerDto,
         ): Delivery? =
-            when (answer.report) {
+            when (answer.report.takeIf { answer.id == report.homeId && (answer.mine || it == "no") }) {
                 "now", "late" -> null
                 "access" -> refuse(report.homeId, WAY_IN_FIRST)
                 "no" -> {
@@ -904,7 +1033,7 @@ class CrewDayReports
                 else -> Delivery.LATER
             }
 
-        private fun waiting(id: String): Boolean = all.value[id]?.stage == CrewDayReport.WAITING
+        private fun waiting(id: String): Boolean = all.value[id]?.queued == true
 
         /** The server has a report of this home already. Where this one had gone out before, its answer got lost. */
         private suspend fun arrivedBefore(report: CrewDayReport): Delivery {
@@ -924,7 +1053,7 @@ class CrewDayReports
             // The server's yes holds while the report still waits here, no stop is waiting for this home (it goes first), its day
             // is as it was and nothing was lost.
             val holds = {
-                all.value[report.homeId]?.let { it.stage == CrewDayReport.WAITING && it.accountId == asked.account } == true &&
+                all.value[report.homeId]?.let { it.queued && it.accountId == asked.account } == true &&
                     mine(report.homeId) == null && !halts.isPressed(report.homeId) &&
                     running == ahead.kept.value.stillOn(report.homeId) && stillStands(asked)
             }
@@ -1003,7 +1132,7 @@ class CrewDayReports
             why: String,
             closed: Boolean = false,
         ): Delivery {
-            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, closed = closed) }
+            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, closed = it.closed || closed) }
             return Delivery.DONE
         }
 
@@ -1029,7 +1158,6 @@ class CrewDayReports
 
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
-            private val GONE = setOf(403, 404)
             private const val NOT_THERE = 404
             private const val NOT_ON_ROUTE = "NOT_ON_ROUTE"
             private const val NOT_ON_TEAM = "NOT_ON_TEAM"

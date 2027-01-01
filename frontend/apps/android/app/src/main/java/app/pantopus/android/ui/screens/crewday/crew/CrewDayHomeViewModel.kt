@@ -127,7 +127,9 @@ class CrewDayHomeViewModel
             if (asked.account != now.account || asked.session != now.session) return
             if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
-            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)), asked)
+            if (home.id != id) return
+            val morning = home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included))
+            reports.keepHome(id, morning, asked, businessId, home.day?.id)
         }
 
         fun send(text: String) {
