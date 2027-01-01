@@ -238,7 +238,7 @@ BEGIN
   RETURN jsonb_build_object('success', true, 'changed', true, 'in_store', v_in_store, 'redemption', to_jsonb(r));
 END $$;
 
--- Preserve the pickup and counter rules from 20261229400610. Only a scheduled
+-- Preserve the pickup, counter and size-stock rules from 20261229401140. Only a scheduled
 -- coupon moving from pending_payment to placed needs an additional check.
 CREATE OR REPLACE FUNCTION public.transition_business_order(p_order_id uuid, p_from_statuses text[], p_to_status text, p_patch jsonb)
  RETURNS jsonb
@@ -248,7 +248,7 @@ CREATE OR REPLACE FUNCTION public.transition_business_order(p_order_id uuid, p_f
 AS $function$
 DECLARE
   p jsonb := coalesce(p_patch, '{}'::jsonb);
-  o "BusinessOrder"; v_unknown text; v_legal boolean; v_restored jsonb := '[]'::jsonb; v_prep integer;
+  o "BusinessOrder"; v_unknown text; v_legal boolean; v_restored jsonb := '[]'::jsonb; v_back jsonb; v_prep integer;
   v_deadline timestamptz;
   v_intent text;
   v_payment_status text;
@@ -356,15 +356,25 @@ BEGIN
     PERFORM 1 FROM "BusinessCatalogItem" c
       WHERE c.id IN (SELECT i.catalog_item_id FROM "BusinessOrderItem" i WHERE i.order_id = o.id AND i.stock_decremented)
       ORDER BY c.id FOR UPDATE;
+    SELECT jsonb_agg(jsonb_build_object('catalog_item_id', i.catalog_item_id, 'quantity', i.quantity, 'selected_modifiers', i.selected_modifiers))
+      INTO v_back FROM "BusinessOrderItem" i WHERE i.order_id = o.id AND i.stock_decremented AND i.catalog_item_id IS NOT NULL;
+    -- An item that counts each size (or place) by itself gets back only what still has a count there: a size that is gone takes nothing back.
     WITH back AS (
-      SELECT i.catalog_item_id AS item_id, sum(i.quantity)::integer AS quantity
-        FROM "BusinessOrderItem" i WHERE i.order_id = o.id AND i.stock_decremented AND i.catalog_item_id IS NOT NULL
-       GROUP BY i.catalog_item_id),
+      SELECT l.catalog_item_id AS item_id, sum(l.quantity) FILTER (WHERE s.split IS NULL OR w.cell IS NOT NULL)::integer AS quantity,
+          public.catalog_stock_moved(s.split, v_back, l.catalog_item_id, o.location_id, 1) AS split
+        FROM jsonb_to_recordset(v_back) AS l(catalog_item_id uuid, quantity integer, selected_modifiers jsonb)
+        JOIN "BusinessCatalogItem" c ON c.id = l.catalog_item_id
+        CROSS JOIN LATERAL (SELECT public.catalog_stock_split(c) AS split) s
+        CROSS JOIN LATERAL public.catalog_stock_cell(s.split, l.selected_modifiers, o.location_id) w
+       GROUP BY l.catalog_item_id, s.split),
     given AS (
       -- An item this order (or another) emptied is on sale again once something is back.
       UPDATE "BusinessCatalogItem" c
-         SET stock_quantity = c.stock_quantity + b.quantity, in_stock = c.in_stock OR c.stock_quantity = 0, updated_at = now()
-        FROM back b WHERE c.id = b.item_id AND c.track_inventory AND c.stock_quantity IS NOT NULL
+         SET stock_quantity = c.stock_quantity + b.quantity, updated_at = now(),
+             details = CASE WHEN b.split IS NULL THEN c.details ELSE jsonb_set(c.details, '{stock_split}', b.split) END,
+             in_stock = c.in_stock OR (b.split IS NULL AND c.stock_quantity = 0)
+               OR (b.split IS NOT NULL AND NOT public.catalog_stock_sellable(c.details->'stock_split', c.modifiers) AND public.catalog_stock_sellable(b.split, c.modifiers))
+        FROM back b WHERE b.quantity > 0 AND c.id = b.item_id AND c.track_inventory AND c.stock_quantity IS NOT NULL
       RETURNING c.id, b.quantity)
     SELECT coalesce(jsonb_agg(jsonb_build_object('catalog_item_id', g.id, 'quantity', g.quantity) ORDER BY g.id), '[]'::jsonb)
       INTO v_restored FROM given g;
