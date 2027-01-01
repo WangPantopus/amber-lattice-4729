@@ -1231,14 +1231,14 @@ function assertTransition(booking, allowedFrom, action) {
  * two concurrent cancels both read 'confirmed', both pass, and both issue a refund. Only
  * the caller that gets a row back here may run side effects.
  */
-async function transitionBooking(bookingId, allowedFrom, patch) {
-  const { data, error } = await supabaseAdmin
+async function transitionBooking(bookingId, allowedFrom, patch, expectedVersion) {
+  let query = supabaseAdmin
     .from('Booking')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
-    .in('status', allowedFrom)
-    .select('*')
-    .maybeSingle();
+    .in('status', allowedFrom);
+  if (expectedVersion) query = query.eq('updated_at', expectedVersion);
+  const { data, error } = await query.select('*').maybeSingle();
   // Only a successful update with no matching row means another action won.
   // An unconfirmed write must not start cancellation or refund handling.
   if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
@@ -1635,9 +1635,10 @@ async function declineBooking(bookingId, actorUserId, reason) {
  * Cancel a booking. One already cancelled, or turned down after a payment, stays as it is: a refund still owed for it is
  * tried again, and the answer says where that stands.
  * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
- * @param {{ quiet?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished)
+ * @param {{ quiet?: boolean, reviewed?: object }} [options]  quiet: tells nobody (a checkout nobody finished).
+ *   reviewed: what the booking showed (versionReviewed). Checked before any refund starts.
  */
-async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false } = {}) {
+async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   const { status } = ctx.booking;
@@ -1650,13 +1651,15 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
+  const expectedVersion = versionReviewed(ctx.booking, reviewed);
   const result = ctx.booking.payment_id
     ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
     : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
-    }), transitioned: true };
+    }, expectedVersion), transitioned: true };
   const updated = result.booking;
+  if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
   if (result.transitioned) {
     // A booking that was never charged gives its coupon back at once: it can't be charged any more.

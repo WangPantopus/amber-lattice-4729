@@ -567,6 +567,7 @@ export function cancelBooking(
   owner?: SchedulingOwnerRef,
   /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
   intent?: QuoteVisitCancelIntent,
+  reviewed?: ReviewedBooking,
 ) {
   // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
   return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
@@ -575,6 +576,7 @@ export function cancelBooking(
       ...ownerParams(owner),
       reason,
       ...(intent ? { intent } : {}),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
