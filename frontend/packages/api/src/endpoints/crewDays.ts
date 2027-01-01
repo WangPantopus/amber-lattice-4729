@@ -685,6 +685,48 @@ export interface AdminCrewDayPeople {
   links: { guest: boolean; can_turn_off: boolean; events: { at: string; at_text: string; text: string }[]; /** Said before a new link goes out: the email isn't the one it was booked with. */ email_changed_text?: string | null };
   team: { who: string; on: boolean; text: string }[]; /** Who opened this page, or was told a name. */ staff?: { at: string; at_text: string; text: string }[];
 }
+export interface AdminCrewSponsorSums {
+  price_cents: number; credits_cents: number; bonuses_cents: number; collection_cents: number;
+  collection_estimate: boolean; coordination_cents: number; left_cents: number;
+}
+interface SponsorTerms {
+  places: number; price_cents: number; home_cents: number; crew_cents: number; coordination_cents: number;
+  fee_bp: number; fee_fixed_cents: number;
+}
+export interface AdminCrewSponsor {
+  id: string; state: 'draft' | 'funded' | 'stopped' | 'closed'; text: string; payer_name: string; created_at: string;
+  day: { id: string; title: string; date_text: string; status: string } | null;
+  terms: SponsorTerms; sums: AdminCrewSponsorSums;
+  money: {
+    received_cents: number; returned_cents: number; covered_cents: number; used_cents: number; promised_cents: number;
+    collection_cents: number; due_back_cents: number; result_cents: number | null; result_text: string | null;
+  };
+  places: { all: number; free: number; promised: number; used: number; taken_back: number };
+  credits: {
+    id: string; home: string; state: string; reason: string | null; home_sent_at: string | null; crew_sent_at: string | null;
+    waits: boolean; to_settle: boolean; sign: string | null;
+  }[];
+  entries: { kind: string; cents: number; at: string; ref: string | null; note: string | null }[];
+  can: { paid: boolean; stop: boolean; finish: boolean; returned: boolean; taken_back: boolean };
+}
+export interface AdminCrewSponsors {
+  sponsors: AdminCrewSponsor[]; terms: SponsorTerms | null; sums: AdminCrewSponsorSums | null; text: string | null;
+}
+export interface AdminCrewSponsorReport {
+  payer_name: string; day: { title: string; date_text: string } | null; homes: number; ended: boolean;
+  lines: { label: string; amount_cents: number }[]; text: string;
+}
+export interface AdminCrewUnsettledCredit {
+  id: string; booking_id: string | null; crew_day_id: string | null; cents: number; kind: 'season' | 'sponsor';
+  payer_name: string; since: string; text: string;
+}
+const sponsors = `${admin}/sponsors`;
+const sponsor = (sponsorId: string) => `${sponsors}/${id(sponsorId)}`;
+export const adminSponsors = () => get<AdminCrewSponsors>(sponsors);
+export const adminSponsor = (sponsorId: string) => get<{ sponsor: AdminCrewSponsor }>(sponsor(sponsorId));
+export const adminSponsorReport = (sponsorId: string) => get<{ report: AdminCrewSponsorReport }>(`${sponsor(sponsorId)}/report`);
+export const adminUnsettledCredits = () => get<{ credits: AdminCrewUnsettledCredit[] }>(`${admin}/credits/to-settle`);
+
 export const adminPeople = (visitId: string) => get<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/people`);
 export const adminLinksOff = (visitId: string, why: string) => post<{ /** False: the old link is off and no new one went out. The same step sends another. */ sent?: boolean; text?: string }>(`${admin}/visits/${id(visitId)}/links/off`, { why });
 /** Written down with its reason before it is shown. `who` is null where the account is gone. */
