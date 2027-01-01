@@ -104,8 +104,12 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
-   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
-   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
