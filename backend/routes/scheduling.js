@@ -2075,6 +2075,17 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   res.json({ waitlist });
 }));
 
+// A pending booking can suspend a previous offer in this chain. A confirmed
+// one permanently ends the request. Match the resolved provider on every read.
+async function providerRequestOpen(entryId, providerId) {
+  const { data, error } = await supabaseAdmin.rpc('provider_waitlist_open', {
+    p_entry_id: entryId, p_provider: providerId,
+  });
+  if (error) throw error;
+  if (typeof data !== 'boolean') throw new Error('Could not confirm the waitlist request');
+  return data;
+}
+
 // A forwarded public opening is never consent to another waitlist request.
 // Only the recipient can see their own original deadline or ask to stay.
 const offerReceipt = Joi.object({
@@ -2129,6 +2140,7 @@ const answerWaitlistOffer = stay => asyncHandler(async (req, res) => {
   }
 
   if (!stay) {
+    if (!await providerRequestOpen(entry.id, provider.userId)) return changed();
     const { data: booked, error: bookingError } = await supabaseAdmin.from('Booking').select('id')
       .eq('event_type_id', et.id).eq('invitee_user_id', customer).eq('start_at', terms.start_at)
       .in('status', ['pending', 'confirmed']).is('cohost_of_booking_id', null).limit(1).maybeSingle();
@@ -2370,7 +2382,10 @@ async function checkWaitlistOpening(req, res, next) {
     || (occurrence && requestedOpening.validate(occurrence).error)) {
     return res.status(400).json({ error: 'BAD_OPENING', message: 'Check the opening again.' });
   }
-  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, owner_type, owner_id, event_type_id, invitee_user_id, invitee_email, notified_at, status, '
+      + 'desired_from, desired_to, requested_public_host_id, requested_duration_min, reviewed_terms_revision')
+    .eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
@@ -2411,6 +2426,7 @@ async function checkWaitlistOpening(req, res, next) {
   try {
     if (named) {
       provider = await chosenHost(et, named);
+      if (!await providerRequestOpen(entry.id, provider.userId)) return unavailable();
       await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", provider.userId);
     }
     await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
@@ -2575,7 +2591,8 @@ async function providerStillAvailable({ entry, page, et, opening, provider, acto
     await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", actorId);
     await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", provider.userId);
     const choice = await chosenHost(current, entry.requested_public_host_id);
-    return choice?.userId === provider.userId && Date.parse(opening.start_at) > Date.now();
+    if (choice?.userId !== provider.userId || Date.parse(opening.start_at) <= Date.now()) return false;
+    return await providerRequestOpen(entry.id, provider.userId);
   } catch (err) {
     if (err.code === 'HOST_NOT_OFFERED' || err.code === 'UNABLE_TO_BOOK') return false;
     throw err;
