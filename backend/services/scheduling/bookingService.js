@@ -1115,6 +1115,21 @@ async function giveBackTime(booking, reason) {
 /** True for a booking that has to be paid for and has no payment: it was never begun, or never joined to the booking. */
 const hasNoPayment = (b) => !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
 
+/**
+ * A request about to end whose payment names it, and was never written on it: an older server could lose that, and tell
+ * the host all the same. It is joined now, so that ending it lets the card go and tells its customer so. One without the
+ * booking's name was never offered to anybody, and is the sweep's (releaseUnstarted).
+ */
+async function joinLostPayment(booking) {
+  if (!isUnstarted(booking) || booking.cohost_of_booking_id) return;
+  const { data: found } = await supabaseAdmin.from('Payment').select('id')
+    .eq('payment_type', 'booking_payment').eq('booking_id', booking.id).limit(2);
+  if (found?.length !== 1) return;
+  const { data: joined } = await supabaseAdmin.from('Booking').update({ payment_id: found[0].id })
+    .eq('id', booking.id).is('payment_id', null).select('id').maybeSingle();
+  if (joined) booking.payment_id = found[0].id;
+}
+
 /** True for a booking that takes a payment which was never begun. */
 const isUnstarted = (b) => b.status === 'pending' && hasNoPayment(b);
 
@@ -1735,6 +1750,7 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'decline');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
+  await joinLostPayment(ctx.booking);
   const updated = await transitionBooking(bookingId, ['pending'], {
     status: 'declined', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
@@ -1775,6 +1791,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
+  await joinLostPayment(ctx.booking);
   const result = ctx.booking.payment_id
     ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
     : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
