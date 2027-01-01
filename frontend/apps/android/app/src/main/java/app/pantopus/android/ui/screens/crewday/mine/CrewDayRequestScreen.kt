@@ -234,7 +234,14 @@ fun CrewDayRequestScreen(
                 CrewDayProblem(said ?: "This offer isn't open any more.".takeIf { lost })
             }
             request.offer?.let { opened ->
-                CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))
+                // Once this home has reserved, the way on is its own visit, not a price.
+                val visit = opened.bookingId
+                if (visit != null) {
+                    CrewDayButton("Open my visit", { onOpenVisit(visit) }, Modifier.testTag("crewDays.request.visit"))
+                } else {
+                    val look = Modifier.testTag("crewDays.request.day")
+                    CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, look)
+                }
             }
             if (can?.stillRight == true) {
                 CrewDayCard(title = "Is this still right?") {
