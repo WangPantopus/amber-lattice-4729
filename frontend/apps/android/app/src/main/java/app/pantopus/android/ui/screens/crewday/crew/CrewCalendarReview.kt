@@ -43,6 +43,12 @@ internal class CrewCalendarReview {
     val question = pending.asStateFlow()
     private var visit: Any? = null
 
+    /** Include asynchronous preflight reads in the lifetime of an explicit choice. */
+    fun thisVisit(): () -> Boolean {
+        val here = visit
+        return { here != null && here === visit }
+    }
+
     fun arrive() {
         visit = Any()
     }

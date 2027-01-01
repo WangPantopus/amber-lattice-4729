@@ -24,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -48,6 +49,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
 import app.pantopus.android.ui.screens.crewday.mine.Section
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -77,6 +79,7 @@ class CrewDaysTabViewModel
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
+        private val reader = reports.beforeReading()
 
         private val _teamNames = MutableStateFlow<Map<String, String>?>(null)
 
@@ -145,14 +148,28 @@ class CrewDaysTabViewModel
             }
         }
 
-        /** Before it is chosen, an offer can be taken back. */
-        fun withdrawOffer(offerId: String) =
+        /** Before it is chosen, an offer can be taken back only by the same editor of this street. */
+        fun withdrawOffer(offerId: String) {
+            val list = state.value.loaded?.takeIf { it.canEdit } ?: return
+            val request = list.requests.singleOrNull { it.myOffer?.id == offerId } ?: return
+            if (request.myOffer?.can?.withdraw != true) return
             step("$WITHDRAW$offerId", "Taken back.") {
-                when (val result = repository.withdrawOffer(offerId)) {
-                    is NetworkResult.Success -> repository.list(businessId)
-                    is NetworkResult.Failure -> result
-                }
+                val fresh = repository.list(businessId)
+                val now = reports.beforeReading()
+                val signedIn = now.account != null && reader.account == now.account && reader.session == now.session
+                when {
+                    !signedIn -> NetworkResult.Failure(NetworkError.Forbidden)
+                    fresh is NetworkResult.Failure -> fresh
+                    fresh !is NetworkResult.Success || !fresh.data.canEdit -> NetworkResult.Failure(NetworkError.Forbidden)
+                    request !in fresh.data.requests -> offerChanged()
+                    else ->
+                        when (val result = repository.withdrawOffer(offerId)) {
+                            is NetworkResult.Success -> repository.list(businessId)
+                            is NetworkResult.Failure -> result
+                        }
+                }.also { if (it is NetworkResult.Failure) closeIfDenied(it.error) }
             }
+        }
 
         fun deleteTemplate(service: String) =
             step("$TEMPLATE$service", "Deleted.") {
@@ -229,7 +246,7 @@ private fun CrewDaysList(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var declining by rememberSaveable { mutableStateOf<String?>(null) }
-    var takingBack by rememberSaveable { mutableStateOf<String?>(null) }
+    var takingBack by remember(state.loaded?.requests) { mutableStateOf<String?>(null) }
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
@@ -292,7 +309,7 @@ private fun CrewDaysList(
                 )
             }
             // Enough homes said yes: they wait for this crew to open its day, before everything else.
-            val (ready, looking) = list.requests.partition { it.myOffer?.ready == true }
+            val (ready, looking) = list.requests.takeIf { list.canEdit }.orEmpty().partition { it.myOffer?.ready == true }
             Section("Needs you", ready) { street(it) }
             if (ready.isNotEmpty()) list.needsYou.forEach { DayRow(it, open) }
             Section("Streets that want a crew", looking) { street(it) }
@@ -450,6 +467,8 @@ private fun AskingStreet(
     }
 }
 
+private val CrewDayMyOfferDto.forReview get() = can.confirm || group != null
+
 /** This crew's own offer for the street and where it stands, or the way to make one. */
 @Composable
 private fun MyOffer(
@@ -479,11 +498,11 @@ private fun MyOffer(
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         // Where homes answer for themselves it would be read as their yeses.
         offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
-        if (offer.can.confirm) {
+        if (offer.forReview) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
         }
         // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
-        if (offer.waitsForPantopus && !offer.can.confirm) {
+        if (offer.waitsForPantopus && !offer.forReview) {
             CrewDayButton(
                 "Check your calendar",
                 { onCalendar(offer.id) },
