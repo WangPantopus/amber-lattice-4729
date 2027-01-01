@@ -62,7 +62,8 @@ struct CrewDayInvitationView: View {
                     .accessibilityAddTraits(.isHeader)
                 CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
             }
-            if let price = offer.priceFrom, let cents = price.priceCents {
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            if day.viewer?.reserved != true, let price = offer.priceFrom, let cents = price.priceCents {
                 self.price(price, cents, offer: offer)
                 if day.availability == "open" {
                     CrewDayBothWays(compare: price.compare, of: offer.priceOptions.count > 1 ? price.label : nil)

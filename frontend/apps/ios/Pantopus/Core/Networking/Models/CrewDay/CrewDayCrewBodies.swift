@@ -133,6 +133,9 @@ struct CrewDayFormBody: Encodable {
         var priceOptions: [CrewDayPriceInput]?
         var addOns: [CrewDayPriceInput]?
         var assignedUserIds: [String]?
+        /// Where the business has teams: which goes, and what it brings (left out: all the team has).
+        var teamId: String?
+        var equipmentIds: [String]?
         /// The backup date; `.some(nil)` takes it away.
         var rainDate: CrewDayDatesBody.Day??
 
@@ -156,6 +159,8 @@ struct CrewDayFormBody: Encodable {
             case priceOptions = "price_options"
             case addOns = "add_ons"
             case assignedUserIds = "assigned_user_ids"
+            case teamId = "team_id"
+            case equipmentIds = "equipment_ids"
             case rainDate = "rain_date"
         }
 

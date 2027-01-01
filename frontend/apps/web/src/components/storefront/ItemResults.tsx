@@ -24,8 +24,8 @@ export function offerWord(item: Offered): string | null {
 }
 
 /** The business's page at this item; where it can be ordered, with the item open to put in the bag. */
-export const itemHref = (username: string, item: Offered, source: BusinessPageSource) =>
-  businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1' } : {}) });
+export const itemHref = (username: string, item: Offered, source: BusinessPageSource, location?: string) =>
+  businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1', ...(location ? { location } : {}) } : {}) });
 
 /** The same for a shop named beside something sold out elsewhere: the link is worth nothing by itself (backend saleOrigin.js, shownElsewhere). */
 export const elsewhereHref = (username: string, itemId: string) => `/b/${encodeURIComponent(username)}?${new URLSearchParams({ item: itemId, order: '1', source: 'elsewhere' }).toString()}`;
@@ -61,7 +61,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, source)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source, shop.location?.id)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element

@@ -106,7 +106,11 @@ async function run(args) {
 module.exports = {
   name: 'search_local_items',
   title: 'Search local items',
-  description: 'Search real-time catalog items (food, products, bookable services, quotable services) sold by published local businesses near a location. Give lat and lon together, or location_text. Stock is reported as in_stock and low_stock only. The query may name a time or a day it is wanted (\'bread by 5 pm\', \'bread on Saturday\', \'what can I still get on Saturday\'): then only what can be picked up then is returned, with pickup_text and the last moment to order. Results follow Pantopus\'s organic order; nothing is sponsored.',
+  description: 'Search published local catalogs for food, products and services. Give lat and lon together, or location_text. '
+    + 'For a pickup time or day such as “bread by 5 pm” or “bread on Saturday”, results show what you can order now for pickup then. '
+    + 'A closed shop without scheduled pickup may have the item when it opens. An empty result does not rule that out. '
+    + 'Use pickup_text for timing and order_by when a cutoff is given. Check service availability when booking. '
+    + 'Stock is reported only as in_stock and low_stock. Results are in organic order. Nothing is sponsored.',
   inputSchema,
   cache: 'public',
   run,

@@ -235,9 +235,16 @@ function InvoiceContent() {
         {quote && (quote.tax_cents > 0 || quote.tip_cents > 0 || quote.coupon)
           ? <QuoteLines lines={quote.lines} className="pt-2 mt-2 border-t border-app-border" />
           : (
-            <div className="flex items-center justify-between pt-3 mt-2 border-t border-app-border">
-              <span className="text-sm font-bold text-app-text">Total</span>
-              <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
+            <div className="pt-3 mt-2 border-t border-app-border">
+              {/* No quote where this page takes no payment (a Crew Day visit, a plan): the tax that was charged still shows, as on the PDF. */}
+              {invoice.tax_cents > 0 && <div className="flex items-center justify-between pb-2">
+                <span className="text-sm text-app-text-secondary">Sales tax</span>
+                <span className="text-sm text-app-text">{formatCents(invoice.tax_cents)}</span>
+              </div>}
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-app-text">Total</span>
+                <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
+              </div>
             </div>
           )}
       </div>
