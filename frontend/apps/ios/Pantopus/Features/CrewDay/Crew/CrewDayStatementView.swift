@@ -177,11 +177,7 @@ struct CrewDayStatementCSV: View {
             CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
                 .disabled(isExporting)
                 .accessibilityIdentifier("crewDay.statement.csv")
-                .systemShareSheet(
-                    isPresented: $isSharing,
-                    onCompleted: discard,
-                    items: { [file?.url].compactMap { $0 } }
-                )
+                .systemShareSheet(isPresented: $isSharing, onCompleted: discard) { [file?.url].compactMap { $0 } }
         }
         .onAppear { visible = true }
         .onDisappear(perform: clear)
