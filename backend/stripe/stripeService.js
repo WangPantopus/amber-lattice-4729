@@ -1509,7 +1509,7 @@ class StripeService {
    * Called when the requester confirms completion.
    * Transitions to captured_hold and starts the cooling-off timer.
    */
-  async capturePayment(paymentId, expectedTerms) {
+  async capturePayment(paymentId, expectedTerms, { recordOnly = false } = {}) {
     let payment = await this._readPayment(paymentId);
     const isGig = payment.payment_type === 'gig_payment' && Boolean(payment.gig_id);
     if (expectedTerms || isGig) assertPaymentTerms(payment, expectedTerms || {
@@ -1545,6 +1545,7 @@ class StripeService {
       return { success: false, canceled: true };
     }
     if (intent.status !== 'succeeded') {
+      if (recordOnly) throw Object.assign(new Error('Capture is awaiting provider confirmation'), { statusCode: 503 });
       if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) throw conflict('Local capture requires provider reconciliation');
       assertAuthorizedIntent(payment, intent);
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
@@ -1658,7 +1659,8 @@ class StripeService {
       }
     };
     if (intent.status === 'succeeded') {
-      await unlessMovedOn(() => this.capturePayment(paymentId));
+      // A conflicting second reading must never turn reconciliation into a fresh charge.
+      await unlessMovedOn(() => this.capturePayment(paymentId, undefined, { recordOnly: true }));
     } else if (intent.status === 'canceled') {
       await unlessMovedOn(() => transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED));
     } else if (intent.status === 'requires_capture') {
