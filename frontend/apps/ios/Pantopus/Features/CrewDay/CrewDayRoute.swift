@@ -40,6 +40,8 @@ public enum CrewDayRoute: Hashable, Sendable {
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
     /// The crew's teams, vehicles and barriers, and each team's week.
+    case season(businessId: String)
+    case seasonMonth(businessId: String, monthId: String)
     case teams(businessId: String)
     case schedule(businessId: String)
     case calendars(businessId: String)
@@ -207,6 +209,14 @@ struct CrewDayScreen: View {
                 .environment(\.mainButtonKind, .business)
         case let .calendarCheck(businessId, offerId):
             CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .season(businessId):
+            CrewDaySeasonView(businessId: businessId, onBack: onBack, open: open)
+                .id(businessId)
+                .environment(\.mainButtonKind, .business)
+        case let .seasonMonth(businessId, monthId):
+            CrewDayMonthView(businessId: businessId, monthId: monthId, onBack: onBack)
+                .id(route)
                 .environment(\.mainButtonKind, .business)
         case let .teams(businessId):
             CrewDayTeamsView(businessId: businessId, onBack: onBack, open: open)
