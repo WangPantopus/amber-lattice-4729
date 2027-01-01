@@ -80,7 +80,8 @@ async function understood(user, { role, subject, given, draft = null, raw = null
   }
   const accept = require('./accept');
   const [home, adult, automatic, unpaid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? gigEligibility.payeeRefusal(user.id) : null]);
-  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, unpaid, live, raw }), home };
+  const lacking = automatic ? await require('./verified').refusal(user.id, 'helper') : null;
+  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, unpaid, lacking, live, raw }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.
@@ -538,7 +539,8 @@ async function pageOf(user, id, at, { all }) {
   const found = helper && row.enabled && !paused && !store.isOver(row) ? await work.matchesFor(row, { now: at.getTime() }) : null;
   // The line at the top counts what the list below it shows.
   const counted = found ? { ...row, config: { ...config, found: found.fits.length } } : row;
-  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused, schedule: found?.schedule || null }), historyOf(row, now)]);
+  const bidStatus = await rows.helperBidStatus(user, [row], paused);
+  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused, bidStatus, schedule: found?.schedule || null }), historyOf(row, now)]);
   // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
   if (found && (config.fresh || config.found !== found.fits.length)) {
     const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, found: found.fits.length, fresh: null }, updated_at: new Date().toISOString() })
@@ -559,7 +561,7 @@ async function pageOf(user, id, at, { all }) {
   // Whether I may also book somebody for this task, and what that waits for. Without its switch neither is there.
   const { does = null, ...booking } = !helper && gig && await autoHireOn(user) ? await require('./spend/taskBooking').forDeal(user, row, { at: at.getTime() }) : {};
   return {
-    ...(helper ? { yeses } : {}), ...booking,
+    ...(helper ? { yeses, blocked: bidStatus?.blocked || null } : {}), ...booking,
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, progress: view.progress, sentence: (!over && does?.sentence) || (said ? said.sentence : view.detail.sentence),
@@ -567,7 +569,7 @@ async function pageOf(user, id, at, { all }) {
       ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'First offer', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Max total, with fees', 'Must include', 'First offer', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: over ? `${words.shortDay(ended, now)} · ${words.hour(ended)}` : helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : does ? does.promise : config.auto ? 'I reserve one helper inside your limit. You pay to book.' : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? view.detail.note : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : does ? does.promise : config.auto ? 'I reserve one helper inside your limit. You pay to book.' : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.

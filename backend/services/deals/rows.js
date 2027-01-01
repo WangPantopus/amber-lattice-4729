@@ -87,8 +87,31 @@ function offLine(row, over, { gig, name, now }) {
   return gig ? `Ended ${words.shortWhen(at, now)}.` : 'The task is gone.';
 }
 
+// A saved preference can outlive the switch or a verification. The list
+// and detail page must describe what can happen now. Only the helper's
+// own detail page receives the steps for completing verification.
+async function helperBidStatus(user, rows, paused) {
+  if (paused || !rows.some((row) => row.user_id === user.id && row.config.role === 'helper'
+    && row.config.auto && row.enabled && !store.isOver(row))) return null;
+  try {
+    if (!(await require('./accept').autoOn(user))) {
+      return { note: 'Automatic bidding is off. You choose which bids to send.', blocked: null };
+    }
+    const blocked = await require('./verified').refusal(user.id, 'helper');
+    return {
+      note: blocked
+        ? 'You choose which bids to send. Automatic bidding requires a verified home and identity for both you and the poster.'
+        : 'I can bid within your rules only when you and the poster each have a verified home and identity. The poster picks and pays. Your minimum and travel costs stay private.',
+      blocked,
+    };
+  } catch (err) {
+    logger.warn('deals.verified_unread', { errorCode: err?.code });
+    return { note: 'I couldn’t check verification. You choose which bids to send.', blocked: null };
+  }
+}
+
 /** One row of Taken care of, with the page about it. */
-function view(row, read, { now: at, paused }) {
+function view(row, read, { now: at, paused, bidStatus }) {
   const { config } = row;
   const now = at.setZone(config.zone);
   const helper = config.role === 'helper';
@@ -144,14 +167,14 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? (!over && read.booking.get(row.id)?.sentence) || said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? read.booking.get(row.id)?.promise || 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? (row.enabled && bidStatus ? bidStatus.note : 'Automatic bidding is paused. You choose which bids to send.') : !helper && config.auto ? read.booking.get(row.id)?.promise || 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
 }
 
-async function rowFor(row, { now, paused, schedule = null }) {
-  return view(row, await readFor([row], schedule, { telling: true }), { now, paused });
+async function rowFor(row, { now, paused, bidStatus, schedule = null }) {
+  return view(row, await readFor([row], schedule, { telling: true }), { now, paused, bidStatus });
 }
 
 /** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */
@@ -168,8 +191,11 @@ async function rowsOf(user, { now, paused }) {
   const spoken = every.filter((row) => speaks.has(row.config.repeat_id) && row.enabled && !store.isOver(row));
   const drawn = [...all, ...spoken];
   const rows = gigs ? drawn.filter((row) => !board.isItemRole(row)) : [];
-  const read = rows.length ? await readFor(rows, null, { telling: true }) : null;
-  const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, drawn, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
+  const [read, bidStatus] = await Promise.all([
+    rows.length ? readFor(rows, null, { telling: true }) : null,
+    helperBidStatus(user, rows, paused),
+  ]);
+  const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused), bidStatus })), ...(items ? await board.rowsOf(user, drawn, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
   for (const row of spoken) {
     const [one, whole] = [shown.get(row.id), repeating.find((item) => item.deal_id === row.config.repeat_id)];
     if (one?.badge && (!whole.badge || one.badge.key === 'reserved')) whole.badge = one.badge;
@@ -263,4 +289,4 @@ async function waitingFor(user, { now = Date.now() } = {}) {
   return out;
 }
 
-module.exports = { RUN_KINDS, rowFor, rowsOf, receiptOf, pausePreview, waitingFor, readFor, overNow, link };
+module.exports = { RUN_KINDS, helperBidStatus, rowFor, rowsOf, receiptOf, pausePreview, waitingFor, readFor, overNow, link };

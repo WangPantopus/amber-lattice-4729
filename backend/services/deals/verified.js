@@ -14,7 +14,7 @@ const { currentOccupancy, NON_RESIDENT_ROLES, resolveHomeRole } = require('../..
 const NOT_VERIFIED = 'NOT_VERIFIED';
 const SAID = {
   poster: 'To let Pantopus hire for you, we first need to know who you are and where you live. The same goes for everybody you can be matched with.',
-  helper: 'To let Pantopus say yes to jobs for you, we first need to know who you are and where you live. The same goes for everybody you can be matched with.',
+  helper: 'To let Pantopus say yes for you, you and the poster each need a verified home and identity.',
 };
 const homeRow = (state, mark, { line = null, button = null } = {}) => ({ kind: 'home', title: 'Your home', state, mark, line, button });
 const VERIFY = (homeId) => ({ label: 'Verify my home', action: 'verify_home', home_id: homeId });

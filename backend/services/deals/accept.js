@@ -12,7 +12,6 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
-const homes = require('../dispatch/homes');
 const pauses = require('../ai/pauses');
 const standing = require('../ai/rules');
 const notificationService = require('../notificationService');
@@ -28,6 +27,8 @@ const scope = require('./scope');
 const takeHome = require('./takeHome');
 const words = require('./words');
 const badges = require('./badge');
+const verified = require('./verified');
+const { verificationPolicy } = require('../../utils/verificationAge');
 const work = require('./work');
 const packet = require('./talk/packet');
 const talks = require('./talk/talks');
@@ -76,10 +77,10 @@ function inDoubt(gig, more, covers) {
   return more.requires_insurance || more.deposit_required || fixedWork.said(more.required_tools) || fixedWork.said(more.special_instructions) || fixedWork.said(more.recurrence) || fixedWork.said(more.schedule_pattern) ? 'words' : null;
 }
 
-/** The poster can be counted on as far as we can see: an adult with a home we verified. A failed read is no yes. */
+/** Both the posted-price and negotiated paths require an eligible, verified poster. */
 async function posterStands(userId) {
   if (await gigEligibility.adultRefusal(userId, 'post tasks')) return false;
-  return (await homes.verifiedHomeIds(userId)).length > 0;
+  return verified.hasBoth(userId);
 }
 
 /** The yes to a job at its own price, as terms: everything asked for, in the first free hours. Null when it doesn't fit after all. */
@@ -139,7 +140,11 @@ async function fellThrough(sent, since) {
 const STOPS = ['STOPPED', 'FULL'];
 /** Asks the database to write it. Answers { bid } when it is new, else { error }. */
 async function send(row, gig, updatedAt, bid, thread = null) {
-  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt, p_bid: bid, p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null });
+  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', {
+    p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt,
+    p_bid: { ...bid, home_policy: verificationPolicy() },
+    p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null,
+  });
   if (error) throw new Error(`Automatic bid failed: ${error.message}`);
   if (data.error) logger.info('deals.auto_work_refused', { ruleId: row.id, gigId: gig.id, kind: data.error });
   return data.reused ? { error: 'REUSED' } : data;
@@ -252,6 +257,8 @@ async function consider(row, now = Date.now()) {
   const owner = await talks.accountOf(row.user_id);
   if (!owner) throw new Error('Owner read failed');
   if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
+  // Being hired by itself asks for both: until then it finds work and negotiates, and its owner answers. What was said yes to stays.
+  if (!(await verified.hasBoth(row.user_id))) { await tellVerify(row); return 0; }
   const sent = await sentBy([row.id]);
   const fell = await fellThrough(sent, config.auto.given_at);
   if (fell) { await withdraw(row, 'called_off', fell.gig?.title); return 0; }
@@ -292,6 +299,11 @@ async function tell(row, gig, bid, { settled = false } = {}) {
   await standing.recordRun({ ...row, kind: 'deal_said_yes' }, { ok: true, name: 'deal_said_yes', summary: `${settled ? 'Sent the settled bid' : 'Said yes'}: ${gig.title}, ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, price, when, settled } });
 }
 
+/** Once for an instruction, with the way to it. */
+const tellVerify = (row) => standing.notify(row.user_id, {
+  title: 'Verify who you are to go on', body: 'Pantopus can say yes only when you and the poster each have a verified home and identity. Until then I find work for you, and you answer. Bids that are out stay.',
+  link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:not-verified`, ruleId: row.id, kind: 'deal_not_verified',
+});
 /** The server stopped between a yes and saying so: said now, once. A yes of the last two minutes is still being said by whoever wrote it. */
 async function tellLeft(row, sent, now) {
   const fresh = sent.filter((bid) => isLive(bid) && Date.parse(bid.created_at) < now - 2 * MINUTE && Date.parse(bid.created_at) > now - DAY_MS);
