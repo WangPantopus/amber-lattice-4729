@@ -19,11 +19,13 @@ data class CrewDayTripPrice(
     val cents: Int,
     val pack: String?,
     val minutes: Int?,
+    val stories: List<Int>?,
 )
 
 data class CrewDayTripDraft(
     val proceeds: String = "",
     val asksProceeds: Boolean = false,
+    val chooseMinimum: Boolean = false,
     val needHomes: Boolean = true,
     val stops: String = "",
     val minutes: String = "",
@@ -69,7 +71,11 @@ internal fun CrewDayEditorUi.fixedPrices(): List<CrewDayTripPrice> =
     typedForm().priceOptions.mapIndexedNotNull { index, option ->
         val cents = option.priceCents?.takeIf { it > 0 && !option.needsLook } ?: return@mapIndexedNotNull null
         val name = option.label.trim().ifEmpty { option.pack.orEmpty().replaceFirstChar { it.uppercase() } }
-        CrewDayTripPrice(priceId(index, option), name, cents, option.pack, option.workMinutes)
+        val known =
+            form.priceOptions.singleOrNull { original ->
+                if (option.id != null) original.id == option.id else original.pack == option.pack && original.label == option.label
+            }
+        CrewDayTripPrice(priceId(index, option), name, cents, option.pack, option.workMinutes, known?.takes?.stories)
     }
 
 internal fun CrewDayEditorUi.availableStories(): List<Int> {
@@ -78,7 +84,7 @@ internal fun CrewDayEditorUi.availableStories(): List<Int> {
     val fixed = fixedPrices().filter { chosen.isEmpty() || it in chosen }
     return (1..TALLEST).filter { count ->
         fixed.any { price ->
-            when (price.pack) {
+            price.stories?.contains(count) ?: when (price.pack) {
                 "standard" -> count == 1
                 "extended" -> count <= 2
                 else -> true
@@ -134,6 +140,7 @@ internal fun CrewDayEditorUi.withTrip(
 internal fun CrewDayEditorUi.withTemplateTerms(template: CrewDayTemplateDto): CrewDayEditorUi {
     if (trip == null) return this
     val saved = template.worth ?: return copy(trip = trip.copy(thisOffer = false))
+    if (saved.minProceedsCents != null && list.tripControls?.leastProceeds != true) return copy(trip = null, protectedTerms = true)
     val minimum = saved.minProceedsCents != null
     return copy(
         form = form.copy(conditional = minimum || form.conditional),
@@ -182,11 +189,15 @@ internal fun CrewDayEditorUi.tripIssue(template: Boolean = false): String? {
         return "Use your saved conditions first or explicitly clear them before replacing these prices."
     }
     if (protectedTerms && editable == null) return "Reload this day to check its private conditions before changing it."
-    val draft = trip ?: return null
+    return trip?.let { limitsIssue(it) }
+}
+
+private fun CrewDayEditorUi.limitsIssue(draft: CrewDayTripDraft): String? {
     val fixed = fixedPrices()
     val stale = draft.missingPrice || !fixed.containsAll(draft.prices)
     val ambiguous = fixed.map { it.id }.distinct().size != fixed.size
     return when {
+        draft.chooseMinimum -> "Choose when this day goes ahead again."
         draft.fromSaved && !draft.active && !draft.clear -> "Choose Clear conditions to remove the saved limits."
         stale || ambiguous -> "Prices changed. Clear the selection and pick the prices again."
         !availableStories().containsAll(draft.stories) -> "Choose stories covered by the selected prices."
@@ -234,7 +245,8 @@ internal fun CrewDayForm.matchesTerms(
 }
 
 internal fun CrewDayForm.matchesDay(day: CrewDayDetailDto): Boolean {
-    if (!matchesTerms(day.worth.takeIf { day.hasTripConditions }, day.priceOptions.orEmpty())) return false
+    if (clearConditions && day.hasTripConditions) return false
+    if (!matchesTerms(day.savedTerms, day.priceOptions.orEmpty())) return false
     return conditions?.minProceedsCents == null || (day.commitment == "conditional" && day.minHomes == minHomes.takeIf { needsHomes })
 }
 
@@ -261,6 +273,7 @@ internal fun CrewDayEditorUi.withMinimum(
     val limits =
         trip?.copy(
             asksProceeds = proceeds,
+            chooseMinimum = false,
             proceeds = trip.proceeds.takeIf { proceeds }.orEmpty(),
             needHomes = !proceeds,
             thisOffer = false,

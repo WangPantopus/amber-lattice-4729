@@ -91,7 +91,7 @@ internal fun CrewDayTripFields(
         if (trip.active || trip.fromSaved || hasSaved) {
             CrewDayButton(
                 "Clear conditions",
-                { model.changeTrip(CrewDayTripDraft(clear = true)) },
+                { model.changeTrip(CrewDayTripDraft(clear = true, chooseMinimum = trip.asksProceeds && !trip.needHomes)) },
                 style = CrewDayButtonStyle.Quiet,
             )
         }
@@ -175,7 +175,7 @@ internal fun CrewDayCommitment(
                 detail = "You come whoever books. Best when you have a job nearby.",
             )
             CrewDayChoice(
-                form.conditional && !proceeds,
+                form.conditional && !proceeds && ui.trip?.chooseMinimum != true,
                 { viewModel.pickMinimum(conditional = true, proceeds = false) },
                 "Only with enough homes",
                 detail =
@@ -189,7 +189,7 @@ internal fun CrewDayCommitment(
             CrewDayMinimumProceeds(ui, viewModel)
         }
     }
-    val needsCount = !proceeds || ui.trip?.needHomes == true
+    val needsCount = ui.trip?.chooseMinimum != true && (!proceeds || ui.trip?.needHomes == true)
     if (form.conditional && ui.can("min_homes") && needsCount) {
         CrewDaySelect("Homes you need", (2..form.capacity.coerceAtLeast(2)).map { it to "$it" }, form.minHomes, { homes ->
             viewModel.change { it.copy(minHomes = homes) }

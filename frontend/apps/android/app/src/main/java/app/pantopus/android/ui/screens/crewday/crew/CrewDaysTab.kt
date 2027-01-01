@@ -422,6 +422,7 @@ private fun MyOffer(
             offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
+        offer.needsText?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         OfferTeam(offer, teamNames)
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         // Where homes answer for themselves it would be read as their yeses.

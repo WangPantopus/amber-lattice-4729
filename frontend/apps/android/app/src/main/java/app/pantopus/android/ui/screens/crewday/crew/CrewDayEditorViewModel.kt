@@ -321,11 +321,17 @@ class CrewDayEditorViewModel
         val offerNote: StateFlow<String> = kept.getStateFlow(OFFER_NOTE, "")
         val offerHours: StateFlow<Int> = kept.getStateFlow(OFFER_HOURS, DAY_HOURS)
 
+        private fun reviewOffer() {
+            _state.value.loaded?.trip?.takeIf { it.thisOffer }?.let { changeTrip(it.copy(thisOffer = false)) }
+        }
+
         fun writeOfferNote(words: String) {
+            reviewOffer()
             kept[OFFER_NOTE] = words
         }
 
         fun offerFor(hours: Int) {
+            reviewOffer()
             kept[OFFER_HOURS] = hours
         }
 
@@ -333,6 +339,7 @@ class CrewDayEditorViewModel
         val offerDays: StateFlow<Int?> = kept.getStateFlow<Int?>(OFFER_DAYS, null)
 
         fun offerForDays(days: Int) {
+            reviewOffer()
             kept[OFFER_DAYS] = days
         }
 

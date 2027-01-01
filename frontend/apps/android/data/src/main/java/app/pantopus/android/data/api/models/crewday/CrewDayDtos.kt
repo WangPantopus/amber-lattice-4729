@@ -59,10 +59,14 @@ data class CrewDayCrewDto(
     val rating: CrewDayRatingDto? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class CrewDayHeightDto(val stories: List<Int>? = null)
+
 /** A kind of home or an extra, with its price; [priceCents] is null where the crew looks at each one. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOptionDto(
     val id: String? = null,
+    val takes: CrewDayHeightDto? = null,
     val label: String = "",
     @Json(name = "needs_look") val needsLook: Boolean = false,
     @Json(name = "price_cents") val priceCents: Int? = null,
