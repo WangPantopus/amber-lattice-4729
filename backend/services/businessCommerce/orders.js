@@ -45,6 +45,7 @@ const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const endNotice = require('./endNotice');
+const firstSale = require('./firstSale');
 const slots = require('./pickupSlots');
 const batches = require('./batch');
 const storefront = require('./storefront');
@@ -611,7 +612,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     const again = await withTender(earlier, stub, viewer);
     if (again.payment_id) return pickUp(again, answer);
     if (tender.nothingDue(again)) return answer(await sendUnpaid(again, 'replay'), 200);
-    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'business_page', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
+    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'business_page', coupon }, answer, status: 200 });
   }
 
   // Gift cards are off for this buyer: one sent all the same is refused, never left out of a total in silence.
@@ -712,10 +713,10 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // The database answered an order this request id made before (two sends that crossed). It compares less than is compared above, so
   // that is done for this one too, before anything is set aside or asked of a card.
   if (placed.replayed) order = await earlierRequest(ctx, body, viewer, mode, want, token) || order;
-  // What shows that Pantopus brought them, noted beside the order and used for nothing yet. Nobody waits for it.
+  // What shows that Pantopus brought them, noted beside the order. Nobody waits for it.
   if (!placed.replayed) {
     void require('./saleOrigin').observe({ kind: 'order', saleId: order.id, at: order.created_at, businessId: businessUserId, userId: viewer.id || null,
-      locationId: order.location_id, wayIn: priced.wayIn, discovered: pricing.DISCOVERED.has(priced.wayIn), mark: body.origin_mark, coupon: priced.coupon });
+      locationId: order.location_id, wayIn: priced.wayIn, claimed: pricing.SAY_SHOWN.has(priced.wayIn), mark: body.origin_mark, coupon: priced.coupon });
   }
   if (slot && !order.scheduled_for_at) {
     // The pickup time was not kept: never an order for now by mistake.
@@ -748,7 +749,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const counted = placed.replayed ? null : priced.stockCheck;
   // Nothing left for a card to pay: no PaymentIntent, and the order goes to the business now.
   if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create', counted), placed.replayed ? 200 : 201);
-  return startCard(order, { ctx, viewer, priced, basis, answer, counted, status: placed.replayed ? 200 : 201 });
+  return startCard(order, { ctx, viewer, priced, answer, counted, status: placed.replayed ? 200 : 201 });
 }
 
 const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
@@ -789,11 +790,17 @@ async function withTender(order, priced, viewer) {
 }
 
 /** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
-async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, counted, status }) {
+async function startCard(placedOrder, { ctx, viewer, priced, answer, counted, status }) {
   let order = placedOrder;
   let started;
   try {
-    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis, stockCheck: counted });
+    // Pantopus brought them once: another purchase of theirs may have that place already. Decided now that the order is stored, and kept with it.
+    if (order.fee_basis === 'pantopus' && await firstSale.isTaken({ businessUserId: order.business_user_id, userId: order.customer_user_id, order })) {
+      const own = await transition(order.id, ['pending_payment'], null, { fee_basis: 'own' });
+      if (!own.ok) throw closedError(own.current_status);
+      order = own.order;
+    }
+    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis: order.fee_basis || 'own', stockCheck: counted });
     const linked = await transition(order.id, ['pending_payment'], null, { payment_id: started.payment.id });
     if (!linked.ok) throw closedError(linked.current_status);
     order = linked.order;

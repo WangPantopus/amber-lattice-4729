@@ -29,13 +29,14 @@ const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
 const MIN_CARD_CENTS = 50;
 const TIP_FLOOR_MAX = 2000;
-// Ways in where Pantopus showed the buyer this business (as Wave F counts them).
+// Ways in that say Pantopus showed the buyer this business (as Wave F counts them). It is what a link says: whether it is so, and so the fee, is
+// decided by the server's own evidence (saleOrigin.proven).
 // 'mcp_agent': an outside AI assistant found the business through Pantopus's MCP server (backend/mcp) and handed the
 // buyer a checkout link.
-const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
+const SAY_SHOWN = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
-// until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
-const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
+// until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in SAY_SHOWN.
+const WAYS_IN = new Set([...SAY_SHOWN, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -248,12 +249,13 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
   // `elsewhere` is only what a link says: the business's own page, unless the server's own mark shows it named this shop to this person.
-  const wayIn = body.way_in === 'elsewhere' && require('./saleOrigin').shownElsewhere(body.origin_mark, { businessId: businessUserId, userId: viewer?.id || null, locationId })
-    ? 'search' : wayInOf(body.way_in);
+  const origin = require('./saleOrigin');
+  const shownTo = { businessId: businessUserId, userId: viewer?.id || null, locationId };
+  const wayIn = body.way_in === 'elsewhere' && origin.shownElsewhere(body.origin_mark, shownTo) ? 'search' : wayInOf(body.way_in);
   return {
     lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
     loyalty: reward, giftCard, dueCents: due,
-    discovered: DISCOVERED.has(wayIn),
+    discovered: origin.proven({ ...shownTo, wayIn, claimed: SAY_SHOWN.has(wayIn), mark: body.origin_mark, coupon }),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
     stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
@@ -262,9 +264,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
 
 /** Who brought this customer, for a card order: 'pantopus' or 'own' (businessMoney/shared.feeBasisFor). */
 function feeBasis({ businessUserId, viewer, priced }) {
-  // A mail coupon is Pantopus's own channel: the customer it brings is one Pantopus brought.
-  const discovered = priced.discovered || Boolean(priced.coupon?.applied);
-  return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered });
+  return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered: priced.discovered });
 }
 
-module.exports = { price, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };
+module.exports = { price, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, SAY_SHOWN, MIN_CARD_CENTS, MAX_LINES };

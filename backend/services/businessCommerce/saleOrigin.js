@@ -1,18 +1,18 @@
 'use strict';
 
 /**
- * Whether Pantopus really showed a shop to the person who then bought from it, noted down beside each sale so it can be
- * compared with what the app says (`way_in`). A note only: the fee, the price and every answer are what they are without it.
- * One exception: another shop named beside something sold out (`elsewhere`). Its link says so and is worth nothing by itself; only
- * with that shop's own mark does the sale count as found in search (shownElsewhere, asked by pricing.js).
+ * Whether Pantopus really showed a shop to the person who then bought from it. What the app says of it (`way_in`) comes from a link, and a link
+ * anybody can write or pass on: by itself it is worth nothing. The fee asks here (`proven`, from pricing.js and giftCards.js), and each sale's
+ * evidence is noted beside it.
  *
  *  - The mark: every answer that shows a shop hands one out with it: both searches, the business map, a business's Moment, its reply
  *    in Pulse. It is signed, names the shop, the place, the channel, the signed-in person and the moment, and is good for a week. A
  *    thing found names the place it was found at; a shop shown by its name all its places. It is kept with the bag on their device:
  *    never in an address, a payment, a log or a table.
+ *  - A mail coupon: the server itself found it, for this person and this shop, and takes it off the sale.
+ *  - Anything else, or anything unsure, is no evidence: the sale is on the business's own terms.
  *  - The note: one AnalyticsEvent for a sale, by an id made from the sale, so the same request again changes nothing. It says
- *    the channel, the kind of sale and how the evidence stood; nobody can be told from it.
- *  - Nothing here ever turns a sale into one Pantopus brought: with no mark, or one that doesn't fit, there is no evidence.
+ *    the channel, what the app said, the kind of sale and how the evidence stood; nobody can be told from it.
  */
 
 const crypto = require('crypto');
@@ -130,17 +130,32 @@ function shownElsewhere(mark, sale) {
   }
 }
 
-/** How the evidence stands for a sale whose app says `wayIn`. A coupon counts by its delivery and its redemption together. */
-function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
-  if (!discovered) return { channel: wayIn, outcome: 'direct' };
-  if (wayIn === 'mail_coupon') {
-    return { channel: wayIn, outcome: coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id) ? 'mail_redeemed' : 'missing' };
-  }
+/**
+ * How the evidence stands for a sale: { channel, outcome }. A mail coupon that the server takes off the sale proves mail, whatever the link said; else it
+ * is the way the app says (`wayIn`), when that way says that Pantopus showed them the shop (`claimed`).
+ */
+function evidenceFor({ wayIn, claimed, mark, coupon, ...sale }) {
+  if (coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id)) return { channel: 'mail_coupon', outcome: 'mail_redeemed' };
+  if (!claimed) return { channel: wayIn, outcome: 'direct' };
+  if (wayIn === 'mail_coupon') return { channel: wayIn, outcome: 'missing' };
   // Shown in search is no evidence for a sale that says the map: neither takes the other's place.
   const read = readMark(mark, sale);
   // The other shop beside something sold out is the item search's own answer.
   const fits = read.channel === wayIn || (read.channel === 'elsewhere' && wayIn === 'search');
   return { channel: wayIn, outcome: read.outcome === 'shown' && !fits ? 'other_channel' : read.outcome };
+}
+
+/**
+ * Whether the server itself knows that Pantopus brought this buyer: a mail coupon it takes off the sale, or its own mark for this shop, this place,
+ * this person and the way the app says. The same evidence as is noted. Never throws: what can't be read is no evidence. Whom the shop knows already,
+ * feeBasisFor decides.
+ */
+function proven(sale) {
+  try {
+    return ['shown', 'mail_redeemed'].includes(evidenceFor(sale).outcome);
+  } catch {
+    return false;
+  }
 }
 
 /** The same sale has the same id, whoever asks again. */
@@ -160,7 +175,8 @@ async function observe({ kind, saleId, at = null, ...sale }) {
     const { channel, outcome } = evidenceFor(sale);
     const { error } = await supabaseAdmin.from('AnalyticsEvent').upsert({
       id: eventId(kind, saleId), event: EVENT, user_id: sale.businessId, ...(at ? { created_at: at } : {}),
-      properties: { channel, type: kind, outcome, version: 1 },
+      // `channel`: what the evidence is of. `way_in`: what the app said.
+      properties: { channel, way_in: sale.wayIn, type: kind, outcome, version: 2 },
     }, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -168,4 +184,4 @@ async function observe({ kind, saleId, at = null, ...sale }) {
   }
 }
 
-module.exports = { EVENT, WEEK_MS, markFor, marked, marksOf, readMark, shownElsewhere, evidenceFor, eventId, observe };
+module.exports = { EVENT, WEEK_MS, markFor, marked, marksOf, readMark, shownElsewhere, evidenceFor, proven, eventId, observe };

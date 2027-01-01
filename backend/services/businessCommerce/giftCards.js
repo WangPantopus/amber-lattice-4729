@@ -403,11 +403,14 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
   // Who brought this buyer, as for a storefront order (`way_in`, the same values an order takes).
   const pricing = require('./pricing');
   const wayIn = pricing.wayInOf(body.way_in);
-  const basis = await shared.feeBasisFor({ businessUserId, customerUserId: viewer.id || null, discovered: pricing.DISCOVERED.has(wayIn) });
-  // Noted beside the sale, as for an order (saleOrigin), and used for nothing yet.
+  const origin = require('./saleOrigin');
+  const evidence = { businessId: businessUserId, userId: viewer.id || null, wayIn, claimed: pricing.SAY_SHOWN.has(wayIn), mark: body.origin_mark };
+  let basis = await shared.feeBasisFor({ businessUserId, customerUserId: viewer.id || null, discovered: origin.proven(evidence) });
+  // Pantopus brought them once: an order of theirs on its way may have that place already.
+  if (basis === 'pantopus' && viewer.id && await require('./firstSale').isTaken({ businessUserId, userId: viewer.id, giftCardId: card.id })) basis = 'own';
+  // Noted beside the sale, as for an order (saleOrigin).
   if (isNew) {
-    void require('./saleOrigin').observe({ kind: 'gift_card', saleId: card.id, at: card.created_at, businessId: businessUserId, userId: viewer.id || null,
-      wayIn, discovered: pricing.DISCOVERED.has(wayIn), mark: body.origin_mark });
+    void origin.observe({ kind: 'gift_card', saleId: card.id, at: card.created_at, ...evidence });
   }
   let made;
   try {
