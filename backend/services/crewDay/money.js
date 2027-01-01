@@ -274,7 +274,7 @@ async function makeInvoice(day, booking, { part = false, id: given = null } = {}
     subtotal_cents: booking.price_cents - booking.tax_cents,
     tax_cents: booking.tax_cents,
     tips_on: false,
-    fee_cents: share.fee_cents,
+    fee_cents: share.fee_cents - share.card_fee_cents,
     fee_basis: basis,
     total_cents: booking.price_cents,
     currency: 'usd',
