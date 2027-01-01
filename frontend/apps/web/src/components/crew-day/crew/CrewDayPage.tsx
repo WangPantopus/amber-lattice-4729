@@ -534,7 +534,14 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
           <RouteTeam route={team} change={() => setProblem('')} pressed />
           <p className="text-sm leading-5 text-app-text-secondary">Whoever may edit this day sees addresses from 48 hours before. With nobody picked, they see the access instructions too.</p>
           <Problem>{problem}</Problem>
-          <button type="button" className={crewButton} disabled={Boolean(busy || team.why || !team.people.length)} onClick={() => void run('team', () => calendar.check((checked) => crewDays.editDay(day.id, { ...team.assignment, ...checked })), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button>
+          <button type="button" className={crewButton} disabled={Boolean(busy || team.why || !team.people.length)} onClick={() => void run('team', () => calendar.check(async (checked) => {
+            const fresh = await read();
+            if (!fresh?.can_edit || JSON.stringify([day.team, day.assigned_user_ids]) !== JSON.stringify([fresh.team, fresh.assigned_user_ids])) {
+              throw Object.assign(new Error('Check who is assigned to this day and choose again.'), { code: 'TEAM_CHANGED' });
+            }
+            await team.verify();
+            return ask(() => crewDays.editDay(day.id, { ...team.assignment, ...checked }));
+          }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button>
         </div>}
       </BottomSheet>
       <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{day.cancel_text}</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()))}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>
