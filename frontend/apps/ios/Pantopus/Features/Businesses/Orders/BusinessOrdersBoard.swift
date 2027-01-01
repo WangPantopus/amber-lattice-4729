@@ -124,7 +124,10 @@ private struct BusinessOrderPosition: View {
                 stop()
                 return
             }
-            guard abs(page.contentOffset.y - y) > 1 else { return }
+            guard abs(page.contentOffset.y - y) > 1 else {
+                lastTop = y
+                return
+            }
             if UIAccessibility.isVoiceOverRunning, let lastTop, abs(lastTop - y) <= 1 {
                 stop()
                 return
