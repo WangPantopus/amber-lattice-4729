@@ -498,10 +498,15 @@ private fun Prices(
     viewModel: CrewDayEditorViewModel,
 ) {
     CrewDayCard(title = "Prices") {
+        val fee = ui.list.feePct?.takeIf { ui.list.canEdit }
         CrewDayQuiet(
-            "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(ui.list.feePct)} of the price " +
-                "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
-                "someone cancels.",
+            if (fee != null) {
+                "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(fee)} of the price " +
+                    "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
+                    "someone cancels."
+            } else {
+                "Totals homes pay, tax included. The price stays the same if someone cancels."
+            },
         )
         if (ui.can("tax_rate_bp")) {
             CrewDayField(
@@ -575,13 +580,14 @@ private fun PriceRow(
         val cents = line.cents
         if (!line.needsLook) {
             val rate = ui.taxRateBp
+            val fee = ui.list.feePct?.takeIf { ui.list.canEdit }
             CrewDayMoneyField(
                 label = "Total, tax included",
                 typed = line.typed,
                 onTyped = { onLine(line.copy(typed = it)) },
                 hint =
-                    if (cents != null && rate != null) {
-                        "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))} from a customer new to you."
+                    if (cents != null && rate != null && fee != null) {
+                        "Estimated ${crewDollars(crewKeepsCents(cents, rate, fee))} after fees for a customer new to you."
                     } else {
                         null
                     },

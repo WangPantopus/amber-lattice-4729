@@ -173,7 +173,7 @@ private fun ConfirmSheet(
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextStrong,
         )
-        day.money?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it.projectedNetCents), strong = true))) }
+        day.money?.projectedNetCents?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it), strong = true))) }
         day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
         CrewDayButton(
             "Confirm the day",

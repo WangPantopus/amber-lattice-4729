@@ -248,9 +248,9 @@ internal fun AddressNote(day: CrewDayDetailDto) {
 /** Only servers predating confirm_with used the number of occupied spots. */
 internal val CrewDayDetailDto.confirmHomes: Int?
     get() {
-        if (!canEdit || !can.confirmEarly) return null
+        if (!canEdit || !can.confirmEarly || hasTripConditions) return null
         if (status != "open" || confirmed) return null
-        val offer = confirmWith ?: return null
+        val offer = confirmWith?.takeUnless { it.legacy && "worth" in editableFields } ?: return null
         return (if (offer.legacy) committed else offer.homes).takeIf { it > 0 }
     }
 
@@ -272,7 +272,7 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayChip(day.state.label, day.state.tone)
         AddressNote(day)
     }
-    val progress = day.state.formingProgress(day.confirmHomes ?: day.committed, day.minHomes)
+    val progress = if (day.hasTripConditions) null else day.state.formingProgress(day.confirmHomes ?: day.committed, day.publicMinimum)
     CrewDayStateCard(
         day.state.tone,
         day.state.title,
@@ -484,8 +484,9 @@ private fun CrewDayMoneyDto.feeRows(): List<CrewDayRowText> {
         )
     }
     // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
-    val ours = feeCents == 0 || (rates.isNotEmpty() && rates.all { it.basis == "pantopus" })
-    return listOf(CrewDayRowText(if (ours) "Pantopus fee$rate" else "Pantopus fee and card fees", crewDollars(-feeCents)))
+    val fee = feeCents ?: return emptyList()
+    val ours = fee == 0 || (rates.isNotEmpty() && rates.all { it.basis == "pantopus" })
+    return listOf(CrewDayRowText(if (ours) "Pantopus fee$rate" else "Pantopus fee and card fees", crewDollars(-fee)))
 }
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */
@@ -517,7 +518,7 @@ private fun Money(
     ) {
         Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
-            Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
+            Text(money.projectedNetCents?.let { crewDollars(it) } ?: "Unavailable", style = PantopusTextStyle.h1, color = ink)
             Text(
                 "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
@@ -533,7 +534,7 @@ private fun Money(
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
-            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows(),
+            listOfNotNull(money.customerTotalCents?.let { CrewDayRowText("Homes pay", crewDollars(it)) }) + money.feeRows(),
             ink = ink,
             quiet = ink,
         )
@@ -559,9 +560,20 @@ private fun ThisDay(
     day: CrewDayDetailDto,
     route: String?,
 ) {
-    // Without a minimum the crew comes whoever books, also before the day opens.
-    val sure = day.confirmed || day.commitment == "guaranteed"
-    val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    val ahead =
+        when {
+            day.confirmed -> "Yes"
+            day.hasTripConditions -> day.publicCondition
+            day.commitment == "guaranteed" -> "Guaranteed"
+            else ->
+                day.publicMinimum?.let {
+                    "With $it homes" +
+                        day.decideByText?.let {
+                                by ->
+                            ", by $by"
+                        }.orEmpty()
+                } ?: day.publicCondition
+        }
     CrewDayCard(title = "This day") {
         CrewDayRows(
             listOfNotNull(

@@ -170,8 +170,8 @@ private const val NO_HOMES_YET = "Gathering interest"
 private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
     // No saving here: the server says one to homes, once the crew confirmed that it is the same work.
     val options = priceOptions.orEmpty().map { it.copy(usualPriceCents = null, saveCents = null) }
-    val needed = minHomes ?: 0
-    val conditional = commitment == "conditional"
+    val needed = publicMinimum
+    val conditional = !confirmed && (commitment == "conditional" || hasTripConditions)
     val card =
         if (!conditional) {
             CrewDayCardDto("good", "The crew is coming", "Your booking is guaranteed, even if no one else joins.")
@@ -179,7 +179,11 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
             CrewDayCardDto(
                 "info",
                 publicStanding?.label ?: NO_HOMES_YET,
-                "The day goes ahead with $needed homes by ${decideByText.orEmpty()}. If it falls short, you pay nothing.",
+                if (needed != null && !decideByText.isNullOrBlank()) {
+                    "The day goes ahead with $needed homes by $decideByText. If it falls short, you pay nothing."
+                } else {
+                    publicCondition
+                },
             )
         }
     return CrewDayOfferDto(

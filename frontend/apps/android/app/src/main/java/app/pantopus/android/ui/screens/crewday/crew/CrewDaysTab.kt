@@ -220,11 +220,7 @@ fun CrewDaysTab(
         val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
         CrewDayColumn {
-            val keeps = percent(list.feePct)
-            CrewDayQuiet(
-                "Serve several homes on one trip. For a customer new to you, Pantopus keeps $keeps of the price before tax, card " +
-                    "processing included. One who paid you before has another rate.",
-            )
+            CrewDayQuiet(list.tripFees())
             Readiness(list, businessId, actions)
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
@@ -578,3 +574,9 @@ private fun withdraw(
     ask: (String) -> Unit,
     now: (String) -> Unit,
 ) = if (request.myOffer?.waitsForHomes == true) ask(offerId) else now(offerId)
+
+private fun CrewDayListDto.tripFees(): String {
+    val fee = feePct?.takeIf { canEdit } ?: return "Serve several homes on one trip."
+    return "Serve several homes on one trip. For a customer new to you, Pantopus keeps ${percent(fee)} of the price before tax, " +
+        "card processing included. One who paid you before has another rate."
+}
