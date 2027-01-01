@@ -114,6 +114,22 @@ fun CrewDayBoardScreen(
     var sheet by rememberSaveable { mutableStateOf(first) }
     var routeDate by rememberSaveable { mutableStateOf<String?>(null) }
     val day = state.loaded
+    val guarded =
+        actions.copy(
+            onEdit = { if (viewModel.routeAvailable) actions.onEdit() },
+            onRepeat = { if (viewModel.routeAvailable) actions.onRepeat() },
+            onPreview = { if (viewModel.routeAvailable) actions.onPreview() },
+            onStatement = { if (viewModel.routeAvailable) actions.onStatement() },
+            onOpenInvitation = { if (viewModel.routeAvailable) actions.onOpenInvitation(it) },
+            onOpenHome = { id, step -> if (viewModel.routeAvailable) actions.onOpenHome(id, step) },
+            onReport = { business, id -> if (viewModel.routeAvailable) actions.onReport(business, id) },
+        )
+    LaunchedEffect(day) {
+        if (!viewModel.routeAvailable) {
+            sheet = null
+            routeDate = null
+        }
+    }
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
@@ -123,6 +139,7 @@ fun CrewDayBoardScreen(
     }
 
     fun open(next: CrewDayBoardSheet?) {
+        if (!viewModel.routeAvailable) return
         viewModel.clearProblem()
         if (next == CrewDayBoardSheet.Team) viewModel.loadTeam()
         sheet = next
@@ -136,23 +153,23 @@ fun CrewDayBoardScreen(
         }
     CrewDayPage(
         title = "Crew Day",
-        onBack = actions.onBack,
+        onBack = guarded.onBack,
         state = state,
         onRetry = viewModel::load,
         tag = "crewDay.board",
         toast = toast,
         crew = true,
         above = {
-            if ((state as? CrewDayUiState.Error)?.closed != true) {
-                CrewDayUnsentReports(actions.onReport, viewModel.businessId)
+            if (viewModel.routeAvailable && (state as? CrewDayUiState.Error)?.closed != true) {
+                CrewDayUnsentReports(guarded.onReport, viewModel.businessId)
                 val unread by viewModel.unread.collectAsStateWithLifecycle()
                 val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
-                CrewDayWithoutSignal(unread, actions.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+                CrewDayWithoutSignal(unread, guarded.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
             }
         },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
-                ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
+                ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = guarded.onEdit)
             },
         secondaryAction =
             day?.takeIf { it.can.share && (it.canEdit || it.money != null) }?.let {
@@ -161,7 +178,7 @@ fun CrewDayBoardScreen(
     ) { page ->
         // Whoever only works the route gets the route: no prices, no sharing, nothing to run.
         if (!page.canEdit && page.money == null) {
-            CrewDayWorkerRoute(page, route, busy, problem, actions, viewModel, onDate = { routeDate = it }) { open(CrewDayBoardSheet.Late) }
+            CrewDayWorkerRoute(page, route, busy, problem, guarded, viewModel, onDate = { routeDate = it }) { open(CrewDayBoardSheet.Late) }
             return@CrewDayPage
         }
         CrewDayColumn(stands = page.state.key) {
@@ -169,11 +186,11 @@ fun CrewDayBoardScreen(
             page.credits.forEach { CrewDayCredit(it) }
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
-            OutOfReach(page, viewModel, actions)
-            BoardFirst(page, busy, actions, viewModel, ::open)
+            OutOfReach(page, viewModel, guarded)
+            BoardFirst(page, busy, guarded, viewModel, ::open)
             val onDay = page.onTheDay
             if (onDay && route != null && route.total + route.offRoute.size > 0) {
-                Route(page, route, busy, actions, viewModel, onDate = { routeDate = it }, ::open)
+                Route(page, route, busy, guarded, viewModel, onDate = { routeDate = it }, ::open)
             }
             // On the day, a stop is in the route above: listed once.
             val above = if (onDay && route != null) (route.stops + route.offRoute).map { it.id }.toSet() else emptySet()
@@ -185,7 +202,7 @@ fun CrewDayBoardScreen(
             groups.forEach { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("${group.label} (${group.homes.size})")
-                    group.homes.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
+                    group.homes.forEach { home -> HomeRow(home) { guarded.onOpenHome(home.id, null) } }
                 }
             }
             if (page.groups.all { it.homes.isEmpty() } && page.status == "open" && page.stands) {
@@ -198,7 +215,7 @@ fun CrewDayBoardScreen(
                 if (it.homes > 0 || it.moved != null) {
                     CrewDayButton(
                         "See every dollar",
-                        actions.onStatement,
+                        guarded.onStatement,
                         Modifier.testTag("crewDay.statement.open"),
                         CrewDayButtonStyle.Secondary,
                     )
@@ -217,13 +234,15 @@ fun CrewDayBoardScreen(
             if (page.status in ASKABLE) {
                 // Whether it is worth it only for whoever sees money here.
                 val question = if (page.money != null) "What's missing, and is it worth it?" else "What is this day waiting for?"
-                CrewDayAskLine(CrewDayAskSurface.Day, page.id, ABOUT_THIS_DAY, question, actions.onAskPantopus)
+                CrewDayAskLine(CrewDayAskSurface.Day, page.id, ABOUT_THIS_DAY, question, guarded.onAskPantopus)
             }
             WalkUps(page, busy, problem, viewModel::setWalkUps)
-            BoardMore(page, actions, ::open)
+            BoardMore(page, guarded, ::open)
         }
     }
-    if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
+    if (viewModel.routeAvailable && day != null && sheet != null) {
+        CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, guarded, onClose = { open(null) }) }
+    }
 }
 
 private const val CALLED_OFF = "called_off"

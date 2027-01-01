@@ -74,11 +74,12 @@ class CrewDayHomeViewModel
 
         /** Asks what the answers give. Nothing is written, so nothing is read again. */
         fun checkScope(answers: Map<String, Any?>) {
-            if (busy.value != null) return
+            if (!stillReading() || busy.value != null) return
             working(SCOPE)
             say(null)
             viewModelScope.launch {
                 val result = repository.checkScope(id, answers)
+                if (!stillReading()) return@launch
                 working(null)
                 when (result) {
                     is NetworkResult.Success -> _found.value = result.data
@@ -105,12 +106,17 @@ class CrewDayHomeViewModel
         /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
         val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
 
-        private val reader by lazy { reports.beforeReading() }
+        private val reader = reports.beforeReading()
+
+        override fun mayStep(): Boolean = stillReading()
+
+        fun mayOpenReport(): Boolean = stillReading()
+
+        private fun canUpload(): Boolean = state.value.loaded != null && stillReading()
 
         private fun stillReading(): Boolean {
             if (accessLost) return false
-            val now = reports.beforeReading()
-            if (now.account != null && reader.account == now.account && reader.session == now.session) return true
+            if (reports.routeAccess.current(reader, reports.beforeReading(), businessId, id)) return true
             closeHome(NetworkError.Forbidden)
             return false
         }
@@ -118,15 +124,23 @@ class CrewDayHomeViewModel
         private fun closeHome(error: NetworkError) {
             if (!closeIfDenied(error)) return
             photoReader = null
+            calendarReview.leave()
+            clearFound()
+            _mixed.value = false
             cancelPhotoCheck()
             replacements.clear()
+            _writing.value = CrewDayWritingState()
+            _outOfReach.value = false
         }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
             if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
             val result = repository.home(id)
-            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            if (!stillReading() || (result is NetworkResult.Success && !accepts(result.data))) {
+                closeHome(NetworkError.Forbidden)
+                return NetworkResult.Failure(NetworkError.Forbidden)
+            }
             if (result is NetworkResult.Failure) closeHome(result.error)
             keptAhead(result, asked)
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
@@ -139,9 +153,20 @@ class CrewDayHomeViewModel
             val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
             viewModelScope.launch {
                 val read = repository.day(day) as? NetworkResult.Success ?: return@launch
-                if (!stillReading()) return@launch
+                if (!stillReading() || read.data.id != day) return@launch
+                if (!read.data.canEdit && !read.data.onRoute) {
+                    closeHome(NetworkError.Forbidden)
+                    reports.dayRefused(day, NetworkError.Forbidden)
+                    return@launch
+                }
                 _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
             }
+        }
+
+        private fun accepts(home: CrewDayHomeDto): Boolean {
+            if (home.id != id || reports.routeAccess.latest(businessId, id, home.day?.id) > reader.losses) return false
+            reports.routeAccess.remember(home.day?.id, id, businessId)
+            return true
         }
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
@@ -189,7 +214,9 @@ class CrewDayHomeViewModel
                 kept,
                 "crewDay.extra.photos",
                 max = 4,
-            ) { repository.uploadWorkPhoto(id, it, purpose = "extra") }
+            ) {
+                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "extra") else NetworkResult.Failure(NetworkError.Forbidden)
+            }
 
         fun proposeExtra(
             what: String,
@@ -221,7 +248,9 @@ class CrewDayHomeViewModel
                 kept,
                 "crewDay.answer.photos",
                 max = 4,
-            ) { repository.uploadWorkPhoto(id, it, purpose = "answer") }
+            ) {
+                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "answer") else NetworkResult.Failure(NetworkError.Forbidden)
+            }
 
         fun answerProblem(
             key: String,
@@ -373,8 +402,6 @@ class CrewDayHomeViewModel
 
         override fun onCleared() {
             cancelPhotoCheck()
-            extraPhotos.clear()
-            answerPhotos.clear()
             super.onCleared()
         }
 
@@ -418,6 +445,10 @@ class CrewDayHomeViewModel
         /** The last "On our way" was refused, and the server leaves offering another day open. */
         val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
 
+        init {
+            viewModelScope.launch { reports.routeAccess.changes.collect { stillReading() } }
+        }
+
         fun onTheWay(minutes: Int) {
             var said = TOLD
             stepSaying("on_the_way", { said }) {
@@ -448,6 +479,7 @@ class CrewDayHomeViewModel
             title: String,
             note: String,
         ) {
+            if (!stillReading()) return
             val home = state.value.loaded ?: return
             viewModelScope.launch {
                 reports.stopWork(home, businessId, reason, title, note)
@@ -466,7 +498,11 @@ class CrewDayHomeViewModel
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
-        suspend fun beginReport(home: CrewDayHomeDto) = reports.begin(home, businessId, home.agreedWork(home.included))
+        suspend fun beginReport(home: CrewDayHomeDto): Boolean {
+            if (!stillReading() || home != state.value.loaded) return false
+            reports.begin(home, businessId, home.agreedWork(home.included))
+            return stillReading()
+        }
 
         companion object {
             private const val PHOTO_OUT = "photo_out"
