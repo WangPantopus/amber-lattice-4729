@@ -80,6 +80,8 @@ class CrewDaysTabViewModel
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
         private val reader = reports.beforeReading()
+        private var edited = false
+        private var visit: Any? = null
 
         private val _teamNames = MutableStateFlow<Map<String, String>?>(null)
 
@@ -97,6 +99,7 @@ class CrewDaysTabViewModel
             checkingCalendars =
                 viewModelScope.launch {
                     val result = teams.calendars(businessId)
+                    if (!current()) return@launch
                     _calendars.value = (result as? NetworkResult.Success)?.data?.on == true
                 }
         }
@@ -109,7 +112,9 @@ class CrewDaysTabViewModel
             if (askedForTeams && _teamNames.value == null) return
             askedForTeams = true
             viewModelScope.launch {
-                when (val result = teams.teams(businessId)) {
+                val result = teams.teams(businessId)
+                if (!current()) return@launch
+                when (result) {
                     is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
                     // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
                     is NetworkResult.Failure ->
@@ -118,66 +123,109 @@ class CrewDaysTabViewModel
             }
         }
 
+        private fun denied(error: NetworkError): NetworkResult.Failure {
+            if (closeIfDenied(error)) {
+                visit = null
+                _teamNames.value = null
+                _calendars.value = false
+            }
+            return NetworkResult.Failure(error)
+        }
+
+        private fun current(): Boolean {
+            if (accessLost) return false
+            val now = reports.beforeReading()
+            if (now.account != null && reader.account == now.account && reader.session == now.session) return true
+            denied(NetworkError.Forbidden)
+            return false
+        }
+
         override suspend fun read(): NetworkResult<CrewDayListDto> {
+            if (!current()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.list(businessId).also { read ->
-                when (read) {
-                    is NetworkResult.Success -> {
-                        read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
-                        if (read.data.canEdit) lookForTeams()
+            val result = repository.list(businessId)
+            if (!current()) return NetworkResult.Failure(NetworkError.Forbidden)
+            return when (result) {
+                is NetworkResult.Success -> {
+                    if (edited && !result.data.canEdit) return denied(NetworkError.Forbidden)
+                    edited = result.data.canEdit
+                    result.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                    if (current()) {
+                        if (edited) lookForTeams()
                         lookForCalendars()
                     }
-                    // Refused: whether this person is still on the team is said by their own list alone.
-                    is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
+                    result
+                }
+                is NetworkResult.Failure -> {
+                    // Only a refusal of this person's own list can start a stop recheck.
+                    denied(result.error)
+                    if (result.error.code in REFUSED) reports.askStops(businessId)
+                    result
                 }
             }
         }
 
         fun arrive() {
-            viewModelScope.launch { refresh(quiet = false) }
+            visit = Any()
+            if (current()) viewModelScope.launch { refresh(quiet = false) }
+        }
+
+        fun leave() {
+            visit = null
+        }
+
+        /** Each answer is for the editor, permission and street displayed on this visit only. */
+        private fun answer(
+            key: String,
+            notice: String,
+            same: (CrewDayListDto) -> Boolean,
+            send: suspend () -> NetworkResult<*>,
+        ) {
+            val here = visit ?: return
+            val list = state.value.loaded ?: return
+            if (!list.canEdit || !same(list)) return
+            step(key, notice) {
+                val fresh = read()
+                when {
+                    fresh is NetworkResult.Failure -> fresh
+                    !current() || here !== visit -> offerChanged()
+                    fresh !is NetworkResult.Success || !fresh.data.canEdit -> denied(NetworkError.Forbidden)
+                    !same(fresh.data) -> offerChanged()
+                    else ->
+                        when (val result = send()) {
+                            is NetworkResult.Success -> read()
+                            is NetworkResult.Failure -> denied(result.error)
+                        }
+                }
+            }
         }
 
         fun decline(
             requestId: String,
             note: String,
             anyCrew: Boolean,
-        ) = step(DECLINE, if (anyCrew) "It's off your list." else "Sent.") {
-            when (val result = repository.declineRequest(requestId, businessId, note.trim())) {
-                is NetworkResult.Success -> repository.list(businessId)
-                is NetworkResult.Failure -> result
+        ) {
+            val request = state.value.loaded?.requests?.singleOrNull { it.id == requestId && it.anyCrew == anyCrew } ?: return
+            answer(DECLINE, if (anyCrew) "It's off your list." else "Sent.", { request in it.requests }) {
+                repository.declineRequest(requestId, businessId, note.trim())
             }
         }
 
-        /** Before it is chosen, an offer can be taken back only by the same editor of this street. */
         fun withdrawOffer(offerId: String) {
-            val list = state.value.loaded?.takeIf { it.canEdit } ?: return
-            val request = list.requests.singleOrNull { it.myOffer?.id == offerId } ?: return
-            if (request.myOffer?.can?.withdraw != true) return
-            step("$WITHDRAW$offerId", "Taken back.") {
-                val fresh = repository.list(businessId)
-                val now = reports.beforeReading()
-                val signedIn = now.account != null && reader.account == now.account && reader.session == now.session
-                when {
-                    !signedIn -> NetworkResult.Failure(NetworkError.Forbidden)
-                    fresh is NetworkResult.Failure -> fresh
-                    fresh !is NetworkResult.Success || !fresh.data.canEdit -> NetworkResult.Failure(NetworkError.Forbidden)
-                    request !in fresh.data.requests -> offerChanged()
-                    else ->
-                        when (val result = repository.withdrawOffer(offerId)) {
-                            is NetworkResult.Success -> repository.list(businessId)
-                            is NetworkResult.Failure -> result
-                        }
-                }.also { if (it is NetworkResult.Failure) closeIfDenied(it.error) }
-            }
+            val request = state.value.loaded?.requests?.singleOrNull { it.myOffer?.id == offerId } ?: return
+            val offer = request.myOffer ?: return
+            if (!offer.can.withdraw) return
+            answer("$WITHDRAW$offerId", "Taken back.", { list ->
+                request in list.requests && list.listsOffer(offerId, offer.requestId.orEmpty())
+            }) { repository.withdrawOffer(offerId) }
         }
 
-        fun deleteTemplate(service: String) =
-            step("$TEMPLATE$service", "Deleted.") {
-                when (val result = repository.deleteTemplate(businessId, service)) {
-                    is NetworkResult.Success -> repository.list(businessId)
-                    is NetworkResult.Failure -> result
-                }
+        fun deleteTemplate(service: String) {
+            val template = state.value.loaded?.templates?.singleOrNull { it.service == service } ?: return
+            answer("$TEMPLATE$service", "Deleted.", { template in it.templates.orEmpty() }) {
+                repository.deleteTemplate(businessId, service)
             }
+        }
 
         companion object {
             const val WITHDRAW = "withdraw_offer"
@@ -245,14 +293,18 @@ private fun CrewDaysList(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    var declining by rememberSaveable { mutableStateOf<String?>(null) }
-    var takingBack by remember(state.loaded?.requests) { mutableStateOf<String?>(null) }
+    val streets = state.loaded?.takeIf { it.canEdit }?.requests
+    var declining by remember(streets) { mutableStateOf<String?>(null) }
+    var takingBack by remember(streets) { mutableStateOf<String?>(null) }
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
     LifecycleResumeEffect(Unit) {
         viewModel.arrive()
-        onPauseOrDispose { }
+        onPauseOrDispose {
+            viewModel.leave()
+            takingBack = null
+        }
     }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
@@ -309,7 +361,7 @@ private fun CrewDaysList(
                 )
             }
             // Enough homes said yes: they wait for this crew to open its day, before everything else.
-            val (ready, looking) = list.requests.takeIf { list.canEdit }.orEmpty().partition { it.myOffer?.ready == true }
+            val (ready, looking) = streets.orEmpty().partition { it.myOffer?.ready == true }
             Section("Needs you", ready) { street(it) }
             if (ready.isNotEmpty()) list.needsYou.forEach { DayRow(it, open) }
             Section("Streets that want a crew", looking) { street(it) }
@@ -319,7 +371,7 @@ private fun CrewDaysList(
             if (canCreate && empty) FirstDay(businessId, actions)
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
-            TeamsDoor(teamNames) { actions.onTeams(businessId) }
+            TeamsDoor(teamNames.takeIf { list.canEdit }) { actions.onTeams(businessId) }
             CalendarsDoor(calendars) { actions.onCalendars(businessId) }
             PastDays(list, open) { actions.onResults(businessId) }
             season()
@@ -330,7 +382,7 @@ private fun CrewDaysList(
     TakeBack(takingBack, busy, problem, { takingBack = null }, viewModel::withdrawOffer)
     declining?.let { requestId ->
         CrewPane {
-            var note by rememberSaveable { mutableStateOf("") }
+            var note by remember(requestId) { mutableStateOf("") }
             CrewDaySheet(
                 if (passing) "Pass on this street?" else "Tell them you can't make it",
                 { declining = null },
