@@ -22,6 +22,8 @@ data class StorefrontPlaces(
     val soldAt: Map<String, List<String>> = emptyMap(),
     /** What the page says of where it is, when it names no location. */
     val address: String? = null,
+    /** A missing answer is different from a closed location. */
+    val openNow: Map<String, Boolean?> = emptyMap(),
 ) {
     fun isSold(
         itemId: String,
@@ -41,7 +43,11 @@ data class StorefrontPlaces(
             soldAt: Map<String, List<String>>,
         ): StorefrontPlaces {
             val visited = locations.filter { !it.isApproximateHome && it.streetLine != null }
-            return StorefrontPlaces(places = visited.sortedByDescending { it.isPrimary == true }.map { it.asPlace() }, soldAt = soldAt)
+            return StorefrontPlaces(
+                places = visited.sortedByDescending { it.isPrimary == true }.map { it.asPlace() },
+                soldAt = soldAt,
+                openNow = visited.associate { it.id to it.isOpenNow },
+            )
         }
     }
 }

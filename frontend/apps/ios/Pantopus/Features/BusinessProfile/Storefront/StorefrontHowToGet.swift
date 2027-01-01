@@ -14,11 +14,18 @@ struct StorefrontShop {
     let name: String
     let storefront: Storefront
 
-    init?(_ page: BusinessProfileContent) {
+    let pickup: String?
+
+    func place(for item: StorefrontItem) -> Storefront.Place? {
+        storefront.places.first { (pickup == nil || $0.id == pickup) && (item.soldAt?.contains($0.id) ?? true) }
+    }
+
+    init?(_ page: BusinessProfileContent, pickup: String? = nil) {
         guard let storefront = page.storefront else { return nil }
         businessId = page.businessId
         name = page.header.displayName
         self.storefront = storefront
+        self.pickup = pickup
     }
 }
 
@@ -34,9 +41,9 @@ struct StorefrontHowToGet: View {
         shop.storefront.commerce
     }
 
-    /// The first location that sells it, the main one first.
+    /// The location in the result, otherwise the first location that sells it.
     private var place: Storefront.Place? {
-        shop.storefront.places.first { item.soldAt?.contains($0.id) ?? true }
+        shop.place(for: item)
     }
 
     private var prepMinutes: Int? {
@@ -47,13 +54,19 @@ struct StorefrontHowToGet: View {
         if shop.storefront.isPaused() { return shop.storefront.closedLine() ?? "Not taking orders right now." }
         // Its window stands above this.
         if item.batch != nil { return "You choose a time in that window when you order." }
-        let ready = commerce.openForOrdersNow ? prepMinutes.map { "Ready in about \($0) min." } : nil
+        if let pickup = shop.pickup, shop.storefront.openNow[pickup] == nil {
+            if let next { return "Next time: \(next)." }
+            return "Pickup hours are unavailable. Check with the shop before you go."
+        }
+        let open = shop.pickup.flatMap { shop.storefront.openNow[$0] }
+            .map { $0 && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) } ?? commerce.openForOrdersNow
+        let ready = open ? prepMinutes.map { "Ready in about \($0) min." } : nil
         let later: String? = if let next {
-            commerce.openForOrdersNow ? "Or choose a time, from \(next)." : "Next time: \(next)."
+            open ? "Or choose a time, from \(next)." : "Next time: \(next)."
         } else if shop.storefront.takesSchedule, hasRead {
             "No pickup times are open in the next few days."
         } else {
-            commerce.openForOrdersNow || shop.storefront.takesSchedule ? nil : "Closed right now."
+            open || shop.storefront.takesSchedule ? nil : "Closed right now."
         }
         return [ready, later].compactMap(\.self).joined(separator: " ")
     }
