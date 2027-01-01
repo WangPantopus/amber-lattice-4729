@@ -113,7 +113,7 @@ final class BookingCoupon {
         }
         let alert = UIAlertController(
             title: "Check your booking",
-            message: "It may still hold your time and your coupon. In My bookings you can see whether it's paid, finish paying or cancel it.",
+            message: "It may still hold your time and your coupon. You can see it, finish paying or cancel it in My bookings.",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Not now", style: .cancel))
