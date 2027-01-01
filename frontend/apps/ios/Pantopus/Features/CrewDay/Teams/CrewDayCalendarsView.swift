@@ -251,7 +251,9 @@ extension CrewDaysTabModel {
             return
         }
         let endpoint = CrewDayCalendarEndpoints.list(businessId)
-        let page = try? await APIClient.shared.request(endpoint, as: CrewDayCalendarsDTO.self)
+        let turn = reader.turn
+        let page: CrewDayCalendarsDTO? = try? await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+        guard reader.holds(turn) else { return }
         showsCalendars = page?.showsCalendars(for: businessId) == true
     }
 }

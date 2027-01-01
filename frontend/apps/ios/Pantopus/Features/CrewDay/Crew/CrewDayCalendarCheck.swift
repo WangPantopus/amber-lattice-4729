@@ -149,7 +149,8 @@ final class CrewDayCalendarCheckModel {
             return answer.crewDay.id
         } catch {
             busy = nil
-            if CrewDayErrors.deniesAccess(error) { forget()
+            if CrewDayErrors.deniesAccess(error) {
+                forget()
                 return nil
             }
             if ["NOT_POSSIBLE", "TEAM_NEEDED"].contains(CrewDayErrors.code(error)) {

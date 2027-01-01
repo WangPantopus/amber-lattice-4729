@@ -12,29 +12,28 @@ struct CrewDayStatementView: View {
     let dayId: String
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
-    @State private var phase = CrewDayPhase<CrewDayStatementDTO>.loading
+    @State private var page = CrewDayPrivatePage<CrewDayStatementDTO>()
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Statement", onBack: onBack, action: nil, scalesType: true)
-            if let statement = phase.value {
+            if let statement = page.phase.value {
                 CrewDayColumns(onRefresh: load) { sections(statement) }
             } else {
-                CrewDayPhaseNote(phase: phase, gone: "This statement isn't available") { await load() }
+                CrewDayPhaseNote(phase: page.phase, gone: "This statement isn't available") { await load() }
             }
         }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in page.close() }
         .readsAgain(every: .seconds(60)) { await load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.statement")
     }
 
     private func load() async {
-        do {
-            let answer: CrewDayStatementAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.statement(day: dayId))
-            phase = .loaded(answer.statement)
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .after(error, showing: phase)
+        await page.load {
+            let answer: CrewDayStatementAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.statement(day: dayId), expectedSessionGeneration: page.session
+            )
+            return answer.statement
         }
     }
 
@@ -148,7 +147,7 @@ struct CrewDayStatementView: View {
     }
 
     private func denied() {
-        phase = .gone
+        page.close()
     }
 }
 
@@ -206,8 +205,7 @@ struct CrewDayStatementCSV: View {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             file = File(url: url)
         } catch {
-            if case .forbidden = error as? APIError { return onDenied() }
-            if CrewDayErrors.isGone(error) { return onDenied() }
+            if CrewDayErrors.deniesAccess(error) { return onDenied() }
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't download the statement.")
         }
     }

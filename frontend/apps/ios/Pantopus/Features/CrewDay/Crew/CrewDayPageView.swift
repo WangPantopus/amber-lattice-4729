@@ -86,7 +86,8 @@ struct CrewDayPageView: View {
         }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
         .onChange(of: model.day == nil) { _, closed in
-            if closed { opened = nil
+            if closed {
+                opened = nil
                 isStopping = false
             }
         }
