@@ -33,9 +33,7 @@ extension CrewDayReports {
     func sendDone(_ report: CrewDayReport, while yes: CrewDayAsked) async throws -> CrewDayHomeAnswer {
         try await APIClient.shared.request(CrewDayCrewEndpoints.done(
             home: report.homeId,
-            photoPaths: report.photos.compactMap(\.path),
-            summary: report.summary,
-            capturedAt: report.takenAt,
+            body: report.body,
             dispatchGuard: holds(yes, home: report.homeId)
         ))
     }

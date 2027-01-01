@@ -54,6 +54,7 @@ struct CrewDayWorkPanel: View {
     var body: some View {
         CrewDayPanel(title: "What \(crew) sent", identifier: "crewDay.work") {
             CrewDayPhotoGrid(photos: work.photos, label: "Photo of the work", leads: true)
+            CrewDayShownProof(photos: work.photos, proof: work.proof, note: work.proofNote)
             if let summary = work.summary { CrewDayWords(text: summary) }
             if let received = work.receivedText { CrewDayQuietLine(icon: .clock, text: received) }
         }

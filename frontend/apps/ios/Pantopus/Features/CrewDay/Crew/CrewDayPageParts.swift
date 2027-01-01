@@ -40,6 +40,7 @@ struct CrewDayNextStop: View {
                 if let details = home.details { CrewDayWords(text: details, isQuiet: true) }
             }
             CrewDayDue(home: home)
+            CrewDayBeforePhoto(home: home)
             if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
             if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if next?.key == "on_the_way" {

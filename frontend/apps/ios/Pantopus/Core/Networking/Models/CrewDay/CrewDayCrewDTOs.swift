@@ -8,47 +8,6 @@
 
 import Foundation
 
-/// A day in the crew's list.
-struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
-    struct State: Decodable, Hashable {
-        @Kept var key: String
-        @Kept var label: String
-        @Kept var tone: String
-        @Kept var title: String
-        @Kept var body: String
-        /// While a day isn't decided: what its title counts, homes at first and later cards that hold.
-        @KeptPart var progress: Progress?
-
-        struct Progress: Decodable, Hashable {
-            let done: Int
-            let of: Int
-        }
-    }
-
-    @Kept var id: String
-    @Kept var title: String
-    @Kept var streetLabel: String
-    @Kept var city: String
-    @Kept var dateText: String
-    @Kept var windowText: String
-    let state: State
-    @KeptPart var capacity: Int?
-    @KeptPart var minHomes: Int?
-    @Kept var committed: Int
-    @Kept var needsReply: Int
-    @KeptPart var teamName: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, title, city, state, capacity, committed
-        case teamName = "team_name"
-        case streetLabel = "street_label"
-        case dateText = "date_text"
-        case windowText = "window_text"
-        case minHomes = "min_homes"
-        case needsReply = "needs_reply"
-    }
-}
-
 /// `GET /business/:id`: a crew's days, what needs it, and whether it can open one.
 struct CrewDayListDTO: Decodable, Hashable {
     struct Street: Decodable, Hashable, Identifiable {
@@ -177,6 +136,10 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @Kept var status: String
     let state: State
     @KeptList var actions: [CrewDayActionDTO]
+    @KeptPart var package: CrewDayPackageDTO?
+    @KeptList var proofNeeded: [CrewDayProofKey]
+    @KeptList var proof: [CrewDayProofDTO]
+    @KeptPart var proofNote: String?
     @KeptPart var details: String?
     @KeptPart var note: String?
     @KeptPart var priceCents: Int?
@@ -262,6 +225,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case extraNote = "extra_note"
         case reportByText = "report_by_text"
         case reportLate = "report_late"
+        case package, proof
+        case proofNeeded = "proof_needed"
+        case proofNote = "proof_note"
         case startedText = "started_text"
         case existingDamage = "existing_damage"
         case timeText = "time_text"

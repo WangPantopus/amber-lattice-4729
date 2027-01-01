@@ -135,13 +135,15 @@ final class CrewDayReports {
     func started(_ work: CrewDayWork, isLate: Bool) -> CrewDayReport? {
         readWhatWasLocked()
         guard let account else { return nil }
-        let kept = report(of: work.homeId)
+        var kept = report(of: work.homeId)
+        if let needs = work.proofNeeded, !needs.isEmpty { kept?.proofNeeded = needs }
         if let kept, kept.isTrimmed == true { return kept }
         var report = kept ?? CrewDayReport(homeId: work.homeId, account: account, dayId: work.dayId, place: work.place)
         let stop = routes.flatMap(\.stops).first { $0.homeId == work.homeId }
         report.place = work.place
         report.label = work.label ?? stop?.label ?? report.label
         report.agreed = work.ticks
+        report.proofNeeded = report.proofNeeded ?? work.proofNeeded ?? stop?.proofNeeded
         report.dayEnds = work.onDay?.until ?? stop?.onDay?.until ?? report.dayEnds
         report.begunAt = report.begunAt ?? Date()
         return isLate || work.isLate || report.hasEnded ? report.trimmed() : report
@@ -404,6 +406,7 @@ extension CrewDayReports {
             leaves(report.homeId)
             return stop(&report, .offRoute, nil)
         case let .clientError(status, _) where ![408, 429].contains(status):
+            if CrewDayErrors.code(error) == "PROOF_MISSING" { report.needsProofNote = true }
             if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { offTheRoute(report) }
             return stop(&report, .needsYou, CrewDayErrors.message(error))
         default:
