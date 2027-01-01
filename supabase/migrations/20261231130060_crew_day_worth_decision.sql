@@ -75,17 +75,17 @@ LANGUAGE sql
 SET search_path = public, pg_temp
 AS $$
   WITH stamp AS (SELECT clock_timestamp() AS at), visits AS (
-    SELECT b.id, b.xmin::text AS version, b.ctid::text AS row_id, b.hold_expires_at,
+    SELECT b.id, b.status, b.xmin::text AS version, b.ctid::text AS row_id, b.hold_expires_at,
       i.id AS invoice, i.xmin::text AS invoice_version, i.ctid::text AS invoice_row,
       p.id AS payment, p.xmin::text AS payment_version, p.ctid::text AS payment_row, p.authorization_expires_at
     FROM public."CrewDayBooking" b
     LEFT JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
     LEFT JOIN public."Payment" p ON p.id = i.payment_id
-    WHERE b.crew_day_id = p_day_id AND b.status = 'booked'
+    WHERE b.crew_day_id = p_day_id AND b.status IN ('question','waitlisted','price_pending','price_offered','booked','new_dates','on_the_way','done','paid','payment_failed')
   )
   SELECT encode(sha256(convert_to(jsonb_build_array(
     d.id, d.xmin::text, d.ctid::text, stamp.at >= d.decide_by + interval '30 minutes',
-    (SELECT jsonb_agg(jsonb_build_array(v.id, v.version, v.row_id, v.hold_expires_at > stamp.at,
+    (SELECT jsonb_agg(jsonb_build_array(v.id, v.status, v.version, v.row_id, v.hold_expires_at > stamp.at,
         v.invoice, v.invoice_version, v.invoice_row, v.payment, v.payment_version, v.payment_row,
         v.authorization_expires_at > stamp.at) ORDER BY v.id) FROM visits v),
     (SELECT jsonb_agg(jsonb_build_array(r.id, r.xmin::text, r.ctid::text) ORDER BY r.id)
@@ -113,10 +113,11 @@ DECLARE
   earned bigint;
   least_homes integer;
   least_cents bigint;
-  asking integer;
   checked_at timestamptz;
   expires_at timestamptz;
   complete boolean;
+  invoices uuid[];
+  payments uuid[];
 BEGIN
   IF p_verified IS NULL OR p_revision IS NULL OR p_revision !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
   -- The household's time to look is never shorter than a day.
@@ -130,35 +131,62 @@ BEGIN
   END IF;
   least_homes := coalesce(day.min_homes, 1);
   least_cents := (day.worth->>'min_proceeds_cents')::bigint;
-  -- Admission takes the day lock for a new place. An already committed
-  -- visit can return to booked without it, so fence those transitions too.
-  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id
-    AND status IN ('booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed')
-    ORDER BY id FOR NO KEY UPDATE NOWAIT;
-  PERFORM 1 FROM public."BusinessInvoice" WHERE id IN (
-      SELECT invoice_id FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' AND invoice_id IS NOT NULL)
-    ORDER BY id FOR SHARE;
-  -- Block new refund requests via their payment FK. A request already
-  -- changing must finish before a later attempt can decide this day.
-  PERFORM 1 FROM public."Payment" WHERE id IN (
-    SELECT i.payment_id FROM public."CrewDayBooking" b JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
-      WHERE b.crew_day_id = p_day_id AND b.status = 'booked' AND i.payment_id IS NOT NULL)
-    ORDER BY id FOR UPDATE;
-  PERFORM 1 FROM public."PaymentRefundRequest" r WHERE r.payment_id IN (
-    SELECT i.payment_id FROM public."CrewDayBooking" b JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
-      WHERE b.crew_day_id = p_day_id AND b.status = 'booked')
-    ORDER BY r.id FOR SHARE NOWAIT;
-  PERFORM 1 FROM public."PaymentRefundReceipt" r WHERE r.payment_id IN (
-    SELECT i.payment_id FROM public."CrewDayBooking" b JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
-      WHERE b.crew_day_id = p_day_id AND b.status = 'booked')
-    ORDER BY r.provider_refund_id FOR SHARE NOWAIT;
-  PERFORM 1 FROM public."Refund" r WHERE r.payment_id IN (
-    SELECT i.payment_id FROM public."CrewDayBooking" b JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
-      WHERE b.crew_day_id = p_day_id AND b.status = 'booked')
-    ORDER BY r.id FOR SHARE NOWAIT;
+  -- A visit can become a question or return to booked without a new
+  -- admission. Lock every current row in order before reading the union.
+  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id ORDER BY id FOR NO KEY UPDATE NOWAIT;
+  SELECT array_agg(invoice_id) INTO invoices FROM public."CrewDayBooking"
+    WHERE crew_day_id = p_day_id AND status IN ('question','waitlisted','price_pending','price_offered','booked','new_dates','on_the_way','done','paid','payment_failed')
+      AND invoice_id IS NOT NULL;
+  PERFORM 1 FROM public."BusinessInvoice" WHERE id = ANY(invoices) ORDER BY id FOR SHARE;
+  SELECT array_agg(payment_id) INTO payments FROM public."BusinessInvoice" WHERE id = ANY(invoices);
+  -- FOR UPDATE also blocks additions through the refund foreign keys.
+  PERFORM 1 FROM public."Payment" WHERE id = ANY(payments) ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public."PaymentRefundRequest" WHERE payment_id = ANY(payments) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM 1 FROM public."PaymentRefundReceipt" WHERE payment_id = ANY(payments) ORDER BY provider_refund_id FOR SHARE NOWAIT;
+  PERFORM 1 FROM public."Refund" WHERE payment_id = ANY(payments) ORDER BY id FOR SHARE NOWAIT;
   IF public.crew_day_worth_revision(p_day_id) IS DISTINCT FROM p_revision THEN RETURN NULL; END IF;
   checked_at := clock_timestamp();
   IF checked_at < day.decide_by THEN RETURN 'early'; END IF;
+  -- Closing reaches more visits than qualifying. An unknown release,
+  -- including a disputed or already charged authorization, is not a refusal.
+  IF EXISTS (
+    SELECT FROM public."CrewDayBooking" b
+    LEFT JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
+    LEFT JOIN public."Payment" p ON p.id = i.payment_id
+    WHERE b.crew_day_id = p_day_id AND b.status IN ('question','waitlisted','price_pending','price_offered','booked','new_dates','on_the_way','done','paid','payment_failed')
+      AND (
+        b.started_at IS NOT NULL OR b.done_at IS NOT NULL OR b.paid_at IS NOT NULL OR b.refunded_cents <> 0
+        OR b.hold_claimed_at IS NOT NULL OR b.charge_claimed_at IS NOT NULL
+        OR b.extra ? 'claim' OR (b.extra ? 'holds' AND b.extra->'holds' <> '[]'::jsonb)
+        OR b.proposal ?| ARRAY['claim','letting_go','late_holds']
+        OR (b.status <> 'booked' AND b.hold_state IS NOT NULL)
+        OR (b.hold_state IS DISTINCT FROM 'placed' AND (b.invoice_id IS NOT NULL OR b.hold_expires_at IS NOT NULL))
+        OR b.status IN ('done','paid','payment_failed')
+        OR (b.hold_state = 'placed' AND (
+          b.status = 'booked' AND b.price_cents > 0 AND b.hold_expires_at IS NOT NULL
+          AND i.id = b.invoice_id AND i.crew_day_booking_id = b.id AND i.business_user_id = day.business_user_id
+          AND i.status IN ('sent','viewed','overdue') AND i.paid_at IS NULL AND i.total_cents = b.price_cents
+          AND p.id = i.payment_id AND p.payee_id = day.business_user_id AND p.amount_total = b.price_cents
+          AND lower(p.currency) = 'usd' AND lower(i.currency) = 'usd'
+          AND p.sold_type = 'invoice' AND p.sold_id = i.id AND p.payment_status = 'authorized'
+          AND p.metadata->>'type' = 'invoice_payment' AND p.metadata->>'invoice_id' = i.id::text
+          AND p.metadata->>'crew_day_booking_id' = b.id::text
+          AND btrim(p.stripe_payment_intent_id) <> '' AND p.stripe_payment_intent_id = i.stripe_payment_intent_id
+          AND btrim(p.stripe_customer_id) <> '' AND btrim(b.payment_method_id) <> ''
+          AND p.stripe_payment_method_id = b.payment_method_id
+          AND CASE WHEN b.card_customer_id IS NULL THEN
+            NOT p.is_guest AND p.payer_id = b.household_user_id AND i.recipient_user_id = b.household_user_id
+              AND i.guest_token_hash IS NULL AND p.metadata->>'guest_ref' IS NULL
+            ELSE p.is_guest AND p.stripe_customer_id = b.card_customer_id AND p.payer_id IS NULL
+              AND i.recipient_user_id IS NULL AND btrim(i.guest_token_hash) <> ''
+              AND p.metadata->>'guest_ref' = left(i.guest_token_hash, 32) AND lower(i.guest_email) = lower(b.contact_email) END
+          AND p.captured_at IS NULL AND p.refunded_amount = 0 AND p.dispute_id IS NULL AND p.dispute_status IS NULL
+          AND NOT EXISTS (SELECT FROM public."PaymentRefundRequest" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
+          AND NOT EXISTS (SELECT FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
+          AND NOT EXISTS (SELECT FROM public."Refund" r WHERE r.payment_id = p.id AND (r.refund_status IN ('failed','canceled')) IS NOT TRUE)
+        ) IS NOT TRUE)
+      )
+  ) THEN RETURN NULL; END IF;
   -- A failed current check can only close the day, after the recovery window.
   -- Never pass unverified terms into the positive decision.
   IF p_verified THEN
@@ -169,44 +197,16 @@ BEGIN
         least(p.authorization_expires_at, b.hold_expires_at) AS expires,
         p.amount_to_payee::bigint - CASE WHEN p.metadata->>'tax_collected_by' = 'pantopus' THEN 0 ELSE b.tax_cents END AS net
       FROM public."CrewDayBooking" b
-      JOIN public."BusinessInvoice" i ON i.id = b.invoice_id AND i.crew_day_booking_id = b.id
-      JOIN public."Payment" p ON p.id = i.payment_id AND p.stripe_payment_intent_id = i.stripe_payment_intent_id
-        AND p.sold_type = 'invoice' AND p.sold_id = i.id
-        AND p.metadata->>'type' = 'invoice_payment' AND p.metadata->>'invoice_id' = i.id::text AND p.metadata->>'crew_day_booking_id' = b.id::text
+      JOIN public."BusinessInvoice" i ON i.id = b.invoice_id
+      JOIN public."Payment" p ON p.id = i.payment_id
       CROSS JOIN LATERAL (SELECT i.crew_visit_terms AS t, i.crew_visit_terms->'tax' AS tax,
         b.line_items#>'{0,tax_basis}' AS saved) terms
       WHERE b.crew_day_id = p_day_id AND b.status = 'booked' AND b.hold_state = 'placed'
-        -- to the business of this day
-        AND i.business_user_id = day.business_user_id AND p.payee_id = day.business_user_id
-        -- from this household: its account, or the guest whose card was saved (also when they made an account since)
-        AND CASE WHEN b.household_user_id IS NOT NULL AND b.card_customer_id IS NULL
-          THEN p.payer_id = b.household_user_id AND i.recipient_user_id = b.household_user_id
-          ELSE p.payer_id IS NULL AND p.is_guest AND i.recipient_user_id IS NULL AND i.guest_token_hash IS NOT NULL
-            AND p.metadata->>'guest_ref' = left(i.guest_token_hash, 32) AND lower(i.guest_email) = lower(b.contact_email) END
-        -- exactly what was agreed, held and nothing else
-        AND b.price_cents > 0 AND i.total_cents = b.price_cents AND p.amount_total = b.price_cents AND lower(p.currency) = 'usd' AND lower(i.currency) = 'usd'
-        AND i.status IN ('sent', 'viewed', 'overdue')
-        AND p.payment_status = 'authorized' AND p.captured_at IS NULL AND coalesce(p.refunded_amount, 0) = 0
-        AND p.dispute_id IS NULL AND p.dispute_status IS NULL
-        AND NOT EXISTS (SELECT 1 FROM public."PaymentRefundRequest" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
-        -- through the visit and the time to look, by the payment's own date and by the one the visit carries
-        AND p.authorization_expires_at > checked_at AND b.hold_expires_at IS NOT NULL
+        AND p.authorization_expires_at > checked_at AND b.hold_expires_at > checked_at
         AND least(p.authorization_expires_at, b.hold_expires_at) >= ((b.service_date + b.window_end) AT TIME ZONE day.timezone) + make_interval(hours => p_review_hours)
-        -- A placed hold changes the booking stamp. Compare the accepted terms
-        -- with the work, payer and settlement that still stand on this visit.
-        AND NOT EXISTS (SELECT FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
-        AND NOT EXISTS (SELECT FROM public."Refund" r WHERE r.payment_id = p.id AND r.refund_status IS DISTINCT FROM 'failed'
-          AND r.refund_status IS DISTINCT FROM 'canceled')
         AND b.service_date = day.service_date
         AND btrim(b.address_key, E' \t\r\n') <> '' AND b.consent_at IS NOT NULL AND b.quote_accepted_at IS NOT NULL
-        AND b.hold_failure IS NULL AND b.hold_claimed_at IS NULL AND b.started_at IS NULL
-        AND b.hold_expires_at > checked_at AND b.refunded_cents = 0 AND b.proposal->'letting_go' IS NULL
-        AND b.extra IS NULL AND b.quote_scope IS NULL AND cardinality(b.add_on_ids) = 0
-        AND btrim(b.payment_method_id) <> '' AND p.stripe_payment_method_id = b.payment_method_id
-        AND btrim(p.stripe_payment_intent_id) <> '' AND btrim(p.stripe_customer_id) <> ''
-        AND CASE WHEN b.card_customer_id IS NULL THEN
-          b.household_user_id IS NOT NULL AND NOT p.is_guest AND i.guest_token_hash IS NULL AND p.metadata->>'guest_ref' IS NULL
-          ELSE p.is_guest AND p.stripe_customer_id = b.card_customer_id AND btrim(i.guest_token_hash) <> '' END
+        AND b.hold_failure IS NULL AND b.extra IS NULL AND b.quote_scope IS NULL AND cardinality(b.add_on_ids) = 0
         AND p.metadata->>'way_in' = 'crew_day' AND p.metadata->>'business_user_id' = day.business_user_id::text
         AND p.gig_id IS NULL AND coalesce(p.tip_cents, 0) = 0 AND p.refunded_amount = 0
         AND p.amount_subtotal = b.price_cents AND i.paid_at IS NULL AND i.way_in = 'invoice'
@@ -274,12 +274,6 @@ BEGIN
       IF FOUND THEN RETURN 'confirmed'; END IF;
       RETURN NULL;
     END IF;
-    SELECT count(*) INTO asking FROM public."CrewDayBooking"
-      WHERE crew_day_id = p_day_id AND status = 'booked' AND hold_state IS DISTINCT FROM 'placed' AND hold_claimed_at > checked_at - interval '15 minutes';
-    -- What a card that is being asked would bring isn't known yet: with proceeds to reach, any of them is waited for.
-    IF asking > 0 AND held + asking >= least_homes AND checked_at < day.decide_by + interval '30 minutes' THEN
-      RETURN 'waiting';
-    END IF;
   END IF;
   IF (NOT p_verified OR NOT complete) AND checked_at < day.decide_by + interval '30 minutes' THEN
     RETURN 'waiting';
@@ -296,6 +290,93 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+
+-- Serialise entries with the decision, including questions and waitlists
+-- whose normal admission would not have locked this day. For a system
+-- release check the current row again, even for a worker retrying after a crash.
+CREATE OR REPLACE FUNCTION public.crew_day_guard_worth_release()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  targets constant text[] := ARRAY['question','waitlisted','price_pending','price_offered','booked','new_dates','on_the_way'];
+  day public."CrewDay";
+  i public."BusinessInvoice";
+  p public."Payment";
+BEGIN
+  IF NEW.status = ANY(targets) AND (TG_OP = 'INSERT' OR OLD.crew_day_id <> NEW.crew_day_id
+      OR NOT OLD.status = ANY(targets)) THEN
+    SELECT * INTO day FROM public."CrewDay" WHERE id = NEW.crew_day_id AND worth ? 'min_proceeds_cents' FOR KEY SHARE;
+    IF FOUND AND day.status = 'cancelled' AND day.cancelled_by = 'system' AND day.cancel_reason = 'minimum_not_met' THEN
+      RAISE EXCEPTION 'CREW_DAY_NOT_OPEN' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF TG_OP <> 'UPDATE' OR NEW.status <> 'cancelled' OR NEW.cancelled_by IS DISTINCT FROM 'system'
+    OR NEW.cancel_reason IS DISTINCT FROM 'minimum_not_met' OR NOT OLD.status = ANY(targets) THEN RETURN NEW; END IF;
+
+  SELECT * INTO day FROM public."CrewDay" WHERE id = OLD.crew_day_id AND worth ? 'min_proceeds_cents' FOR SHARE NOWAIT;
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  IF day.status <> 'cancelled' OR day.cancelled_by IS DISTINCT FROM 'system' OR day.cancel_reason IS DISTINCT FROM 'minimum_not_met'
+    OR day.confirmed_at IS NOT NULL OR NEW.crew_day_id <> OLD.crew_day_id
+    OR NEW.started_at IS NOT NULL OR NEW.hold_claimed_at IS NOT NULL OR NEW.charge_claimed_at IS NOT NULL
+    OR NEW.extra IS DISTINCT FROM OLD.extra OR NEW.proposal ?| ARRAY['claim','late_holds']
+    OR (
+      OLD.started_at IS NOT NULL OR OLD.done_at IS NOT NULL OR OLD.paid_at IS NOT NULL OR OLD.refunded_cents <> 0
+      OR OLD.hold_claimed_at IS NOT NULL OR OLD.charge_claimed_at IS NOT NULL
+      OR OLD.extra ? 'claim' OR (OLD.extra ? 'holds' AND OLD.extra->'holds' <> '[]'::jsonb)
+      OR OLD.proposal ?| ARRAY['claim','letting_go','late_holds']
+      OR (OLD.status <> 'booked' AND OLD.hold_state IS NOT NULL)
+      OR (OLD.hold_state IS DISTINCT FROM 'placed' AND (OLD.invoice_id IS NOT NULL OR OLD.hold_expires_at IS NOT NULL))
+    ) THEN RETURN NULL; END IF;
+  IF OLD.hold_state IS DISTINCT FROM 'placed' THEN
+    IF NEW.invoice_id IS NOT NULL OR NEW.hold_state IS DISTINCT FROM OLD.hold_state OR NEW.hold_expires_at IS NOT NULL
+      OR NEW.proposal ? 'letting_go' THEN RETURN NULL; END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Only the exact durable release instruction may replace this hold.
+  IF NEW.invoice_id IS NOT NULL OR NEW.hold_state IS NOT NULL OR NEW.hold_expires_at IS NOT NULL
+    OR NEW.proposal#>'{letting_go,lost}' IS DISTINCT FROM 'true'::jsonb
+    OR NEW.proposal#>>'{letting_go,invoice_id}' IS DISTINCT FROM OLD.invoice_id::text
+    OR coalesce(NEW.proposal#>>'{letting_go,since}', '') = ''
+    OR NEW.proposal->'letting_go' ? 'also' THEN RETURN NULL; END IF;
+  SELECT * INTO i FROM public."BusinessInvoice" WHERE id = OLD.invoice_id FOR SHARE NOWAIT;
+  SELECT * INTO p FROM public."Payment" WHERE id = i.payment_id FOR UPDATE NOWAIT;
+  PERFORM 1 FROM public."PaymentRefundRequest" WHERE payment_id = p.id ORDER BY id FOR SHARE NOWAIT;
+  PERFORM 1 FROM public."PaymentRefundReceipt" WHERE payment_id = p.id ORDER BY provider_refund_id FOR SHARE NOWAIT;
+  PERFORM 1 FROM public."Refund" WHERE payment_id = p.id ORDER BY id FOR SHARE NOWAIT;
+  IF (
+    OLD.status = 'booked' AND OLD.price_cents > 0 AND OLD.hold_expires_at IS NOT NULL
+    AND i.id = OLD.invoice_id AND i.crew_day_booking_id = OLD.id AND i.business_user_id = day.business_user_id
+    AND i.status IN ('sent','viewed','overdue') AND i.paid_at IS NULL AND i.total_cents = OLD.price_cents
+    AND p.id = i.payment_id AND p.payee_id = day.business_user_id AND p.amount_total = OLD.price_cents
+    AND lower(p.currency) = 'usd' AND lower(i.currency) = 'usd'
+    AND p.sold_type = 'invoice' AND p.sold_id = i.id AND p.payment_status = 'authorized'
+    AND p.metadata->>'type' = 'invoice_payment' AND p.metadata->>'invoice_id' = i.id::text
+    AND p.metadata->>'crew_day_booking_id' = OLD.id::text
+    AND btrim(p.stripe_payment_intent_id) <> '' AND p.stripe_payment_intent_id = i.stripe_payment_intent_id
+    AND btrim(p.stripe_customer_id) <> '' AND btrim(OLD.payment_method_id) <> ''
+    AND p.stripe_payment_method_id = OLD.payment_method_id
+    AND CASE WHEN OLD.card_customer_id IS NULL THEN
+      NOT p.is_guest AND p.payer_id = OLD.household_user_id AND i.recipient_user_id = OLD.household_user_id
+        AND i.guest_token_hash IS NULL AND p.metadata->>'guest_ref' IS NULL
+      ELSE p.is_guest AND p.stripe_customer_id = OLD.card_customer_id AND p.payer_id IS NULL
+        AND i.recipient_user_id IS NULL AND btrim(i.guest_token_hash) <> ''
+        AND p.metadata->>'guest_ref' = left(i.guest_token_hash, 32) AND lower(i.guest_email) = lower(OLD.contact_email) END
+    AND p.captured_at IS NULL AND p.refunded_amount = 0 AND p.dispute_id IS NULL AND p.dispute_status IS NULL
+    AND NOT EXISTS (SELECT FROM public."PaymentRefundRequest" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
+    AND NOT EXISTS (SELECT FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
+    AND NOT EXISTS (SELECT FROM public."Refund" r WHERE r.payment_id = p.id AND (r.refund_status IN ('failed','canceled')) IS NOT TRUE)
+  ) IS NOT TRUE THEN RETURN NULL; END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_guard_worth_release() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE TRIGGER crew_day_guard_worth_release
+  BEFORE INSERT OR UPDATE OF status, crew_day_id ON public."CrewDayBooking"
+  FOR EACH ROW EXECUTE FUNCTION public.crew_day_guard_worth_release();
 
 -- Keep 400821's count-only behavior, including the early window. Older
 -- workers have no verified revision and cannot decide a proceeds day.
