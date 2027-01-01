@@ -512,6 +512,7 @@ export interface CrewDayPilot {
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   /** The button to go ahead early, its sheet, and the number that goes back with the tap: the homes that are sure. Null when none is; left out by an older server. */
   confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
+  /** False: this reader opens no home of this day. Left out by an older server. */ homes_open?: boolean;
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   mix?: { text: string } | null;
   team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
