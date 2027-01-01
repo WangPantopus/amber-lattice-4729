@@ -9,6 +9,24 @@
 import Foundation
 import Observation
 
+/// Another account, even when reopening the same route, needs its own private read and new consent.
+struct CrewDayVisitIdentity: Hashable {
+    let visitId: String
+    let session: Int
+    private let userId: String?
+
+    @MainActor
+    init(_ visitId: String) {
+        self.visitId = visitId
+        session = AuthManager.shared.requestSessionGeneration
+        if case let .signedIn(user) = AuthManager.shared.state { userId = user.id } else { userId = nil }
+    }
+
+    @MainActor var isCurrent: Bool {
+        userId?.isEmpty == false && self == Self(visitId)
+    }
+}
+
 @Observable
 @MainActor
 final class CrewDayVisitModel {
@@ -21,7 +39,7 @@ final class CrewDayVisitModel {
     }
 
     let id: String
-    let session = AuthManager.shared.requestSessionGeneration
+    let identity: CrewDayVisitIdentity
     var bankIsOld = false
     private(set) var phase = CrewDayPhase<CrewDayVisitDTO>.loading
     /// The step on its way.
@@ -58,6 +76,7 @@ final class CrewDayVisitModel {
 
     init(id: String, reviews: Bool) {
         self.id = id
+        identity = CrewDayVisitIdentity(id)
         opensReview = reviews
         pending = CrewDayUnsure.kept(for: id)
     }
@@ -72,11 +91,13 @@ final class CrewDayVisitModel {
     }
 
     func load() async {
-        guard !isWorking else { return }
+        guard !isWorking, identity.isCurrent else { return }
         let asked = turn
         catchUp()
         do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.read(visit: id, fresh: bankIsOld), expectedSessionGeneration: identity.session
+            )
             // A step taken meanwhile knows better.
             if !isWorking, asked == turn {
                 show(answer.booking)
@@ -97,9 +118,8 @@ final class CrewDayVisitModel {
     func refreshBank() async {
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
-                CrewDayEndpoints.read(visit: id), expectedSessionGeneration: session
+                CrewDayEndpoints.read(visit: id, fresh: true), expectedSessionGeneration: identity.session
             )
-            guard answer.booking.id == id else { return }
             show(answer.booking)
         } catch {
             phase = .after(error, showing: phase)
@@ -107,6 +127,10 @@ final class CrewDayVisitModel {
     }
 
     func show(_ visit: CrewDayVisitDTO) {
+        guard identity.isCurrent, visit.id == id else {
+            phase = .gone
+            return
+        }
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
         phase = .loaded(visit)

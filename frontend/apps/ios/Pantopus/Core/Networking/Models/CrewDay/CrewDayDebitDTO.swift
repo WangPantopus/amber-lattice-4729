@@ -10,10 +10,34 @@ struct CrewDayDebitDTO: Decodable, Hashable {
     let text: String
     let account: String?
     let canChange: Bool?
+    @KeptPart var shown: String?
+    @KeptPart var totalCents: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case state, text, account
+        case state, text, account, shown
+        case totalCents = "total_cents"
         case canChange = "can_change"
+    }
+}
+
+/// A withdrawal is permission to return to the card for this exact amount. No other fields go back.
+struct CrewDayDebitWithdrawal: Encodable, Equatable {
+    let shown: String
+    let totalCents: Int
+
+    init?(_ visit: CrewDayVisitDTO) {
+        guard visit.isGuest == false, let bank = visit.bank, bank.state == "chosen", bank.canChange == true,
+              !bank.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let proof = bank.shown, !proof.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let amount = bank.totalCents, amount > 0, let terms = visit.agreement, terms.totalCents == amount,
+              !terms.cardText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        shown = proof
+        totalCents = amount
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case shown
+        case totalCents = "total_cents"
     }
 }
 
@@ -69,7 +93,7 @@ extension CrewDayVisitDTO {
     }
 
     var bankWords: String? {
-        guard let bank else { return nil }
+        guard isGuest == false, let bank else { return nil }
         if bank.state == "settled", status != "paid" { return "Your bank payment is being checked." }
         return bank.text
     }

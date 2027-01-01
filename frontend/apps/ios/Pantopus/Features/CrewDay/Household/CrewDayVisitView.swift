@@ -148,7 +148,7 @@ struct CrewDayVisitView: View {
         case .finished: finished(visit, proxy: proxy)
         case .receipt: receipt(visit, proxy: proxy)
         }
-        if let bank = visit.bank {
+        if visit.isGuest == false, let bank = visit.bank {
             CrewDayDebitPanel(model: model, visit: visit, bank: bank).crewDaySection(.leading, 2)
         }
     }

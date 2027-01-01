@@ -49,7 +49,7 @@ struct CrewDayDebitPanel: View {
     }
 
     private var offersWithdrawal: Bool {
-        bank.state == "chosen" && bank.canChange == true && bank.account?.isEmpty == false
+        CrewDayDebitWithdrawal(visit) != nil
     }
 
     var body: some View {
@@ -74,6 +74,10 @@ struct CrewDayDebitPanel: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { review = nil }
         }
+        .onChange(of: model.visit) { _, current in
+            if let review, !matches(review.visit) || !matches(current) { close() }
+        }
+        .onChange(of: model.bankIsOld) { _, stale in if stale { close() } }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in review = nil }
         .sheet(item: $review) { choice in
             CrewDaySheet(
@@ -84,10 +88,12 @@ struct CrewDayDebitPanel: View {
                 if let setup = choice.setup {
                     CrewDayWords(text: setup.text)
                         .accessibilityIdentifier("crewDay.bank.permission")
-                } else if let terms = choice.visit.agreement {
-                    CrewDayWords(text: choice.visit.bank?.text ?? "")
-                    CrewDayWords(text: "Remove your bank account from this visit and use \(terms.cardText) instead.")
-                    CrewDayWords(text: "Visit total: \(CrewDayMoney.text(terms.totalCents))")
+                } else if let withdrawal = CrewDayDebitWithdrawal(choice.visit),
+                          let terms = choice.visit.agreement, let words = choice.visit.bank?.text {
+                    CrewDayWords(text: words)
+                        .accessibilityIdentifier("crewDay.bank.withdrawal")
+                    CrewDayLabelled(label: "Card", text: terms.cardText)
+                    CrewDayLabelled(label: "Amount", text: CrewDayMoney.text(withdrawal.totalCents))
                 }
             } dock: {
                 PrimaryButton(title: choice.setup == nil ? "Use my card instead" : "I agree", isLoading: !model.isFree) {
@@ -103,12 +109,11 @@ struct CrewDayDebitPanel: View {
     }
 
     private var isHere: Bool {
-        guard case let .signedIn(person) = AuthManager.shared.state, !person.id.isEmpty else { return false }
-        return AuthManager.shared.requestSessionGeneration == model.session && visible && !Task.isCancelled
+        model.identity.isCurrent && visible && !Task.isCancelled
     }
 
     private var mayDecide: Bool {
-        guard isHere, !model.bankIsOld, !bank.text.isEmpty, visit.id == model.id, model.sheet == nil,
+        guard isHere, visit.isGuest == false, !model.bankIsOld, !bank.text.isEmpty, visit.id == model.id, model.sheet == nil,
               model.unsure == nil, let terms = visit.agreement,
               !terms.cardText.isEmpty, terms.totalCents > 0, ["booked", "on_the_way", "done"].contains(visit.status)
         else { return false }
@@ -118,7 +123,8 @@ struct CrewDayDebitPanel: View {
 
     /// Compare both the original page and a fresh private read. A changed choice needs a new review.
     private func matches(_ other: CrewDayVisitDTO?) -> Bool {
-        other?.id == visit.id && other?.bank == bank && other?.status == visit.status
+        other?.isGuest == false && other?.id == visit.id && other?.day.id == visit.day.id
+            && other?.bank == bank && other?.status == visit.status
             && other?.state.key == visit.state.key && other?.agreement == visit.agreement
             && other?.problem == visit.problem && other?.visit == visit.visit
     }
@@ -129,13 +135,14 @@ struct CrewDayDebitPanel: View {
         else { throw CrewDayNotStarted.overtaken }
     }
 
-    private func refresh(_ away: Int) async throws {
+    private func refresh(_ away: Int) async throws -> CrewDayVisitDTO {
         try check(away)
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
-            CrewDayEndpoints.read(visit: model.id), expectedSessionGeneration: model.session
+            CrewDayEndpoints.read(visit: model.id, fresh: true), expectedSessionGeneration: model.identity.session
         )
         try check(away)
         guard matches(answer.booking) else { throw CrewDayNotStarted.overtaken }
+        return answer.booking
     }
 
     private func prepare() async {
@@ -144,17 +151,17 @@ struct CrewDayDebitPanel: View {
         await model.checking {
             model.problem = nil
             do {
-                try await refresh(away)
+                let current = try await refresh(away)
                 var setup: CrewDayDebitSetup?
                 if offersSetup {
                     let proposal: CrewDayDebitSetup = try await APIClient.shared.request(
-                        CrewDayEndpoints.bankSetup(visit: model.id), expectedSessionGeneration: model.session
+                        CrewDayEndpoints.bankSetup(visit: model.id), expectedSessionGeneration: model.identity.session
                     )
                     try check(away)
                     guard proposal.isValid(for: visit) else { throw CrewDayNotStarted.overtaken }
                     setup = proposal
                 }
-                review = Review(visit: visit, away: away, setup: setup)
+                review = Review(visit: current, away: away, setup: setup)
             } catch {
                 await recover(error)
             }
@@ -167,7 +174,7 @@ struct CrewDayDebitPanel: View {
             defer { review = nil }
             do {
                 guard matches(choice.visit) else { throw CrewDayNotStarted.overtaken }
-                try await refresh(choice.away)
+                let current = try await refresh(choice.away)
                 guard review?.id == choice.id else { return }
                 let endpoint: Endpoint
                 if let setup = choice.setup {
@@ -184,20 +191,32 @@ struct CrewDayDebitPanel: View {
                     case .canceled: return
                     case let .failed(message): throw CrewDayNotStarted(words: message)
                     }
-                    try await refresh(choice.away)
+                    _ = try await refresh(choice.away)
                     endpoint = CrewDayEndpoints.bank(visit: model.id, permission: setup.permission)
                 } else {
-                    guard offersWithdrawal else { throw CrewDayNotStarted.overtaken }
-                    endpoint = CrewDayEndpoints.bankOff(visit: model.id)
+                    endpoint = try withdrawalEndpoint(choice, current: current)
                 }
                 guard review?.id == choice.id else { return }
-                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: model.session)
+                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                    endpoint,
+                    expectedSessionGeneration: model.identity.session
+                )
                 guard isHere, answer.booking.id == model.id else { throw CrewDayNotStarted.overtaken }
                 model.took(answer.booking, done: nil)
                 model.stepped += 1
             } catch {
                 await recover(error)
             }
+        }
+    }
+
+    private func withdrawalEndpoint(_ choice: Review, current: CrewDayVisitDTO) throws -> Endpoint {
+        guard let withdrawal = CrewDayDebitWithdrawal(current), withdrawal == CrewDayDebitWithdrawal(choice.visit) else {
+            throw CrewDayNotStarted.overtaken
+        }
+        return CrewDayEndpoints.bankOff(visit: current.id, withdrawal: withdrawal) {
+            try check(choice.away)
+            guard review?.id == choice.id, matches(choice.visit) else { throw CrewDayNotStarted.overtaken }
         }
     }
 

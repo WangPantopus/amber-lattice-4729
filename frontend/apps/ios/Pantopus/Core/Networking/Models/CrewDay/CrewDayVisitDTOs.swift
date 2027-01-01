@@ -151,6 +151,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var status: String
     let day: CrewDayOfferDTO
     let state: CrewDayStateDTO
+    @KeptPart var isGuest: Bool?
     @KeptPart var bank: CrewDayDebitDTO?
     @KeptList private var offeredActions: [CrewDayActionDTO]
     var actions: [CrewDayActionDTO] {
@@ -204,6 +205,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var whoSees: [CrewDayLineOfWordsDTO]
 
     private enum CodingKeys: String, CodingKey {
+        case isGuest = "is_guest"
         case offeredActions = "actions"
         case id, status, day, state, bank, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
         case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder
