@@ -163,11 +163,6 @@ struct CrewDayListDTO: Decodable, Hashable {
     }
 }
 
-struct CrewDayPoint: Codable, Hashable {
-    var latitude: Double
-    var longitude: Double
-}
-
 /// One home, as its crew reads it.
 struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     struct State: Decodable, Hashable {
@@ -226,6 +221,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var onDay: CrewDayOnDayDTO?
     /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
     @Kept var skipped: Bool
+    /// "Moved to Tue, Jan 12": it holds no place on this day; nil for a home that didn't move.
+    @KeptPart var movedText: String?
     /// Only on the home's own page.
     @KeptPart var managerPhone: CrewDayPhoneDTO?
 
@@ -257,6 +254,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
         case aboutText = "about_text"
+        case movedText = "moved_text"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -426,6 +424,9 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var assignedUserIds: [String]
     @KeptPart var team: CrewDayDayTeamDTO?
     @KeptPart var money: CrewDayMoneyDTO?
+    /// Nil where no home is sure, and from a server that doesn't say.
+    @KeptPart var confirmWith: CrewDayConfirmWithDTO?
+    let usesLegacyCount: Bool
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
     @KeptPart var runningLate: CrewDayRunningLateDTO?
@@ -457,6 +458,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
+        case confirmWith = "confirm_with"
         case assignedUserIds = "assigned_user_ids"
         case pastCustomers = "past_customers"
         case rainCheck = "rain_check"
@@ -482,6 +484,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
         _team = try container.decode(KeptPart<CrewDayDayTeamDTO>.self, forKey: .team)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
+        usesLegacyCount = !container.contains(.confirmWith)
+        _confirmWith = try container.decode(KeptPart<CrewDayConfirmWithDTO>.self, forKey: .confirmWith)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
         _runningLate = try container.decode(KeptPart<CrewDayRunningLateDTO>.self, forKey: .runningLate)
