@@ -79,9 +79,12 @@ const untilSettled = (late, held) => {
 
 /**
  * Whose money is in the sums: the homes that paid, and before any has (`estimate`) every one with a price that is still of this day. The page, the
- * spreadsheet and the results (./results.js, ./worth.js) all take it from here, so one that moved to another date (./moved.js) is in none of them.
+ * spreadsheet and the results (./results.js, ./worth.js) all take it from here, so one that moved to another date (./moved.js) is in none of them, nor one
+ * whose card was refused: the same as in the day's money (./money.js, summary).
  */
-const inSums = (homes, estimate) => homes.filter((one) => (estimate ? one.net_cents !== null && !one.moved_text : one.counted));
+const inSums = (homes, estimate) => homes.filter((one) => (estimate ? one.net_cents !== null && !one.moved_text && !one.card_refused : one.counted));
+/** What an estimate leaves out for its card, or null. */
+const refusedOf = (homes) => homes.filter((one) => one.card_refused && one.net_cents !== null).length;
 
 /** Pure: the statement of `homes`, as they come from homeOf. */
 function statementOf(day, homes) {
@@ -104,7 +107,8 @@ function statementOf(day, homes) {
   const next = going.filter((one) => one.payout.key === 'waiting');
   const first = next.map((one) => one.payout).filter((p) => p.at && Date.parse(p.at) > Date.now()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const key = nobodyPaid ? 'estimate' : late.length ? 'delayed' : next.length ? (sent.length ? 'on_its_way' : 'waiting') : 'paid_out';
-  const when = nobodyPaid ? 'Nothing is paid yet. These are estimates.' : sent.length && next.length ? `${m(add(sent, 'net_cents'))} is sent. The rest ${first ? `goes to your payout account ${first.text.replace(/^F/, 'f')}` : 'goes out next'}.`
+  const refused = refusedOf(homes);
+  const when = nobodyPaid ? `Nothing is paid yet. These are estimates.${refused ? ` ${homesText(refused)} with a refused card ${refused === 1 ? 'isn\'t' : 'aren\'t'} counted here.` : ''}` : sent.length && next.length ? `${m(add(sent, 'net_cents'))} is sent. The rest ${first ? `goes to your payout account ${first.text.replace(/^F/, 'f')}` : 'goes out next'}.`
     : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : late.length ? untilSettled(late, held) : 'Nothing goes out for this day.';
   const taxed = counted.filter((one) => one.tax_cents > 0);
   return {
@@ -138,7 +142,7 @@ async function of(day, rows) {
   await require('../businessStatement').markInWallet(day.business_user_id, [...payments.values()].flat());
   const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && paidBy(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), paidBy(b)) : null)).filter(Boolean);
   // On another date by now: in no estimate of this one until its work is done (./moved.js).
-  for (const one of homes) { const b = rows.find((row) => row.id === one.id); one.moved_text = require('./moved').later(b, day) ? require('./moved').text(b, day) : null; }
+  for (const one of homes) { const b = rows.find((row) => row.id === one.id); one.moved_text = require('./moved').later(b, day) ? require('./moved').text(b, day) : null; one.card_refused = rules.cardRefused(b); }
   return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
 }
 
@@ -156,8 +160,10 @@ function csvOf({ day, statement }) {
     ...statement.homes.map((one) => [one.label, one.visit_text, one.state, dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.net_cents), dollars(one.tax_cents), one.payout.text, one.final ? '' : 'yes'])];
   const estimate = statement.state.key === 'estimate';
   const counted = inSums(statement.homes, estimate);
-  const moved = estimate ? statement.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;
-  rows.push([estimate ? `All homes, estimated${moved ? `, without ${homesText(moved)} that moved to another day` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
+  const moved = estimate ? statement.homes.filter((one) => one.moved_text && !one.card_refused && one.net_cents !== null).length : 0;
+  const refused = estimate ? refusedOf(statement.homes) : 0;
+  const without = [moved ? `${homesText(moved)} that moved to another day` : null, refused ? `${homesText(refused)} with a refused card` : null].filter(Boolean).join(' and ');
+  rows.push([estimate ? `All homes, estimated${without ? `, without ${without}` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n` };
 }
 

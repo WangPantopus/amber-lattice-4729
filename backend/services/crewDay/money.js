@@ -130,10 +130,10 @@ async function sharesOf(day, rows) {
   return { payments, recoveries, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], recoveries)]))) };
 }
 
-/** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone. One that moved to another date stands in `moved` (./moved.js). `rates`: one line for each rate its homes pay. */
+/** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone, also when it moved to another date. Any other one that moved to another date stands in `moved` (./moved.js). `rates`: one line for each rate its homes pay. */
 async function summary(day, rows, known = null) {
   const moved = require('./moved');
-  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
+  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && (rules.cardRefused(b) || !moved.later(b, day)));
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
