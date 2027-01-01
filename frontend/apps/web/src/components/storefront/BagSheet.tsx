@@ -85,9 +85,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
   // would take that, somebody's home for one, and this page shows the other.
   const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
-  // An older response can omit the branch's hours. It has no more information than a null answer.
-  const pickupLocation = location && { ...location, is_open_now: location.is_open_now ?? null };
-  const commerce = store ? commerceAt(store.commerce, pickupLocation) : undefined;
+  const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
 
