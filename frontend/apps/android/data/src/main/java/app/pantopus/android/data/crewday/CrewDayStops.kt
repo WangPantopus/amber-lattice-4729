@@ -54,6 +54,9 @@ data class CrewDayKeptStop(
 
     fun end(): Instant = dayEnd(until, pressedAt)
 
+    /** The same stop, also where the manager's number went while it was on its way. */
+    fun isSame(sent: CrewDayKeptStop): Boolean = copy(manager = null) == sent.copy(manager = null)
+
     /** Once its day is over the manager's number goes. What the worker wrote, and why, stay until it is sent. */
     fun asOf(now: Instant): CrewDayKeptStop = if (manager == null || now.isBefore(end())) this else copy(manager = null)
 
@@ -306,7 +309,7 @@ class CrewDayStops
                 is NetworkResult.Success -> {
                     val id = stop.homeId
                     if (_kept.value[id]?.let { it.accountId == stop.accountId && it.pressedAt == stop.pressedAt } == true) {
-                        if (issues.value[id]?.draftFailed == true || !remove(id) { it == stop }) {
+                        if (issues.value[id]?.draftFailed == true || !remove(id) { it.isSame(stop) }) {
                             issues.saving(id) { it.copy(arrived = true) }
                         }
                         sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (id to text) } }

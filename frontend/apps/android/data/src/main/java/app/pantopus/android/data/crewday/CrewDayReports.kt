@@ -253,13 +253,19 @@ private suspend fun CrewDayReports.onDenial(
     }
 }
 
-/** Only a fresh authorized read can reopen a revoked draft. The user must review and send it. */
+/**
+ * Only a fresh authorized read, of the home and crew in [read], can reopen a revoked draft. The user must review and send it.
+ * With nothing begun there it still ends the loss, or a new report could never open.
+ */
 private suspend fun MutableStateFlow<Map<String, CrewDayReport>>.reopen(
-    draft: CrewDayReport,
+    draft: CrewDayReport?,
+    read: Set<String>,
     stops: CrewDayStops,
     current: () -> Boolean,
 ): Boolean {
-    stops.theirsAgain(setOf(draft.homeId, draft.businessId), current)
+    if (draft != null && (!draft.closed || draft.businessId !in read)) return false
+    stops.theirsAgain(read, current)
+    if (draft == null) return false
     val writing = draft.copy(stage = CrewDayReport.WRITING, closed = false, problem = null)
     update { reports ->
         if (reports[draft.homeId] !== draft || !current()) return@update reports
@@ -508,8 +514,8 @@ class CrewDayReports
             if (dayId.isNullOrBlank()) return
             rememberDays(businessId, mapOf(homeId to dayId), asked)
             keepMornings(listOfNotNull(home?.let(ahead::withWhatWasKnown)), asked) { it.homeId == homeId }
-            val draft = all.value[homeId]?.takeIf { it.closed && it.accountId == asked.account } ?: return
-            if (draft.businessId == businessId && all.reopen(draft, halts) { stillStands(asked) }) keep(homeId)
+            val draft = all.value[homeId]?.takeIf { it.accountId == asked.account }
+            if (all.reopen(draft, setOf(homeId, businessId), halts) { stillStands(asked) }) keep(homeId)
         }
 
         /** This person's own stops at that crew were read: they take the place of every kept home the list speaks for. */
