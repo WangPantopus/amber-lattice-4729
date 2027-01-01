@@ -1422,7 +1422,11 @@ class AuthRepository
                                 if (shouldEraseReports(reason)) stopReports(erase = true)
                                 return@withContext false
                             }
-                            if (generation != sessionGeneration) return@withContext false
+                            if (generation != sessionGeneration) {
+                                // An expiry that ended this session first kept the reports. A chosen sign-out still removes them.
+                                if (manual && _state.value == State.SignedOut) stopReports(erase = true)
+                                return@withContext false
+                            }
                             val access = tokenStorage.accessToken()
                             val refresh = tokenStorage.refreshToken()
                             val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
