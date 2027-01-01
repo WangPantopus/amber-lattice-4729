@@ -10,8 +10,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 
@@ -20,8 +22,19 @@ import app.pantopus.android.ui.theme.PantopusColors
 /** One home alone is never told, so "nobody" would say too much. */
 private const val FEW_YET = "When several homes with a listed price say this works, you read it here."
 
+/** Keep the primary offer first. A street can collect other dates under different request IDs. */
+internal val CrewDayRequestDto.ownOffers: List<CrewDayMyOfferDto>
+    get() = (listOfNotNull(myOffer) + myOffers.orEmpty()).distinctBy { it.id }
+
+internal val CrewDayRequestDto.hasLiveOffer: Boolean
+    get() = ownOffers.any { it.status == "pending" || it.status == "chosen" || it.can.confirm || it.can.withdraw || it.can.decline }
+
+internal val CrewDayRequestDto.needsAnswer: Boolean
+    get() = ownOffers.any { it.ready || it.group != null }
+
 /** Its homes answer one by one, by either of the server's words for it. */
-internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pooled || myOffer?.pooled == true
+internal val CrewDayRequestDto.eachAnswers: Boolean
+    get() = pool != null || pooled || ownOffers.any { it.pooled || it.group != null }
 
 /** Nobody has to choose this offer. */
 internal val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
@@ -32,7 +45,17 @@ internal val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough &&
 /** Where homes answer one by one an offer needs no payouts yet: they read that this crew can't be booked so far. */
 internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
     val early = request.eachAnswers && readiness.missing == listOf("set_up_payouts") && readiness.documentsVerified != false
-    return request.canOffer && (mayOffer() || early)
+    return request.canOffer && !request.hasLiveOffer && (mayOffer() || early)
+}
+
+@Composable
+internal fun OfferDate(
+    offer: CrewDayMyOfferDto,
+    several: Boolean,
+) {
+    if (!several) return
+    val whenOffered = listOf(offer.dateText, offer.windowText).filter(String::isNotBlank).joinToString(" · ")
+    if (whenOffered.isNotBlank()) Text(whenOffered, style = smallBold, color = PantopusColors.appText)
 }
 
 @Composable
@@ -59,7 +82,9 @@ internal fun WhatHomesSay(
 
 /** Said before the yes. */
 internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
-    if (waitsForHomes) {
+    if (group != null) {
+        "Check the group and your calendar before confirming."
+    } else if (waitsForHomes) {
         "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself."
     } else {
         "Opening it books nobody. Each home checks its own price and decides."
@@ -74,12 +99,52 @@ internal fun DutyNotice(heard: String?) {
 
 /** The crew may open its day from its calendar now. */
 internal val CrewDayCalendarCheckDto.opens: Boolean
-    get() = canConfirm || (offer.waitsForHomes && offer.canOpen && clash == null)
+    get() {
+        if (!canConfirm || clash != null || !offer.hasPermissions) return false
+        val group = offer.group
+        return when {
+            group != null ->
+                offer.status == "chosen" && group.state == "checking" && group.can.accept && !group.waitsForPantopus &&
+                    !group.version.isNullOrBlank() && group.stops > 0 && (group.totalCents ?: 0) > 0
+            offer.waitsForHomes -> offer.canOpen && !offer.hasTripConditions
+            else -> offer.status == "chosen" && offer.can.confirm && !offer.waitsForPantopus && !offer.pooled
+        }
+    }
+
+internal val CrewDayMyOfferDto.mayDecline: Boolean
+    get() = can.decline && group?.can?.decline != false
+
+@Composable
+private fun TripReview(offer: CrewDayMyOfferDto) {
+    val group = offer.group
+    if (group != null) {
+        CrewDayCard(title = group.title.ifBlank { "This group" }) {
+            group.text?.let { CrewDayQuiet(it) }
+            group.changedText?.let { CrewDayQuiet(it) }
+            group.work.forEach { CrewDayQuiet("${it.label} · ${it.homes}") }
+            group.minutesText?.let { CrewDayQuiet(it) }
+            group.totalCents?.let { CrewDayQuiet("Group total · ${crewDollars(it)}") }
+            val estimate = group.netText?.takeIf { group.netCents != null && it.isNotBlank() }
+            CrewDayQuiet(estimate?.let { "Estimate · $it" } ?: "No estimate is available yet.")
+            group.answerByText?.let { CrewDayQuiet(it) }
+        }
+    }
+    offer.worthText?.takeIf { it.isNotEmpty() }?.let { terms ->
+        CrewDayCard(title = "Your trip conditions") {
+            terms.forEach { CrewDayQuiet(it) }
+        }
+    }
+}
 
 /** Where the offer stands, above that day's other jobs. */
 @Composable
 internal fun OfferState(check: CrewDayCalendarCheckDto) {
     val offer = check.offer
+    TripReview(offer)
+    if (offer.group != null) {
+        check.text?.takeUnless { it == offer.group?.text }?.let { CrewDayQuiet(it) }
+        return
+    }
     if (!offer.waitsForHomes) {
         CrewDayStateCard(
             if (check.canConfirm || (offer.waitsForPantopus && check.clash == null)) "info" else "warn",

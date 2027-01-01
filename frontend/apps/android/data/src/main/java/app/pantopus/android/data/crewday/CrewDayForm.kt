@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySameWork
 import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTripDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTripTermsDto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -52,6 +53,10 @@ data class CrewDayForm(
     /** Which team goes, and what of its things; null: not said, which the server reads as the usual. */
     val teamId: String? = null,
     val equipmentIds: List<String>? = null,
+    /** Added only to the checked copy being submitted. A separate explicit choice clears saved conditions. */
+    val conditions: CrewDayTripTermsDto? = null,
+    val clearConditions: Boolean = false,
+    val needsHomes: Boolean = true,
 ) {
     /** The whole form, or only the [fields] an open day may still change. */
     @Suppress("LongMethod")
@@ -70,8 +75,8 @@ data class CrewDayForm(
                 "capacity" to capacity,
                 "booking_closes_at" to bookingClosesAt,
                 "commitment" to if (conditional) "conditional" else "guaranteed",
-                "min_homes" to minHomes,
-                "decide_by" to decideBy.takeIf { conditional },
+                "min_homes" to minHomes.takeIf { needsHomes },
+                "decide_by" to decideBy.takeIf { conditional && conditions?.minProceedsCents == null },
                 "discoverable" to discoverable,
                 "minutes_per_home" to minutesPerHome,
                 "busy" to JSONArray(busy.map { JSONObject().put("start", it.start).put("end", it.end) }),
@@ -89,6 +94,10 @@ data class CrewDayForm(
         return JSONObject().also { body ->
             all.filterKeys { fields == null || it in fields }.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
             if (fields == null) teamInto(body)
+            if (fields == null || "worth" in fields) {
+                if (clearConditions) body.put("worth", JSONObject.NULL)
+                conditions?.let { body.put("worth", it.privateTerms()) }
+            }
         }
     }
 
@@ -122,7 +131,10 @@ data class CrewDayForm(
     fun offer(
         note: String,
         hours: Int,
-    ): JSONObject = teamInto(json(OFFERED)).put("note", note.trim()).put("hours", hours)
+    ): JSONObject =
+        teamInto(json(OFFERED)).put("note", note.trim()).put("hours", hours).apply {
+            if (conditions?.acceptsItself == true) getJSONObject("worth").put("accepts_itself", true)
+        }
 
     /** What a template keeps: nothing about a street, a date or a home. */
     fun template(): JSONObject =
@@ -162,7 +174,7 @@ data class CrewDayForm(
 
     /** Every field as it stands, to come back to after the app was closed; [kept] reads it. Prices are kept as typed, elsewhere. */
     fun keep(): JSONObject =
-        json()
+        copy(conditions = null, clearConditions = false, needsHomes = true).json()
             .put("conditional", conditional)
             .put("decide_by", decideBy ?: JSONObject.NULL)
             .put("included", JSONArray(included))
@@ -213,8 +225,27 @@ data class CrewDayForm(
         )
     }
 
-    private fun optionJson(option: CrewDayOptionDto): JSONObject =
+    /** A package says only its price and minutes; `other` says what the crew can do. */
+    private fun packageJson(option: CrewDayOptionDto): JSONObject =
         JSONObject()
+            .put("package", option.pack)
+            .also { json ->
+                option.id?.let { json.put("id", it) }
+                if (option.pack == OTHER_PACKAGE) {
+                    json
+                        .put("between", option.between ?: JSONObject.NULL)
+                        .put("can", JSONObject(option.can.orEmpty()))
+                        .put("covered", option.covered == true)
+                } else {
+                    json
+                        .put("price_cents", option.priceCents ?: JSONObject.NULL)
+                        .put("work_minutes", option.workMinutes ?: JSONObject.NULL)
+                }
+            }
+
+    private fun optionJson(option: CrewDayOptionDto): JSONObject {
+        if (option.pack != null) return packageJson(option)
+        return JSONObject()
             .put("label", option.label.trim())
             .put("needs_look", option.needsLook)
             .put("price_cents", option.priceCents.takeUnless { option.needsLook } ?: JSONObject.NULL)
@@ -225,6 +256,7 @@ data class CrewDayForm(
                 // A price of a new day has no trip at the server yet.
                 if (option.tripSaid || (option.id == null && option.trip != null)) json.put("trip", tripJson(option.trip))
             }
+    }
 
     private fun sameWorkJson(said: CrewDaySameWork): JSONObject =
         JSONObject().put("price_cents", said.priceCents).put("tax", said.tax ?: JSONObject.NULL)
@@ -240,10 +272,12 @@ data class CrewDayForm(
     fun worth(): JSONObject = copy(priceOptions = priceOptions.filter { it.compared }).json(COUNTED)
 
     companion object {
+        const val OTHER_PACKAGE = "other"
+
         private val KEPT =
             listOf(
                 "price_options", "add_ons", "included", "excluded", "outside_only", "prep_note", "tax_rate_bp", "capacity", "radius_m",
-                "minutes_per_home",
+                "minutes_per_home", "worth",
             )
         private val COUNTED =
             listOf(
@@ -317,6 +351,16 @@ data class CrewDayForm(
         private const val DEFAULT_MINIMUM = 3
     }
 }
+
+/** Positive integer cents, minutes and selected fixed price ids. Consent is never part of a day or template. */
+private fun CrewDayTripTermsDto.privateTerms(): JSONObject =
+    JSONObject()
+        .put("min_proceeds_cents", minProceedsCents)
+        .put("max_stops", maxStops)
+        .put("minutes", minutes)
+        .put("travel_minutes", travelMinutes)
+        .put("stories", stories?.let { JSONArray(it) })
+        .put("packages", packages?.let { JSONArray(it) })
 
 /** It stands against one of the crew's own catalog prices. */
 val CrewDayOptionDto.compared: Boolean get() = usualItemId != null && !needsLook && priceCents != null

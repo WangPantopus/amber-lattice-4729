@@ -1,5 +1,8 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
@@ -10,10 +13,14 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -21,9 +28,12 @@ import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +43,7 @@ import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -47,8 +58,35 @@ class CrewDayHomeViewModel
         private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
+        internal val calendarReview = CrewCalendarReview()
+
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+
+        private val _found = MutableStateFlow<CrewDayScopeDto?>(null)
+
+        /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
+        val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
+
+        fun clearFound() {
+            _found.value = null
+        }
+
+        /** Asks what the answers give. Nothing is written, so nothing is read again. */
+        fun checkScope(answers: Map<String, Any?>) {
+            if (!stillReading() || busy.value != null) return
+            working(SCOPE)
+            say(null)
+            viewModelScope.launch {
+                val result = repository.checkScope(id, answers)
+                if (!stillReading()) return@launch
+                working(null)
+                when (result) {
+                    is NetworkResult.Success -> _found.value = result.data
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
+        }
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -63,9 +101,72 @@ class CrewDayHomeViewModel
             }
         }
 
+        private val _mixed = MutableStateFlow(false)
+
+        /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
+        val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
+
+        private val reader = reports.beforeReading()
+
+        override fun mayStep(): Boolean = stillReading()
+
+        fun mayOpenReport(): Boolean = stillReading()
+
+        private fun canUpload(): Boolean = state.value.loaded != null && stillReading()
+
+        private fun stillReading(): Boolean {
+            if (accessLost) return false
+            if (reports.routeAccess.current(reader, reports.beforeReading(), businessId, id)) return true
+            closeHome(NetworkError.Forbidden)
+            return false
+        }
+
+        private fun closeHome(error: NetworkError) {
+            if (!closeIfDenied(error)) return
+            photoReader = null
+            calendarReview.leave()
+            clearFound()
+            _mixed.value = false
+            cancelPhotoCheck()
+            replacements.clear()
+            _writing.value = CrewDayWritingState()
+            _outOfReach.value = false
+        }
+
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.home(id).also { keptAhead(it, asked) }
+            val result = repository.home(id)
+            if (!stillReading() || (result is NetworkResult.Success && !accepts(result.data))) {
+                closeHome(NetworkError.Forbidden)
+                return NetworkResult.Failure(NetworkError.Forbidden)
+            }
+            if (result is NetworkResult.Failure) closeHome(result.error)
+            keptAhead(result, asked)
+            if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
+            lookForLengths((result as? NetworkResult.Success)?.data)
+            return result
+        }
+
+        private fun lookForLengths(home: CrewDayHomeDto?) {
+            val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
+            viewModelScope.launch {
+                val read = repository.day(day) as? NetworkResult.Success ?: return@launch
+                if (!stillReading() || read.data.id != day) return@launch
+                if (!read.data.canEdit && !read.data.onRoute) {
+                    closeHome(NetworkError.Forbidden)
+                    reports.dayRefused(day, NetworkError.Forbidden)
+                    return@launch
+                }
+                _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+            }
+        }
+
+        private fun accepts(home: CrewDayHomeDto): Boolean {
+            if (home.id != id || reports.routeAccess.latest(businessId, id, home.day?.id) > reader.losses) return false
+            reports.routeAccess.remember(home.day?.id, id, businessId)
+            return true
         }
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
@@ -73,16 +174,20 @@ class CrewDayHomeViewModel
             answer: NetworkResult<CrewDayHomeDto>,
             asked: CrewDayReadTicket,
         ) {
+            val now = reports.beforeReading()
+            if (asked.account != now.account || asked.session != now.session) return
             if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
             reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)), asked)
         }
 
         fun send(text: String) {
-            if (_writing.value.sending || text.isBlank()) return
+            if (!stillReading() || _writing.value.sending || text.isBlank()) return
             _writing.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
-                when (val result = repository.messageHome(id, text)) {
+                val result = repository.messageHome(id, text)
+                if (!stillReading()) return@launch
+                when (result) {
                     is NetworkResult.Success -> {
                         show(result.data)
                         _writing.update { it.copy(sending = false, sent = it.sent + 1) }
@@ -95,7 +200,8 @@ class CrewDayHomeViewModel
         fun quote(
             totalCents: Int,
             scope: String,
-        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim()) }
+            minutes: Int?,
+        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim(), minutes) }
 
         fun decline(note: String) = step("decline") { repository.declineHome(id, note.trim()) }
 
@@ -108,7 +214,9 @@ class CrewDayHomeViewModel
                 kept,
                 "crewDay.extra.photos",
                 max = 4,
-            ) { repository.uploadWorkPhoto(id, it, purpose = "extra") }
+            ) {
+                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "extra") else NetworkResult.Failure(NetworkError.Forbidden)
+            }
 
         fun proposeExtra(
             what: String,
@@ -140,7 +248,9 @@ class CrewDayHomeViewModel
                 kept,
                 "crewDay.answer.photos",
                 max = 4,
-            ) { repository.uploadWorkPhoto(id, it, purpose = "answer") }
+            ) {
+                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "answer") else NetworkResult.Failure(NetworkError.Forbidden)
+            }
 
         fun answerProblem(
             key: String,
@@ -163,15 +273,144 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success) answerPhotos.clear()
         }
 
+        private var photoReader by mutableStateOf<CrewDayReadTicket?>(null)
+        private val replacements = mutableSetOf<Pair<CrewDayPhotoReport, String>>()
+        internal var taking by mutableStateOf<CrewDayPhotoReview?>(null)
+            private set
+
+        internal fun photoReport(
+            home: CrewDayHomeDto,
+            returning: Boolean,
+        ): CrewDayPhotoReport? {
+            val reader = photoReader?.takeIf { it == reports.beforeReading() } ?: return null
+            if (home.id != id || id.isBlank() || reader.account.isNullOrBlank()) return null
+            return home.reportForRemoval(reader, returning)
+        }
+
+        private fun current(review: CrewDayPhotoReview): Boolean =
+            taking === review && state.value.loaded?.let { photoReport(it, review.report.returning) } == review.report
+
+        /** Each sheet has its own tray. A pending upload can't follow a new choice, session or restored page. */
+        internal fun reviewPhoto(
+            report: CrewDayPhotoReport,
+            path: String,
+        ) {
+            val home = state.value.loaded ?: return
+            if (busy.value != null || report != photoReport(home, report.returning) || path !in report.shown) return
+            cancelPhotoCheck()
+            val only = path in report.rules.only.orEmpty() || (report to path) in replacements
+            taking =
+                CrewDayPhotoReview(report, path, only, viewModelScope) { review, bytes ->
+                    if (current(review)) {
+                        repository.uploadWorkPhoto(id, bytes, purpose = if (report.returning) "answer" else "done")
+                    } else {
+                        NetworkResult.Failure(NetworkError.Forbidden)
+                    }
+                }
+        }
+
+        internal fun cancelPhotoCheck(review: CrewDayPhotoReview? = taking) {
+            if (review !== taking) return
+            taking = null
+            review?.tray?.clear()
+        }
+
+        internal fun takePhotoOut(review: CrewDayPhotoReview) {
+            if (busy.value != null || !current(review)) return
+            val instead = review.replacement()
+            if (review.needsPhoto && instead == null) return say("Add another photo before taking this one out.")
+            clearProblem()
+            working(PHOTO_OUT)
+            viewModelScope.launch {
+                if (!checkReport(review)) return@launch
+                if (instead != review.replacement()) {
+                    working(null)
+                    return@launch say("Check the replacement photo again.")
+                }
+                val guard =
+                    AuthenticatedDispatchGuard { credentials ->
+                        check(credentials != null && credentials.userId == review.report.reader.account)
+                        withContext(Dispatchers.Main.immediate) {
+                            check(busy.value == PHOTO_OUT && current(review) && review.replacement() == instead)
+                        }
+                    }
+                val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead), guard)
+                // A denied home closes even after dismissal. A missing photo alone says nothing about home access.
+                if (answer is NetworkResult.Failure && answer.error.deniesHome()) {
+                    closeHome(answer.error)
+                    keptAhead(answer, review.report.reader)
+                    return@launch
+                }
+                if (!stillReading()) return@launch
+                if (!current(review)) {
+                    working(null)
+                    if (review.report.reader == reports.beforeReading()) refresh()
+                    return@launch
+                }
+                when (answer) {
+                    is NetworkResult.Failure -> rejectedPhoto(answer, review)
+                    is NetworkResult.Success -> {
+                        cancelPhotoCheck()
+                        show(answer.data)
+                        working(null)
+                        finish(PHOTO_OUT, "Photo taken out.")
+                    }
+                }
+            }
+        }
+
+        private suspend fun checkReport(review: CrewDayPhotoReview): Boolean {
+            // The read closes a denied home even if its sheet went away while the request was pending.
+            val fresh = read()
+            if (fresh !is NetworkResult.Success || !current(review)) {
+                if (!accessLost && fresh is NetworkResult.Failure && taking === review) {
+                    rejectedPhoto(fresh)
+                } else {
+                    working(null)
+                }
+                return false
+            }
+            val home = fresh.data
+            if (home.id == id) show(home) else photoReader = null
+            if (current(review)) return true
+            cancelPhotoCheck()
+            working(null)
+            say("The report changed. Check the photos again.")
+            return false
+        }
+
+        private suspend fun rejectedPhoto(
+            answer: NetworkResult.Failure,
+            review: CrewDayPhotoReview? = null,
+        ) {
+            // Another path in the list may have lost its file. Only a new tap with a replacement can try again.
+            if (review != null && answer.error.crewDayCode == "LAST_PHOTO") {
+                if (checkReport(review)) {
+                    replacements.add(review.report to review.path)
+                    review.needsPhoto = true
+                    review.tray.clear()
+                    working(null)
+                    clearProblem()
+                }
+                return
+            }
+            photoReader = null
+            cancelPhotoCheck()
+            working(null)
+            refused(answer.error)
+        }
+
         override fun onCleared() {
-            extraPhotos.clear()
-            answerPhotos.clear()
+            cancelPhotoCheck()
             super.onCleared()
         }
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
-        fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
+        fun offerTime(dates: CrewDayDatesBody) =
+            step("new_time", "Sent. They pick one or cancel free.") {
+                calendarReview.submit { repository.offerTime(id, dates.copy(calendarChecked = it)) }
+            }
 
         /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
         fun askHome(
@@ -190,7 +429,8 @@ class CrewDayHomeViewModel
             note: String,
         ) = step(AGREE_DATE) {
             val words = note.trim().ifEmpty { null }
-            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+            val body = CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words)
+            calendarReview.submit { repository.answerAskedDate(id, body.copy(calendarChecked = it)) }
         }
 
         fun refuseDate(
@@ -205,6 +445,10 @@ class CrewDayHomeViewModel
         /** The last "On our way" was refused, and the server leaves offering another day open. */
         val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
 
+        init {
+            viewModelScope.launch { reports.routeAccess.changes.collect { stillReading() } }
+        }
+
         fun onTheWay(minutes: Int) {
             var said = TOLD
             stepSaying("on_the_way", { said }) {
@@ -213,7 +457,7 @@ class CrewDayHomeViewModel
                 _outOfReach.value = refused?.offersAnotherDay == true
                 if (refused?.crewDayCode == HOME_ASKED) {
                     said = refused.crewDayMessage
-                    repository.home(id)
+                    read()
                 } else {
                     sent
                 }
@@ -235,6 +479,7 @@ class CrewDayHomeViewModel
             title: String,
             note: String,
         ) {
+            if (!stillReading()) return
             val home = state.value.loaded ?: return
             viewModelScope.launch {
                 reports.stopWork(home, businessId, reason, title, note)
@@ -253,13 +498,19 @@ class CrewDayHomeViewModel
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
-        suspend fun beginReport(home: CrewDayHomeDto) = reports.begin(home, businessId, home.agreedWork(home.included))
+        suspend fun beginReport(home: CrewDayHomeDto): Boolean {
+            if (!stillReading() || home != state.value.loaded) return false
+            reports.begin(home, businessId, home.agreedWork(home.included))
+            return stillReading()
+        }
 
         companion object {
+            private const val PHOTO_OUT = "photo_out"
             const val HOME_ID_KEY = "homeId"
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
+            const val SCOPE = "scope"
             const val DONE = "done"
             const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
@@ -285,4 +536,57 @@ internal suspend fun CrewDayCrewRepository.arriving(
 ): NetworkResult<CrewDayHomeDto> {
     val from = Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(minutes.toLong(), ChronoUnit.MINUTES)
     return onTheWay(homeId, from.toString(), from.plus(WINDOW_MINUTES, ChronoUnit.MINUTES).toString())
+}
+
+/** Signed URLs can rotate. The reader, report, shown paths and all permission paths must still match. */
+internal data class CrewDayPhotoReport(
+    val reader: CrewDayReadTicket,
+    val homeId: String,
+    val dayId: String,
+    val returning: Boolean,
+    val rules: CrewDayPhotoOutDto,
+    val shown: List<String>,
+)
+
+internal class CrewDayPhotoReview(
+    val report: CrewDayPhotoReport,
+    val path: String,
+    only: Boolean,
+    scope: CoroutineScope,
+    upload: suspend (CrewDayPhotoReview, ByteArray) -> NetworkResult<String>,
+) {
+    var needsPhoto by mutableStateOf(only)
+    val tray = CrewDayPhotoTray(scope, SavedStateHandle(), "crewDay.photoOut.photos", max = 1) { upload(this, it) }
+
+    fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
+}
+
+private fun NetworkError.deniesHome() =
+    CrewDayUiState.Error(this).closed && !(code == NetworkError.NotFound.code && crewDayCode == "PHOTO_NOT_IN_REPORT")
+
+private fun String.validPhotoPath() = isNotBlank() && this == trim()
+
+private fun List<String>.validPhotoPaths() = all { it.validPhotoPath() } && distinct().size == size
+
+private fun CrewDayPhotoOutDto.complete(): Boolean {
+    val required = only ?: return false
+    return paths.validPhotoPaths() && required.validPhotoPaths() &&
+        paths.containsAll(required) && (paths.size > 1 || paths == required)
+}
+
+private fun CrewDayHomeDto.returnedPhotos() =
+    problem?.takeIf { case ->
+        case.offer?.let { it.status != "replaced" } == true
+    }?.comingBack?.takeIf { it.status == "reported" }?.photos.orEmpty()
+
+private fun CrewDayHomeDto.reportForRemoval(
+    reader: CrewDayReadTicket,
+    returning: Boolean,
+): CrewDayPhotoReport? {
+    val dayId = day?.id?.takeIf(String::isNotBlank) ?: return null
+    val rules = photoOut?.takeIf { it.complete() } ?: return null
+    val visible = if (returning) returnedPhotos() else photos
+    val shown = visible.filter { it.url.isNotBlank() }.map { it.path }
+    if (shown.isEmpty() || !shown.validPhotoPaths() || !rules.paths.containsAll(shown)) return null
+    return CrewDayPhotoReport(reader, id, dayId, returning, rules, shown)
 }
