@@ -241,7 +241,8 @@ export default function CardForm({ bookingId, who, setupFor, read, cardReady, ch
             if (!cardReady && apiError(error).code === 'WALLET_NOT_HERE') {
               setFallback(apiError(error).message);
               setRound((value) => value + 1);
-            } else if (REFUSED.includes(String(apiError(error).code))) {
+            // A wallet's form that stood open too long: the next press opens a fresh one, with its wallets. Never by itself.
+            } else if ([...REFUSED, 'WALLET_FORM_OLD'].includes(String(apiError(error).code))) {
               setProblem(apiError(error).message);
             }
             throw error;

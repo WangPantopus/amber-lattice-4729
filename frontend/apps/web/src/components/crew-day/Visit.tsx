@@ -431,8 +431,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     }
     return false;
   };
-  // Cards and approvals that went out without a number and got no answer: they never take one later, and a card goes once more only after the visit was read again.
+  // Cards and approvals that went out without a number and got no answer: they never take one later.
   const plain = useRef(new Set<string>());
+  // Once such a card change got no answer, every further press of a card reads the visit first, in a new form too.
+  const readFirst = useRef(false);
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
   const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
     const about = cardFor.status === 'payment_failed' ? 'pay' : 'hold';
@@ -440,7 +442,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     const before = plain.current.has(setupId);
     const numbered = !before && Boolean(visit.tries?.includes('card'));
     try {
-      if (before) {
+      if (readFirst.current) {
         const { booking } = await readForBank().catch((error) => { throw error instanceof NotKnown ? error : new NotStarted("We couldn't read your visit, so nothing was sent. Please try again."); });
         if (!asShown(cardFor, booking) || lostTap(id, who)) {
           setVisit(booking);
@@ -453,7 +455,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       // A hold at a server that knows no numbers can be asked for once more as it is: the sheet says so.
       return await (about === 'pay' || numbered ? tapped('card', about, send, undefined, before) : send());
     } catch (error) {
-      if (!numbered && noAnswer(error) && !(error instanceof NotMine)) plain.current.add(setupId);
+      if (!numbered && noAnswer(error) && !(error instanceof NotMine)) { plain.current.add(setupId); readFirst.current = true; }
       if (error instanceof NotKnown || error instanceof NotStarted) throw error;
       // Neutral, as for a numbered one: nobody says what became of this card change.
       if (apiError(error).code === 'CARD_STATUS_ONLY') {
