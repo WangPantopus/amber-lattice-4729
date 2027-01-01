@@ -124,7 +124,7 @@ struct ListingComposeSuccessStep: View {
         if isPrivate {
             SuccessHeroBlock(
                 headline: "It\u{2019}s up",
-                subcopy: "Only verified neighbors it fits can see it. Pantopus tells you when someone wants it."
+                subcopy: "Only people it fits, with a verified home nearby, can see it. Pantopus tells you when someone wants it."
             )
         } else {
             live

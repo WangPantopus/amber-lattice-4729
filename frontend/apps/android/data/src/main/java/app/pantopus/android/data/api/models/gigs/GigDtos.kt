@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
@@ -106,6 +107,8 @@ data class GigDto(
     val ending: GigEndingDto? = null,
     /** Before the start: a new time that was suggested, or the way to suggest one. */
     @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
+    /** The picked helper alone, on a paid task: they can't be paid out yet. */
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
     /** The reader blocked the other side of the task: their way out of it. */
     val blocked: GigBlockedDto? = null,
     @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,
@@ -117,6 +120,7 @@ data class GigDto(
     @Json(name = "payment_id") val paymentId: String? = null,
     // Phase 5 — worker acknowledgement ("I'm on it") while `assigned`.
     @Json(name = "worker_ack_status") val workerAckStatus: String? = null,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String? = null,
     // Phase 5b — ETA accompanying a `running_late` acknowledgement.
     @Json(name = "worker_ack_eta_minutes") val workerAckEtaMinutes: Int? = null,
     // Timestamp of the poster's last "Remind worker" nudge. The backend

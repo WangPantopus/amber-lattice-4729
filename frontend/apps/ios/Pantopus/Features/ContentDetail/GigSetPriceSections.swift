@@ -401,7 +401,7 @@ struct GigSetPriceSheets: ViewModifier {
                         + "and ask you to approve \(viewModel.newTotal(order))."
                 )
             }
-            .alert("Set up payouts", isPresented: $showPayoutPrompt) {
+            .alert("Add your bank account first", isPresented: $showPayoutPrompt) {
                 Button("Go to Wallet") { DeepLinkRouter.shared.handle(path: "/settings/payments") }
                 Button("Not now", role: .cancel) {}
             } message: {

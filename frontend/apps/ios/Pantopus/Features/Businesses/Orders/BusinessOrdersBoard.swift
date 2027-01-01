@@ -180,3 +180,17 @@ extension BusinessOrdersTab {
         }
     }
 }
+
+extension BusinessOrdersView {
+    /// A status's name, on its chip and over its column.
+    static func title(_ tab: BusinessOrdersTab) -> String {
+        switch tab {
+        case .placed: "New"
+        case .scheduled: "Scheduled"
+        case .inProgress: "In progress"
+        case .ready: "Ready"
+        case .completed: "Completed"
+        case .refundAsks: "Refunds asked for"
+        }
+    }
+}

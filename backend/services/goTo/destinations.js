@@ -101,8 +101,8 @@ const DESTINATIONS = [
     say: ['listing', 'my listing', 'listings', 'things selling', 'sell', 'selling', 'offers', 'my offers', '=your listings'] },
   { key: 'marketplace', icon: 'tag', title: 'Marketplace', detail: 'Things for sale near you', path: '/app/marketplace', when: [launch('marketplace')],
     say: ['marketplace', 'for sale', 'used stuff', 'secondhand', 'second hand', ...BUY] },
-  // The phones have no screen of this key yet: they leave the row out, and "Taken care of" is theirs.
-  { key: 'tasks', icon: 'hammer', title: 'Tasks', detail: 'Paid work near you', path: '/app/gigs', when: [launch('open_gigs')], say: WORK },
+  // Its own name finds it first, before "Household tasks" (equal answers come in this list's order).
+  { key: 'tasks', icon: 'hammer', title: 'Tasks', detail: 'Paid work near you', path: '/app/gigs', when: [launch('open_gigs')], say: ['tasks', ...WORK] },
   // "Taken care of" again, for what Pantopus does for them there: each only while that part is on.
   { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'Pantopus can find work for you', path: '/app/taken-care-of',
     when: [launch('open_gigs'), flag('taken_care_of'), flag('gig_scope'), flag('deal_agent')], say: WORK },
@@ -300,7 +300,6 @@ const DESTINATIONS = [
     say: ['memory', 'what pantopus remembers', 'what remembers', 'remember', 'forget me', 'ai memory'] },
   { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'What Pantopus does for you', path: '/app/taken-care-of', when: [flag('taken_care_of')],
     say: ['taken care of', 'autopilot', 'automations', 'pause all', 'standing rules', 'assistant'] },
-  // Both are the web's alone so far, as "Tasks" is.
   { key: 'your_week', icon: 'calendar', title: 'Your week', detail: 'Ready on Sundays at 5 PM', path: '/app/today/week', when: [flag('taken_care_of'), flag('your_week')],
     say: ['=your week', '=my week', '=week'] },
   { key: 'home_away', icon: 'home', title: 'Going away?', detail: 'What falls in those days at home', path: '/app/at-home', when: [flag('taken_care_of'), flag('home_while_away')],

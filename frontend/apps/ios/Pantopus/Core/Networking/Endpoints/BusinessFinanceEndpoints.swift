@@ -51,7 +51,7 @@ public enum BusinessFinanceEndpoints {
     /// single-use Account Link (`{ accountLink, expiresAt }`) to open in the
     /// in-app browser; used both to start and to resume onboarding.
     public static func stripeRefreshLink(businessId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/businesses/\(businessId)/stripe/refresh-link")
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/stripe/refresh-link", body: ConnectOnboardingRequest())
     }
 
     /// `POST /api/businesses/:businessId/stripe/dashboard-link` — route

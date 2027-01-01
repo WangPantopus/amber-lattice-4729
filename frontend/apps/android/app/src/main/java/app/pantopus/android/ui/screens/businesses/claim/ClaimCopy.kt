@@ -109,6 +109,15 @@ internal object ClaimCopy {
             else -> result.sourceLabel ?: "Business listing"
         }
 
+    /** Where the picked result comes from, under "Is this you?". */
+    fun foundIn(picked: BusinessFindResult): String =
+        when {
+            picked.isFromWebsite -> "We read this on your website. You can change any of it later."
+            picked.source == "public_record" -> "We found this in ${picked.sourceLabel ?: "public records"}."
+            picked.source == "map_place" -> "We found this place on the map."
+            else -> "We found this business listing."
+        }
+
     /** "Camas, WA · General contractor". */
     fun rowDetail(result: BusinessFindResult): String =
         listOfNotNull(
@@ -146,7 +155,12 @@ internal object ClaimCopy {
                 "To prove it's yours, we'll email a code to an address at ${picked.websiteDomain ?: "your website's domain"}."
             ClaimProof.DnsTxt -> "To prove it's yours, you'll add a short line to ${picked.websiteDomain ?: "your website"}."
             ClaimProof.MailCode -> "To prove it's yours, we'll mail a code to the business's address. It takes about a week."
-            ClaimProof.Document, null -> "To prove it's yours, upload your license or registration. A person at Pantopus checks it."
+            ClaimProof.Document, null ->
+                if (picked.isFromWebsite) {
+                    "Next, look over the page we filled in. It gets the Verified mark later, once you upload your license or registration."
+                } else {
+                    "To prove it's yours, upload your license or registration. A person at Pantopus checks it."
+                }
         }
     }
 

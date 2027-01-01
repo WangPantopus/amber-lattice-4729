@@ -59,7 +59,7 @@ function viewOf(account, { cents = 0, waiting = false, onTask = false } = {}) {
     start: [money ? `Add your bank account, so you can get your ${money}.` : 'Add your bank account, so you can be paid.',
       `Stripe, our payment partner, checks who you are and pays you. ${safe}`, 'Add bank account', 'setup'],
     unfinished: ['Your bank account isn’t added yet.', `You began, but Stripe doesn’t have everything it needs. ${safe}`, 'Go on', 'setup'],
-    more_needed: ['Stripe has one more question before it can pay you.', safe, 'Answer it', 'setup'],
+    more_needed: ['Stripe has one more question.', `It needs the answer before it can pay you. ${safe}`, 'Answer it', 'setup'],
     checking: ['Stripe is checking your details.', `There’s nothing to do for you. ${safe}`, null, null],
     refused: [REFUSED[0], waiting ? `${REFUSED[1]} ${yours} stays in your wallet.` : REFUSED[1], 'Contact support', 'support'],
   }[state];
@@ -113,4 +113,14 @@ async function lineAfterIncome(userId) {
   }
 }
 
-module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };
+/**
+ * Where Stripe leads back to: once somebody is through with its page, and once that page has run out. `web`: the website's own two
+ * pages. A phone opens Stripe in the app's browser, where nobody is signed in, so a page without a sign-in says to go back to the app.
+ */
+function returnPages(platform, web) {
+  const site = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
+  const pages = ['ios', 'android'].includes(platform) ? ['/payout-setup/done', '/payout-setup/done?again=1'] : web;
+  return pages.map((page) => `${site}${page}`);
+}
+
+module.exports = { stateOf, viewOf, returnPages, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };

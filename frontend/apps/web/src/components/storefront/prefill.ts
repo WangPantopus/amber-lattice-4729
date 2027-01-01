@@ -54,6 +54,30 @@ export function linesFromPrefill(value: string | null | undefined, catalog: Publ
   return lines;
 }
 
+/** "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted. */
+function listed(names: string[], unnamed = 0): string {
+  const shown = names.slice(0, 3);
+  const rest = names.length - shown.length + unnamed;
+  const all = rest ? [...shown, `${rest} more`] : shown;
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0] ?? '';
+}
+
+/** What a link asked for that can't be put in the bag as it asks (`gone`, ids), by name where the shop still shows it. */
+export function missingWords(gone: string[], sold: PublicCatalogItem[]): string {
+  if (!gone.length) return 'The items from that link aren’t available right now. Here’s the menu.';
+  const shown = gone.flatMap((id) => sold.find((item) => String(item.id).toLowerCase() === id) ?? []);
+  const changed = shown.filter((item) => item.is_orderable && item.in_stock !== false).map((item) => item.name);
+  const out = shown.filter((item) => item.is_orderable && item.in_stock === false).map((item) => item.name);
+  const off = shown.filter((item) => !item.is_orderable).map((item) => item.name);
+  const unnamed = gone.length - shown.length;
+  const words: string[] = [];
+  if (out.length) words.push(`${listed(out)} ${out.length > 1 ? 'are' : 'is'} sold out right now.`);
+  if (off.length) words.push(`${listed(off, unnamed)} ${off.length + unnamed > 1 ? 'aren’t' : 'isn’t'} available any more.`);
+  else if (unnamed) words.push(unnamed > 1 ? `${unnamed} of those things aren’t available any more.` : gone.length > 1 ? 'One of those things isn’t available any more.' : 'That isn’t available any more.');
+  if (changed.length) words.push(`${listed(changed)} ${changed.length > 1 ? 'have' : 'has'} other choices now. Add ${changed.length > 1 ? 'them' : 'it'} from the menu.`);
+  return words.join(' ');
+}
+
 /** The pickup time that came with a handed-over bag (`?pickup_at=`, a slot's start), or null for none that can be read. */
 export function pickupFromLink(value: string | null | undefined): BagPickup | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z$/.test(value)) return null;

@@ -13,7 +13,7 @@ const PRIVATE_PATHS = [
   '/app/', '/api/', '/auth/', '/dev/', '/status/', '/guest/', '/invite/', '/join/',
   '/verify-claim/', '/verify-residency/', '/session/', '/shared/', '/unlisted/', '/book/o/',
   '/booking/', '/fridge-card/', '/no-mail/',
-  '/plans/unsubscribe', '/start/record', '/identity-check/', '/chat-offline',
+  '/plans/unsubscribe', '/start/record', '/identity-check/', '/payout-setup/', '/chat-offline',
   // Support Train link pages are for the people a train is shared with.
   '/support-trains/',
   // A business's payment link or counter QR (Wave A) is a private request.

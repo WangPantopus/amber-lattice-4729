@@ -973,7 +973,7 @@ class GigsFeedViewModelTest {
                 NetworkResult.Success(
                     MagicPostResponse(
                         message = "Task posted",
-                        gig = MagicPostGigDto(id = "gig_99", title = "Hang 3 shelves", undoWindowMs = 10_000, canUndo = true),
+                        gig = MagicPostGigDto(id = "gig_99", title = "Hang 3 shelves", reportedUndoWindowMs = 10_000, canUndo = true),
                         nearbyHelpers = 3,
                         notifiedCount = 2,
                     ),

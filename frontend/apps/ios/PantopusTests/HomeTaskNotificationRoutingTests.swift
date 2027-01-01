@@ -125,8 +125,9 @@ final class HomeTaskNotificationRoutingTests: XCTestCase {
         XCTAssertEqual(model.path.last, .homeTasks(homeId: model.home))
     }
 
+    /// Up to ten seconds, and no longer than it takes: GitHub's Mac has stood still for two before a request went out.
     private func waitFor(_ condition: () -> Bool) async throws -> Bool {
-        for _ in 0..<100 {
+        for _ in 0..<1000 {
             if condition() { return true }
             try await Task.sleep(for: .milliseconds(10))
         }

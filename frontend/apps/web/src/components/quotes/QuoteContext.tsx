@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { Activity, createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import type { businessQuotes, businessReviews } from '@pantopus/api';
 
@@ -32,8 +32,10 @@ const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { 
  * A conversation's quote dialogs. They belong to the list, not to a card: the list drops rows that scroll away, and a
  * payment in progress must not go with one.
  */
-export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage }: {
+export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage, hideDialog = false }: {
   children: ReactNode;
+  /** Keep unsent changes while the business list rechecks access after an interruption. */
+  hideDialog?: boolean;
   /** A quote or a bill was sent: the conversation reads its newest messages. */
   onSent?: () => void;
   /** A deposit was paid here, or can't be any more: what the page shows about it is read again ("What do you need?", Track A). */
@@ -46,11 +48,15 @@ export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage }: 
   return (
     <QuoteContext.Provider value={value}>
       {children}
-      {dialog && (dialog.kind === 'review'
-        ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
-        : dialog.kind === 'new' || dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
-        ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
-        : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} />)}
+      {dialog && (
+        <Activity mode={hideDialog ? 'hidden' : 'visible'}>
+          {dialog.kind === 'review'
+            ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
+            : dialog.kind === 'new' || dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
+            ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
+            : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} />}
+        </Activity>
+      )}
     </QuoteContext.Provider>
   );
 }

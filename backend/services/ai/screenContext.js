@@ -17,7 +17,7 @@ const PLACE_SLUG_SECTIONS = {
   civic: ['civic_districts', 'civic_election'],
 };
 // 'dispatch': one of their own requests to local businesses (Track A), for people who have real-world dispatch.
-const SURFACES = ['today', 'place', 'nearby', 'post', 'plans', 'plan', 'dispatch'];
+const SURFACES = ['today', 'place', 'nearby', 'post', 'plans', 'plan', 'dispatch', 'crew_day', 'crew_day_request'];
 const MAX_CONTEXT_CHARS = 6000;
 
 // The conversation goes on across screens, so "this" in a message sent from one means
@@ -43,6 +43,8 @@ function screenName(context) {
   if (!screen) return null;
   if (screen.surface === 'place' && !screen.home_id && screen.saved_place_id) return 'a saved place on the Place tab';
   if (screen.surface === 'place') return screen.section ? `the Place tab, the "${screen.section}" screen` : 'the Place tab';
+  if (screen.surface === 'crew_day') return 'a Crew Day';
+  if (screen.surface === 'crew_day_request') return 'a Crew Day request';
   // A request to businesses or people (2A, 2B), or an item someone offers (2C): theirs or not, as the view says.
   if (screen.surface === 'dispatch') return 'a request or an item';
   return { today: 'the Today tab', nearby: 'the Pulse tab', post: 'a post on Pulse', plans: 'the Plans tab', plan: 'a plan' }[screen.surface];

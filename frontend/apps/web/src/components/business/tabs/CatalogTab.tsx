@@ -15,12 +15,14 @@ import { useArchivedItems, useBusinessCatalog, useStockSwitch } from '../shared/
 import ItemList, { type ItemRow } from '../catalog/ItemList';
 import ItemOrder from '../catalog/ItemOrder';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
+import OldCounts from '../catalog/OldCounts';
 import { keptImport, LanePicker } from '../catalog/ImportCatalog';
 import type { Lane } from '../catalog/importWords';
 import type { PosReturn } from '../catalog/PosPanel';
 import { useRegisters } from '../catalog/posCache';
 
 const ServiceBookingSheet = dynamic(() => import('../booking/ServiceBookingSheet'), { ssr: false });
+const OfferBatch = dynamic(() => import('../catalog/OfferBatch'), { ssr: false });
 const ImportCatalog = dynamic(() => import('../catalog/ImportCatalog'), { ssr: false });
 const POS_NAME: Record<string, string> = { square: 'Square', shopify: 'Shopify', stripe_products: 'Stripe Products' };
 
@@ -113,6 +115,8 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   const [ordering, setOrdering] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  // "Offer a batch": of one item, or with the item still to be chosen.
+  const [batchOf, setBatchOf] = useState<{ item: ItemRow | null } | null>(null);
   const addPanel = useRef<HTMLDivElement>(null);
   const duplicate = (item: ItemRow) => {
     setAddForm(catalogItemCopy(item));
@@ -156,6 +160,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
               {canEdit && list.data && items.length > 1 && <button onClick={() => { setShowAdd(false); setShowArchived(false); setOrdering(true); }} className={QUIET}>Reorder</button>}
               {canManage && <button onClick={() => setShowCategories(!showCategories)} aria-expanded={showCategories} className={QUIET}>Categories</button>}
               {importOn && items.length > 0 && <button onClick={() => setImporting({ lane: null, resume: null })} className={QUIET} data-testid="open-import">Import</button>}
+              {importOn && <button onClick={() => setBatchOf({ item: null })} className={QUIET} data-testid="offer-batch">Offer a batch</button>}
               {canEdit && <button
                 onClick={() => { setAddForm(blankForm()); setShowAdd(!showAdd); }}
                 className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
@@ -181,10 +186,12 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
         </section>
       )}
+      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true} />}
       {importOn && !ordering && registers.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
-          <span className="text-app">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
+          <span className="min-w-0 text-app">
             {registers.map((row) => `${POS_NAME[row.provider] ?? row.provider}${row.status === 'needs_reauth' ? ' needs you to sign in again' : ` is connected · ${row.synced_items_count ?? 0} items`}`).join(' · ')}
+            {registers.map((row) => row.place_problem && <span key={row.provider} role="status" className="mt-1 block text-amber-700" data-testid="pos-place-closed">{row.place_problem}</span>)}
           </span>
           <button onClick={() => setImporting({ lane: 'pos', resume: null })} className="font-semibold text-violet-600 hover:underline">Manage</button>
         </div>
@@ -218,10 +225,12 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       ) : (
         <ItemList businessId={businessId} items={items} categories={categories} canEdit={canEdit} canManage={canManage}
           archived={{ shown: showArchived, items: (archived.data || []) as ItemRow[], loading: archived.isLoading, failed: archived.isError, show: setShowArchived, retry: () => void archived.refetch() }}
-          onChanged={readAgain} onDuplicate={duplicate}
+          onChanged={readAgain} onDuplicate={duplicate} onBatch={importOn ? (item) => setBatchOf({ item }) : null} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
           stock={commerce && (canStock || canEdit) ? { saving: stock.saving, toggle: (item, inStock) => void stock.toggle(item, inStock) } : null}
           booking={bookable ? { offered: (item) => BOOKABLE.has(item.kind), open: (item) => setBookingFor({ id: item.id, name: item.name }) } : null} />
       )}
+      {batchOf && <OfferBatch businessId={businessId} items={items} start={batchOf.item} firstKind={firstKind} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
+        onChanged={readAgain} onClose={() => setBatchOf(null)} />}
       {choosing && <OrderableDrawer businessId={businessId} onClose={() => setChoosing(false)} onSettings={(next) => onCommerce?.(next)} />}
       {bookingFor && (
         <ServiceBookingSheet businessId={businessId} item={bookingFor} onClose={() => setBookingFor(null)} onChanged={() => { void list.refetch(); }} />

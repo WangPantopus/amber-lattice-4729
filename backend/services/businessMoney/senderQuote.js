@@ -83,11 +83,11 @@ async function feeRule(businessUserId) {
   const [rate, founding] = await Promise.all([svc.getEffectiveFeeRate(businessUserId), svc._inFoundingYear(businessUserId)]);
   const ownRate = (soldType) => svc.saleRate({ soldType, basis: 'own', businessRate: Number(rate), founding }).feePct;
   const ownPct = ownRate('invoice');
-  const others = [[ownRate('pay_link'), 'on payment links and at your counter'], [ownRate('booking'), 'on paid bookings, packages and plan spots']]
-    .filter(([pct]) => pct !== ownPct).map(([pct, where]) => `${pct}% ${where}`);
   const pantopusPct = Number(rate);
-  const own = founding ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
-    : `Your own customers: ${ownPct}%${others.length ? ` on invoices, ${others.join(', ')},` : ''} plus the card fee.`;
+  const own = `For your own customers${founding ? ' in your founding year' : ''}, you pay ${ownPct}% on invoices, `
+    + `${ownRate('pay_link')}% on payment links and at your counter, ${ownRate('booking')}% on paid bookings, `
+    + `${ownRate('package')}% on session packages and ${ownRate('plan_spot')}% on plan spots, plus the card fee.`
+    + (founding ? ` After your first year, the standard invoice rate is ${svc.saleRate({ soldType: 'invoice', basis: 'own', businessRate: svc.standardRatePct }).feePct}% plus the card fee.` : '');
   const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
   return {
     own_pct: ownPct,

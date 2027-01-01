@@ -51,6 +51,7 @@ import app.pantopus.android.data.api.models.gigs.ReportGigResponse
 import app.pantopus.android.data.api.models.gigs.ReportNoShowBody
 import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
+import app.pantopus.android.data.api.models.gigs.WorkerAckAssignment
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -268,11 +269,14 @@ class GigsRepository
         /** `POST /api/gigs/:gigId/worker-ack` — assigned worker's "I'm on it". */
         suspend fun workerAck(
             gigId: String,
+            expectedAssignment: WorkerAckAssignment,
             status: String = "starting_now",
             etaMinutes: Int? = null,
             note: String? = null,
         ): NetworkResult<WorkerAckResponse> =
-            safeApiCall { api.workerAck(gigId, WorkerAckBody(status = status, etaMinutes = etaMinutes, note = note)) }
+            safeApiCall {
+                api.workerAck(gigId, WorkerAckBody(status, expectedAssignment, etaMinutes, note))
+            }
 
         /** `POST /api/gigs/:gigId/start` — worker moves `assigned → in_progress` under the displayed terms. */
         suspend fun startGig(

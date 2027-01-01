@@ -23,7 +23,7 @@ import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { ListArchetype } from '@/components/archetypes';
 import { ProBadge } from '@/components/ProBadge';
-import type { GigBidWithUser } from '@pantopus/types';
+import type { Gig, GigBidWithUser } from '@pantopus/types';
 import Badge from '@/components/deals/Badge';
 
 type FilterStatus = 'all' | 'pending' | 'accepted' | 'rejected' | 'countered' | 'withdrawn' | 'expired';
@@ -160,23 +160,43 @@ export default function MyBidsPage() {
     }
   };
 
-  const handleMarkCompleted = async (gigId: string, workerId: string) => {
+  const handleMarkCompleted = async (bid: GigBidWithUser & { gig?: Gig | null }) => {
     if (!session.isCurrent()) return;
     const yes = await confirmStore.open({ title: 'Mark this gig as completed?', description: 'This will notify the gig owner for confirmation.', confirmLabel: 'Complete', variant: 'primary' });
     if (!yes || !session.isCurrent()) return;
     try {
-      if (!workerId) throw new Error('Reopen My bids to confirm your current task.');
-      const response = await api.gigs.markGigCompleted(gigId);
+      // Keep the assignment the worker confirmed, even if the list refetched
+      // while the dialog was open. A missing field is not a known null.
+      const { gig, gig_id: gigId, user_id: workerId } = bid;
+      if (!workerId || !gigId || gig?.id !== gigId || gig.accepted_by !== workerId
+        || gig.status !== 'in_progress' || gig.accepted_at === undefined || gig.started_at === undefined
+        || gig.payment_id === undefined || gig.price === undefined) {
+        throw new Error('Reopen the task to confirm your current assignment.');
+      }
+      const response = await api.gigs.markGigCompleted(gigId, undefined, {
+        expectedAcceptedAt: gig.accepted_at,
+        expectedStartedAt: gig.started_at,
+        expectedPrice: gig.price,
+        expectedPaymentId: gig.payment_id,
+      });
       if (!session.isCurrent()) return;
       const receipt = response?.gig;
       if (!receipt || receipt.id !== gigId || receipt.status !== 'completed' || receipt.accepted_by !== workerId
+        || receipt.accepted_at !== gig.accepted_at || receipt.started_at !== gig.started_at
+        || receipt.payment_id !== gig.payment_id || receipt.price !== gig.price
         || !Number.isFinite(Date.parse(receipt.worker_completed_at || ''))
-        || (receipt.completion_note ?? null) !== null || (receipt.completion_photos ?? []).length !== 0) {
+        || (receipt.completion_note ?? null) !== null || (receipt.completion_photos ?? []).length !== 0
+        || (receipt.completion_checklist ?? []).length !== 0) {
         throw new Error('Completion could not be confirmed. Reopen the task to check its status.');
       }
       loadBids();
     } catch (err: unknown) {
-      if (session.isCurrent()) toast.error(err instanceof Error ? err.message : 'Failed to mark gig completed');
+      if (!session.isCurrent()) return;
+      // A changed assignment is safe to refresh. An unconfirmed receipt
+      // must not silently replace the card the helper just acted on.
+      const code = (err as { data?: { code?: string } } | null)?.data?.code;
+      if (code === 'ASSIGNMENT_CHANGED' || code === 'COMPLETION_CHANGED') loadBids();
+      toast.error(err instanceof Error ? err.message : 'Reopen the task to check whether completion was saved.');
     }
   };
 
@@ -256,7 +276,7 @@ export default function MyBidsPage() {
               onAcceptCounter={() => handleAcceptCounter(bid.gig_id || bid.gig?.id, bid.id, (bid as unknown as Pick<api.deals.ScopedBid, 'counter_include'>).counter_include)}
               onDeclineCounter={() => handleDeclineCounter(bid.gig_id || bid.gig?.id, bid.id)}
               onStartWork={() => handleStartWork(bid)}
-              onMarkCompleted={() => handleMarkCompleted(bid.gig_id || bid.gig?.id, bid.user_id)}
+              onMarkCompleted={() => handleMarkCompleted(bid)}
             />
           )}
           emptyState={{

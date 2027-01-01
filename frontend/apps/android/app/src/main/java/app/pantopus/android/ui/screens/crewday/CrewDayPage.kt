@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -82,14 +83,19 @@ fun <T> CrewDayPage(
     action: ContentDetailTopBarAction? = null,
     secondaryAction: ContentDetailTopBarAction? = null,
     connection: CrewDayConnectionViewModel = hiltViewModel(),
+    /** The page itself says what no signal means here, so the strip doesn't say it again. */
+    saysOffline: Boolean = false,
+    /** Stays over the page whatever it shows: also while it can't be read. */
+    above: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     val online by connection.isOnline.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(tag)) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
-            OfflineBannerHost(isOffline = !online) {
+            OfflineBannerHost(isOffline = !online && !saysOffline) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
+                    above?.invoke()
                     when (state) {
                         CrewDayUiState.Loading -> CrewDaySkeleton()
                         is CrewDayUiState.Error ->
@@ -169,6 +175,8 @@ fun CrewDaySheet(
     onDismiss: () -> Unit,
     tag: String,
     subhead: String? = null,
+    /** Stays at the sheet's foot over whatever scrolls: its one step. */
+    foot: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -177,23 +185,31 @@ fun CrewDaySheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appSurface,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = Spacing.s4)
-                    .padding(bottom = Spacing.s5)
-                    .testTag(tag),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s4),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                CrewDayHeading(title, style = PantopusTextStyle.h3)
-                subhead?.let { CrewDayQuiet(it) }
+        Column(modifier = Modifier.fillMaxWidth().imePadding().navigationBarsPadding().testTag(tag)) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Spacing.s4)
+                        .padding(bottom = Spacing.s5),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                    CrewDayHeading(title, style = PantopusTextStyle.h3)
+                    subhead?.let { CrewDayQuiet(it) }
+                }
+                content()
             }
-            content()
+            foot?.let {
+                HorizontalDivider(color = PantopusColors.appBorder)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s3),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    content = it,
+                )
+            }
         }
     }
 }

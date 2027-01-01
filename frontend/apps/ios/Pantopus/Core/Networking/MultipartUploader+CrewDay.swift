@@ -15,6 +15,10 @@ enum CrewDayPhotoPlace: Hashable {
     case price(visitId: String)
     case report(visitId: String)
     case work(homeId: String)
+    /// What the crew found, beside extra work it proposes.
+    case extra(homeId: String)
+    /// The crew's side of a report.
+    case answer(homeId: String)
 }
 
 extension MultipartUploader {
@@ -24,6 +28,8 @@ extension MultipartUploader {
         case let .price(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "request"])
         case let .report(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "problem"])
         case let .work(id): ("/api/crew-days/homes/\(id)/uploads", [:])
+        case let .extra(id): ("/api/crew-days/homes/\(id)/uploads", ["purpose": "extra"])
+        case let .answer(id): ("/api/crew-days/homes/\(id)/uploads", ["purpose": "answer"])
         }
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
@@ -33,6 +39,9 @@ extension MultipartUploader {
         switch http.statusCode {
         case 200..<300: return try JSONDecoder().decode(CrewDayMadeDTO.self, from: data).path
         case 401: throw APIError.unauthorized
+        // The same words for "not yours any more" as every other call: a kept report closes its address on them.
+        case 403: throw APIError.forbidden(message: APIError.readableForbiddenMessage(data))
+        case 404: throw APIError.notFound
         case 400..<500: throw APIError.clientError(status: http.statusCode, message: text)
         default: throw APIError.server(status: http.statusCode, body: text ?? "")
         }

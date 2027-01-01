@@ -147,7 +147,7 @@ class GigComposeViewModelTest {
     private val magicPostResponse =
         MagicPostResponse(
             message = "Task posted",
-            gig = MagicPostGigDto(id = "gig_42", title = "Hang 3 shelves", undoWindowMs = 10_000, canUndo = true),
+            gig = MagicPostGigDto(id = "gig_42", title = "Hang 3 shelves", reportedUndoWindowMs = 10_000, canUndo = true),
             nearbyHelpers = 7,
             notifiedCount = 5,
         )

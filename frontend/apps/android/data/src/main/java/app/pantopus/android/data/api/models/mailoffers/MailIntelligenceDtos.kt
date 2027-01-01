@@ -92,6 +92,30 @@ data class ComposerHelpDto(
     /** Where a button can lead: only what is open now. */
     val links: List<ComposerLinkDto> = emptyList(),
     val notices: List<ComposerNoticeDto> = emptyList(),
+    /** What the shop has left to sell; null when nothing with a count can be ordered, and from an older server. */
+    val remaining: ComposerRemainingDto? = null,
+)
+
+/** "Sell what I have left": the counted items a customer can order now, the slowest first, in the server's words. */
+@JsonClass(generateAdapter = true)
+data class ComposerRemainingDto(
+    val label: String = "",
+    val question: String = "",
+    val items: List<ComposerRemainingItemDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class ComposerRemainingItemDto(
+    val id: String,
+    val name: String = "",
+    @Json(name = "price_text") val priceText: String = "",
+    /** "30 left · none sold in the last 28 days". */
+    val line: String = "",
+    /** Said when the count is old. */
+    val note: String? = null,
+    val headline: String = "",
+    /** Where a postcard's button leads. */
+    val url: String = "",
 )
 
 /** What the business wants from a mailing, and what that offers first. */

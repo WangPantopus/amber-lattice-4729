@@ -141,13 +141,13 @@ object BusinessProfileMapper {
         response: BusinessPublicResponse?,
     ): GiftCardOfferDto? = response?.giftCards?.takeIf { it.available && isCustomer(detail) }
 
-    /** Wave D: the page as a place to order from, once the business takes orders and has something to order. */
+    /** Wave D: the page as a place to order from, once the business takes orders and has something to order, or that couldn't be read. */
     private fun storefront(
         response: BusinessPublicResponse?,
         services: List<BusinessServiceRow>,
     ): StorefrontContent? {
-        val commerce = response?.commerce?.takeIf { it.orderingEnabled } ?: return null
-        if (response.catalog.none { it.isOrderable == true }) return null
+        val commerce = response?.commerce?.takeIf { it.orderingEnabled || it.catalogUnread == true } ?: return null
+        if (commerce.catalogUnread != true && response.catalog.none { it.isOrderable == true }) return null
         val everywhere = response.locations.map { it.asPlace() }
         return StorefrontContent(
             commerce = commerce,

@@ -8,8 +8,9 @@ import { NextRequest, NextResponse } from 'next/server';
 // route SESSION_REFRESH_PATH. See docs/01-authentication-authorization.md §1.5.
 import { SESSION_RECOVER_COOKIE, SESSION_RECOVER_MAX_AGE_S, SESSION_REFRESH_PATH } from './lib/session-refresh';
 import { readAuthRedirectQuery, safeRedirectPath } from '@pantopus/ui-utils';
-import { isLaunchCutPath, launchFeatures } from './lib/featureFlags';
+import { isItemPath, isLaunchCutPath, launchFeatures } from './lib/featureFlags';
 import { isGone } from './lib/site/goneCheck';
+import { SHOP_STATE_HEADER, shopOf, shopState } from './lib/site/shopPublic';
 import { FIRST_CONTENT_HEADER, isFirstContentRoute } from './lib/firstContent';
 import { legacyActivityHref } from './lib/activityHub';
 
@@ -168,8 +169,8 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   // bookings" opens its segment whether or not the scheduling pages are open.
   const activity = legacyActivityHref(pathname, req.nextUrl.searchParams);
   if (activity) return NextResponse.redirect(new URL(activity, req.url));
-  // Launch cut: app pages of a hidden feature send signed-in users to Place.
-  if (isLaunchCutPath(pathname)) {
+  // Launch cut: app pages of a hidden feature send signed-in users to Place. (One item's page asks whether something is held for them first.)
+  if (isLaunchCutPath(pathname) && !isItemPath(pathname)) {
     return NextResponse.redirect(new URL('/app/place', req.url));
   }
   // A business's order by its own address (the team's notice links it): the queue, open at that order.
@@ -180,8 +181,26 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   return renderAppPage(req, pathname);
 }
 
+// A business's page: asked at each view whether it is public now (lib/site/shopPublic.ts). The page draws what the answer means; only here can
+// it be a 503, so that a search engine comes back later instead of letting go of the business.
+async function shopPage(req: NextRequest, res: NextResponse, username: string): Promise<NextResponse> {
+  const headers = new Headers(req.headers);
+  headers.delete(FIRST_CONTENT_HEADER);
+  // Never a visitor's own word.
+  headers.delete(SHOP_STATE_HEADER);
+  const state = isDocumentRequest(req) ? await shopState(username) : null;
+  if (state) headers.set(SHOP_STATE_HEADER, state);
+  let answer = NextResponse.next({ request: { headers } });
+  if (state === 'gone') answer = NextResponse.rewrite(req.nextUrl, { status: 404, request: { headers } });
+  if (state === 'unknown') answer = NextResponse.rewrite(req.nextUrl, { status: 503, headers: { 'Retry-After': '60' }, request: { headers } });
+  for (const cookie of res.cookies.getAll()) answer.cookies.set(cookie);
+  return answer;
+}
+
 export async function proxy(req: NextRequest) {
   const res = route(req);
+  const shop = shopOf(req.nextUrl.pathname);
+  if (shop && res.headers.get('x-middleware-next') === '1') return shopPage(req, res, shop);
   // A listing or a task that was public and is over answers 410, so that search engines let go of it. The page itself
   // draws what to say (its own address, so only the status differs).
   if (res.headers.get('x-middleware-next') !== '1' || !isDocumentRequest(req) || !(await isGone(req.nextUrl.pathname))) return res;

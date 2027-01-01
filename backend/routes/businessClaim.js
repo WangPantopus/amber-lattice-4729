@@ -7,6 +7,7 @@
  *   GET   /find                                 business_claim  merged search (records, catalog, map); with
  *                                                                 ?candidate=cat:<id>, exactly that catalog candidate
  *   POST  /enrich-preview                       business_claim  the prefill for one candidate
+ *   POST  /from-website                         business_claim  { url }: /find's answer made from the owner's own website
  *   POST  /:businessId/claim/phone/start|confirm  business_claim  the record's or listing's phone, text or call
  *   POST  /:businessId/claim/domain/start|confirm business_claim  an email at the business's own domain
  *   POST  /:businessId/claim/dns/start|confirm    business_claim  DNS TXT or homepage meta tag
@@ -29,6 +30,7 @@ const { actingForBusiness } = require('../services/businessActing');
 const { ClaimError } = require('../services/businessClaim/evidence');
 const { find } = require('../services/businessClaim/find');
 const { enrichPreview } = require('../services/businessClaim/enrich');
+const { fromWebsite } = require('../services/businessClaim/fromWebsite');
 const ladder = require('../services/businessClaim/ladder');
 const businessFile = require('../services/businessClaim/businessFile');
 const { checkWebsite } = require('../services/businessClaim/websiteCheck');
@@ -95,6 +97,9 @@ router.post('/enrich-preview', verifyToken, claimOn, enrichLimiter, answer('enri
   }
   return result;
 }));
+
+router.post('/from-website', verifyToken, claimOn, websiteLimiter,
+  answer('from_website', (req) => fromWebsite(body(req), { userId: A(req), signal: hangUpSignal(req) })));
 
 const claim = [verifyToken, claimOn, actingWithEdit];
 router.post('/:businessId/claim/phone/start', ...claim, startLimiter,

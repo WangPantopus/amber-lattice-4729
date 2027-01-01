@@ -1,0 +1,123 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { crewDays } from '@pantopus/api';
+import { apiError } from '@/components/money/money';
+import CardForm from './CardForm';
+import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
+
+type Visit = crewDays.CrewDayVisit;
+
+/**
+ * Everything a household agrees to, together, and the one press that reserves. What went wrong is said here while the
+ * price still stands; once there is nothing left to reserve, the visit's own page says why (`onClose`).
+ */
+export default function Review({ visit, who, read, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; /** The visit as it stands now, read by the page behind this one. */ read: () => Promise<{ booking: Visit }>; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
+  const { id, day, quote } = visit;
+  const crewName = day.crew?.name ?? 'the crew';
+  // Joining on the day itself: the crew's next arrival, held right now, in the server's own words.
+  const walk = visit.walk_up?.state === 'price' ? visit.walk_up : null;
+  // Read again while they look for their card: the arrival moves, or nothing fits any more. Never once a card is on its way.
+  const joins = useRef(Boolean(walk));
+  const sent = useRef(false);
+  const left = useRef(onClose);
+  left.current = onClose;
+  useEffect(() => {
+    if (!joins.current) return;
+    const timer = setInterval(() => {
+      if (sent.current || document.visibilityState !== 'visible') return;
+      crewDays.readVisit(id, who).then(({ booking }) => {
+        if (sent.current) return;
+        onVisit(booking);
+        if (!canReserve(booking)) left.current();
+      }).catch(() => {});
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [id, who, onVisit]);
+  const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { window.scrollTo({ top: 0 }); title.current?.focus({ preventScroll: true }); }, []);
+  // The answer never came: whether it is reserved has to be read before anything is pressed again.
+  const [unknown, setUnknown] = useState<'' | 'asking' | 'waiting'>('');
+
+  const readAgain = async () => {
+    setUnknown('asking');
+    try {
+      const { booking } = await crewDays.readVisit(id, who);
+      setUnknown('');
+      onVisit(booking);
+      sent.current = false;
+      if (booking.agreement || !canReserve(booking)) onClose(booking.agreement ? '' : 'Nothing was reserved, and the price you were looking at is no longer open. This is how your visit stands now.');
+    } catch { setUnknown('waiting'); }
+  };
+
+  /** Refused, it reads the visit again: a new price is reviewed and ticked anew. Answered by nobody, the visit itself says what happened. */
+  const reserve = async (setupId: string) => {
+    sent.current = true;
+    try {
+      return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
+    } catch (error) {
+      const { status, message: said, code } = apiError(error);
+      const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : said;
+      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (now?.agreement) return { booking: now };
+      if (!now && !status) { setUnknown('waiting'); throw error; }
+      if (now) onVisit(now);
+      // Nothing is left to reserve: no price, or no time today.
+      if (now && !canReserve(now)) onClose(message);
+      sent.current = false;
+      throw error;
+    }
+  };
+
+  /** The bank said yes, and another home had the last opening, or no hold stands: the visit's page says how it is now. */
+  const over = async (message: string) => {
+    const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+    if (now) onVisit(now);
+    onClose(`${message} ${HOLD_GOES}`);
+  };
+
+  return (
+    <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${who ? '' : besideRound} ${aboveFoot}`}>
+      <button type="button" className={`${quietButton} -ml-3`} onClick={() => onClose()}><ArrowLeft className="h-4 w-4" aria-hidden />Your price</button>
+      <h1 ref={title} tabIndex={-1} className="mb-5 mt-1 text-2xl font-bold tracking-tight text-app-text outline-none">{walk ? "Hold today's visit" : 'Review and reserve'}</h1>
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10">
+        <div className="space-y-5">
+          <Card>
+            <Rows rows={[{ label: 'Crew', value: crewName }, ...(address ? [{ label: 'Home', value: address }] : []), ...(walk?.arrives_text ? [{ label: 'Crew arrives', value: walk.arrives_text }, ...(walk.done_by_text ? [{ label: 'Done by', value: walk.done_by_text }] : [])] : [{ label: 'Arrives', value: visit.visit.text }]),
+              ...quote.items.map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: totalLabel(quote.tax_cents), value: dollars(quote.total_cents), strong: true }]} />
+            {walk && <p className="mt-3 text-sm leading-5 text-app-text-secondary">The times are the crew&apos;s estimate. {visit.state.deadline_line && <strong className="font-semibold text-app-text">{visit.state.deadline_line}.</strong>}</p>}
+          </Card>
+          <section aria-label="What you agree to" className="space-y-3">
+            {quote.scope && <p className="text-sm leading-5 text-app-text-strong">{quote.scope}</p>}
+            <Checks items={day.included} />
+            <div className="space-y-2">
+              {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
+              {day.prep_note && <Term name="Before the visit">{day.prep_note}</Term>}
+              <Term name="Canceling">{quote.cancel_text}</Term>
+              {walk ? null : day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
+            </div>
+          </section>
+        </div>
+        <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
+          <Card title="When your card is used">
+            <div className="space-y-2.5">
+              {quote.card_steps?.length ? <Steps steps={quote.card_steps} /> : <p className="text-sm leading-5 text-app-text-strong">{quote.pay_text}</p>}
+              {!quote.card_steps?.length && quote.if_short_text && <Term name="If it falls short">{quote.if_short_text}</Term>}
+            </div>
+          </Card>
+          {quote.who_sees && quote.who_sees.length > 0 && <WhoSees lines={quote.who_sees} />}
+          {unknown ? (
+            <StateCard tone="warn" title="We didn't hear back" body="Your reservation may have gone through. Check before you try again: you can't be reserved twice, and nothing was charged.">
+              <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
+            </StateCard>
+          ) : (
+            <CardForm page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+          )}
+        </div></div>
+      </div>
+    </div>
+  );
+}

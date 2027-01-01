@@ -23,6 +23,7 @@ struct ClaimIsThisYouStep: View {
 
     private func subtitle(_ candidate: BusinessFindCandidate) -> String {
         switch candidate.source {
+        case _ where candidate.isFromWebsite: "We read this on your website. You can change any of it later."
         case "public_record": "We found this in \(candidate.sourceLabel)'s records."
         case "map_place": "We found this place on the map."
         default: "We found this business listing."
@@ -76,7 +77,10 @@ struct ClaimIsThisYouStep: View {
         case .mailCode:
             return "To prove it's yours, we'll mail a code to this address. It takes about a week."
         case .document:
-            return "To prove it's yours, you'll upload your license or registration. A person at Pantopus checks it."
+            return candidate.isFromWebsite
+                ? "Next, look over the page we filled in. It gets the Verified mark later, once you upload your license "
+                + "or registration."
+                : "To prove it's yours, you'll upload your license or registration. A person at Pantopus checks it."
         }
     }
 }

@@ -46,6 +46,31 @@ const EVERYDAY_CATEGORIES = new Set([
   'Errands', 'Grocery Pickup',
 ]);
 
+// The category can be broad or out of date. A home inspection still
+// requires the individual credential, even as part of another job.
+function asksForHomeInspection(gig) {
+  const fields = [gig.category, gig.title, gig.description, gig.scope_description, gig.license_type]
+    .filter(value => typeof value === 'string')
+    .map(value => value.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
+    .filter(Boolean);
+
+  function namesInspection(text) {
+    // Setting a time around an inspection and transporting the inspector's
+    // equipment or a completed report do not ask the helper to inspect.
+    const work = text
+      .replace(/\b(?:before|after|ahead of|prior to) (?:(?:a|an|the|my|our) )?(?:home|house|property) inspection\b/g, ' ')
+      .replace(/\b(?:deliver|bring|pick up|drop off|mail|send) (?:(?:a|the|my|our|completed|existing) ){0,2}(?:home|house|property) inspection reports?\b/g, ' ')
+      .replace(/\b(?:deliver|move|bring|pick up|drop off) (?:the )?(?:boxes|tools|gear|equipment) (?:for|from|to) the (?:home|house|property) inspector\b/g, ' ');
+    return /\b(?:home|house|property) ?inspect(?:ions?|ors?)\b/.test(work)
+      || /\b(?:inspect(?:ing)?|inspection of) (?:(?:my|our|this|the|a|new) ){0,2}(?:home|house|property)\b/.test(work);
+  }
+
+  // Match split requests too, without letting an adjacent field turn a
+  // standalone request into one of the incidental references above.
+  return fields.some(namesInspection) || namesInspection(fields.join(' '));
+}
+
 /**
  * The licences a task needs: null for none, else trade keys (a null key is "a contractor's licence of any trade", for
  * a poster who asked for a licence without naming one we know).
@@ -58,6 +83,7 @@ function licencesNeeded(gig) {
     ...(EVERYDAY_CATEGORIES.has(category) ? [] : trades.regulatedTradesNamed(gig.title)),
   ]);
   if (LICENSED_CATEGORIES.has(category)) named.add(trade);
+  if (asksForHomeInspection(gig)) named.add('home_inspector');
   if (gig.requires_license) {
     for (const key of trades.regulatedTradesNamed(gig.license_type)) named.add(key);
     if (named.size === 0) named.add(trade);
@@ -93,6 +119,10 @@ async function ownsLicensedBusiness(userId, needed) {
 async function licenceRefusal(userId, gig) {
   const needed = licencesNeeded(gig);
   if (!needed) return null;
+  // A contractor registry match cannot verify the individual inspector.
+  if (needed.includes('home_inspector')) {
+    return refuse(403, 'LICENSE_REQUIRED', 'A verified individual home inspector license is required for this work.');
+  }
   try {
     if (await ownsLicensedBusiness(userId, needed)) return null;
   } catch (err) {
@@ -124,6 +154,6 @@ async function payeeRefusal(userId) {
 }
 
 /** The columns of a Gig that licenceRefusal reads. */
-const LICENCE_COLUMNS = 'category, description, requires_license, license_type';
+const LICENCE_COLUMNS = 'category, description, scope_description, requires_license, license_type';
 
 module.exports = { adultRefusal, licenceRefusal, takeRefusal, payeeRefusal, licencesNeeded, LICENCE_COLUMNS };

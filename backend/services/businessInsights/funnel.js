@@ -11,12 +11,94 @@
  */
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { rpc } = require('./db');
 const {
   VIEW_SOURCE_LABELS, reportedViewSource, PUBLIC_EVENTS, PUBLIC_EVENT_SOURCES, PUBLIC_EVENT_PREFIX, CTA_EVENTS,
 } = require('./sources');
 const { TtlLru } = require('./cache');
+
+// A Task inquiry is a personal message to one published, quotable business.
+// This evidence never supplies a discovery source or changes an agreed price.
+async function taskInquirySnapshot(request, customerId, question) {
+  const { gigId, scopeVersion, businessUserId } = request;
+  if (!require('../../utils/featureFlags').isLaunchFeatureEnabled('open_gigs')) return null;
+  const eligibility = require('../gigEligibility');
+  const { clinicalDirectoryOnly } = require('../../utils/clinicalDirectory');
+  const [task, profile, actor] = await Promise.all([
+    supabaseAdmin.from('Gig').select([
+      'id, updated_at, title', eligibility.LICENCE_COLUMNS, 'beneficiary_user_id, source_flow, undo_expires_at',
+      'deadline, scheduled_start, schedule_end_at, time_window_start, time_window_end, event_details',
+    ].join(', '))
+      .eq('id', gigId).eq('scope_version', scopeVersion).eq('status', 'open')
+      .eq('user_id', customerId).eq('created_by', customerId)
+      .is('accepted_by', null).is('cancelled_at', null).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('business_type')
+      .eq('business_user_id', businessUserId).eq('is_published', true).maybeSingle(),
+    supabaseAdmin.from('User').select('id').eq('id', customerId).eq('account_type', 'individual').maybeSingle(),
+  ]);
+  if (task.error || profile.error || actor.error) throw new Error('Unable to check inquiry');
+  const gig = task.data;
+  if (!gig?.updated_at || !profile.data || !actor.data
+    || (gig.beneficiary_user_id && gig.beneficiary_user_id !== customerId)) return null;
+  const released = gig.undo_expires_at == null ? gig.source_flow === 'classic'
+    : Date.parse(gig.undo_expires_at) <= Date.now();
+  const ends = [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig.time_window_end ?? gig.time_window_start,
+    gig.event_details?.shiftStart, gig.event_details?.shiftEnd];
+  const words = [gig.title, gig.description, gig.scope_description, gig.category];
+  if (!released || ends.some(at => at != null && !(Date.parse(at) > Date.now()))
+    || clinicalDirectoryOnly(...words) || words.some(word => clinicalDirectoryOnly(word))) return null;
+  const needed = eligibility.licencesNeeded(gig);
+  if (needed && !(await require('../dispatch/candidates').licenceForAll(businessUserId, needed)).active) return null;
+  if (await eligibility.adultRefusal(customerId, 'post a task')) return null;
+  const allowed = await require('../quotes/askForQuote').canAskQuote({
+    businessId: businessUserId, businessType: profile.data.business_type, viewerId: customerId,
+  });
+  if (!allowed) return null;
+  // Use the same nearby businesses as the Task page, with the actual words
+  // about to be sent (or the stored text when recording the receipt).
+  const { mayAskBusiness } = require('../gig/outreach');
+  return await mayAskBusiness(request, customerId, question) === true ? gig : null;
+}
+
+function inquiryKey({ gigId, scopeVersion, businessUserId }, customerId) {
+  const key = ['task-inquiry-v1', customerId, businessUserId, gigId, scopeVersion].join(':');
+  return createHash('sha256').update(key).digest('hex').slice(0, 32);
+}
+
+// A receipt is historical. A later edit or closure of the Task cannot turn a
+// different message into the original inquiry or undo its confirmed send.
+async function taskInquiryReceipt(request, customerId, message) {
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata, created_at')
+    .eq('id', inquiryKey(request, customerId)).eq('actor_user_id', customerId)
+    .eq('business_user_id', request.businessUserId).eq('action', 'quote.request_sent')
+    .eq('target_type', 'ChatMessage').eq('target_id', message.id).maybeSingle();
+  if (error) throw error;
+  if (data?.metadata?.gig_id !== request.gigId || data.metadata.scope_version !== request.scopeVersion
+    || data.metadata.room_id !== message.room_id || data.created_at !== message.created_at) return null;
+  return { sent: true, messageId: message.id, sentAt: message.created_at };
+}
+
+/** Only the confirmed insertion may record a request. A later retry cannot attach a Task to an old text. */
+async function recordTaskInquiry({ request, snapshot, customerId, roomId, message, members }) {
+  const { gigId, businessUserId, scopeVersion } = request;
+  if (!message?.id || message.type !== 'text' || message.user_id !== customerId || message.actor_user_id
+    || message.room_id !== roomId || members.length !== 2
+    || !members.some(m => m.user_id === customerId && m.user?.account_type === 'individual')
+    || !members.some(m => m.user_id === businessUserId && m.user?.account_type === 'business')) return;
+  const latest = await taskInquirySnapshot(request, customerId, message.message);
+  if (!latest || !isDeepStrictEqual(latest, snapshot)) return;
+
+  // The audit primary key arbitrates concurrent sends from multiple devices.
+  const id = inquiryKey(request, customerId);
+  const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({
+    id, actor_user_id: customerId, business_user_id: businessUserId, action: 'quote.request_sent',
+    target_type: 'ChatMessage', target_id: message.id, created_at: message.created_at,
+    metadata: { gig_id: gigId, scope_version: scopeVersion, gig_updated_at: snapshot.updated_at, room_id: roomId },
+  });
+  if (error && error.code !== '23505') throw error;
+}
 
 const FUNNEL_EVENTS = Object.freeze(PUBLIC_EVENTS.map((e) => `${PUBLIC_EVENT_PREFIX}${e}`));
 
@@ -148,4 +230,7 @@ function _resetForTests() {
   countable.clear();
 }
 
-module.exports = { viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };
+module.exports = {
+  viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit,
+  trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests, taskInquirySnapshot, recordTaskInquiry, taskInquiryReceipt,
+};

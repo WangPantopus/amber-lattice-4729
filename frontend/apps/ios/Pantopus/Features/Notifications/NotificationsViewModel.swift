@@ -874,6 +874,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             type: dto.type, notificationId: dto.id, conversationId: dto.metadata?.conversationId, link: dto.link
         )
             ?? HomeTaskNotificationRoute.path(type: dto.type, homeId: dto.metadata?.homeId, taskId: dto.metadata?.taskId)
+            ?? HeldItemNotificationRoute.path(
+                type: dto.type, link: dto.link, listingId: dto.metadata?.listingId, offerId: dto.metadata?.offerId
+            )
             ?? DeepLinkRouter.notificationPath(type: dto.type, link: dto.link, opens: dto.metadata?.opens)
     }
 

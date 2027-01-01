@@ -1638,6 +1638,10 @@ public struct HubTabRoot: View {
                             )
                         }
                     )
+                    // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+                    .crewDayKeptWork(of: business.id, shows: business.access == nil && business.accessFailed) {
+                        path.append(.crewDay(.crewList(businessId: business.id)))
+                    }
                 }
             }
             .id(business.id)
@@ -1795,6 +1799,24 @@ public struct HubTabRoot: View {
             // As the Mailbox's own search button does: what is open (a letter, a card being written) keeps its place
             // under it, or beside it.
             if path.last != .mailboxSearch { openFromMailbox(.mailboxSearch) }
+        }
+    }
+
+    /// One local offer, over the Mailbox. One that is being paid for or booked with stays. (A shop it was opened from makes way for
+    /// a link, and its bag is kept: that takes a moment.)
+    private func openMailOffer(_ deliveryId: String) {
+        guard mode == .mailbox else {
+            if path.last != .mailboxRoot { path.append(.mailboxRoot) }
+            return
+        }
+        let mailbox = mailTabMailboxModel
+        Task { @MainActor in
+            for _ in 0..<12 where mailbox.openOffer != nil && mailbox.isOrderingWithOffer {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard mailbox.openOffer == nil || !mailbox.isOrderingWithOffer else { return }
+            path.removeAll { _ in true }
+            mailbox.openReadyOffer(deliveryId)
         }
     }
 
@@ -2350,6 +2372,9 @@ public struct HubTabRoot: View {
             // Back returns to the mailbox.
             openMailboxScreen(.mailItemDetail(mailId: mailId))
             _ = router.consume()
+        case let .mailOffer(deliveryId):
+            openMailOffer(deliveryId)
+            _ = router.consume()
         case let .mailSentCard(id):
             // A card notice (they joined and have it, or its 90 days ended):
             // the card's page, over the Mailbox showing Sent.
@@ -2474,7 +2499,7 @@ public struct HubTabRoot: View {
         case .pulse:
             return tab == .place && !LaunchFeatures.pulseRedesign
         case .vacationHold, .mailDay, .stamps, .mailTask,
-             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard:
+             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailOffer, .mailSentCard:
             // With Mailbox off for launch, the Place stack shows the placeholder.
             return tab == (LaunchFeatures.mailbox ? .mail : .place)
         case .mailCards:
@@ -5004,6 +5029,7 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
+                .id("\(id)|\(businessId ?? "")")
                 .pushedPage("\(id)|\(businessId ?? "")")
         case let .compareBids(gigId, bidId):
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
@@ -5614,6 +5640,9 @@ extension HubRoute {
         // Launch cuts #2 + #4: the professional (service-provider) profile.
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
+        // A card that is held keeps its page, for its two people alone.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
         case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart,
              .homeSearch:

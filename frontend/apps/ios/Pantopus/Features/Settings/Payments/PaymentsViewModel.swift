@@ -393,11 +393,8 @@ public final class PaymentsViewModel {
     /// `GET /api/payments/connect/account` — drives the Payouts card. A 404
     /// (the seller has never connected) or any transport error degrades to
     /// `nil`, which renders the honest not-connected scaffold.
-    private func fetchConnectAccount() async -> ConnectAccountDTO? {
-        let response: ConnectAccountStatusResponse? = try? await api.request(
-            ConnectEndpoints.accountStatus()
-        )
-        return response?.account
+    private func fetchConnectAccount() async -> ConnectAccountStatusResponse? {
+        try? await api.request(ConnectEndpoints.accountStatus())
     }
 
     /// Pure projection — the unit-test surface for the card.
@@ -450,12 +447,12 @@ public final class PaymentsViewModel {
             body: "Hires and sales will appear here."
         ),
         earnings: PaymentsEarnings? = nil,
-        connectAccount: ConnectAccountDTO? = nil
+        connectAccount: ConnectAccountStatusResponse? = nil
     ) -> PaymentsLoaded {
         PaymentsLoaded(
             balance: nil,
             methods: methods,
-            payouts: payouts(from: connectAccount),
+            payouts: payouts(from: connectAccount?.account, setup: connectAccount?.payoutSetup),
             activity: activity,
             canCloseAccount: false,
             footerCaption: "Payments are processed securely by Stripe.",
@@ -615,12 +612,12 @@ public final class PaymentsViewModel {
     /// an Express account, so the connected frame points at the seller's own
     /// Stripe dashboard (reachable through the Wallet payout surface) rather
     /// than inventing a bank name.
-    static func payouts(from account: ConnectAccountDTO?) -> PaymentsPayouts {
+    static func payouts(from account: ConnectAccountDTO?, setup: PayoutSetupDTO? = nil) -> PaymentsPayouts {
         guard let account, let id = account.stripeAccountId, !id.isEmpty else {
             return notConnectedPayouts
         }
         guard account.chargesEnabled, account.payoutsEnabled else {
-            return verifyingPayouts
+            return unfinishedPayouts(isWithStripe: account.detailsSubmitted, setup: setup)
         }
         let connectedOn = connectedDate(account.createdAt).map { "Connected \($0)" }
         return PaymentsPayouts(
@@ -649,29 +646,36 @@ public final class PaymentsViewModel {
         )
     }
 
-    private static let verifyingPayouts = PaymentsPayouts(
-        stripe: PaymentsPayoutRow(
-            id: "payouts.stripe",
-            leadingBrand: .stripe,
-            label: "Stripe Connect",
-            subtext: "Account verification in progress",
-            trailing: .ctaChip(label: "Continue setup", tone: .primary)
-        ),
-        payoutMethod: PaymentsPayoutRow(
-            id: "payouts.method",
-            label: "Payout method",
-            subtext: "Available once Stripe finishes verification",
-            trailing: .gatedDash
-        ),
-        payoutSchedule: nil,
-        taxInfo: PaymentsPayoutRow(
-            id: "payouts.tax",
-            label: "Tax info",
-            subtext: "W-9 collected during setup",
-            trailing: .gatedDash
-        ),
-        helper: "Stripe is verifying your identity. This usually takes 1–2 business days."
-    )
+    /// Begun, and nobody can be paid yet. The server says how it stands (`setup`, the words of the wallet); without its words only
+    /// whether Stripe has their details is known.
+    private static func unfinishedPayouts(isWithStripe: Bool, setup: PayoutSetupDTO?) -> PaymentsPayouts {
+        let title = setup?.title ?? (isWithStripe ? "Stripe is checking your details" : "Your bank account isn’t added yet")
+        let button = setup == nil ? "Go on" : (setup?.action == "setup" ? setup?.button : nil)
+        return PaymentsPayouts(
+            stripe: PaymentsPayoutRow(
+                id: "payouts.stripe",
+                leadingBrand: .stripe,
+                label: "Stripe Connect",
+                subtext: title.hasSuffix(".") ? String(title.dropLast()) : title,
+                trailing: button.map { .ctaChip(label: $0, tone: .primary) } ?? .chevron
+            ),
+            payoutMethod: PaymentsPayoutRow(
+                id: "payouts.method",
+                label: "Payout method",
+                subtext: "Available once you can be paid",
+                trailing: .gatedDash
+            ),
+            payoutSchedule: nil,
+            taxInfo: PaymentsPayoutRow(
+                id: "payouts.tax",
+                label: "Tax info",
+                subtext: "W-9 collected during setup",
+                trailing: .gatedDash
+            ),
+            helper: setup?.line ?? (isWithStripe ? "This usually takes 1–2 business days."
+                : "You began, but Stripe doesn’t have everything it needs to pay you.")
+        )
+    }
 
     private static let connectedDateFormatter: DateFormatter = {
         let formatter = DateFormatter()

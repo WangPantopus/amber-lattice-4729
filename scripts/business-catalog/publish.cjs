@@ -8,6 +8,9 @@
 //       build gives every business its id and the checks compare with it, and the copies it read of AllThePlaces and of
 //       every registry into the raw folder, for the store finders and portals that don't answer this time. Nothing there
 //       yet: a first build.
+//   node scripts/business-catalog/publish.cjs manual --out <dir>
+//       Fetches the files a person downloads, because their site forbids programs, from manual/<source>/ to
+//       <dir>/manual/<source>/. Illinois: manual/il_sos/ holds cdxallmst.zip, cdxallnam.zip, llcallmst.zip, llcallnam.zip.
 //   node scripts/business-catalog/publish.cjs publish --out <dir> --raw <dir>
 //       Uploads raw/<source>/<date>/ (files not already there), build/<YYYY-MM>/ and search/<YYYY-MM>/, and last of
 //       all search/current.json, which is what servers follow. A build the checks refused (in <dir>/quarantine) goes
@@ -42,8 +45,8 @@ function parseArgs(argv) {
     else if (argv[i] === '--raw') opts.raw = path.resolve(argv[++i]);
     else throw new Error(`Unknown argument ${argv[i]}`);
   }
-  if (!['previous', 'publish'].includes(opts.command) || !opts.out) {
-    throw new Error('usage: publish.cjs previous|publish --out <dir> [--raw <dir>]');
+  if (!['previous', 'manual', 'publish'].includes(opts.command) || !opts.out) {
+    throw new Error('usage: publish.cjs previous|manual|publish --out <dir> [--raw <dir>]');
   }
   opts.raw = opts.raw || path.join(opts.out, 'raw');
   return opts;
@@ -79,6 +82,23 @@ function previous(bucket, out, raw) {
     }
   }
   log(`Fetched ${fetched} of the ${copies.length} source copies it read.`);
+}
+
+function manual(bucket, out) {
+  for (const [source, files] of Object.entries(require('./sources/registries.cjs').manualFiles())) {
+    const dir = path.join(out, 'manual', source);
+    fs.mkdirSync(dir, { recursive: true });
+    const missing = Object.values(files).filter((name) => {
+      try {
+        return aws(['s3', 'cp', `s3://${bucket}/manual/${source}/${name}`, path.join(dir, name)], { allowMissing: true }) === null;
+      } catch (err) {
+        // S3 also says "denied" of a file that isn't there. The build goes on without the source, and its checks notice.
+        log(`Going on without manual/${source}/${name}: ${err.message}`);
+        return true;
+      }
+    });
+    log(missing.length ? `manual/${source}/ doesn't have ${missing.join(', ')}` : `Fetched the ${Object.keys(files).length} files of manual/${source}/.`);
+  }
 }
 
 function publish(bucket, out, raw) {
@@ -144,6 +164,7 @@ function main() {
     return;
   }
   if (opts.command === 'previous') previous(bucket, opts.out, opts.raw);
+  else if (opts.command === 'manual') manual(bucket, opts.out);
   else publish(bucket, opts.out, opts.raw);
 }
 

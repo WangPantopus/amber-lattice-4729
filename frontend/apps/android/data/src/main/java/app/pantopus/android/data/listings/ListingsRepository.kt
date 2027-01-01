@@ -110,6 +110,9 @@ class ListingsRepository
 
         suspend fun savedItemSearches(): NetworkResult<SavedItemSearchesResponse> = safeApiCall { readApi.savedItemSearches() }
 
+        /** "Watch for this": the shop watches. */
+        suspend fun shopWatches(): NetworkResult<SavedItemSearchesResponse> = safeApiCall { readApi.savedItemSearches(shops = 1) }
+
         suspend fun saveItemSearch(body: SaveItemSearchBody): NetworkResult<SaveItemSearchResponse> =
             safeApiCall { mutationApi.saveItemSearch(body) }
 

@@ -223,6 +223,8 @@ interface SlotConflictAlternativesProps {
   loading?: boolean;
   /** What they typed is still there for the next time they pick. */
   detailsSaved?: boolean;
+  /** On a public booking, selecting a time returns to review before it can be booked. */
+  review?: { unavailable: string; context: string; range: (slot: BookingSlot) => string };
   pillar?: Pillar;
   className?: string;
 }
@@ -233,6 +235,7 @@ export default function SlotConflictAlternatives({
   onPickAnother,
   loading = false,
   detailsSaved = true,
+  review,
   pillar = "personal",
   className,
 }: SlotConflictAlternativesProps) {
@@ -240,11 +243,21 @@ export default function SlotConflictAlternatives({
 
   return (
     <div className={clsx("flex flex-col gap-3.5", className)}>
-      {/* A18 centered error halo block */}
-      <ErrorBlock
-        title="That time isn't free"
-        body={conflict.message || "Pick another time."}
-      />
+      {review ? (
+        <div className="flex gap-2.5 rounded-xl border border-app-warning-light bg-app-warning-bg p-3" role="alert">
+          <Clock aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-app-warning" />
+          <div>
+            <h2 className="text-sm font-semibold text-app-text">{review.unavailable}</h2>
+            <p className="mt-0.5 text-xs text-app-text-secondary">{review.context}</p>
+            <p className="mt-2 text-[13px] text-app-text">{conflict.message || "That time isn’t free."}</p>
+          </div>
+        </div>
+      ) : (
+        <ErrorBlock
+          title="That time isn't free"
+          body={conflict.message || "Pick another time."}
+        />
+      )}
 
       {loading ? (
         /* Re-fetching skeleton rows */
@@ -261,6 +274,32 @@ export default function SlotConflictAlternatives({
           <p className="pt-1 text-center text-[11px] font-semibold text-app-text-muted">
             Checking live availability
           </p>
+        </div>
+      ) : review && alternatives.length > 0 ? (
+        <div>
+          <p className="mb-2 text-[13px] font-semibold text-app-text">Choose another time to review</p>
+          <div className="grid grid-cols-2 gap-2">
+            {alternatives.map((slot) => {
+              const label = review.range(slot);
+              const [day, hours] = label.split(" · ");
+              return (
+                <button
+                  key={slot.start}
+                  type="button"
+                  aria-label={`Review ${label}`}
+                  onClick={() => onPick(slot)}
+                  className={clsx(
+                    "min-h-14 rounded-xl border border-app-border bg-app-surface px-2 py-2.5 text-[13px] font-semibold tabular-nums text-app-text shadow-sm hover:bg-app-hover",
+                    FOCUS_BASE,
+                    FOCUS_RING[pillar],
+                  )}
+                >
+                  <span className="block text-xs font-medium text-app-text-secondary">{day}</span>
+                  {hours}
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : alternatives.length > 0 && (
         /* Alternative slot rows with "Soonest" badge on index 0 */

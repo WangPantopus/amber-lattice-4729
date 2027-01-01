@@ -28,6 +28,7 @@ const directDb = require('../config/directDb');
 const { notificationBlockFilter, blockedUserIds, blockedIdsFromRows } = require('../services/blockService');
 const { notificationPostFilter, postScopeAccess } = require('../services/pulse/readAccess');
 const { areaContextFromRows } = require('../services/pulse/areas');
+const endNotice = require('../services/businessCommerce/endNotice');
 const {
   excludeHiddenLaunchNotifications, isLaunchFeatureEnabled, hiddenLaunchNotificationTypes, isAudienceNotificationStreamEnabled,
 } = require('../utils/featureFlags');
@@ -722,19 +723,22 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data, error } = await supabaseAdmin
+    const { data: deleted, error } = await supabaseAdmin
       .from('Notification')
       .delete()
       .eq('id', id)
       .eq('user_id', userId)
+      .not('type', 'in', `(${Object.values(endNotice.TYPES)})`)
       .select('id');
+    // How an order ended is told again while it is missing, so its key stays for that hour (businessCommerce/endNotice.js).
+    const gone = !error && (deleted?.length > 0 || await endNotice.remove(id, userId));
 
     if (error) {
       logger.error('Error deleting notification', { error: error.message, id });
       return res.status(500).json({ error: 'Failed to delete notification' });
     }
     // Not this person's, or already deleted elsewhere: nothing was deleted, as mark-read answers.
-    if (!data || data.length === 0) return res.status(404).json({ error: 'Notification not found' });
+    if (!gone) return res.status(404).json({ error: 'Notification not found' });
 
     badgeService.emitBadgeUpdate(userId);
     res.json({ message: 'Notification deleted' });

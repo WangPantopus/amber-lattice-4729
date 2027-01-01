@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.settings.payments
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.connect.ConnectAccountDto
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.payments.EarningsSummaryDto
 import app.pantopus.android.data.api.models.payments.PaymentHistoryEntryDto
 import app.pantopus.android.data.api.models.payments.PaymentMethodDto
@@ -82,9 +83,12 @@ object PaymentsMapper {
      * dashboard (reachable through the Wallet payout surface) rather than
      * inventing a bank name. Mirrors iOS `PaymentsViewModel.payouts(from:)`.
      */
-    fun payouts(account: ConnectAccountDto?): PaymentsPayouts {
+    fun payouts(
+        account: ConnectAccountDto?,
+        setup: PayoutSetupDto? = null,
+    ): PaymentsPayouts {
         if (account == null || account.stripeAccountId.isNullOrEmpty()) return notConnectedPayouts
-        if (!account.chargesEnabled || !account.payoutsEnabled) return verifyingPayouts
+        if (!account.chargesEnabled || !account.payoutsEnabled) return unfinishedPayouts(account.detailsSubmitted, setup)
         val connectedOn = connectedDate(account.createdAt)?.let { "Connected $it" }
         return PaymentsPayouts(
             stripe =
@@ -115,21 +119,30 @@ object PaymentsMapper {
         )
     }
 
-    private val verifyingPayouts =
-        PaymentsPayouts(
+    /**
+     * Begun, and nobody can be paid yet. The server says how it stands ([setup], the words of the wallet); without its words only
+     * whether Stripe has their details is known.
+     */
+    private fun unfinishedPayouts(
+        isWithStripe: Boolean,
+        setup: PayoutSetupDto?,
+    ): PaymentsPayouts {
+        val title = setup?.title ?: if (isWithStripe) "Stripe is checking your details" else "Your bank account isn’t added yet"
+        val button = if (setup == null) "Go on" else setup.button.takeIf { setup.action == "setup" }
+        return PaymentsPayouts(
             stripe =
                 PaymentsPayoutRow(
                     id = "payouts.stripe",
                     leadingBrand = PaymentMethodBrand.Stripe,
                     label = "Stripe Connect",
-                    subtext = "Account verification in progress",
-                    trailing = PaymentsRowTrailing.CtaChip("Continue setup", PaymentsChipTone.Primary),
+                    subtext = title.removeSuffix("."),
+                    trailing = button?.let { PaymentsRowTrailing.CtaChip(it, PaymentsChipTone.Primary) } ?: PaymentsRowTrailing.Chevron,
                 ),
             payoutMethod =
                 PaymentsPayoutRow(
                     id = "payouts.method",
                     label = "Payout method",
-                    subtext = "Available once Stripe finishes verification",
+                    subtext = "Available once you can be paid",
                     trailing = PaymentsRowTrailing.GatedDash,
                 ),
             payoutSchedule = null,
@@ -140,8 +153,15 @@ object PaymentsMapper {
                     subtext = "W-9 collected during setup",
                     trailing = PaymentsRowTrailing.GatedDash,
                 ),
-            helper = "Stripe is verifying your identity. This usually takes 1–2 business days.",
+            helper =
+                setup?.line
+                    ?: if (isWithStripe) {
+                        "This usually takes 1–2 business days."
+                    } else {
+                        "You began, but Stripe doesn’t have everything it needs to pay you."
+                    },
         )
+    }
 
     private val connectedDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
