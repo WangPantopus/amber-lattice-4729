@@ -96,11 +96,17 @@ async function paidParts(booking) {
   if (!booking) return [];
   const extras = rules.extraHolds(booking);
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
-  // One payment, on the card the visit has: it can't get another one once it is paid.
-  if (!extras.length) return [{ card: booking.payment_method_id || null, label: label(booking), what: all[0].what, cents: all[0].cents }];
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
   const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
+  // A card that paid and is no longer the visit's: the home said yes with it, or has it among its saved cards. Found by its own number at Stripe, never by what it looks like.
+  const others = data.map((one) => one.payment).filter((one) => one?.stripe_payment_method_id && !one.payment_method_last4 && !known.some((card) => card.payment_method_id === one.stripe_payment_method_id)).map((one) => one.stripe_payment_method_id);
+  if (others.length) {
+    const [yeses, saved] = await Promise.all([supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'card_yes').in('data->>payment_method_id', others).limit(50),
+      booking.household_user_id ? supabaseAdmin.from('PaymentMethod').select('payment_method_id:stripe_payment_method_id, card_brand, card_last4').eq('user_id', booking.household_user_id).in('stripe_payment_method_id', others) : { data: [] }]);
+    if (yeses.error || saved.error) throw store.unavailable('paid_cards_said', yeses.error || saved.error);
+    known.push(...[...yeses.data.map((one) => one.data), ...saved.data].filter((one) => one.card_last4));
+  }
   return all.reduce((list, { id, what, cents }) => {
     const payment = data.find((one) => String(one.id) === String(id))?.payment;
     const card = payment?.stripe_payment_method_id || null;
