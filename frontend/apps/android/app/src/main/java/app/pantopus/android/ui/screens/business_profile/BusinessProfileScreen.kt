@@ -667,12 +667,13 @@ fun BusinessProfileScreen(
                 val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
                 val at = searchPlaceId
                 val place = storefront.places.places.firstOrNull { it.id == at }
+                val canOrderLater = storefront.commerce.scheduledPickupEnabled == true || item.batch != null
                 val problem =
                     when {
                         at == null -> null
                         place == null || !storefront.places.isSold(item.id, place) ||
                             !item.canAdd || storefront.commerce.pausedUntil != null ||
-                            (place.openNow == false && storefront.commerce.scheduledPickupEnabled != true && item.batch == null) ->
+                            (storefront.places.openNow[place.id] == false && !canOrderLater) ->
                             "Pickup is unavailable there. Choose another location or item."
                         !bag.isEmpty && (bag.locationId ?: storefront.places.placeFor(bag)?.id) != at ->
                             "Your bag is for a different pickup location. Review it before adding this item."

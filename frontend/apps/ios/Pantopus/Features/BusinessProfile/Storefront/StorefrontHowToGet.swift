@@ -54,6 +54,10 @@ struct StorefrontHowToGet: View {
         if shop.storefront.isPaused() { return shop.storefront.closedLine() ?? "Not taking orders right now." }
         // Its window stands above this.
         if item.batch != nil { return "You choose a time in that window when you order." }
+        if let pickup = shop.pickup, shop.storefront.openNow[pickup] == nil {
+            if let next { return "Next time: \(next)." }
+            return "Pickup hours are unavailable. Check with the shop before you go."
+        }
         let open = shop.pickup.flatMap { shop.storefront.openNow[$0] }
             .map { $0 && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) } ?? commerce.openForOrdersNow
         let ready = open ? prepMinutes.map { "Ready in about \($0) min." } : nil
