@@ -8,6 +8,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ internal fun CrewDayHomeSheet(
     when (step) {
         "quote" -> {
             val mixed by viewModel.mixed.collectAsStateWithLifecycle()
+            LaunchedEffect(home.id) { viewModel.lookForLengths() }
             QuoteSheet(home, mixed, working, problem, onClose, viewModel::quote)
         }
         "decline" ->

@@ -19,6 +19,13 @@ internal fun CrewDayShownPhotos(
             CrewDayQuiet(it.label)
             CrewDayPhotos(it.photos, "Photo: ${it.label}")
         }
+        // Sent before the phone knew the names: shown too, or nobody could find one and take it out.
+        val named = proof.flatMap { it.photos }.map { it.path }.toSet()
+        val others = photos.filter { it.url.isNotBlank() && it.path !in named }
+        if (others.isNotEmpty()) {
+            CrewDayQuiet("Other photos")
+            CrewDayPhotos(others, "Other photo of the finished work")
+        }
     }
     proofNote?.takeIf(String::isNotBlank)?.let { CrewDayQuiet("Why a photo is missing: $it") }
 }

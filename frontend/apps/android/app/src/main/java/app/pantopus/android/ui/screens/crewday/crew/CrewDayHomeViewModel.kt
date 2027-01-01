@@ -66,18 +66,28 @@ class CrewDayHomeViewModel
         /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
         val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
 
+        /** The check whose answer is still wanted. */
+        private var checking: Any? = null
+
+        /** Also gives up a check that is under way: its answer belongs to answers that aren't shown any more. */
         fun clearFound() {
             _found.value = null
+            if (checking == null) return
+            checking = null
+            working(null)
         }
 
         /** Asks what the answers give. Nothing is written, so nothing is read again. */
         fun checkScope(answers: Map<String, Any?>) {
             if (!stillReading() || busy.value != null) return
+            val check = Any()
+            checking = check
             working(SCOPE)
             say(null)
             viewModelScope.launch {
                 val result = repository.checkScope(id, answers)
-                if (!stillReading()) return@launch
+                if (!stillReading() || checking !== check) return@launch
+                checking = null
                 working(null)
                 when (result) {
                     is NetworkResult.Success -> _found.value = result.data
@@ -142,12 +152,13 @@ class CrewDayHomeViewModel
             keptAhead(result, asked)
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
-            lookForLengths((result as? NetworkResult.Success)?.data)
             return result
         }
 
-        private fun lookForLengths(home: CrewDayHomeDto?) {
-            val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
+        /** Asked when the price is about to be written: only that form needs the whole day. */
+        fun lookForLengths() {
+            if (!stillReading()) return
+            val day = state.value.loaded?.takeIf { it.has("quote") }?.day?.id ?: return
             viewModelScope.launch {
                 val asked = reports.beforeReading()
                 val read = repository.day(day)

@@ -1163,7 +1163,7 @@ class CrewDayReports
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
             // Not this person's any more, or the visit moved or was canceled: what was written stays, the kept home goes.
             if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) notTheirs(homeId, error)
-            return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
+            return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE, code = error.crewDayCode)
         }
 
         private suspend fun notTheirs(
@@ -1180,8 +1180,9 @@ class CrewDayReports
             homeId: String,
             why: String,
             closed: Boolean = false,
+            code: String? = null,
         ): Delivery {
-            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, closed = it.closed || closed) }
+            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, refusedFor = code, closed = it.closed || closed) }
             return Delivery.DONE
         }
 

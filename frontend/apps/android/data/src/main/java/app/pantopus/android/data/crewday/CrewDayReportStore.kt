@@ -72,6 +72,8 @@ data class CrewDayReport(
     val stage: String = WRITING,
     /** Why the server refused it, in its own words. */
     val problem: String? = null,
+    /** The code of that refusal; null where it had none, and for one kept by an older version. */
+    val refusedFor: String? = null,
     /** The person isn't on this route any more, or the home is gone: sending again won't help by itself. */
     val closed: Boolean = false,
     val begunAt: Long = 0,
@@ -98,7 +100,7 @@ data class CrewDayReport(
             photos.filter { it.key != null && it.path != null }.groupBy({ it.key.orEmpty() }, { it.path.orEmpty() })
         }
 
-    val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank()
+    val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank() && proofNote.isBlank()
 
     fun end(): Instant = dayEnd(until, begunAt)
 

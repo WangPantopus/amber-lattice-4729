@@ -117,7 +117,7 @@ fun CrewDayHomeScreen(
         viewModel.clearProblem()
         // Photos of one thing never go out with another.
         if (key in STOP_SHEETS) viewModel.answerPhotos.clear()
-        if (key == CrewDayHomeViewModel.SCOPE) viewModel.clearFound()
+        if (key == null || key == CrewDayHomeViewModel.SCOPE) viewModel.clearFound()
         sheet = key
     }
     CrewDayPage(
