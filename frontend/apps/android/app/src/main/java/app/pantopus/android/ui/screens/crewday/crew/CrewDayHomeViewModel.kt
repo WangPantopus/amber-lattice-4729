@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReadTicket
@@ -29,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -99,10 +101,13 @@ class CrewDayHomeViewModel
         /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
         val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
 
+        // A refusal to read this home must also remove its private photos from the page.
+        override val leavesWhenClosed: Boolean get() = true
+
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
             val asked = reports.beforeReading()
             return repository.home(id).also {
-                photosReadable = it is NetworkResult.Success
+                photoReader = if (it is NetworkResult.Success && asked == reports.beforeReading()) asked else null
                 keptAhead(it, asked)
                 lookForLengths((it as? NetworkResult.Success)?.data)
             }
@@ -212,58 +217,70 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success) answerPhotos.clear()
         }
 
-        /** The photo that takes the place of a report's only one. */
-        val insteadPhotos =
-            CrewDayPhotoTray(
-                viewModelScope,
-                kept,
-                "crewDay.photoOut.photos",
-                max = 1,
-            ) { repository.uploadWorkPhoto(id, it, purpose = "done") }
+        private var photoReader by mutableStateOf<CrewDayReadTicket?>(null)
+        private val replacements = mutableSetOf<Pair<CrewDayPhotoReport, String>>()
+        internal var taking by mutableStateOf<CrewDayPhotoReview?>(null)
+            private set
 
-        private var photosReadable by mutableStateOf(false)
-        private var checkingPhoto: String? = null
-
-        /** No action on a missing or inconsistent list. A report with just one path always needs a replacement. */
-        internal fun permittedPhotos(home: CrewDayHomeDto): CrewDayPhotoOutDto? {
-            if (!photosReadable || home.id != id) return null
-            val out = home.photoOut ?: return null
-            val only = out.only ?: return null
-            val complete = out.paths.isNotEmpty() && out.paths.none(String::isBlank) && only.all { it in out.paths }
-            return out.takeIf { complete && (out.paths.distinct().size > 1 || only == out.paths) }
+        internal fun photoReport(
+            home: CrewDayHomeDto,
+            returning: Boolean,
+        ): CrewDayPhotoReport? {
+            val reader = photoReader?.takeIf { it == reports.beforeReading() } ?: return null
+            if (home.id != id || id.isBlank() || reader.account.isNullOrBlank()) return null
+            return home.reportForRemoval(reader, returning)
         }
 
-        fun cancelPhotoCheck() {
-            checkingPhoto = null
+        private fun current(review: CrewDayPhotoReview): Boolean =
+            taking === review && state.value.loaded?.let { photoReport(it, review.report.returning) } == review.report
+
+        /** Each sheet has its own tray. A pending upload can't follow a new choice, session or restored page. */
+        internal fun reviewPhoto(
+            report: CrewDayPhotoReport,
+            path: String,
+        ) {
+            val home = state.value.loaded ?: return
+            if (busy.value != null || report != photoReport(home, report.returning) || path !in report.shown) return
+            cancelPhotoCheck()
+            val only = path in report.rules.only.orEmpty() || (report to path) in replacements
+            taking =
+                CrewDayPhotoReview(report, path, only, viewModelScope) { review, bytes ->
+                    if (current(review)) {
+                        repository.uploadWorkPhoto(id, bytes, purpose = if (report.returning) "answer" else "done")
+                    } else {
+                        NetworkResult.Failure(NetworkError.Forbidden)
+                    }
+                }
         }
 
-        fun takePhotoOut(path: String) {
-            if (busy.value != null) return
-            val out = state.value.loaded?.let(::permittedPhotos)?.takeIf { path in it.paths } ?: return
-            val instead = insteadPhotos.paths.singleOrNull()?.takeIf { it.isNotBlank() && it !in out.paths }
-            val only = path in out.only.orEmpty()
-            if (only && instead == null) return say("Add another photo before taking this one out.")
+        internal fun cancelPhotoCheck(review: CrewDayPhotoReview? = taking) {
+            if (review !== taking) return
+            taking = null
+            review?.tray?.clear()
+        }
+
+        internal fun takePhotoOut(review: CrewDayPhotoReview) {
+            if (busy.value != null || !current(review)) return
+            val instead = review.replacement()
+            if (review.needsPhoto && instead == null) return say("Add another photo before taking this one out.")
             clearProblem()
             working(PHOTO_OUT)
-            checkingPhoto = path
             viewModelScope.launch {
-                val fresh = repository.home(id)
-                if (checkingPhoto != path) return@launch working(null)
-                checkingPhoto = null
-                if (fresh is NetworkResult.Failure) return@launch rejectedPhoto(fresh)
-                val home = (fresh as NetworkResult.Success).data
-                val stillChosen = !only || insteadPhotos.paths.singleOrNull() == instead
-                if (permittedPhotos(home) != out || !stillChosen) {
-                    insteadPhotos.clear()
+                if (!checkReport(review)) return@launch
+                if (instead != review.replacement()) {
                     working(null)
-                    if (home.id == id) show(home) else photosReadable = false
-                    return@launch say("The report changed. Check the photos again.")
+                    return@launch say("Check the replacement photo again.")
                 }
-                val replacement = if (only) listOfNotNull(instead) else emptyList()
-                when (val answer = repository.takePhotoOut(id, path, replacement)) {
-                    is NetworkResult.Failure -> rejectedPhoto(answer)
+                val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead))
+                if (!current(review)) {
+                    working(null)
+                    if (review.report.reader == reports.beforeReading()) refresh()
+                    return@launch
+                }
+                when (answer) {
+                    is NetworkResult.Failure -> rejectedPhoto(answer, review)
                     is NetworkResult.Success -> {
-                        insteadPhotos.clear()
+                        cancelPhotoCheck()
                         show(answer.data)
                         working(null)
                         finish(PHOTO_OUT, "Photo taken out.")
@@ -272,15 +289,48 @@ class CrewDayHomeViewModel
             }
         }
 
-        private suspend fun rejectedPhoto(answer: NetworkResult.Failure) {
-            photosReadable = false
-            insteadPhotos.clear()
+        private suspend fun checkReport(review: CrewDayPhotoReview): Boolean {
+            val fresh = repository.home(id)
+            if (!current(review)) {
+                working(null)
+                return false
+            }
+            if (fresh is NetworkResult.Failure) {
+                rejectedPhoto(fresh)
+                return false
+            }
+            val home = (fresh as NetworkResult.Success).data
+            if (home.id == id) show(home) else photoReader = null
+            if (current(review)) return true
+            cancelPhotoCheck()
+            working(null)
+            say("The report changed. Check the photos again.")
+            return false
+        }
+
+        private suspend fun rejectedPhoto(
+            answer: NetworkResult.Failure,
+            review: CrewDayPhotoReview? = null,
+        ) {
+            // Another path in the list may have lost its file. Only a new tap with a replacement can try again.
+            if (review != null && answer.error.crewDayCode == "LAST_PHOTO") {
+                if (checkReport(review)) {
+                    replacements.add(review.report to review.path)
+                    review.needsPhoto = true
+                    review.tray.clear()
+                    working(null)
+                    clearProblem()
+                }
+                return
+            }
+            photoReader = null
+            cancelPhotoCheck()
             working(null)
             refused(answer.error)
         }
 
         override fun onCleared() {
-            insteadPhotos.clear()
+            cancelPhotoCheck()
             extraPhotos.clear()
             answerPhotos.clear()
             super.onCleared()
@@ -408,4 +458,54 @@ internal suspend fun CrewDayCrewRepository.arriving(
 ): NetworkResult<CrewDayHomeDto> {
     val from = Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(minutes.toLong(), ChronoUnit.MINUTES)
     return onTheWay(homeId, from.toString(), from.plus(WINDOW_MINUTES, ChronoUnit.MINUTES).toString())
+}
+
+/** Signed URLs can rotate. The reader, report, shown paths and all permission paths must still match. */
+internal data class CrewDayPhotoReport(
+    val reader: CrewDayReadTicket,
+    val homeId: String,
+    val dayId: String,
+    val returning: Boolean,
+    val rules: CrewDayPhotoOutDto,
+    val shown: List<String>,
+)
+
+internal class CrewDayPhotoReview(
+    val report: CrewDayPhotoReport,
+    val path: String,
+    only: Boolean,
+    scope: CoroutineScope,
+    upload: suspend (CrewDayPhotoReview, ByteArray) -> NetworkResult<String>,
+) {
+    var needsPhoto by mutableStateOf(only)
+    val tray = CrewDayPhotoTray(scope, SavedStateHandle(), "crewDay.photoOut.photos", max = 1) { upload(this, it) }
+
+    fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
+}
+
+private fun String.validPhotoPath() = isNotBlank() && this == trim()
+
+private fun List<String>.validPhotoPaths() = all { it.validPhotoPath() } && distinct().size == size
+
+private fun CrewDayPhotoOutDto.complete(): Boolean {
+    val required = only ?: return false
+    return paths.validPhotoPaths() && required.validPhotoPaths() &&
+        paths.containsAll(required) && (paths.size > 1 || paths == required)
+}
+
+private fun CrewDayHomeDto.returnedPhotos() =
+    problem?.takeIf { case ->
+        case.offer?.let { it.status != "replaced" } == true
+    }?.comingBack?.takeIf { it.status == "reported" }?.photos.orEmpty()
+
+private fun CrewDayHomeDto.reportForRemoval(
+    reader: CrewDayReadTicket,
+    returning: Boolean,
+): CrewDayPhotoReport? {
+    val dayId = day?.id?.takeIf(String::isNotBlank) ?: return null
+    val rules = photoOut?.takeIf { it.complete() } ?: return null
+    val visible = if (returning) returnedPhotos() else photos
+    val shown = visible.filter { it.url.isNotBlank() }.map { it.path }
+    if (shown.isEmpty() || !shown.validPhotoPaths() || !rules.paths.containsAll(shown)) return null
+    return CrewDayPhotoReport(reader, id, dayId, returning, rules, shown)
 }
