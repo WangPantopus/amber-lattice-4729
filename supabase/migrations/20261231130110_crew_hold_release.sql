@@ -52,7 +52,8 @@ BEGIN
   -- The visit revision below includes this word even if updated_at did not move.
   marker := visit.proposal->'letting_go';
   IF jsonb_typeof(marker) IS DISTINCT FROM 'object' THEN RETURN NULL; END IF;
-  IF (marker - 'told_at') IS DISTINCT FROM jsonb_build_object('invoice_id', p_invoice_id, 'since', p_since, 'lost', true)
+  IF jsonb_typeof(marker->'release_key') IS DISTINCT FROM 'string'
+    OR (marker - 'told_at' - 'release_key') IS DISTINCT FROM jsonb_build_object('invoice_id', p_invoice_id, 'since', p_since, 'lost', true)
     OR p_since !~ iso_stamp OR NOT pg_input_is_valid(p_since, 'timestamptz')
   THEN RETURN NULL; END IF;
   IF marker ? 'told_at' THEN
@@ -93,6 +94,15 @@ BEGIN
         AND pay.metadata->>'guest_ref' = left(bill.guest_token_hash,32)
         AND lower(bill.guest_email) = lower(visit.contact_email) END
   ) IS NOT TRUE THEN RETURN NULL; END IF;
+
+  -- Compare to the identity frozen by the worth decision at detach, not
+  -- just the rows read by this worker. A retry can start after *both* rows
+  -- were linked to another intent. Never reconstruct a missing instruction.
+  IF marker->>'release_key' IS DISTINCT FROM encode(sha256(convert_to(jsonb_build_array(
+    visit.id, bill.id, pay.id, pay.stripe_payment_intent_id, pay.amount_total, pay.payee_id,
+    pay.payer_id, pay.stripe_customer_id, pay.stripe_payment_method_id,
+    pay.metadata->>'guest_ref', p_since
+  )::text, 'UTF8')), 'hex') THEN RETURN NULL; END IF;
 
   -- The payment lock fences new refund references. Lock existing records
   -- before evaluating them so a pending claim cannot be overwritten.

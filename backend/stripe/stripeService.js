@@ -173,6 +173,7 @@ async function cancelCrewHold(payment, expected) {
       });
     } catch {
       // A lost reply is resolved only by reading the same authorization.
+      if (await check(revision) !== revision) throw changed();
       intent = await stripe.paymentIntents.retrieve(args.p_intent_id);
     }
     validate(intent);
