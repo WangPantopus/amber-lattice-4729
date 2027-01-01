@@ -146,6 +146,13 @@ export interface CrewDayDates {
   id: string; reason: string; note: string | null; deadline_at: string; deadline_text: string;
   dates: { date: string; window_start: string; window_end: string; date_text: string; window_text: string }[];
 }
+export interface CrewDayOtherDay {
+  code: string; date: string; date_text: string; window_start: string; window_end: string; window_text: string;
+  total_cents: number; price_text: string; same_price: boolean;
+  hold: 'kept' | 'again' | 'now' | 'later'; card_text: string;
+  card_ok: { total_cents: number; card_last4: string | null } | null;
+  text: string;
+}
 /** A household's own page. */
 export interface CrewDayVisit {
   /** Null or left out unless it is joining on the day itself. */ walk_up?: CrewDayWalkUp | null;
@@ -166,6 +173,8 @@ export interface CrewDayVisit {
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
   /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
   /** For each way that is offered now. Left out by an older server. */ yes?: (Partial<Record<CrewDayYesWay, CrewDayYesTerms>> & { /** Picking one of the crew's dates: one for each, by its date. */ new_date?: Record<string, CrewDayYesTerms> }) | null;
+  /** Another date for the same visit, at the same total. */
+  instead?: CrewDayOtherDay[] | null;
   /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null; can_ask_date?: CrewDayCanAskDate | null;
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
   /** Null while the hold that stands can be taken; left out by an older server. */ pay?: CrewDayPay | null;
@@ -244,7 +253,7 @@ const as = (token: CrewDayHousehold) => (token ? { headers: { 'X-Crew-Day-Token'
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
 const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
 /** The taps that take money or hold it, each the last part of its address. */
-export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check' | 'ask-answer' | 'new-date';
+export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check' | 'ask-answer' | 'new-date' | 'instead';
 /** What became of a tap, by the number it was sent with. Go by `known` and `again`: `outcome` is only for words, and one you don't know is no error. */
 export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null }
 type Page = { booking: CrewDayVisit; /** Only for a tap with a number. */ try?: CrewDayTry };
@@ -297,6 +306,12 @@ export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold
 export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/gate-ready`, {}, as(who));
 /** `yes`: the terms that stood beside this very date. */
 export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null, yes?: CrewDayYes, tryId?: string) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice, ...(yes ? { yes } : {}), ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
+export const takeOtherDay = (bookingId: string, day: CrewDayOtherDay, who: CrewDayHousehold, tryId?: string) => post<CardResult>(`${visit(bookingId)}/instead`, {
+  code: day.code,
+  consent: { date: day.date, window_start: day.window_start, window_end: day.window_end, total_cents: day.total_cents, hold: day.hold, card_text: day.card_text },
+  ...(day.card_ok ? { card_ok: day.card_ok } : {}), ...numbered(tryId),
+}, as(who));
+export const hideOtherDay = (bookingId: string, code: string, who: CrewDayHousehold) => post<Page>(`${visit(bookingId)}/instead-no`, { code }, as(who));
 export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/extra-answer`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
 export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk, tryId?: string) => post<Page>(`${visit(bookingId)}/looks-good`, { ...(chargeOk ? { charge_ok: chargeOk } : {}), ...numbered(tryId) }, as(who));
 /** What became of a tap, by its number. One that never arrived is closed in the same step, so a late request can't do anything any more. */
