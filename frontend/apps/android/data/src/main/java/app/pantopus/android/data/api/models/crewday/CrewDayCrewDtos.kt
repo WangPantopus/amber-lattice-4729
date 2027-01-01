@@ -465,6 +465,7 @@ data class CrewDayHomeDto(
     val photos: List<CrewDayPhotoDto> = emptyList(),
     val summary: String? = null,
     @Json(name = "problem_photos") val problemPhotos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "photo_out") val photoOut: CrewDayPhotoOutDto? = null,
     @Json(name = "net_cents") val netCents: Int? = null,
     val included: List<String> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
@@ -755,6 +756,21 @@ data class CrewDayAskedDateAnswerBody(
     val no: Boolean? = null,
     val note: String? = null,
     @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
+)
+
+/** A sent report's photos, for whoever may take one out again. [only]: those that go only with another in their place. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhotoOutDto(
+    val paths: List<String> = emptyList(),
+    /** An omitted list leaves the replacement requirement unknown. */
+    val only: List<String>? = null,
+)
+
+/** One photo to take out of a sent report; [photoPaths]: the one that takes its place, or none. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhotoOutBody(
+    val path: String,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
 )
 
 /** Every step on a home answers that home. */

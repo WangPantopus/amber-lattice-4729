@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -112,7 +114,7 @@ class CrewDayWithoutSignalViewModel
         suspend fun beginReport(home: CrewDayMorningHome) {
             val byCodes = home.isByCodes(Instant.now())
             val work = if (byCodes) listOfNotNull(crewDayWork(home.service)) else home.agreed
-            reports.begin(home.home(), home.businessId, work, byCodes)
+            reports.begin(home.home(), home.businessId, work, byCodes, dayId = home.dayId)
         }
     }
 
@@ -159,6 +161,9 @@ internal fun CrewDayKeptWork(
     }
 }
 
+/** How tall the kept box may be where it shares a page with other words; null: its own limit. */
+internal val LocalCrewDayKeptRoom = compositionLocalOf<Dp?> { null }
+
 /**
  * Where a page got no answer today: what to do if something is wrong, at each home it is about. The homes are the ones this
  * phone last read, so nothing here says that the person is still on that route; the server checks it when it arrives.
@@ -175,7 +180,11 @@ internal fun CrewDayWithoutSignal(
     /** Reads the page again, every half minute while it had no answer: signal may come back while it stays open. */
     onAgain: (() -> Unit)? = null,
     modifier: Modifier =
-        Modifier.heightIn(max = HEIGHT).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
+        Modifier
+            .heightIn(max = minOf(HEIGHT, LocalCrewDayKeptRoom.current ?: HEIGHT))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.s4)
+            .padding(top = Spacing.s3),
     viewModel: CrewDayWithoutSignalViewModel = hiltViewModel(),
 ) {
     val again by rememberUpdatedState(onAgain)

@@ -99,7 +99,7 @@ fun CrewDayReportScreen(
                 }
         }
     }
-    if (deleting) {
+    if (deleting && state.loaded is CrewDayReportPage.Kept) {
         CrewPane {
             CrewDaySheet("Delete this report?", { deleting = false }, "crewDay.report.delete") {
                 Text(

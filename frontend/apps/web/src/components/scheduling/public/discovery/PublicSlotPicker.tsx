@@ -35,6 +35,7 @@ interface PublicSlotPickerProps {
   slug: string;
   eventTypeSlug: string;
   eventType: PublicEventType;
+  listed: boolean;
   hostName: string;
   pillar: Pillar;
   /** The clock at the business or home it is booked with. */
@@ -61,6 +62,7 @@ function checkedSlots(res: PublicSlotsResponse, service: PublicEventType, tz: st
   const current = res.eventType;
   if (res.status !== "active" || res.timezone !== tz || current?.id !== service.id
     || current.name !== service.name || current.default_duration !== service.default_duration
+    || current.terms_revision !== service.terms_revision
     || current.currency !== service.currency || current.price_cents !== service.price_cents
     || current.price_text !== service.price_text || current.pay_text !== service.pay_text
     || current.pay_now_cents !== service.pay_now_cents) {
@@ -75,6 +77,7 @@ export default function PublicSlotPicker({
   slug,
   eventTypeSlug,
   eventType,
+  listed,
   hostName,
   pillar,
   placeTimezone,
@@ -185,10 +188,11 @@ export default function PublicSlotPicker({
     desired_from?: string;
     desired_to?: string;
   }) => {
-    if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
+    if (!listed || hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
       client_request_id,
       expected_event_type_id: eventType.id,
+      ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
       email,
       ...(accountOnly ? { account_only: true } : {}),
       name: name || null,
@@ -372,7 +376,7 @@ export default function PublicSlotPicker({
         </p>
       )}
 
-      {/* The service waitlist cannot restrict an opening to a named person. */}
+      {/* Waitlists cover listed services only and cannot promise a named person. */}
       <SlotPicker
         initialDay={tz === placeTz ? preferredDay : null}
         finishBy={finishBy}
@@ -390,7 +394,7 @@ export default function PublicSlotPicker({
         }}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={hostId ? undefined : (day) => {
+        onNotifyMe={!listed || hostId ? undefined : (day) => {
           choice.current.changed = true;
           // Pin the choice when the form opens, even if sign-in expires before submit.
           setAccountOnly(hasActiveSession());
@@ -402,7 +406,7 @@ export default function PublicSlotPicker({
 
       <WaitlistJoinSheet
         key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents, eventType.currency])}
-        open={waitlistOpen && !hostId}
+        open={listed && waitlistOpen && !hostId}
         day={waitlistDay}
         timezone={tz}
         service={eventType}

@@ -467,16 +467,16 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     // What confirming does depends on who did it: a favor moves no money, paid help charges the card hold, a business bills.
     const held = api.dispatch.pricePayment(value.payment);
     const description = value.route_mode === 'favor'
-      ? 'It’s saved to your home’s record. Nothing is paid: it was a favor.'
+      ? 'This was a favor. No payment is due.'
       : value.route_mode === 'individual_paid'
-        ? `It’s saved to your home’s record, and the ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
-        : `It’s saved to your home’s record. ${name} sends the final bill as agreed.`;
+        ? `The ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
+        : `${name} sends the final bill as agreed.`;
     if (!(await confirmStore.open({
       title: value.route_mode === 'favor' || value.route_mode === 'individual_paid' ? 'Is it done?' : 'Is the job done?',
       description,
       confirmLabel: 'Confirm complete', cancelLabel: 'Not yet',
     }))) return;
-    await run('confirm', () => api.dispatch.confirm(value.id), 'Saved to your home’s record.');
+    await run('confirm', () => api.dispatch.confirm(value.id), 'Work confirmed.');
   };
   // One tap (addendum, 13:47): the job pauses and the team is told; the words go by the support link it then shows.
   const somethingWrong = () => run('attention', () => api.dispatch.attention(value.id), 'The job is paused and the Pantopus team is told.');
@@ -504,7 +504,7 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   return (
     <div className="space-y-2" data-testid="dispatch.requesterActions">
       {done ? (
-        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done. It’s on your home’s record.</p>
+        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done.{value.home_log_id ? ' It’s on your home’s record.' : ''}</p>
       ) : null}
       {supportUrl ? (
         <p className="text-sm text-app-text">
