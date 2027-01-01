@@ -10,6 +10,7 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton, whenIn } from './parts';
 import SentPhotos, { type TakeOut } from './SentPhotos';
+import { askingAs, isPerson, personOf } from './lostTap';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import { AlarmOfCase, AlarmsLink, AlarmsWaiting, useAlarms } from './AdminAlarms';
 import DutyList, { needsSomebody } from './AdminDuty';
@@ -34,6 +35,70 @@ const HREF = '/app/admin/crew-days';
 const ZONE = 'America/Los_Angeles';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['payments', 'Payments'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
+type StaffVisit = crewDays.AdminCrewDayVisit;
+const bankTerms = (visit: StaffVisit) => JSON.stringify([visit.id, visit.crew_day_id, visit.status, visit.price_cents,
+  visit.refunded_cents, visit.bank?.state, visit.bank?.text, visit.bank?.account, visit.bank?.can_decide]);
+
+/** The return is decided once. The staff view can still say settled until that decision is made. */
+function ReturnedPayment({ visit, onChange }: { visit: StaffVisit; onChange: (visit: StaffVisit | null) => void }) {
+  const [person] = useState(() => personOf(null));
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState('');
+  const [problem, setProblem] = useState('');
+  const sent = useRef(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const bank = visit.bank;
+  if (!bank) return null;
+  const canDecide = bank.can_decide === true && ['settled', 'returned'].includes(bank.state)
+    && visit.status === 'done' && Boolean(bank.text && bank.account);
+  const decide = async (how: crewDays.CrewDayBankDecision) => {
+    const note = reason.trim();
+    if (!canDecide || sent.current || note.length < 3) return;
+    const ours = askingAs(() => active.current && isPerson(null, person));
+    sent.current = true;
+    setBusy(how);
+    setProblem('');
+    try {
+      const page = await ours(() => crewDays.adminDay(visit.crew_day_id));
+      const fresh = page.visits.find((row) => row.id === visit.id);
+      if (!fresh || bankTerms(fresh) !== bankTerms(visit)) {
+        setProblem('This payment changed. Check the visit again.');
+        onChange(null);
+        return;
+      }
+      const decision = how === 'card' ? 'Use the household’s card instead?' : 'Let this visit go without payment?';
+      if (!window.confirm([bank.text, decision, note, 'This cannot be undone.'].join('\n\n'))) {
+        sent.current = false;
+        setBusy('');
+        return;
+      }
+      const answer = await ours(() => crewDays.adminBankReturned(visit.id, how, note));
+      onChange(answer.visit);
+      setProblem('Decision sent. Refresh to see the current payment.');
+    } catch (error) {
+      setProblem(apiError(error).message);
+      if (active.current && isPerson(null, person)) onChange(null);
+    } finally { setBusy(''); }
+  };
+  return <div className="mt-3 space-y-3 rounded-xl border border-app-border p-3">
+    <h3 className="font-semibold text-app-text">Bank payment</h3>
+    <p className="text-sm leading-5 text-app-text-strong">{bank.text}</p>
+    {canDecide && <>
+      <Field label="Reason for staff" hint="At least 3 characters. This decision is final.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={reason} disabled={Boolean(busy || problem)} onChange={(e) => setReason(e.target.value)} />}</Field>
+      {(['card', 'nobody'] as const).map((how) => <button key={how} type="button" className={secondaryButton}
+        disabled={Boolean(busy || problem) || reason.trim().length < 3} onClick={() => void decide(how)}>
+        <Busy on={busy === how}>{how === 'card' ? 'Use the card' : 'Nobody pays'}</Busy>
+      </button>)}
+      <Problem>{problem}</Problem>
+      {problem && <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload the visit</button>}
+    </>}
+  </div>;
+}
+
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
 export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.AdminCrewDayVisit; /** To whom it can be handed. */ staff?: crewDays.AdminCrewDayPerson[]; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
   const [note, setNote] = useState('');
@@ -45,6 +110,8 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   const open = visit.problem?.status === 'open';
   const takeOut: TakeOut | null = visit.photo_out ? { out: visit.photo_out, take: async (path) => { await crewDays.adminTakeOutPhoto(visit.id, path); toast.success('Photo taken out of the report.'); onChange(null); } } : null;
   const charged = visit.status === 'paid';
+  const bankWaits = Boolean(visit.bank && (visit.bank.can_decide || !charged || !['settled', 'failed', 'returned'].includes(visit.bank.state)));
+  const canRefund = visit.can_refund && !bankWaits;
   // Stopped work is never charged in full: only a lower amount, or nothing, can close it.
   const halted = Boolean(visit.stop) && !charged;
   // A hold that ended is never charged from here: its household approves the payment first.
@@ -80,11 +147,12 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p>{visit.brought_by?.text && <p className="text-sm leading-5 text-app-text-secondary">How it came here: {visit.brought_by.text}</p>}{visit.guest_rating && <p className="text-sm leading-5 text-app-text-strong">The guest rated it {visit.guest_rating.stars} of 5{visit.guest_rating.changed ? ', changed later' : ''}{visit.guest_rating.comment ? `: “${visit.guest_rating.comment}”` : '.'}</p>}<Link href={`/app/admin/crew-days/people/${visit.id}?day=${visit.crew_day_id}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">People and access</Link></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
-      <div className={open || visit.can_refund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
+      <div className={open || canRefund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {!charged && !visit.refunded_cents && visit.problem.resolution === 'partial_refund' ? 'price lowered' : visit.problem.resolution.replace('_', ' ')}</p>}</div>}
-      {hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
+      {!bankWaits && hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
       {(visit.proof || ['on_the_way', 'done'].includes(visit.status)) && <HoldProof visitId={visit.id} given={visit.proof} auto={visit.status === 'done'} />}
+      {visit.bank && <ReturnedPayment key={bankTerms(visit)} visit={visit} onChange={onChange} />}
       {visit.payment_waits && <div className="mt-3"><StateCard tone={visit.payment_waits.unanswered ? 'warn' : 'info'} title={visit.payment_waits.text} body={visit.payment_waits.since_text} /></div>}
       {visit.case && <CaseFacts problem={{ ...visit.case, case_no: visit.case.case_no ?? visit.case_no, owner_text: null }} className="mt-3" />}
       {(visit.case?.can?.take || visit.case?.can?.hand_over || visit.case?.owner) && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
@@ -103,15 +171,15 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
         {Boolean(visit.photos_out?.length) && <ul className="space-y-1">{visit.photos_out?.map((one, i) => <li key={i} className="text-[0.8125rem] leading-6 text-app-text-secondary">Taken out by {one.by === 'pantopus' ? 'Pantopus' : 'the crew'}, {whenIn(one.at, ZONE)}. {one.photo ? <a href={one.photo} target="_blank" rel="noreferrer" aria-label={`See photo ${i + 1} that was taken out`} className="whitespace-nowrap font-semibold text-app-link underline">See it</a> : "It can't be opened right now."}</li>)}</ul>}</div>
       <CaseMinutes visitId={visit.id} />
       </div>
-      {(open || visit.can_refund) && (
+      {(open || canRefund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
           {open && visit.case?.own_appeal_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{visit.case.own_appeal_text}</p>}
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : charged ? 'Money back' : 'Money off'}</p>
           <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
-          {open && !halted && alone && <p className="text-sm leading-5 text-app-text-strong">{alone}</p>}
-          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' && hold?.ended ? `Close and ask for ${dollars(visit.price_cents ?? 0)}` : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(later ? [['resolve', goneBy || alone ? `Close. Ask for ${dollars(visit.price_cents ?? 0)} after their 24 hours` : visit.charge_due_text ?? ''] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
-          {visit.can_refund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off' : 'Cancel the charge'}</Busy></button></div>}
+          {open && !halted && !bankWaits && alone && <p className="text-sm leading-5 text-app-text-strong">{alone}</p>}
+          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted || bankWaits ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' && hold?.ended ? `Close and ask for ${dollars(visit.price_cents ?? 0)}` : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(later ? [['resolve', goneBy || alone ? `Close. Ask for ${dollars(visit.price_cents ?? 0)} after their 24 hours` : visit.charge_due_text ?? ''] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
+          {canRefund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off' : 'Cancel the charge'}</Busy></button></div>}
         </div>
       )}
       </div>
