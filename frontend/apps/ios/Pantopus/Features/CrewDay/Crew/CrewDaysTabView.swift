@@ -21,6 +21,7 @@ final class CrewDaysTabModel {
     /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
     private(set) var teamNames: [String: String]?
     private var askedForTeams = false
+    var showsCalendars = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -46,6 +47,7 @@ final class CrewDaysTabModel {
     func refresh() async {
         await load()
         await lookForTeams()
+        await lookForCalendars()
     }
 
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
@@ -131,6 +133,7 @@ struct CrewDaysTabView: View {
             await model.load()
             await model.lookForGrowing()
             await model.lookForTeams()
+            await model.lookForCalendars()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -186,6 +189,11 @@ struct CrewDaysTabView: View {
         if model.teamNames != nil {
             CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.showsCalendars {
+            CrewDayIconButton(title: "Calendars", icon: .calendar) { open(.crewDay(.calendars(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.calendars.enter")
                 .crewDaySection(.trailing, 6)
         }
         // A first day has its own two cards instead of the buttons.
