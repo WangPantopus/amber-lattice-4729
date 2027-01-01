@@ -60,6 +60,41 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
         private enum CodingKeys: String, CodingKey { case saved = "accepts_itself" }
     }
 
+    /// Keep exact values for the next comparison. An offer for a protected group has its own review.
+    private struct Group: Decodable, Hashable {
+        let version: String
+        let stops: Int
+        let totalCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case version, stops
+            case totalCents = "total_cents"
+        }
+    }
+
+    private struct Timing: Decodable, Hashable {
+        let serviceDate: String?
+        let windowStart: String?
+        let windowEnd: String?
+        let expiresAt: String?
+        let confirmBy: String?
+        let commitment: String?
+        let minHomes: Int?
+        let capacity: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case serviceDate = "service_date"
+            case windowStart = "window_start"
+            case windowEnd = "window_end"
+            case expiresAt = "expires_at"
+            case confirmBy = "confirm_by"
+            case minHomes = "min_homes"
+            case commitment, capacity
+        }
+    }
+
+    private let timing: Timing
+    private let group: Group?
     private let preference: Preference?
     private let namesBusiness: Bool
     private let businessUserId: String?
@@ -90,7 +125,9 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
         _text = try values.decode(Kept<String>.self, forKey: .text)
         let detail = try values.nestedContainer(keyedBy: OfferKeys.self, forKey: .offer)
         hasTripConditions = detail.contains(.worth) || detail.contains(.worthText)
-        needsGroupReview = detail.contains(.group) && (try? detail.decodeNil(forKey: .group)) != true
+        timing = try values.decode(Timing.self, forKey: .offer)
+        needsGroupReview = detail.contains(.group)
+        group = try detail.decodeIfPresent(Group.self, forKey: .group)
         preference = try? detail.decode(Preference.self, forKey: .worth)
         terms = try? detail.decode(CrewDayTripTerms.self, forKey: .worth)
         termsText = try? detail.decode([String].self, forKey: .worthText)

@@ -14,7 +14,12 @@ final class CrewDayCalendarCheckModel {
     let offerId: String
     private let businessId: String
     /// The crew's teams, where there are several, and the one picked here when it isn't the offered one.
-    private(set) var teams: [CrewDayTeamsDTO.Team] = []
+    private var roster: CrewDayTeamsDTO?
+    var teams: [CrewDayTeamsDTO.Team] {
+        guard let roster, roster.on else { return [] }
+        return roster.teams
+    }
+
     var picked: String?
     private let reader = CrewDayReports.shared.asked
     private var readNumber = 0
@@ -44,7 +49,9 @@ final class CrewDayCalendarCheckModel {
         readNumber += 1
         phase = .gone
         picked = nil
-        teams = []
+        roster = nil
+        problem = nil
+        heard = nil
     }
 
     func load() async {
@@ -52,35 +59,40 @@ final class CrewDayCalendarCheckModel {
         readNumber += 1
         let number = readNumber
         do {
-            let (check, options) = try await read()
+            let (check, latest) = try await read()
             guard number == readNumber, busy == nil, current, !Task.isCancelled else { return }
-            if let picked, !options.contains(where: { $0.id == picked }) || phase.value?.offer.teamId != check.offer.teamId {
+            let changed = roster != latest || phase.value?.offer.teamId != check.offer.teamId
+            roster = latest
+            if let picked, changed || !teams.contains(where: { $0.id == picked }) {
                 self.picked = nil
                 needsTeam = true
             }
-            if let team = check.offer.teamId, !options.contains(where: { $0.id == team }) { needsTeam = true }
-            teams = options
+            if let team = check.offer.teamId, !teams.contains(where: { $0.id == team }) { needsTeam = true }
             phase = .loaded(check)
         } catch {
-            guard number == readNumber, busy == nil, current else { return }
+            guard current else { return }
+            if CrewDayErrors.deniesAccess(error) { return forget() }
+            guard number == readNumber, busy == nil else { return }
             if picked != nil { needsTeam = true }
             picked = nil
-            teams = []
+            roster = nil
             phase = .after(error, showing: .loading)
         }
     }
 
-    private func read() async throws -> (CrewDayCalendarCheckDTO, [CrewDayTeamsDTO.Team]) {
+    private func read() async throws -> (CrewDayCalendarCheckDTO, CrewDayTeamsDTO?) {
         guard current else { throw CancellationError() }
         let check: CrewDayCalendarCheckDTO = try await request(CrewDayCrewEndpoints.calendar(offer: offerId))
         let list: CrewDayListDTO = try await request(CrewDayCrewEndpoints.list(businessId: businessId))
         guard check.belongs(to: businessId, offerId: offerId, on: list), check.hasReadableTerms else { throw APIError.notFound }
         do {
             let page: CrewDayTeamsDTO = try await request(CrewDayTeamEndpoints.teams(businessId: businessId))
-            return (check, page.on ? page.teams.filter { !$0.id.isEmpty } : [])
+            guard !page.teams.contains(where: \.id.isEmpty),
+                  Set(page.teams.map(\.id)).count == page.teams.count else { throw APIError.notFound }
+            return (check, page)
         } catch {
-            guard check.offer.teamId == nil, picked == nil, case .notFound = error as? APIError else { throw error }
-            return (check, [])
+            guard check.offer.teamId == nil, picked == nil, roster == nil, case .notFound = error as? APIError else { throw error }
+            return (check, nil)
         }
     }
 
@@ -106,12 +118,30 @@ final class CrewDayCalendarCheckModel {
                   check.offer.status == "chosen", check.offer.can?.confirm == true else { return false }
             return check.canConfirm
         }
+        let offer = check.offer
+        guard offer.can?.confirm == true || (offer.isPooled && offer.status == "pending") else { return false }
         return check.canConfirm || otherTeam != nil
     }
 
     private func unchanged(_ expected: CrewDayCalendarCheckDTO, team: String?) async throws -> Bool {
-        let (fresh, options) = try await read()
-        return fresh == expected && options == teams && team == picked && mayOpen(expected)
+        let (fresh, latest) = try await read()
+        return fresh == expected && latest == roster && team == picked && mayOpen(expected)
+    }
+
+    private func beforeSending(_ expected: CrewDayCalendarCheckDTO) -> @MainActor @Sendable () throws -> Void {
+        let number = readNumber
+        let team = picked
+        return { [weak self] in
+            guard let self, current, !Task.isCancelled, readNumber == number, busy != nil,
+                  phase.value == expected, picked == team else { throw CancellationError() }
+        }
+    }
+
+    private func recheck(_ expected: CrewDayCalendarCheckDTO) async throws {
+        let (fresh, latest) = try await read()
+        guard current, expected == phase.value, fresh == expected, latest == roster else {
+            throw CrewDayNotStarted(words: "The offer or team changed. Check the latest details before you decide.")
+        }
     }
 
     func refresh() async {
@@ -132,13 +162,21 @@ final class CrewDayCalendarCheckModel {
             guard try await unchanged(check, team: team) else {
                 throw CrewDayNotStarted(words: "The offer or team changed. Check the latest details before you decide.")
             }
-            let endpoint = CrewDayCrewEndpoints.confirm(offer: offerId, discoverable: discoverable, teamId: otherTeam)
+            let endpoint = CrewDayCrewEndpoints.confirm(
+                offer: offerId, discoverable: discoverable, teamId: otherTeam, dispatchGuard: beforeSending(check)
+            )
             let answer: CrewDayDetailAnswer = try await request(endpoint)
+            guard current, phase.value == check, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
             busy = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return answer.crewDay.id
         } catch {
             busy = nil
+            if CrewDayErrors.deniesAccess(error) {
+                forget()
+                return nil
+            }
+            guard current, phase.value == check else { return nil }
             if ["NOT_POSSIBLE", "TEAM_NEEDED"].contains(CrewDayErrors.code(error)) {
                 needsTeam = picked != nil || check.offer.teamId != nil
                 picked = nil
@@ -153,32 +191,41 @@ final class CrewDayCalendarCheckModel {
 
     /// Before anybody chose it, or once they changed their mind.
     func withdraw() async {
-        guard busy == nil, current, phase.value?.offer.can?.withdraw == true else { return }
+        guard busy == nil, current, let check = phase.value, check.offer.can?.withdraw == true else { return }
         readNumber += 1
         busy = "withdraw"
         problem = nil
         do {
-            let _: CrewDayProposalAnswer = try await request(CrewDayCrewEndpoints.withdraw(offer: offerId))
+            try await recheck(check)
+            let endpoint = CrewDayCrewEndpoints.withdraw(offer: offerId, dispatchGuard: beforeSending(check))
+            let _: CrewDayProposalAnswer = try await request(endpoint)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
-            problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) { forget() } else { problem = CrewDayErrors.message(error) }
         }
         busy = nil
-        await load()
+        if phase.value == check { await load() }
     }
 
     func decline(note: String) async -> Bool {
-        guard busy == nil, current, phase.value?.offer.can?.decline == true else { return false }
+        guard busy == nil, current, let check = phase.value, check.offer.can?.decline == true else { return false }
         readNumber += 1
         busy = "decline"
         problem = nil
-        defer { busy = nil }
         do {
-            let _: CrewDayProposalAnswer = try await request(CrewDayCrewEndpoints.decline(offer: offerId, note: note))
+            try await recheck(check)
+            let endpoint = CrewDayCrewEndpoints.decline(offer: offerId, note: note, dispatchGuard: beforeSending(check))
+            let _: CrewDayProposalAnswer = try await request(endpoint)
+            busy = nil
+            guard current, phase.value == check else { return false }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
-            problem = CrewDayErrors.message(error)
+            busy = nil
+            if CrewDayErrors.deniesAccess(error) { forget() } else if phase.value == check {
+                problem = CrewDayErrors.message(error)
+                await load()
+            }
             return false
         }
     }
@@ -210,6 +257,11 @@ struct CrewDayCalendarCheckView: View {
             }
         }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.forget() }
+        .onDisappear { model.forget() }
+        .onChange(of: model.phase.value) { _, _ in
+            isDeclining = false
+            isDiscoverable = false
+        }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {
@@ -290,6 +342,7 @@ struct CrewDayCalendarCheckView: View {
                 isBox: true,
                 isOn: isDiscoverable
             ) { isDiscoverable.toggle() }
+                .disabled(model.busy != nil)
                 .crewDaySection(.trailing, 3)
         }
         if offer.status == "chosen" {
