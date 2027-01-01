@@ -435,6 +435,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     /// The words of the question before calling the day off.
     @KeptPart var cancelText: String?
     @Kept var pastCustomers: Int
+    @KeptList var credits: [CrewDayCreditDTO]
     @Kept var invitationsOpened: Int
     /// That Pantopus keeps a note of who opened a home's address; nil from a server that keeps none.
     @KeptPart var addressNoteText: String?
@@ -458,6 +459,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case pastCustomers = "past_customers"
         case rainCheck = "rain_check"
         case paidRoutes = "paid_routes"
+        case credits
         case invitationsOpened = "invitations_opened"
         case addressNoteText = "address_note_text"
     }
@@ -490,6 +492,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         can = try container.decode(Can.self, forKey: .can)
         _cancelText = try container.decode(KeptPart<String>.self, forKey: .cancelText)
         _pastCustomers = try container.decode(Kept<Int>.self, forKey: .pastCustomers)
+        _credits = try container.decode(KeptList<CrewDayCreditDTO>.self, forKey: .credits)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
         _addressNoteText = try container.decode(KeptPart<String>.self, forKey: .addressNoteText)
     }

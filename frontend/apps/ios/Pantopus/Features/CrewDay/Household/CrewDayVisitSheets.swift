@@ -115,7 +115,10 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var terms: some View {
-        CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
+        CrewDayPanel(identifier: "crewDay.review") {
+            CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
+        }
         if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         CrewDayChecks(items: visit.day.included)
         VStack(alignment: .leading, spacing: Spacing.s2) {

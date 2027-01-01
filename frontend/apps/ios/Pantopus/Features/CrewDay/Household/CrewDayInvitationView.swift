@@ -69,6 +69,9 @@ struct CrewDayInvitationView: View {
                     CrewDayBothWays(compare: price.compare, of: offer.priceOptions.count > 1 ? price.label : nil)
                 }
             }
+            if day.availability == "open", day.viewer?.reserved != true, day.paidRoutes?.closedText == nil, let credit = day.credit {
+                CrewDayCreditNotice(credit: credit)
+            }
             if let today = day.today {
                 CrewDayWords(text: today.untilText)
                 if day.viewer?.role != "household" {
