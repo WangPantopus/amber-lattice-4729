@@ -227,20 +227,25 @@ async function answerDate(bookingId, who, body = {}) {
 
 /** Every home that hasn't been worked on ends free; one whose work began or is done stays as it is. */
 async function endHomes(day, by, reason, note = null) {
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.LEAVABLE.includes(b.status) && !b.started_at);
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.LEAVABLE.includes(b.status));
+  const short = by === 'system' && reason === 'minimum_not_met' && require('./worthwhile').byProceeds(day);
   let ended = 0;
   for (const home of homes) {
+    if (home.started_at) continue;
     /* eslint-disable no-await-in-loop -- at most a few dozen, each with its own hold */
     try {
       const done = await bookings().end(day, home, { by, reason, note, guard: (q) => q.is('started_at', null) });
-      await notices.ended(day, done, reason, note).catch(() => {});
+      // The release instruction is private to the worker.
+      await notices.ended(day, short ? { ...done, proposal: null } : done, reason, note).catch(() => {});
       ended += 1;
     } catch (err) {
-      logger.warn('crewDay.home_not_ended', { bookingId: home.id, error: err.message });
+      logger.warn('crewDay.home_not_ended', short ? { bookingId: home.id } : { bookingId: home.id, error: err.message });
     }
     /* eslint-enable no-await-in-loop */
   }
-  return ended;
+  // A refused detach leaves the home for the next sweep. Do not announce
+  // completion to the crew while a visit still stands.
+  return short && ended !== homes.length ? null : ended;
 }
 
 /** What is left of calling off a day: its homes that haven't been worked on end, for the reason the day did. */

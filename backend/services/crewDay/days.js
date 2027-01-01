@@ -770,8 +770,8 @@ async function closeShort(day, now = new Date()) {
 /** What follows a day that closed short of its minimum: its homes hear, and whatever is held is let go. */
 async function fellThrough(closed) {
   await store.addEvent({ day: closed, actorRole: 'system', kind: 'day_cancelled', data: { reason: 'minimum_not_met' }, visibleTo: 'both' });
-  await require('./changes').endHomes(closed, 'system', 'minimum_not_met');
-  await notices.dayFellThrough(closed).catch(() => {});
+  const ended = await require('./changes').endHomes(closed, 'system', 'minimum_not_met');
+  if (ended != null) await notices.dayFellThrough(closed).catch(() => {});
   return true;
 }
 

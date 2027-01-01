@@ -1574,10 +1574,16 @@ function deadlineBusy(b, releasing = false) {
     !(b.status === 'booked' && b.hold_state === 'failed')));
 }
 
+const validKey = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const decided = (b) => Object.hasOwn(b?.proposal || {}, 'decision_key');
+
 // endHomes reads again after the decision. Check the same visit in the
 // write too: a bank claim can change without moving updated_at.
 function deadlineRelease(b, q, releasing = false) {
-  if (deadlineBusy(b, releasing)) throw busyNow();
+  // Only the locked decision can stamp a placed hold. The trigger verifies
+  // the identity and exchanges the stamp for a release in this same write.
+  const placed = !releasing && b.hold_state === 'placed';
+  if (deadlineBusy(b, releasing) || (placed ? !validKey(b.proposal?.decision_key) : decided(b))) throw busyNow();
   const current = asRead(b)(q.eq('crew_day_id', b.crew_day_id).eq('status', b.status)
     .is('started_at', null).is('extra->claim', null).is('proposal->claim', null)
     .is('proposal->late_holds', null).is('hold_claimed_at', null).is('charge_claimed_at', null));
@@ -1596,6 +1602,7 @@ function deadlineRelease(b, q, releasing = false) {
 // A late callback or another operation can overtake the worker after the
 // cancellation write. Only the durable mark may finish this release.
 async function shortDay(b) {
+  if (decided(b)) throw busyNow();
   const keyed = Object.hasOwn(b?.proposal?.letting_go || {}, 'release_key');
   if (b?.status !== 'cancelled' || b.cancelled_by !== 'system' || b.cancel_reason !== 'minimum_not_met') {
     if (keyed) throw busyNow();
@@ -1608,15 +1615,27 @@ async function shortDay(b) {
 
 // Only the database can create or authenticate this binding. It stays on
 // the visit. Never infer it from the payment a retry happens to find.
-function sameRelease(b, current) {
+function validRelease(current) {
   const mark = current.proposal?.letting_go;
   return current.status === 'cancelled' && current.cancelled_by === 'system' && current.cancel_reason === 'minimum_not_met' &&
-    current.crew_day_id === b.crew_day_id && current.updated_at === b.updated_at && current.hold_attempts === b.hold_attempts &&
-    !deadlineBusy(current, true) && mark?.lost === true && Boolean(mark.invoice_id) &&
+    !decided(current) && !deadlineBusy(current, true) && mark?.lost === true && Boolean(mark.invoice_id) &&
     typeof mark.since === 'string' && Number.isFinite(Date.parse(mark.since)) &&
-    typeof mark.release_key === 'string' && /^[0-9a-f]{64}$/.test(mark.release_key) &&
-    Object.keys(mark).every(key => ['lost', 'invoice_id', 'since', 'release_key', 'told_at'].includes(key)) &&
-    require('node:util').isDeepStrictEqual(mark, b.proposal?.letting_go);
+    validKey(mark.release_key) &&
+    Object.keys(mark).every(key => ['lost', 'invoice_id', 'since', 'release_key', 'told_at'].includes(key));
+}
+
+function sameRelease(b, current) {
+  return validRelease(current) && current.crew_day_id === b.crew_day_id &&
+    current.updated_at === b.updated_at && current.hold_attempts === b.hold_attempts &&
+    require('node:util').isDeepStrictEqual(current.proposal.letting_go, b.proposal?.letting_go);
+}
+
+// Even a successful update must return the actual detached visit before
+// recording an event, asking for a cancellation or notifying the home.
+function deadlineDetached(before, after, change) {
+  return validRelease(after) && before.id === after.id && before.crew_day_id === after.crew_day_id &&
+    after.proposal.letting_go.invoice_id === before.invoice_id &&
+    after.proposal.letting_go.since === change.proposal.letting_go.since;
 }
 
 async function releasePayment(day, b) {
@@ -2017,7 +2036,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  checkedHomes, matchesAuthorization, deadlineRelease,
+  checkedHomes, matchesAuthorization, deadlineRelease, deadlineDetached,
   goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };

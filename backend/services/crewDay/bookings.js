@@ -689,6 +689,7 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
   const marked = change !== ending;
   const ended = await transition(booking, rules.LEAVABLE, change, short
     ? (q) => money.deadlineRelease(booking, guard ? guard(q) : q) : guard);
+  if (marked && !money.deadlineDetached(booking, ended, change)) throw money.busyNow();
   if (!marked) await money.letGo(ended);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (marked) await money.finishRelease(booking, ended);
