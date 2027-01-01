@@ -81,8 +81,6 @@ struct ItemOfferSheet: View {
             .background(Theme.Color.appBg)
         } else if let form = model.form {
             ItemOfferFormPage(model: model, form: form, way: trade == nil ? nil : $way, onAddHome: onAddHome, onClose: close)
-                // In the wide sheet the money form keeps a form's width.
-                .modifier(MoneyOfferColumn(maxWidth: trade == nil ? .infinity : 640))
                 .background(Theme.Color.appBg)
         } else {
             VStack(spacing: Spacing.s0) {
@@ -109,15 +107,19 @@ private struct ItemOfferFormPage: View {
     let onAddHome: () -> Void
     let onClose: () -> Void
 
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             DealSheetBar(title: way == nil ? "Your offer" : "Make an offer", isBusy: model.isLooking, onClose: onClose)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                MoneyOfferFields(hinge: hinge, spacing: Spacing.s3) {
                     DealHeading(text: model.title)
                     if let way { TradeWaySwitch(way: way) }
                     if let changed = model.changed { ItemChangedCards(changed: changed) }
                     ItemTermsFields(model: form, onAddHome: onAddHome, identifier: "itemOffer")
+                } note: {
                     openUntil
                     note
                     if let refusal = model.refusal {
@@ -132,7 +134,9 @@ private struct ItemOfferFormPage: View {
             .bringsRefusalIntoSight(model.path.isEmpty ? model.refusal : nil)
             .bringsProblemIntoSight(model.changed.map { .changed($0.words, after: nil) })
             buttons
+                .padding(.leading, typeSize.isAccessibilitySize ? 0 : hinge?.maxX ?? 0)
         }
+        .modifier(MoneyOfferColumn(maxWidth: way == nil ? .infinity : 640, hinge: $hinge))
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("itemOffer.form")

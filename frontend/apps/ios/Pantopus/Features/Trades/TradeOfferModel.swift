@@ -58,7 +58,10 @@ final class TradeOfferModel {
     }
 
     var cash: Double? {
-        ListingDetailViewModel.parseOfferAmount(money)
+        // A trade accepts a decimal point or comma, never a grouping separator or a partial number.
+        let amount = money.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard amount.range(of: #"^[0-9]{0,8}(\.[0-9]{0,2})?$"#, options: .regularExpression) != nil else { return nil }
+        return Double(amount)
     }
 
     /// Nothing, or an amount that can be read; 0 is no money.

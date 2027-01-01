@@ -19,6 +19,7 @@ struct MakeOfferSheet: View {
     /// What of mine could be given instead of money, where the item is open to trades.
     @State private var trade: TradeOfferModel?
     @State private var way = TradeWay.money
+    @State private var hinge: PlaceHinge?
     private let onTraded: (String) -> Void
     @State private var amountText: String
     @State private var messageText = ""
@@ -97,14 +98,14 @@ struct MakeOfferSheet: View {
         if WideLayout.mayBeBigScreen {
             ScrollView { moneyFields }
                 .scrollBounceBehavior(.basedOnSize)
-                .modifier(MoneyOfferColumn(maxWidth: trade == nil ? .infinity : 560))
+                .modifier(MoneyOfferColumn(maxWidth: trade == nil ? .infinity : 560, hinge: $hinge))
         } else {
             moneyFields.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
     private var moneyFields: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        MoneyOfferFields(hinge: hinge, spacing: Spacing.s4) {
             Text("Make an offer")
                 .font(.system(size: 18, weight: .bold))
             if trade != nil { TradeWaySwitch(way: $way) }
@@ -117,6 +118,7 @@ struct MakeOfferSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Offer amount")
             }
+        } note: {
             TextField("Message (optional)", text: $messageText, axis: .vertical)
                 .lineLimit(2...4)
                 .textFieldStyle(.roundedBorder)

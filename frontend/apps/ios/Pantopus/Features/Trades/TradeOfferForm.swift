@@ -16,16 +16,46 @@ enum TradeWay: String, CaseIterable {
     }
 }
 
-/// Keep the Money form on one side even when the Duo lies flat and the crease is inactive.
+/// When the sheet spans a fold, put the price on one side and the note on the other.
+/// At accessibility sizes the whole form stays on one side, including its buttons.
 struct MoneyOfferColumn: ViewModifier {
     let maxWidth: CGFloat
-    @State private var hinge: PlaceHinge?
+    @Binding var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
+        let width = hinge.map { typeSize.isAccessibilitySize ? $0.minX : CGFloat.infinity }
         content
-            .frame(maxWidth: hinge?.minX ?? maxWidth)
+            .frame(maxWidth: width ?? maxWidth)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: hinge == nil ? .center : .leading)
             .readsPlaceHinge($hinge)
+    }
+}
+
+struct MoneyOfferFields<Price: View, Note: View>: View {
+    let hinge: PlaceHinge?
+    let spacing: CGFloat
+    @ViewBuilder var price: Price
+    @ViewBuilder var note: Note
+
+    var body: some View {
+        if hinge != nil {
+            MailSheetColumns {
+                VStack(alignment: .leading, spacing: spacing) { price }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: spacing) { note }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, spacing)
+                    .placeColumn(.trailing, order: 1, trimsTop: spacing)
+            }
+            .modifier(PlaceSectionsReadTogether())
+        } else {
+            VStack(alignment: .leading, spacing: spacing) {
+                price
+                note
+            }
+        }
     }
 }
 
@@ -171,7 +201,7 @@ struct TradeOfferForm<Switcher: View>: View {
         line("What you offer stays on sale until \(model.first) says yes. Until then you can take your offer back.")
     }
 
-    /// Dollars, with the sign beside what is typed. Only figures are taken.
+    /// Dollars, with the sign beside what is typed. Keep invalid input visible until corrected.
     private var money: some View {
         HStack(spacing: Spacing.s2) {
             Text("$")
@@ -185,10 +215,6 @@ struct TradeOfferForm<Switcher: View>: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityLabel("Add money, in dollars")
                 .accessibilityIdentifier("trade.money")
-                .onChange(of: model.money) { _, typed in
-                    let figures = typed.filter { $0.isNumber || $0 == "." || $0 == "," }
-                    if figures != typed { model.money = figures }
-                }
         }
         .padding(Spacing.s3)
         .typesInFieldOnTap()
