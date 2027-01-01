@@ -305,6 +305,8 @@ function isPrivateRequest(url?: string): boolean {
   // Regular and one-off bookings include private appointment details. The
   // management link itself is private, even when there is no request body.
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  // A Dispatch review names its Home and carries the confirmation for that audience.
+  if (/\/api\/dispatch\/[^/?#]+\/home-save(?:[/?#]|$)/i.test(url || '')) return true;
   // Mail: what is written in it, and whom and where it is for.
   // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
   try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }

@@ -34,6 +34,7 @@ const sealing = require('./sealing');
 const candidates = require('./candidates');
 const afterDone = require('./afterDone');
 const homesOf = require('./homes');
+const { serviceForHome } = require('./writeBack');
 const { unavailable, same } = require('./errors');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
@@ -65,15 +66,19 @@ async function homeDisclosures(rows, requester) {
   }
   const visible = new Set();
   const records = new Set();
+  const reviewable = new Set();
   const batches = [...groups.values()];
   for (let i = 0; i < batches.length; i += 4) {
     await Promise.all(batches.slice(i, i + 4).map(async (group) => {
       const { home_id: homeId, origin_user_id: userId } = group[0];
       const logs = requester ? group.filter((row) => row.home_log_id) : [];
-      const grant = await homesOf.disclosure(homeId, userId, logs.length > 0).catch(() => null);
+      const candidates = requester ? group.filter((row) => !row.home_log_id && serviceForHome(row)) : [];
+      const grant = await homesOf.disclosure(homeId, userId, logs.length + candidates.length > 0).catch(() => null);
       if (!grant) return;
       for (const row of group) visible.add(row.id);
       if (!grant.record) return;
+      for (const row of candidates) reviewable.add(row.id);
+      if (!logs.length) return;
       const { data, error } = await supabaseAdmin.from('HomeMaintenanceLog').select('id')
         .eq('home_id', homeId).eq('created_by', userId).in('id', logs.map((row) => row.home_log_id));
       if (error) return;
@@ -81,7 +86,7 @@ async function homeDisclosures(rows, requester) {
       for (const row of logs) if (matched.has(row.home_log_id)) records.add(row.id);
     }));
   }
-  return { visible, records };
+  return { visible, records, reviewable };
 }
 
 /**
@@ -116,7 +121,7 @@ async function load(dispatches, viewer, invites) {
       if (dispatch.home_id && addressOpenFor(dispatch)) homeRows.push(dispatch);
     }
   }
-  const { visible, records } = await homeDisclosures(homeRows, requester);
+  const { visible, records, reviewable } = await homeDisclosures(homeRows, requester);
   const homeIds = new Set(homeRows.filter((row) => visible.has(row.id)).map((row) => key(row.home_id)));
   const read = async (query) => {
     const { data, error } = await query;
@@ -143,6 +148,7 @@ async function load(dispatches, viewer, invites) {
     homes: new Map(homes.map((row) => [key(row.id), row])),
     visible,
     records,
+    reviewable,
     cards,
     licences: new Map(),
     distances: new Map(),
@@ -425,6 +431,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     access: !home || (closed && !dispatch.access_kind) ? undefined : accessOf(dispatch, withNote),
     actions: {
       ...NO_ACTIONS,
+      review_home_save: Boolean(home && context.reviewable?.has(dispatch.id)),
       route: Boolean(home) && status === 'drafting',
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
       approve: Boolean(home) && ((status === 'offers_ready' && quotes.length > 0)
