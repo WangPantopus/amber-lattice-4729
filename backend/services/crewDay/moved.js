@@ -40,8 +40,11 @@ async function ready() {
   return known;
 }
 
-/** The whole day was moved, or called off: whoever is on another date since then went with it. */
-const whole = (day) => Boolean(day.proposed_dates) || pilot.calledOff(day);
+/**
+ * The whole day was moved, or called off: whoever is on another date since then went with it. Once a day is done its dates are cleared (./schedule.js), and
+ * only the visits still say who had left by itself (`left`).
+ */
+const whole = (day) => Boolean(day.proposed_dates) || day.status === 'done' || pilot.calledOff(day);
 /** Whether this home left the day by itself. The date it picked last says it, else what was kept when it was offered another one or moved to one it asked for. */
 // On a confirmed day newly called off, the database marks every subsequent rain
 // participant. Older whole days keep their unmarked participants as before.
