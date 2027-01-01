@@ -461,6 +461,7 @@ async function businessRows(invoices) {
   return Promise.all((invoices || []).map(async (inv) => {
     const way = invoicePayments.wayOf(inv);
     const out = { ...inv, kind: way, ...(invoicePayments.isCrewDay(inv) ? { kind: 'pay_link', kind_text: 'Crew Day' } : {}) };
+    delete out.crew_visit_terms;
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;
