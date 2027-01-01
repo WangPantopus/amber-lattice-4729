@@ -774,7 +774,23 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     }
     return query;
   };
-  const [bookings, tasks] = await Promise.all([calendarRows(bookingsQuery), taskIntervals(memberIds, fromMs, toMs, requireComplete)]);
+  const [bookings, tasks, crewDays] = await Promise.all([
+    calendarRows(bookingsQuery),
+    taskIntervals(memberIds, fromMs, toMs, requireComplete),
+    businessHostId ? crewDayBusyIntervals(businessHostId, fromMs, toMs).catch(() => {
+      throw scheduleUnavailable();
+    }) : [],
+  ]);
+
+  // A route without a named team occupies the whole business. Keep these
+  // intervals anonymous, including when a moved visit stands on its own.
+  for (const { startMs, endMs, userIds } of crewDays) {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs
+      || (userIds !== null && (!Array.isArray(userIds) || !userIds.length || !userIds.every(isUuid)))) throw scheduleUnavailable();
+    for (const id of memberIds) {
+      if (userIds === null || userIds.includes(id)) busy[id].push({ start: startMs, end: endMs });
+    }
+  }
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
   for (const b of bookings) {
     // Seats on the group event we are computing for: count, don't block. Without this the
