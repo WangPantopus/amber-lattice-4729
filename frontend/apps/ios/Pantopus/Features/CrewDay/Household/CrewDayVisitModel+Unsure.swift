@@ -177,8 +177,13 @@ extension CrewDayVisitModel {
 
     private func isOver(_ mark: CrewDayUnsure, _ attempt: CrewDayTryDTO?, waitsForPage: Bool = false) {
         var mark = mark
-        if mark.isCardChange, mark.isNumbered, let attempt, attempt.isOf(mark.id), attempt.known,
-           attempt.outcome == "refused", !attempt.again { mark.statusOnly = true }
+        if mark.isCardChange, mark.isNumbered, let attempt, attempt.isOf(mark.id), attempt.endsCardChange {
+            if attempt.outcome == "refused", !attempt.again {
+                mark.statusOnly = true
+            } else {
+                mark.checkedCardResult = true
+            }
+        }
         (mark.isOver, mark.waitsForPage) = (!mark.statusOnly, waitsForPage)
         // Where that can't be written, the note stays as it was: open.
         mark.update(for: id)
