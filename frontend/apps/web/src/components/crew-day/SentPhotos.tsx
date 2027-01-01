@@ -57,7 +57,7 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
     };
   }, [actor]);
   const current = () => active.current && isPerson(null, actor);
-  const ours = askingAs(current);
+  const ours = <T,>(ask: () => Promise<T>) => askingAs(current)(ask);
   const box = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -65,22 +65,28 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
   const [instead, setInstead] = useState<PickedPhoto[]>([]);
   const [sending, setSending] = useState(false);
   const pending = useRef(false);
+  // The server can find a listed sibling unreadable. This component is scoped to the actor, visit, report and permissions.
+  const [lastReadable, setLastReadable] = useState<Set<string>>(() => new Set());
   if (changed || !actor) return <Problem>Sign-in changed. Reload this page to see the report.</Problem>;
   const { out, take, swap } = takeOut;
-  const onlyOne = photos.some((photo) => out.only.includes(photo.path));
+  const needsPhoto = (path: string) => out.only.includes(path) || lastReadable.has(path);
+  const onlyOne = photos.some((photo) => needsPhoto(photo.path));
+  const sameReport = async () => {
+    const fresh = await ours(takeOut.read);
+    const back = fresh && ('day' in fresh ? fresh.problem : fresh.case)?.return;
+    const report = returning ? back?.status === 'reported' && back.photos : fresh?.photos;
+    return fresh && fresh.id === takeOut.id && report && permission(report, fresh.photo_out) === allowed;
+  };
   const old = photos.find((photo) => photo.path === swapping);
   const validSwap = (path?: string) => swap && old && instead.length === 1 && path && path === instead[0].path && paths([path]) && !out.paths.includes(path);
   const run = async (path: string, other?: string) => {
     if (pending.current || !current() || !out.paths.includes(path) || !photos.some((p) => p.path === path)) return;
-    if (out.only.includes(path) ? !other || !validSwap(other) || old?.path !== path : other !== undefined) return;
+    if (needsPhoto(path) ? !other || !validSwap(other) || old?.path !== path : other !== undefined) return;
     pending.current = true;
     setBusy(path);
     setProblem('');
     try {
-      const fresh = await ours(takeOut.read);
-      const back = fresh && ('day' in fresh ? fresh.problem : fresh.case)?.return;
-      const report = returning ? back?.status === 'reported' && back.photos : fresh?.photos;
-      if (!fresh || fresh.id !== takeOut.id || !report || permission(report, fresh.photo_out) !== allowed) {
+      if (!await sameReport()) {
         setInstead([]);
         setSwapping('');
         setProblem('The report changed. Check its photos again.');
@@ -97,6 +103,7 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
     } catch (error) {
       if (!current()) { if (active.current) setChanged(true); return; }
       const { code, message } = apiError(error);
+      if (code === 'LAST_PHOTO') setLastReadable((before) => new Set(before).add(path));
       if (code === 'PHOTO_GONE' || code === 'LAST_PHOTO' || code === 'PHOTO_NOT_IN_REPORT') {
         setInstead([]);
         setSwapping('');
@@ -109,9 +116,26 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
     }
   };
   const ask = async (path: string) => {
-    if (!current() || !out.paths.includes(path)) return;
+    if (pending.current || !current() || !out.paths.includes(path)) return;
     setProblem('');
-    if (out.only.includes(path)) { setInstead([]); setSwapping(path); return; }
+    if (needsPhoto(path)) {
+      if (!swap) return;
+      if (lastReadable.has(path)) {
+        pending.current = true;
+        setBusy(path);
+        try {
+          if (!await sameReport()) { setProblem('The report changed. Check its photos again.'); takeOut.reload(); return; }
+        } catch (error) {
+          if (current()) setProblem(apiError(error).message);
+          return;
+        } finally {
+          pending.current = false;
+          if (active.current) setBusy('');
+        }
+      }
+      if (current()) { setInstead([]); setSwapping(path); }
+      return;
+    }
     if (await confirmStore.open({ title: 'Take this photo out of the report?', description: swap ? 'You and the household no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Only Pantopus keeps it. You can’t put it back.' : 'The household and the crew no longer see it, and older links to it stop working. Both sides will see that a photo was removed. Pantopus keeps it. You can’t put it back.', confirmLabel: 'Take it out', cancelLabel: 'Keep it', variant: 'destructive' })) await run(path);
   };
   const close = () => {
@@ -124,10 +148,10 @@ function EditablePhotos({ photos, label, lead, returning, takeOut, allowed }: Re
   };
   return (
     <div ref={box} tabIndex={-1} className="space-y-2 outline-none">
-      <Photos photos={photos} label={label} lead={lead} under={(photo, i) => (out.paths.includes(photo.path) && (swap || !out.only.includes(photo.path))
+      <Photos photos={photos} label={label} lead={lead} under={(photo, i) => (out.paths.includes(photo.path) && (swap || !needsPhoto(photo.path))
         ? <button type="button" className={`${quietButton} w-full !px-0`} aria-label={`Take out photo ${i + 1}`} disabled={Boolean(busy)} onClick={() => void ask(photo.path)}>{busy === photo.path ? <Busy on>{''}</Busy> : 'Take out'}</button>
         : null)} />
-      {!swap && onlyOne && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">A report keeps at least one photo. To take out its only one, ask the crew to put another in its place.</p>}
+      {!swap && onlyOne && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">A report needs a readable photo. Ask the crew to replace its last readable photo.</p>}
       {!swapping && <Problem>{problem}</Problem>}
       {swap && (
         <BottomSheet open={Boolean(old)} onClose={close} title="Take out this photo" tall overTable>
