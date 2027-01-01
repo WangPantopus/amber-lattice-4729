@@ -453,6 +453,9 @@ public struct GigDetailView: View {
                     compared: deals.compared
                 )
             }
+            if LaunchFeatures.openGigs, viewModel.viewerIsOwner {
+                GigTaskInquiry(detail: viewModel)
+            }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
             if viewModel.showFulfillmentPanel {
                 GigFulfillmentPanel(
