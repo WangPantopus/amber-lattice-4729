@@ -49,31 +49,44 @@ export function useCrewTeams(businessId: string | null) {
 
 export const concernsTeam = (error: unknown) => /^(TEAM_|EQUIPMENT_|WORKER_TAKEN|TOO_CLOSE)/.test(apiError(error).code ?? '');
 
-export function useRouteTeam(businessId: string | null, initial: Assignment, offer: boolean) {
-  const { key, actor, page, loading, error, refresh } = useCrewTeams(businessId);
-  const [roster, setRoster] = useState<{ key: string; people: Person[] } | null>(null);
+const NO_ROSTER = "We couldn't read your team. Check your connection, close this and open it again.";
+
+/** `byName`: where the server has no teams, the people of the business are picked by name. Only the day's own page does that; a form then asks and sends nothing. */
+export function useRouteTeam(businessId: string | null, initial: Assignment, offer: boolean, byName = false) {
+  const { key, actor, page, loading: asking, error: refusal, refresh } = useCrewTeams(businessId);
+  /** `people` null: the list couldn't be read. */
+  const [read, setRoster] = useState<{ key: string; people: Person[] | null } | null>(null);
   const [picked, select] = useState<{ key: string; value: Assignment } | null>(null);
   const setPicked = (value: Assignment | null) => select(value && { key, value });
   const [needsTeam, setNeedsTeam] = useState(false);
+  const noTeams = Boolean(businessId && !asking && !page && !refusal && !needsTeam);
+  const named = noTeams && byName && !initial.team_id;
   useEffect(() => {
-    if (!businessId || loading || page || error || offer || needsTeam || initial.team_id) return undefined;
+    if (!businessId || !named) return undefined;
     let live = true;
     askingAs(() => live && isPerson(null, actor))(() => businessIam.getTeamMembers(businessId)).then(({ members }) => {
       if (live) setRoster({ key, people: members.flatMap(({ user }) => user ? [{ id: user.id, name: user.name || user.username || 'Team member' }] : []) });
-    }).catch(() => { /* The day can still be saved without picking people. */ });
+    }).catch(() => { if (live) setRoster({ key, people: null }); });
     return () => { live = false; };
-  }, [businessId, actor, key, loading, page, error, offer, needsTeam, initial.team_id]);
+  }, [businessId, actor, key, named]);
+  const roster = named && read?.key === key ? read : null;
+  const loading = asking || (named && !roster);
+  const error = refusal || (roster && !roster.people ? NO_ROSTER : undefined);
   const teams = page?.teams ?? [];
   // A refusal revokes the default too. Even if a single replacement remains, a person picks it.
   const choice: Assignment = picked?.key === key ? picked.value : needsTeam ? {} : initial;
   const team = teams.find((t) => t.id === choice.team_id) ?? (!needsTeam && !choice.team_id && teams.length === 1 ? teams[0] : undefined);
-  const people = team ? team.people.filter((person) => !person.left) : page?.people ?? (!loading && !error && !needsTeam && roster?.key === key ? roster.people : []);
+  const people = team ? team.people.filter((person) => !person.left) : page?.people ?? roster?.people ?? [];
   const equipment = page?.equipment.filter((thing) => team?.equipment_ids.includes(thing.id)) ?? [];
-  const ids = choice.assigned_user_ids ?? (team ? people.map((p) => p.id) : []);
+  const chosen = choice.assigned_user_ids ?? (team ? people.map((p) => p.id) : []);
+  // Picked by name: whoever left the business since is left out, as when such a day is saved.
+  const ids = named ? chosen.filter((id) => people.some((person) => person.id === id)) : chosen;
   const things = choice.equipment_ids ?? team?.equipment_ids ?? [];
   const missing = (list: Person[], selected: string[]) => selected.some((id) => !list.some((item) => item.id === id));
-  const why = !businessId ? null : loading ? 'Checking who can go…' : error ||
-    ((teams.length || needsTeam || choice.team_id) && !team ? 'Pick which team goes.'
+  /** A team has to be picked, and none is there to pick. */
+  const unconfirmed = !teams.length && Boolean(needsTeam || (choice.team_id && (page || byName)));
+  const why = !businessId || (noTeams && !byName) ? null : loading ? 'Checking who can go…' : error ||
+    ((teams.length || unconfirmed) && !team ? 'Pick which team goes.'
       : !offer && team && !ids.length ? 'Pick at least one person for the route.'
       : !offer && (missing(people, ids) || missing(equipment, things)) ? 'The team changed. Check who and what goes again.'
       : ids.length > 12 ? 'Pick up to twelve people.' : null);
@@ -90,7 +103,7 @@ export function useRouteTeam(businessId: string | null, initial: Assignment, off
     setPicked(null);
     refresh();
   };
-  return { assignment, why, team, teams, people, equipment, ids, things, page, loading, error, needsTeam, setPicked, refused, refresh, offer };
+  return { assignment, why, team, teams, people, equipment, ids, things, page, loading, error, unconfirmed, setPicked, refused, refresh, offer };
 }
 
 type Route = ReturnType<typeof useRouteTeam>;
@@ -99,7 +112,7 @@ export function RouteTeam({ route, change, pressed }: { route: Route; change: ()
   const select = (next: Assignment) => { setPicked(next); change(); };
   const toggle = (list: string[], id: string) => list.includes(id) ? list.filter((one) => one !== id) : [...list, id];
   if (route.loading) return <p role="status" className="text-sm text-app-text-secondary">Checking who can go…</p>;
-  if (route.error || (!teams.length && (route.needsTeam || why))) return <div><Problem>{route.error || 'We could not confirm the available teams. Refresh before choosing who goes.'}</Problem><button type="button" className={quietButton} onClick={route.refresh}>Refresh</button></div>;
+  if (route.error || route.unconfirmed || (why && !teams.length && !people.length)) return <div><Problem>{route.error || 'We could not confirm the available teams. Refresh before choosing who goes.'}</Problem><button type="button" className={quietButton} onClick={route.refresh}>Refresh</button></div>;
   if (!teams.length && (offer || !people.length)) return null;
   return (
     <div className="space-y-3" data-missing={pressed && why ? 'true' : undefined}>
