@@ -6,6 +6,7 @@ import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
+import DateLook from './DateLook';
 import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
@@ -90,7 +91,7 @@ type StepKey = 'work' | 'prices' | 'preview';
 const STEPS: [StepKey, string, string][] = [['work', 'Work and time', ''], ['prices', 'Prices', '#prices'], ['preview', 'Preview', '#preview']];
 
 /** The date to offer if it rains: never held, so what else is on the calendar that day is said here. */
-function RainDate({ businessId, form, onChange, said, wrong }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
+function RainDate({ businessId, dayId, form, onChange, said, wrong }: { businessId: string; dayId: string | null; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
   const rain = form.rain_date ?? null;
   const after = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const [jobs, setJobs] = useState<{ date: string; what: string[] } | null>(null);
@@ -113,6 +114,7 @@ function RainDate({ businessId, form, onChange, said, wrong }: { businessId: str
             <Field label="Rain date, from" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => onChange({ ...rain, window_start: e.target.value })} />}</Field>
             <Field label="Rain date, until" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={to} onChange={(e) => onChange({ ...rain, window_end: e.target.value })} />}</Field>
           </div>
+          <DateLook businessId={businessId} date={rain.date} from={from} to={to} day={dayId} />
           {businessId && known && <p role="status" className={`flex gap-2 rounded-xl p-3 text-sm leading-5 text-app-text ${known.length ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}><Clock className={`mt-0.5 h-4 w-4 flex-none ${known.length ? 'text-app-warning' : 'text-app-text-secondary'}`} aria-hidden />{known.length ? `You have other work then: ${[...new Set(known)].join('; ')}.` : "Nothing is on your calendar then, but the time isn't held for you. We check again before you offer it."}</p>}
         </>
       )}
@@ -305,7 +307,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (noPrice) return 'Set at least one price.';
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.needs_look && !o.price_cents);
     if (half) return `Set a price for ${half.label.trim() ? `"${half.label.trim()}"` : 'every line'}, or choose to look at each one.`;
-    if (!rateOk) return 'Enter the sales tax as a percent, like 8.7.';
+    if (!rateOk) return 'Enter the sales tax as a percent from 0 to 15, like 8.7.';
     return null;
   };
   const goTo = (key: StepKey) => {
@@ -443,6 +445,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             <Field label="From" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_start} onChange={(e) => set({ window_start: e.target.value, decide_by: null, booking_closes_at: null })} />}</Field>
             <Field label="Until" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_end} onChange={(e) => set({ window_end: e.target.value })} />}</Field>
           </div>
+          <DateLook businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} />
           {asksMinutes && can('minutes_per_home') && minutesField}
           {!pantopus && <Choice crew type="checkbox" checked={useTime} onChange={() => { setUseTime(!useTime); if (useTime) set({ busy: [], ...(asksMinutes ? {} : { minutes_per_home: null }) }); }} title="I have other work that day" detail="Offer only the time that's left. Homes never see your other jobs." />}
           {useTime && !pantopus && (
@@ -479,7 +482,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }} error={refused?.field === 'capacity' ? refused.text : null}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} ${inTime}.` : `No home fits ${inTime}.`}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
-  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
+  const rain = can('rain_date') && <RainDate businessId={businessId} dayId={dayId ?? null} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. {feePct === null ? 'The crew sees what it keeps before it says yes.' : `From a customer new to you, Pantopus keeps ${feePct}% of the price before tax and pays the card's fee. What you keep is worked out from that. One who paid you before has another rate.`} The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>
@@ -513,7 +516,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <Choice crew name="crew-day-visibility" checked={form.discoverable} onChange={() => set({ discoverable: true })} title="Also people nearby on Pantopus" detail="It shows on your page and to homes inside the area." />
     </div>
   );
-  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
+  // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
+  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
   const draft = draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>;
 
   if (!steps) {
@@ -586,6 +590,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               <Card title="Your trip">
                 <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{form.street_label}, {form.city}. {form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}.` : ''}</p>
                 <p className="mt-1 text-sm leading-5 text-app-text-secondary">{service?.label}. {REACH.find(([m]) => m === form.radius_m)?.[1] ?? `${form.radius_m} meters`}.{fitsText && ` ${fitsText}`}</p>
+<div className="mt-3 space-y-2 empty:hidden"><DateLook businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} /></div>
                 <button type="button" className={`${quietButton} -ml-3 mt-1 !text-app-business`} onClick={() => fold('trip')}><Pencil className="h-4 w-4" aria-hidden />Edit</button>
               </Card>
             )}

@@ -29,6 +29,7 @@ struct CrewDayFormSections: View {
                 CrewDayProblemNote(text: model.serviceOutside)
             }
         }
+        if model.asksTeam { CrewDayFormTeam(model: model) }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
         if model.can("capacity") { CrewDayFormHomes(model: model, list: list) }
         if model.can("rain_date") { CrewDayFormRain(model: model) }
@@ -70,6 +71,14 @@ struct CrewDayFormSections: View {
                     lines: 2...6,
                     identifier: "crewDay.form.note"
                 )
+                if let pool = model.pool {
+                    CrewDayPicker(
+                        label: "How long your offer stands",
+                        choices: pool.choices.map { ($0, "\($0) days") },
+                        selection: $model.offerDays,
+                        identifier: "crewDay.form.offerDays"
+                    )
+                }
             }
         } else { FormFieldGroup("Who can find it") {
             CrewDayChoice(
@@ -175,6 +184,7 @@ private struct CrewDayFormPlace: View {
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
             CrewDayProblemNote(text: model.hoursOutside)
+            CrewDayFormCheck(read: model.checkNow, identifier: "crewDay.form")
             if model.asksMinutes { CrewDayFormMinutes(model: model) }
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
@@ -189,12 +199,15 @@ private struct CrewDayFormPlace: View {
             }
             if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
-        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readDate() }
+        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0) \(model.teamKey)") {
+            await model.readDate()
+        }
+        .task(id: model.visitAsked) { await model.readCheck() }
     }
 
     private var reach: [(value: Int, words: String)] {
         let most = model.limits.map(\.maxRadiusM).flatMap { $0 > 0 ? $0 : nil } ?? .max
-        let usual = CrewDayFormModel.reach.filter { $0.value <= most }
+        let usual = (CrewDayFormModel.reach + [model.farReach].compactMap(\.self)).filter { $0.value <= most }
         return usual.contains { $0.value == model.draft.radius } ? usual : usual + [(model.draft.radius, "\(model.draft.radius) meters")]
     }
 }

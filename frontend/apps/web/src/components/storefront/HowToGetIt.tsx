@@ -2,6 +2,7 @@
 
 import { Clock, Store } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
+import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { soldAt } from './bag';
 import { batchOf } from './batch';
@@ -13,7 +14,7 @@ import type { StorefrontValue } from './Storefront';
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
  * when an order can be called off. All of it as the shop set it; what the shop doesn't say isn't here.
  */
-export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
+export default function HowToGetIt({ item, store, pickupFromSearch }: { item: PublicCatalogItem; pickupFromSearch?: boolean; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
   // Where the bag is, unless this isn't sold there.
   const place = store.place && soldAt(item, store.place.id) ? store.place : store.places.find((one) => soldAt(item, one.id)) ?? null;
   const commerce = commerceAt(store.commerce, place);
@@ -28,13 +29,16 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const zone = slot ? otherZone(slots.data!.timezone, slot.start_at) : null;
   const next = slot ? `${day!.label}, ${slot.label}${zone ? ` (${zone})` : ''}` : null;
 
+  // A shop may take orders without publishing hours. The main shop's hours cannot tell us when another branch is ready.
+  const unknownHours = pickupFromSearch && place?.is_open_now == null;
   const when = batch ? (paused ? pausedText(commerce.paused_until) : 'You choose a time in that window when you order.') : [
-    paused ? pausedText(commerce.paused_until) : commerce.open_for_orders_now ? `Ready in about ${prep} min.` : null,
-    paused ? null : next ? (commerce.open_for_orders_now ? `Or choose a time, from ${next}.` : `Next time: ${next}.`)
-      : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',
+    paused ? pausedText(commerce.paused_until) : unknownHours ? 'Pickup hours are unavailable. Check with the shop before you go.' : commerce.open_for_orders_now ? `Ready in about ${prep} min.` : null,
+    paused ? null : next ? (!unknownHours && commerce.open_for_orders_now ? `Or choose a time, from ${next}.` : `Next time: ${next}.`)
+      : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : unknownHours || commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',
   ].filter(Boolean).join(' ');
   const street = place ? [store.places.length > 1 ? place.label : null, streetLine(place), place.city].filter(Boolean).join(', ') : '';
-  const cancel = commerce.accepts_at_once ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
+  // A shop that accepts right away still looks first where the count is old or undated (backend stockCheck.js).
+  const cancel = commerce.accepts_at_once && !(item as ShopItem).looks_first ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
     : `Cancel free until ${store.businessName} accepts.`;
   const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
 

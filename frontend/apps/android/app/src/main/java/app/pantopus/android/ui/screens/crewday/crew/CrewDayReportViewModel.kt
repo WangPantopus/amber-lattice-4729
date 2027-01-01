@@ -16,6 +16,7 @@ import app.pantopus.android.data.crewday.CrewDaySentReport
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheck
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
+import app.pantopus.android.ui.screens.crewday.mine.crewDayMore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -93,6 +94,25 @@ class CrewDayReportViewModel
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, CrewDayUiState.Loading)
 
+        /** The crew skipped this home, and nobody has said yet that there is a way in. */
+        val skipped: StateFlow<Boolean> =
+            combine(reports.mornings, everyHalfMinute()) { homes, now -> homes.any { it.homeId == homeId && it.needsWayIn(now) } }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+        private val _words = MutableStateFlow<List<String>>(emptyList())
+
+        /**
+         * The agreement's own words for the lines, from this page's read: on the screen only. A report whose day is over holds them as
+         * "Agreed work 1" in the phone's file.
+         */
+        val words: StateFlow<List<String>> = _words.asStateFlow()
+
+        /** Beside the box for the kind of work, where the phone knows this home's work only by its codes. */
+        val more: StateFlow<List<String>> =
+            combine(reports.mornings, everyHalfMinute()) { homes, now ->
+                crewDayMore(homes.firstOrNull { it.homeId == homeId && it.isByCodes(now) }?.more.orEmpty())
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
         /** Photos wait here to be looked at before one joins the report. */
         val check = CrewDayPhotoCheck(viewModelScope, kept, "crewDay.report.check")
 
@@ -104,6 +124,7 @@ class CrewDayReportViewModel
 
         init {
             load()
+            viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
         }
 
         fun load() {
@@ -116,7 +137,8 @@ class CrewDayReportViewModel
                         if (home.data.state.group == REPORTED) {
                             stored.value = CrewDaySentReport(home.data)
                         } else {
-                            reports.begin(home.data, businessId, home.data.agreedWork(home.data.included))
+                            _words.value = home.data.agreedWork(home.data.included)
+                            reports.begin(home.data, businessId, _words.value)
                         }
                     is NetworkResult.Failure -> missing.value = CrewDayUiState.Error(home.error)
                 }
@@ -200,6 +222,7 @@ class CrewDayUnsentReportsViewModel
 
         init {
             viewModelScope.launch { reports.load() }
+            viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
         }
 
         fun addToStop(

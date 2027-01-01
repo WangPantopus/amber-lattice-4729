@@ -84,23 +84,31 @@ final class GigBidAcceptanceCoordinator {
                 return .failed("\(said)\(ends ? "" : ".") Finish the booking, or cancel the payment setup.")
             }
         } catch {
-            // Only where the bid was sent along: the older way in keeps its words.
-            let refused = expected == nil ? nil : Self.refusal(in: error)
+            let refused = Self.refusal(in: error, compared: expected != nil)
             return await settle(refused, gigId: gigId, bidId: bidId, scope: scope)
         }
     }
 
     /// A yes that didn't go through: refused before anything began, booked all the same, or not known.
     private func settle(_ refused: String?, gigId: String, bidId: String, scope: String) async -> Outcome {
+        guard isCurrentAccount else { return .failed("Sign in to check this payment.") }
         if let refused { return .failed(refused) }
         if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
         return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
     }
 
     /// The server's sentence for a yes that was refused before anything began.
-    private static func refusal(in error: any Error) -> String? {
-        guard case let APIError.clientError(_, body) = error, let code = APIError.code(in: body) else { return nil }
-        return refusals.contains(code) ? APIError.friendlyClientMessage(body) : nil
+    private static func refusal(in error: any Error, compared: Bool) -> String? {
+        guard case let APIError.clientError(status, body) = error, let code = APIError.code(in: body),
+              refusals.contains(code) else { return nil }
+        // Pick can omit the comparison. Only the calendar refusal proves this
+        // attempt stopped before payment setup. Other changes still need recovery.
+        if !compared {
+            guard status == 409, code == "BID_CHANGED", let data = body?.data(using: .utf8),
+                  let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  reply["reason"] as? String == "SCHEDULE_CHANGED" else { return nil }
+        }
+        return APIError.friendlyClientMessage(body)
     }
 
     func cancel(gigId: String, bidId: String) async -> Outcome {

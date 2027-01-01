@@ -47,7 +47,10 @@ final class NotificationSettingsViewModelTests: XCTestCase {
     /// drain it with `flushPendingSaveNow()` so ordering is exact.
     private func makeViewModel() -> NotificationSettingsViewModel {
         let identity: () -> String? = { "notification-settings-tests" }
-        return NotificationSettingsViewModel(api: makeAPI(), saveDebounce: .seconds(60), identity: identity)
+        // Never the phone's own answer: the first question after a fresh install can keep the test runner waiting for a minute.
+        return NotificationSettingsViewModel(
+            api: makeAPI(), saveDebounce: .seconds(60), systemAuthorization: { .notDetermined }, identity: identity
+        )
     }
 
     private static let profileJSON = """
