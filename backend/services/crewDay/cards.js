@@ -42,7 +42,10 @@ async function setupFor(customer, about) {
 }
 
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
-/** The bank's form an app sends, or null where there is none by that number. Not being able to read it says nothing about the card, so that is a 503. */
+/**
+ * The bank's form an app sends, or null where there is none by that number. Not being able to read it says nothing about the card, and nothing was
+ * asked of it: a 409 of its own, because the apps take every 5xx of a tap without a number for "nobody knows" and let nobody pay until it is known.
+ */
 async function formOf(id) {
   if (!/^seti_[A-Za-z0-9_]+$/.test(String(id))) return null;
   try {
@@ -50,7 +53,7 @@ async function formOf(id) {
   } catch (err) {
     if (err?.code === 'resource_missing' || err?.type === 'StripeInvalidRequestError') return null;
     require('../../utils/logger').error('crewDay.card_form_unread', { error: err?.message });
-    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card. Please try again in a moment.");
+    throw new CrewDayError(409, 'CARD_UNREAD', "We couldn't check this card just now. Nothing new was held or charged. Try again in a moment.");
   }
 }
 

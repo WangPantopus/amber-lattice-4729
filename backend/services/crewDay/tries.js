@@ -129,7 +129,7 @@ const unturnedSetup = line => line.state === 'asked' && cardSetup(line) && line.
 // What the card form itself was refused for (./cards.js, chosen), by the
 // request's own answer and before any yes was on record. That stays true
 // whatever the visit shows by now, so its own words are said again.
-const FORM_REFUSED = ['PAYMENT_METHOD_INVALID', 'WALLET_NOT_HERE', 'WALLET_FORM_OLD'];
+const FORM_REFUSED = ['PAYMENT_METHOD_INVALID', 'WALLET_NOT_HERE', 'WALLET_FORM_OLD', 'CARD_UNREAD'];
 const formRefused = line => line.state === 'refused' && line.turn == null && FORM_REFUSED.includes(line.error?.code);
 const ambiguousCard = line => cardSetup(line) && !formRefused(line) && ENDED.includes(line.state) && line.state !== 'void' &&
   !(Number.isSafeInteger(line.turn) && line.turn > 0);
