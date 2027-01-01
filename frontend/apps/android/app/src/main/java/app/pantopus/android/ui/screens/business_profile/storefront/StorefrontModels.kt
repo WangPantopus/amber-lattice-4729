@@ -219,6 +219,9 @@ data class StorefrontContent(
                 commerce.pausedUntil != null ->
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
+                places.places.size > 1 && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) &&
+                    places.places.any { places.openNow[it.id] != commerce.openForOrdersNow } ->
+                    "Pickup hours vary by location. Check your pickup location in the bag."
                 !commerce.openForOrdersNow && commerce.scheduledPickupEnabled == true -> "Closed right now. You can still order for later."
                 !commerce.openForOrdersNow && batchOpen -> "Closed right now. You can still order what shows a pickup time."
                 !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
