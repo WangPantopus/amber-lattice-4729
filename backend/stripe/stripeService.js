@@ -23,6 +23,7 @@ const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEnti
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
 
 const DEFAULT_PLATFORM_FEE_PCT = 15;
+const acceptedVisit = Symbol('acceptedVisit');
 // When a person sells a thing, to anybody or privately (the founder, December 25, 2026): 5% of what is paid by card and $2.50, once for each sale. Not for tasks,
 // for renting something out or for a business, which keep their own rate.
 const PERSON_ITEM_RATE = Object.freeze({ pct: 5, fixed_cents: 250 });
@@ -947,10 +948,18 @@ class StripeService {
    * every invoice and payment is priced, so businesses that picked such a type earlier are covered too.
    *
    * @param {string} businessUserId - The business user ID (payee)
+   * @param {boolean} [requireProfile] - Refuse an unresolved visit quote and honor any founding cap.
    * @returns {Promise<number>} - Fee percentage (0-100)
    */
-  async getEffectiveFeeRate(businessUserId) {
-    if (!businessUserId) return DEFAULT_PLATFORM_FEE_PCT;
+  async getEffectiveFeeRate(businessUserId, requireProfile = false) {
+    return (await this._businessFeeTerms(businessUserId, requireProfile)).rate;
+  }
+
+  // A visit's founding benefit and approved override must come from the same
+  // profile read. Other payment paths keep their existing fallback.
+  async _businessFeeTerms(businessUserId, requireProfile) {
+    if (!businessUserId && requireProfile) throw new Error('Missing business fee terms');
+    if (!businessUserId) return { rate: DEFAULT_PLATFORM_FEE_PCT };
     try {
       const { data: profile, error } = await supabaseAdmin
         .from('BusinessProfile')
@@ -958,17 +967,25 @@ class StripeService {
         .eq('business_user_id', businessUserId)
         .maybeSingle();
       if (error) throw error;
+      if (requireProfile && !profile) throw new Error('Missing business fee terms');
+      const founding = hasFoundingCap(profile);
+      const ceiling = requireProfile && founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
       if (profile && profile.fee_override_pct !== null && profile.fee_override_pct !== undefined) {
         const rate = Number(profile.fee_override_pct);
-        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) return rate;
-        return hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
+        if (requireProfile && (!Number.isFinite(rate) || rate < 0 || rate > 100)) throw new Error('Invalid business fee terms');
+        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) {
+          return { founding, rate: requireProfile ? Math.min(rate, ceiling) : rate };
+        }
+        return { founding, rate: founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT };
       }
+      return { founding, rate: ceiling };
     } catch (err) {
+      if (requireProfile) throw err;
       logger.warn('getEffectiveFeeRate: failed to fetch override, using default', {
         businessUserId, error: err.message,
       });
     }
-    return DEFAULT_PLATFORM_FEE_PCT;
+    return { rate: DEFAULT_PLATFORM_FEE_PCT };
   }
 
   /** What a thing that this person or business sells costs them: { pct, fixed_cents }. Throws when nobody can say: a fee is never guessed. */
@@ -1049,13 +1066,19 @@ class StripeService {
    *   platform fee    = floor(sale × rate ÷ 100)
    *   tip card fee    = round(whole card fee × tip ÷ charge)        (0 without a tip)
    *   business's fee  = whole card fee (business pays) or tip card fee (Pantopus pays the sale's)
-   *   to the business = charge − platform fee − business's fee
+   *   to the business = charge − platform fee − business's fee − tax withheld for remittance
    *
    * @returns {Promise<{ feePct: number, feeBasis: 'pantopus'|'own', platformFeeCents: number,
    *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null,
-   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number }>}
+   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
+   *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null, taxCollectedBy }) {
+    // Only a resolved, single-service visit quote supplies a collector. Existing
+    // sales retain their original shape and pass-through treatment.
+    const visit = taxCollectedBy !== undefined;
+    if (visit && (!['crew', 'pantopus'].includes(taxCollectedBy) || soldType !== 'invoice' || !businessUserId
+      || itemRate || tipCents || !['own', 'pantopus'].includes(basis))) throw new Error('priceSale: invalid visit terms');
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
@@ -1073,8 +1096,9 @@ class StripeService {
     } else if (tipKind) {
       feePct = 0;
     } else {
-      const businessRate = await this.getEffectiveFeeRate(businessUserId);
-      const founding = feeBasis === 'own' && priced && await this._inFoundingYear(businessUserId);
+      const terms = visit ? await this._businessFeeTerms(businessUserId, true) : null;
+      const businessRate = terms ? terms.rate : await this.getEffectiveFeeRate(businessUserId);
+      const founding = feeBasis === 'own' && priced && (terms ? terms.founding : await this._inFoundingYear(businessUserId));
       ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
 
@@ -1083,9 +1107,11 @@ class StripeService {
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
     const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const withheldTaxCents = taxCollectedBy === 'pantopus' ? taxCents : 0;
     return {
       feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
-      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents,
+      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : {}),
+      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents - withheldTaxCents,
       // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
       cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
     };
@@ -1100,6 +1126,9 @@ class StripeService {
    */
   async settleCardFeeShare(paymentId) {
     const payment = await this._readPayment(paymentId);
+    if (require('../services/businessMoney/refunds').hasVisitTerms(payment.metadata)) {
+      return require('../services/businessMoney/visitTax').settleVisit(payment, stripe.charges);
+    }
     const whole = payment.metadata?.card_fee_by === 'business';
     const tipShare = !whole && payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0;
     if ((!whole && !tipShare) || payment.metadata?.card_fee_reported_at) return payment;
@@ -1297,6 +1326,14 @@ class StripeService {
     }
   }
 
+  // A distinct entry point prevents an older payment writer from ignoring
+  // new sale fields and paying out the tax with the crew's share.
+  async createVisitPaymentIntent(input) {
+    const terms = await require('../services/businessMoney/visitTax').paymentTerms(input);
+    if (!terms) throw conflict('Visit terms changed');
+    return this.createPaymentIntentForGig({ ...input, sale: { ...input.sale, [acceptedVisit]: terms } });
+  }
+
   /**
    * Create a PaymentIntent with manual capture for gig payment.
    * Uses Separate Charges and Transfers — NO transfer_data on the PI.
@@ -1371,21 +1408,28 @@ class StripeService {
       const customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
       let saleColumns = {};
+      let visitAmounts;
       if (sale) {
         const tipCents = sale.tipCents || 0;
         const taxCents = sale.taxCents || 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate });
+          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate,
+          ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
+        if (sale[acceptedVisit]) {
+          visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
+          if (!visitAmounts || !metadata.crew_day_booking_id) throw conflict('Visit quote changed before payment');
+        }
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
-          // Where Pantopus pays the card fee the estimate is today's; where the business does, the rounded one until
-          // the charge reports its real fee.
-          estimatedStripeFee: priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
+          // For a visit use the same whole-cent estimate for either fee bearer.
+          // Reconcile the actual charge before transfer.
+          estimatedStripeFee: visitAmounts?.card_fee_cents ?? priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
         };
         // Where the business pays the card fee (all of it, or a tip's share), its share is fixed once the charge
         // reports that fee (contract K9).
-        if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
+        if (visitAmounts) metadata = { ...metadata, card_fee_by: visitAmounts.card_fee_by };
+        else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
         saleColumns = {
@@ -1444,6 +1488,15 @@ class StripeService {
         piParams.metadata.off_session = 'true';
       }
 
+      // Customer lookup can outlive the original quote. Re-read the accepted
+      // invoice and its current payer and fee basis just before either attempt.
+      const checkVisit = async () => {
+        const terms = await require('../services/businessMoney/visitTax').paymentTerms({
+          sale, metadata, feeRateSubjectId, amount, paymentMethodId, payerId, guest,
+        }, sale[acceptedVisit]);
+        if (!terms) throw conflict('Visit terms changed before authorization');
+      };
+      if (visitAmounts) await checkVisit();
       let paymentIntent;
       try {
         paymentIntent = idempotencyKey
@@ -1455,6 +1508,7 @@ class StripeService {
         if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
         logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
         delete piParams.statement_descriptor_suffix;
+        if (visitAmounts) await checkVisit();
         paymentIntent = idempotencyKey
           ? await stripe.paymentIntents.create(piParams, { idempotencyKey: `${idempotencyKey}:nodesc` })
           : await stripe.paymentIntents.create(piParams);
@@ -1502,7 +1556,8 @@ class StripeService {
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
             // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
-            metadata: guest ? { ...metadata, guest_name: guest.name || null, guest_email_hash: guest.emailHash } : metadata,
+            metadata: { ...metadata, ...visitAmounts,
+              ...(guest ? { guest_name: guest.name || null, guest_email_hash: guest.emailHash } : {}) },
             ...saleColumns,
           })
           .select()
@@ -1517,6 +1572,14 @@ class StripeService {
               .single();
 
             if (existingPayment) {
+              if (visitAmounts && (existingPayment.sold_type !== 'invoice' || existingPayment.sold_id !== sale.soldId
+                || existingPayment.payer_id !== (payerId || null) || existingPayment.payee_id !== payeeId
+                || existingPayment.stripe_customer_id !== customerId || existingPayment.amount_total !== amount
+                || existingPayment.fee_pct !== saleColumns.fee_pct || existingPayment.fee_basis !== saleColumns.fee_basis
+                || existingPayment.metadata?.crew_day_booking_id !== metadata.crew_day_booking_id
+                || Object.entries(visitAmounts).some(([k, v]) => existingPayment.metadata[k] !== v))) {
+                throw conflict('The original visit payment needs review');
+              }
               return {
                 success: true,
                 clientSecret: paymentIntent.client_secret,
@@ -1599,6 +1662,12 @@ class StripeService {
       if (recordOnly) throw Object.assign(new Error('Capture is awaiting provider confirmation'), { statusCode: 503 });
       if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) throw conflict('Local capture requires provider reconciliation');
       assertAuthorizedIntent(payment, intent);
+      // Check again after the provider read, including a stalled attempt
+      // recovered without the original checkout's beforeCapture callback.
+      if ((payment.metadata?.crew_day_booking_id || (payment.metadata?.tax_collected_by && payment.metadata?.way_in === 'crew_day'))
+        && !await require('../services/businessMoney/visitTax').mayCapturePayment(payment)) {
+        throw conflict('Visit terms need review before capture');
+      }
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
       if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
