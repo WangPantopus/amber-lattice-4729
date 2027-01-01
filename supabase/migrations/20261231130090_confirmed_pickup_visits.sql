@@ -17,7 +17,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   -- same minute of clock skew as orderViews.unconfirmed.
   WITH orders AS NOT MATERIALIZED (
     SELECT o.*,
-           o.fulfillment_mode <> 'pickup' OR (
+           o.fulfillment_mode NOT IN ('pickup', 'curbside') OR (
              o.status = 'completed' AND (
                o.pickup_proof IS NULL OR o.pickup_proof = 'code'
                OR (o.pickup_proof = 'none' AND (
@@ -122,7 +122,7 @@ END $$;
 WITH affected AS (
   SELECT DISTINCT o.business_user_id, o.customer_user_id AS user_id
     FROM public."BusinessOrder" o
-   WHERE o.fulfillment_mode = 'pickup' AND o.customer_user_id IS NOT NULL
+   WHERE o.fulfillment_mode IN ('pickup', 'curbside') AND o.customer_user_id IS NOT NULL
 ), corrected AS (
   SELECT c.business_user_id, c.user_id, c.xmin AS version, totals.*
     FROM affected a
