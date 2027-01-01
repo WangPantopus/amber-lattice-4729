@@ -1534,6 +1534,27 @@ function matchesAuthorization(b, quote, payment) {
     payment.amount_to_payee >= 0 && payment.amount_to_payee === b.price_cents - quote.platformFeeCents - quote.businessCardFeeCents - quote.withheldTaxCents;
 }
 
+// A short private day can end more visits than it counts. None of them
+// may introduce an extra payment or a bank operation into this release.
+function deadlineBusy(b) {
+  const holds = b.extra?.holds;
+  return Boolean(b.started_at || b.extra?.claim || b.proposal?.claim ||
+    (holds != null && (!Array.isArray(holds) || holds.length)) ||
+    claimLive(b.hold_claimed_at) || claimLive(b.charge_claimed_at));
+}
+
+// endHomes reads again after the decision. Check the same visit in the
+// write too: a bank claim can change without moving updated_at.
+function deadlineRelease(b, q) {
+  if (deadlineBusy(b)) throw busyNow();
+  const current = asRead(b)(q.eq('crew_day_id', b.crew_day_id).eq('status', b.status)
+    .is('started_at', null).is('extra->claim', null).is('proposal->claim', null));
+  const free = unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(current));
+  const same = ['invoice_id', 'hold_state'].reduce((query, key) =>
+    b[key] == null ? query.is(key, null) : query.eq(key, b[key]), free);
+  return b.extra?.holds == null ? same.is('extra->holds', null) : same.eq('extra->holds', '[]');
+}
+
 // Before asking for holds, project only the exact accepted terms. A projection
 // never counts as an authorization. At decision time check the current external
 // terms again for every placed card. The locked RPC alone counts actual holds.
@@ -1545,14 +1566,13 @@ async function checkedHomes(day, { placed = false } = {}) {
   if (!rules.byHeldCards(day) || !worthwhile.byProceeds(day) || day.status !== 'open' || day.confirmed_at) return null;
   if (!placed && !enabled) return false;
   const { data, count, error } = await supabaseAdmin.from('CrewDayBooking').select('*', { count: 'exact' })
-    .eq('crew_day_id', day.id).eq('status', 'booked').order('id');
-  if (error || !data || count !== data.length) return null;
-  const rows = data.filter((b) => placed ? b.hold_state === 'placed' : !rules.cardRefused(b));
+    .eq('crew_day_id', day.id).in('status', placed ? rules.LEAVABLE : ['booked']).order('id');
+  if (error || !data || count !== data.length || (placed && data.some(deadlineBusy))) return null;
+  const rows = data.filter((b) => b.status === 'booked' && (placed ? b.hold_state === 'placed' : !rules.cardRefused(b)));
   const packages = require('./packages');
   const payments = placed ? await paymentsOf(rows, { decision: day }) : null;
   if (placed) {
-    if (data.some(b => claimLive(b.hold_claimed_at) || claimLive(b.charge_claimed_at) || b.proposal?.letting_go ||
-        b.proposal?.late_holds || rules.extraHolds(b).length || b.started_at)) return null;
+    if (data.some(b => b.proposal?.letting_go || b.proposal?.late_holds)) return null;
     if (rows.some(b => {
       const held = payments.get(String(b.id));
       return held?.length !== 1 || !linkedHold(b, held[0]);
@@ -1899,7 +1919,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  checkedHomes, matchesAuthorization,
+  checkedHomes, matchesAuthorization, deadlineRelease,
   goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };

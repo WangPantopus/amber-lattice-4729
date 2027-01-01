@@ -687,8 +687,8 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
   const short = by === 'system' && reason === 'minimum_not_met' && worthwhile.byProceeds(day);
   const change = short ? money.withoutHold(booking, ending) : ending;
   const marked = change !== ending;
-  const ended = await transition(booking, rules.LEAVABLE, change, marked
-    ? (q) => money.asRead(booking)(guard ? guard(q) : q) : guard);
+  const ended = await transition(booking, rules.LEAVABLE, change, short
+    ? (q) => money.deadlineRelease(booking, guard ? guard(q) : q) : guard);
   if (!marked) await money.letGo(ended);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (marked) await money.finishRelease(booking, ended);
