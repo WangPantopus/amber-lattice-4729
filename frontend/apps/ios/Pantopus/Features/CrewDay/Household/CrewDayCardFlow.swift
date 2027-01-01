@@ -171,7 +171,7 @@ final class CrewDayCardFlow {
         guard stillHere, isWanted() else { return nil }
         if let saved, saved.visitId == visitId { return saved.setupId }
         let started = opening
-        // This form does not obtain a mandate for a later Apple Pay charge.
+        // Said as "now" only: with wallets on, this form obtains no mandate for a later Apple Pay charge.
         let applePay = !cardOnly && StripeAPI.deviceSupportsApplePay()
         let away = CrewDayAway.count()
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(
@@ -183,12 +183,11 @@ final class CrewDayCardFlow {
               !setup.clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !usedSetups.contains(setup.setupIntentId) else { throw CrewDayNotStarted.overtaken }
         walletNote = cardOnly ? nil : setup.payWith?.text
-        let offered = setup.payWith?.use == "now" && setup.payWith?.wallets.contains("apple_pay") == true
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
             publishableKey: setup.publishableKey,
             buttonLabel: button,
-            useApplePay: applePay && offered && StripeAPI.deviceSupportsApplePay()
+            useApplePay: applePay && setup.allowsApplePay && StripeAPI.deviceSupportsApplePay()
         )
         guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
         switch outcome {

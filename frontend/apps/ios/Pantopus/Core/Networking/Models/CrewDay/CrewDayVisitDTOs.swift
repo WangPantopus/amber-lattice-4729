@@ -278,17 +278,27 @@ struct CrewDayCardSetupDTO: Decodable, Hashable {
         let text: String?
     }
 
-    @KeptPart var payWith: Offer?
+    /// Which wallets may be in the form. Without it the form is what it always was. One that can't be read offers none.
+    private let payWithPart: KeptPart<Offer>?
     let setupIntentId: String
     let clientSecret: String
     @KeptPart var customerId: String?
     @KeptPart var ephemeralKey: String?
     @KeptPart var publishableKey: String?
 
+    var payWith: Offer? {
+        payWithPart?.wrappedValue
+    }
+
+    var allowsApplePay: Bool {
+        guard payWithPart != nil else { return true }
+        return payWith?.use == "now" && payWith?.wallets.contains("apple_pay") == true
+    }
+
     private enum CodingKeys: String, CodingKey {
         case setupIntentId = "setup_intent_id"
         case clientSecret = "client_secret"
-        case payWith = "pay_with"
+        case payWithPart = "pay_with"
         case customerId = "customer_id"
         case ephemeralKey = "ephemeral_key"
         case publishableKey = "publishable_key"
