@@ -245,7 +245,11 @@ struct TradeWholeView: View {
     private func answers(_ trade: ListingTradeDTO) -> some View {
         TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
             if trade.allows("decline") {
-                GhostButton(title: "Decline") { model.ask(.decline, trade, at: "whole") }
+                GhostButton(
+                    title: "Decline",
+                    isLoading: model.busyId == trade.id && model.responding == .decline,
+                    isEnabled: model.busyId == nil
+                ) { model.ask(.decline, trade, at: "whole") }
                     .asksAboutTrade(model, .decline, trade, at: "whole")
                     .accessibilityIdentifier("trade.decline")
             }
@@ -253,8 +257,8 @@ struct TradeWholeView: View {
             if trade.allows("accept") {
                 PrimaryButton(
                     title: "Accept trade",
-                    isLoading: model.busyId == trade.id,
-                    isEnabled: !TradeWords.isGone(trade)
+                    isLoading: model.busyId == trade.id && model.responding == .accept,
+                    isEnabled: model.busyId == nil && !TradeWords.isGone(trade)
                 ) { await model.accept(trade) }
                     .accessibilityIdentifier("trade.accept")
             }

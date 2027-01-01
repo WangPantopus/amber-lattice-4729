@@ -33,7 +33,9 @@ final class ListingTradesModel {
     private(set) var trades: [ListingTradeDTO] = []
     /// Asked for once, answered or not: until then nothing says that the reader has no trade.
     private(set) var isRead = false
+    enum Response { case accept, decline }
     private(set) var busyId: String?
+    private(set) var responding: Response?
     var question: TradeQuestion?
     var sheet: TradeSheetKind?
     /// The trade being reviewed.
@@ -108,7 +110,7 @@ final class ListingTradesModel {
     // MARK: - Answers
 
     func accept(_ trade: ListingTradeDTO) async {
-        await run(trade) { await TradeRequests.respond(trade, action: "accept", api: self.api) }
+        await run(trade, response: .accept) { await TradeRequests.respond(trade, action: "accept", api: self.api) }
     }
 
     func ask(_ kind: TradeQuestion.Kind, _ trade: ListingTradeDTO, at place: String) {
@@ -119,7 +121,7 @@ final class ListingTradesModel {
         let trade = question.trade
         switch question.kind {
         case .decline:
-            await run(trade) { await TradeRequests.respond(trade, action: "decline", api: self.api) }
+            await run(trade, response: .decline) { await TradeRequests.respond(trade, action: "decline", api: self.api) }
         case .takeBack:
             await run(trade) { await TradeRequests.cancel(trade, api: self.api) }
         case .callOff:
@@ -189,9 +191,19 @@ final class ListingTradesModel {
         )
     }
 
-    private func run(_ trade: ListingTradeDTO, said: String? = nil, _ call: () async -> String?) async {
+    private func run(
+        _ trade: ListingTradeDTO,
+        response: Response? = nil,
+        said: String? = nil,
+        _ call: () async -> String?
+    ) async {
         guard busyId == nil else { return }
         busyId = trade.id
+        responding = response
+        defer {
+            responding = nil
+            busyId = nil
+        }
         let refusal = await call()
         if let refusal {
             say(refusal, isError: true)
@@ -200,7 +212,6 @@ final class ListingTradesModel {
         }
         await read()
         await onChanged?()
-        busyId = nil
     }
 }
 

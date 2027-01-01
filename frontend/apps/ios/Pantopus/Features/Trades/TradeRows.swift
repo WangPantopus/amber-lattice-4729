@@ -123,7 +123,11 @@ struct TradeRows: View {
             }
             TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
                 if !isKept, trade.allows("decline") {
-                    GhostButton(title: "Decline") { model.ask(.decline, trade, at: "row") }
+                    GhostButton(
+                        title: "Decline",
+                        isLoading: model.busyId == trade.id && model.responding == .decline,
+                        isEnabled: model.busyId == nil
+                    ) { model.ask(.decline, trade, at: "row") }
                         .asksAboutTrade(model, .decline, trade, at: "row")
                         .accessibilityIdentifier("trade.rowDecline")
                 }

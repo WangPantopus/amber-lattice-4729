@@ -129,12 +129,7 @@ struct TradeCard: View {
             TradeSides(trade: trade)
             rule
             note("Next: agree in a message where and when to meet. A public place is a good idea.", icon: .messageCircle)
-            if !trade.isMine, let onOtherOffers {
-                textButton("Other offers", color: Theme.Color.primaryInk, identifier: "trade.otherOffers") {
-                    onOtherOffers()
-                }
-            }
-            callOff(trade)
+            heldActions(trade)
         }
     }
 
@@ -162,7 +157,7 @@ struct TradeCard: View {
                 GhostButton(title: "Not yet") { await model.swapped(trade, "not_yet") }
                     .accessibilityIdentifier("trade.swap.notYet")
             }
-            callOff(trade)
+            heldActions(trade)
         }
     }
 
@@ -184,12 +179,18 @@ struct TradeCard: View {
                 }
                 .accessibilityIdentifier("trade.swap.takeBack")
             }
-            callOff(trade)
+            heldActions(trade)
         }
     }
 
     @ViewBuilder
-    private func callOff(_ trade: ListingTradeDTO) -> some View {
+    private func heldActions(_ trade: ListingTradeDTO) -> some View {
+        // Either party can own the listing on screen, even after one of them has confirmed.
+        if let onOtherOffers {
+            textButton("Other offers", color: Theme.Color.primaryInk, identifier: "trade.otherOffers") {
+                onOtherOffers()
+            }
+        }
         if trade.allows("call_off") {
             textButton("Call off the trade", color: Theme.Color.error, identifier: "trade.callOff") {
                 model.ask(.callOff, trade, at: "card")

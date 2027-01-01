@@ -488,7 +488,7 @@ private extension ListingDetailView {
             listing: viewModel.rawListing,
             // "Make offer" has the way to a trade, in its sheet. A button of its own is for who already offered money.
             needsButton: !viewModel.isOwnedByMe && (viewModel.myOffer != nil || viewModel.ownOffer != nil),
-            onOtherOffers: onViewOffers == nil ? nil : openOtherOffers,
+            onOtherOffers: viewModel.isOwnedByMe && onViewOffers != nil ? openOtherOffers : nil,
             onOpenItem: tradePlaces.onOpenItem
         ) { isOfferingTrade = true }
     }
