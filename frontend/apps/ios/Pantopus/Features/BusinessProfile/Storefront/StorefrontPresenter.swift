@@ -13,6 +13,7 @@ import SwiftUI
 final class StorefrontPresenter {
     var item: StorefrontItem?
     private(set) var searchPlace: String?
+    @ObservationIgnored private var searchOwner: String?
     var checkout: StorefrontCheckoutTarget?
     /// A service a search or a link named: its times open over the page.
     var booking: BusinessServiceBooking?
@@ -52,8 +53,12 @@ final class StorefrontPresenter {
         )
     }
 
-    func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel,
-             at searchPlace: String? = nil) {
+    func add(
+        _ line: StorefrontBagLine,
+        to page: BusinessProfileContent,
+        viewModel: BusinessProfileViewModel,
+        at searchPlace: String? = nil
+    ) {
         if let searchPlace, !canPickUp(line.itemId, at: searchPlace, on: page, viewModel: viewModel) { return }
         let bags = StorefrontBags.shared
         let isFirst = bags.bag(page.businessId) == nil
@@ -98,6 +103,7 @@ final class StorefrontPresenter {
 
     func itemClosed() {
         searchPlace = nil
+        searchOwner = nil
         checkout = opensBagNext ?? checkout
         opensBagNext = nil
     }
@@ -135,9 +141,14 @@ final class StorefrontPresenter {
 
     /// A result can name a different location from the main one. Check the current menu and
     /// the buyer's bag when the item opens and again when they add it.
-    private func canPickUp(_ id: String, at place: String, on page: BusinessProfileContent,
-                           viewModel: BusinessProfileViewModel) -> Bool {
-        guard !page.viewerOnTeam, let shop = page.storefront, !shop.isUnread,
+    private func canPickUp(
+        _ id: String,
+        at place: String,
+        on page: BusinessProfileContent,
+        viewModel: BusinessProfileViewModel
+    ) -> Bool {
+        guard searchOwner == StorefrontBags.shared.account, !page.viewerOnTeam,
+              let shop = page.storefront?.adding(further), !shop.isUnread,
               let entry = shop.item(id), entry.canOrder, entry.whyNot == nil,
               shop.places.contains(where: { $0.id == place }), entry.soldAt?.contains(place) ?? true,
               !shop.isPaused(), shop.openNow[place] != false || shop.takesSchedule || entry.batch != nil else {
@@ -155,26 +166,61 @@ final class StorefrontPresenter {
 
     private func open(itemId: String, at place: String? = nil, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         if let found = page.storefront?.item(itemId), found.canOrder {
-            if let place, !canPickUp(itemId, at: place, on: page, viewModel: viewModel) { return }
-            searchPlace = place
-            item = found
+            if let place {
+                openResult(found, at: place, on: page, viewModel: viewModel)
+            } else {
+                item = found
+            }
+        } else if let place {
+            mark(itemId, on: page, viewModel: viewModel, at: place)
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
             if booking == nil { mark(itemId, on: page, viewModel: viewModel) }
         }
     }
 
+    private func openResult(
+        _ found: StorefrontItem,
+        at place: String,
+        on page: BusinessProfileContent,
+        viewModel: BusinessProfileViewModel
+    ) {
+        searchOwner = StorefrontBags.shared.account
+        guard canPickUp(found.id, at: place, on: page, viewModel: viewModel) else { return }
+        searchPlace = place
+        item = found
+    }
+
     /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for,
     /// and one that isn't sold now is said to be gone, not passed over.
-    private func mark(_ itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+    private func mark(
+        _ itemId: String,
+        on page: BusinessProfileContent,
+        viewModel: BusinessProfileViewModel,
+        at place: String? = nil
+    ) {
         guard !page.services.contains(where: { $0.id == itemId }) else {
+            if place != nil {
+                viewModel.toastSeconds = 6
+                viewModel.toastMessage = "Pickup is unavailable there. Choose another location or item."
+            }
             marked = itemId
             return
         }
         Task {
             // Unread, or not known to be gone: the page is there.
-            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []) else { return }
-            guard !more.isEmpty else {
+            let owner = StorefrontBags.shared.account
+            let answer = await viewModel.menuItems([itemId], places: page.storefront?.places ?? [])
+            guard !Task.isCancelled, StorefrontBags.shared.account == owner,
+                  case let .loaded(current) = viewModel.state, current.businessId == page.businessId else { return }
+            guard let more = answer else {
+                if place != nil {
+                    viewModel.toastSeconds = 6
+                    viewModel.toastMessage = "We couldn’t check the menu. Try again in a moment."
+                }
+                return
+            }
+            guard let found = more.first(where: { $0.id == itemId }) else {
                 viewModel.toastSeconds = 6
                 viewModel.toastMessage = page.services.isEmpty
                     ? "That item isn't for sale right now."
@@ -183,6 +229,10 @@ final class StorefrontPresenter {
             }
             further = more
             marked = itemId
+            if let place, item == nil, checkout == nil {
+                menu = current.storefront?.adding(more)
+                openResult(found, at: place, on: current, viewModel: viewModel)
+            }
         }
     }
 
