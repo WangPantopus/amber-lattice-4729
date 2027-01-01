@@ -15,6 +15,18 @@ struct CrewDayAsked: Hashable {
     let losses: Int
 }
 
+/// An open report and its route can be side by side. A refusal closes both before either asks again.
+enum CrewDayAccessLoss {
+    case home(String)
+    case day(String)
+
+    static let notification = Notification.Name("pantopus.crewDayAccessLost")
+
+    @MainActor func announce() {
+        NotificationCenter.default.post(name: Self.notification, object: self)
+    }
+}
+
 extension CrewDayReports {
     var asked: CrewDayAsked {
         CrewDayAsked(account: account, session: AuthManager.shared.requestSessionGeneration, losses: losses)
@@ -87,6 +99,7 @@ extension CrewDayReports {
         closeAddresses(ofDay: dayId)
         forgetNumbers(days: [dayId])
         keepRoutes(routes.filter { $0.dayId != dayId })
+        CrewDayAccessLoss.day(dayId).announce()
     }
 
     /// The route, or one stop, isn't theirs any more: what is kept here loses its address, whether it was ever sent or not,

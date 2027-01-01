@@ -79,8 +79,21 @@ struct CrewDayPageView: View {
                 } retry: { await model.load() }
             }
         }
+        .onAppear { model.workStart.show() }
+        .onDisappear { model.workStart.leave() }
+        .onChange(of: opened) { _, _ in model.workStart.moved() }
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.day == nil) { _, closed in
+            if closed {
+                opened = nil
+                isStopping = false
+            }
+        }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let day = model.day {
@@ -141,6 +154,10 @@ struct CrewDayPageView: View {
     }
 
     private func openHome(_ home: CrewDayHomeDTO, beside: Bool, opens: CrewDayHomeOpening? = nil) {
+        guard let day = model.day else { return }
+        let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
+        guard homes.contains(home) else { return }
+        model.workStart.moved()
         if opens == .report {
             let asked = model.day?.offer.included ?? []
             model.writing = CrewDayWriting(
@@ -308,7 +325,9 @@ struct CrewDayPageView: View {
         guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
         return "With \(CrewDayCount.homes(needed)), by \(offer.decideByText ?? "")"
     }
+}
 
+extension CrewDayPageView {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))

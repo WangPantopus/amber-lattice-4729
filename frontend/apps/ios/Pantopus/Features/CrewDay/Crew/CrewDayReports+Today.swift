@@ -30,6 +30,7 @@ extension CrewDayReports {
     func lost(home homeId: String) {
         closeAddresses(ofHome: homeId)
         leaves(homeId)
+        CrewDayAccessLoss.home(homeId).announce()
     }
 
     /// The server refused a stop as not theirs: also where no route of its day was kept here.

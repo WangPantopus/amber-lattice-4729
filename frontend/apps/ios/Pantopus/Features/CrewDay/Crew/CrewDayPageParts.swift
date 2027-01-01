@@ -70,9 +70,12 @@ struct CrewDayNextStop: View {
             CrewDayBeside(alignment: .center) {
                 if let address = home.address {
                     MapsAsk { ask in
-                        CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
-                            .accessibilityIdentifier("crewDay.next.directions")
+                        CrewDayIconButton(title: "Directions", icon: .navigation) {
+                            if model.nextStop == home { ask(.words(address.whole, byCar: true)) }
+                        }
+                        .accessibilityIdentifier("crewDay.next.directions")
                     }
+                    .id(address)
                 }
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
@@ -88,9 +91,10 @@ struct CrewDayNextStop: View {
     }
 
     private func go(_ next: CrewDayActionDTO) async {
+        guard model.nextStop == home, self.next == next else { return }
         switch next.key {
         case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), home: home.id)
-        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id)
+        case "start": await model.startWork(home)
         case "access_restored": await model.tap(next.key, home: home.id)
         default: onOpen(.report)
         }

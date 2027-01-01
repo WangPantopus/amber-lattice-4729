@@ -64,10 +64,19 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.sheet == nil { await model.load() } }
-        .onDisappear { if model.sheet == nil { model.forgetPhotoReview() } }
+        .onAppear { model.workStart.show() }
+        .onDisappear {
+            model.workStart.leave()
+            if model.sheet == nil { model.forgetPhotoReview() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.forgetPhotoReview() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.page == nil) { _, closed in if closed { isStopping = false } }
         .onChange(of: reports.asked) { _, _ in model.checkPhotoReader() }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -203,7 +212,9 @@ struct CrewDayHomeView: View {
         offered(problem, page)
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
     }
+}
 
+extension CrewDayHomeView {
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
     @ViewBuilder
     private func extra(_ home: CrewDayHomeDTO) -> some View {

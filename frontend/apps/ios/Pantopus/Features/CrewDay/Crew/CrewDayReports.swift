@@ -378,7 +378,7 @@ extension CrewDayReports {
             offTheRoute(report)
             return stop(&report, .needsYou, "No report can be sent for this stop any more.")
         case .gone:
-            leaves(report.homeId)
+            lost(home: report.homeId)
             return stop(&report, .offRoute, nil)
         case .done:
             // Every photo is up already: it may well be this one that arrived. The server answers the same to one sent twice,
@@ -400,8 +400,8 @@ extension CrewDayReports {
 
     private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
         switch error as? APIError {
-        case .forbidden, .notFound:
-            leaves(report.homeId)
+        case .forbidden, .notFound, .clientError(status: 410, _):
+            lost(home: report.homeId)
             return stop(&report, .offRoute, nil)
         case let .clientError(status, _) where ![408, 429].contains(status):
             if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { offTheRoute(report) }

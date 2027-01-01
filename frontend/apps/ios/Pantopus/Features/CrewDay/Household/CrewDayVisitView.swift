@@ -69,6 +69,8 @@ struct CrewDayVisitView: View {
         .hidesTabBar(!docked.isEmpty)
         // While the bank is asked for a visit today, what became of it is looked at sooner.
         .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearVisit() }
+        .onChange(of: model.visit == nil) { _, closed in if closed { photos = nil } }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }

@@ -320,8 +320,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/start`. Route `backend/routes/crewDays.js:168`.
-    static func start(home id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/start", body: [String: String]())
+    static func start(home id: String, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/start", body: [String: String](), dispatchGuard: dispatchGuard)
     }
 
     /// `POST /homes/:id/cant-get-in`. Route `backend/routes/crewDays.js:169`.
