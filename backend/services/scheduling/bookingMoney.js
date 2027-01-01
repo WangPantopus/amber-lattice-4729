@@ -139,7 +139,7 @@ const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_b
 // A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
 const DEPOSIT_SETTLED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const REFUND_OPEN = new Set(['pending', 'requires_action']);
-const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed']);
+const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 
 function moneyRows(rows, includeBasis = false) {
   const fields = 'id, amount_total, refunded_amount, payment_status';
