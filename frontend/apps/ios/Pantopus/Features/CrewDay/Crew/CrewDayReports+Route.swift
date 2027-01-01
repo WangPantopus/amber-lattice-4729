@@ -32,6 +32,31 @@ extension CrewDayReports {
         CrewDayAsked(account: account, session: AuthManager.shared.requestSessionGeneration, losses: losses)
     }
 
+    // The client may wait before anything leaves, for a fresh sign-in above all, and a yes may be overtaken meanwhile. So it is
+    // asked once more as the last thing before a report's photo or words go. Then nothing is sent, and the next try asks anew.
+
+    /// One photo of a report, while the yes to it holds.
+    func sendPhoto(_ jpeg: Data, home: String, while yes: CrewDayAsked) async throws -> String {
+        try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: home), dispatchGuard: holds(yes))
+    }
+
+    /// The report itself, while the yes to it holds.
+    func sendDone(_ report: CrewDayReport, while yes: CrewDayAsked) async throws -> CrewDayHomeAnswer {
+        try await APIClient.shared.request(CrewDayCrewEndpoints.done(
+            home: report.homeId,
+            photoPaths: report.photos.compactMap(\.path),
+            summary: report.summary,
+            capturedAt: report.takenAt,
+            dispatchGuard: holds(yes)
+        ))
+    }
+
+    private func holds(_ yes: CrewDayAsked) -> @MainActor @Sendable () throws -> Void {
+        { [weak self] in
+            guard self?.asked == yes else { throw CancellationError() }
+        }
+    }
+
     /// A page's read. An answer that was overtaken is thrown away and asked for again; after three it waits for the next one.
     func current<T: Sendable>(_ read: @MainActor () async throws -> T) async throws -> T {
         for _ in 0..<3 {
