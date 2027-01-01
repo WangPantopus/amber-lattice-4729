@@ -65,11 +65,12 @@ extension CrewDayVisitModel {
                 // It has its new day by now, whatever the bank still wants to know.
                 if answer.approve != nil { await approve(answer, since: away) }
             } catch {
-                if denied(error) { return }
+                let isGone = CrewDayErrors.isGone(error)
+                if !isGone, denied(error) { return }
                 if CrewDayErrors.leavesOpen(error) { return await look(whether: day) }
-                let said = refusal(CrewDayErrors.message(error), day)
+                let said = refusal(isGone ? Self.dayIsGone : CrewDayErrors.message(error), day)
                 await readAgain()
-                moving.problem = said
+                if visit != nil { moving.problem = said }
             }
         }
     }
@@ -89,11 +90,16 @@ extension CrewDayVisitModel {
                 moved(booking, day)
                 problem = card.problem ?? words(of: came)
             } catch {
-                let isClosed = denied(error)
-                if leavesOpen(error) { return await lost(error) }
+                let isGone = CrewDayErrors.isGone(error)
+                let isClosed = !isGone && denied(error)
+                if leavesOpen(error) {
+                    await lost(error)
+                    if isGone, visit != nil, unsure == nil, problem == nil { moving.problem = refusal(Self.dayIsGone, day) }
+                    return
+                }
                 refused(error)
                 if isClosed { return }
-                let said = CrewDayErrors.message(error)
+                let said = isGone ? Self.dayIsGone : CrewDayErrors.message(error)
                 termsAreOld = await !readAgain()
                 guard visit != nil, !said.isEmpty else { return }
                 // The visit may have moved, and only the bank said no after that.
@@ -101,6 +107,9 @@ extension CrewDayVisitModel {
             }
         }
     }
+
+    /// A 404 is about the day that was picked as often as about the visit, whose own read says whether it is still there.
+    private static let dayIsGone = "This day isn't there any more. Your visit stays as it is."
 
     /// Why nothing moved, with its day's name. The server says itself what is the matter with the card.
     private func refusal(_ words: String, _ day: CrewDayInsteadDTO) -> String {
@@ -169,6 +178,11 @@ extension CrewDayVisitModel {
                     CrewDayEndpoints.notInstead(visit: id, code: day.code), expectedSessionGeneration: identity.session
                 )
             } catch {
+                if CrewDayErrors.isGone(error) {
+                    await readAgain()
+                    // The day is gone by itself: there is nothing left to put away.
+                    guard visit?.instead.contains(where: { $0.code == day.code }) == true else { return }
+                }
                 guard visit != nil, identity.isCurrent else { return }
                 moving.hidden.remove(day.code)
                 moving.problem = "\(day.dateText). \(CrewDayErrors.message(error))"
