@@ -433,6 +433,94 @@ public final class GigDetailViewModel {
         return nil
     }
 
+    private var readID = UUID()
+    private var foregroundID = UUID()
+    private var away = false
+    private(set) var assignmentPending = false
+    private(set) var proofSession = UUID().uuidString
+
+    /// Keep the picker draft while the assignment is unknown, but hide the worker's
+    /// private details and invalidate reads and upload callbacks from before the pause.
+    func suspendAssignment() {
+        guard !away, viewerIsWorker || rawGig == nil else { return }
+        startAttempt = nil
+        away = true
+        foregroundID = UUID()
+        ownerBidsRefreshing = false
+        readID = UUID()
+        assignmentPending = true
+        state = .loading
+        fulfillment = nil
+        canMarkDelivered = false
+    }
+
+    func resumeAssignment() -> Bool {
+        guard away else { return false }
+        away = false
+        return true
+    }
+
+    private func endAssignment() {
+        retireDeliveryProof()
+        proofSession = UUID().uuidString
+        fulfillment = nil
+        noShowEligible = false
+        noShowConsequences = []
+        canMarkDelivered = false
+    }
+
+    var assignmentIdentityChanged: Bool {
+        (viewerIsWorker || assignmentPending) && tipOpeningIdentity != nil && !writeIdentityIsCurrent
+    }
+
+    func retireAssignment() {
+        readID = UUID()
+        ownerBidsRefreshing = false
+        startAttempt = nil
+        endAssignment()
+        rawGig = nil
+        viewerIsWorker = false
+        assignmentPending = true
+        state = .error(message: "Your account changed. Reopen the task to continue.")
+    }
+
+    private func checkAssignment(_ gig: GigDTO) throws {
+        guard gig.id == gigId else { throw APIError.invalidResponse }
+        if assignmentIdentityChanged { throw APIError.unauthorized }
+        if viewerIsWorker, let previous = rawGig,
+           !Self.matchesStartAssignment(gig, previous)
+           || (assignmentPending && previous.acceptedAt == nil)
+           || (previous.status == "assigned" && previous.scheduledStart != gig.scheduledStart)
+           || (previous.status == "in_progress" && gig.status == "assigned")
+           || (previous.startedAt != nil && gig.startedAt != previous.startedAt)
+           || gig.words?.photoRequired != previous.words?.photoRequired
+           || !["assigned", "in_progress", "completed"].contains(gig.status ?? "") {
+            endAssignment()
+            state = .loading
+        }
+        if let original = startAttempt?.gig,
+           !Self.matchesStartAssignment(gig, original)
+           || !["assigned", "in_progress"].contains(gig.status ?? "") {
+            startAttempt = nil
+        }
+        assignmentPending = false
+    }
+
+    private func shouldShow(_ error: any Error, silently: Bool) -> Bool {
+        if viewerIsWorker, let refusal = error as? APIError {
+            switch refusal {
+            case .forbidden, .notFound, .unauthorized:
+                endAssignment()
+                rawGig = nil
+                viewerIsWorker = false
+                assignmentPending = true
+            default: break
+            }
+        }
+        if case .loading = state { return true }
+        return !silently || assignmentPending
+    }
+
     public func load() async {
         stopRecovery.refresh()
         state = .loading
@@ -452,17 +540,28 @@ public final class GigDetailViewModel {
         await refreshSilently()
     }
 
-    private func fetch(silently: Bool, whileCurrent: () -> Bool = { true }) async {
-        guard whileCurrent() else { return }
+    private func finishRead(_ request: UUID) {
+        if readID == request { ownerBidsRefreshing = false }
+    }
+
+    private func fetch(silently: Bool, whileCurrent permitted: () -> Bool = { true }) async {
+        guard permitted(), !away else { return }
+        let request = UUID()
+        readID = request
+        func whileCurrent() -> Bool {
+            readID == request && permitted()
+        }
         ownerBidsRefreshing = true
-        defer { ownerBidsRefreshing = false }
+        defer { finishRead(request) }
         do {
             let detail: GigDetailResponse = try await api.request(GigsEndpoints.detail(id: gigId))
             guard whileCurrent() else { return }
-            if let original = startAttempt?.gig,
-               !Self.matchesStartAssignment(detail.gig, original)
-               || !["assigned", "in_progress"].contains(detail.gig.status ?? "") {
-                startAttempt = nil
+            try checkAssignment(detail.gig)
+            // Replacing an assignment retires its pending Start. Finish with a
+            // fresh read independent of that action, even when it can no longer report success.
+            guard permitted() else {
+                await load()
+                return
             }
             rawGig = detail.gig
             isSaved = detail.gig.savedByUser ?? false
@@ -514,7 +613,7 @@ public final class GigDetailViewModel {
             }
             await loadLifecycleExtras(gig: detail.gig, whileCurrent: whileCurrent)
         } catch {
-            guard whileCurrent(), !silently else { return }
+            guard whileCurrent(), shouldShow(error, silently: silently) else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load gig."
             state = .error(message: message)
         }
@@ -1239,6 +1338,15 @@ public final class GigDetailViewModel {
         (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsOwner
     }
 
+    /// A private draft belongs to the same person and signed-in session that opened this task.
+    var repeatVisitSource: GigDTO? {
+        guard LaunchFeatures.openGigs, isCompletedOwner, !viewerIsWorker, bidAcceptance.isCurrentAccount,
+              let gig = rawGig, gig.id == gigId, let currentUserId, !currentUserId.isEmpty, gig.userId == currentUserId,
+              let receipt = gig.repeatReceipt, receipt.creator.type == "local", receipt.creator.id == currentUserId,
+              receipt.acceptedBy?.type != "business", receipt.blocked == nil else { return nil }
+        return gig
+    }
+
     /// Reopen the existing picker by reading this actor's protected original first.
     /// A missing server row retains the same UUID; only explicit continuation sends.
     func prepareTip() async {
@@ -1276,7 +1384,7 @@ public final class GigDetailViewModel {
                 // Reopening helps only when the task changed; say a lasting reason plainly.
                 tipMessage = switch next.unavailableReason {
                 case "TIP_LIMIT": "You've reached the 3-tip limit for this task."
-                case "CONNECT_REQUIRED": "Your helper can't receive tips yet because they haven't set up payouts."
+                case "CONNECT_REQUIRED": "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
                 default: "This task is not currently available for a tip. Reopen its details before continuing."
                 }
             }
@@ -1506,17 +1614,20 @@ public final class GigDetailViewModel {
             retireDeliveryProof()
             return false
         }
-        guard let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
+        guard !assignmentPending, let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
               completionAttempt == nil, ["in_progress", "completed"].contains(gig.status?.lowercased() ?? "")
         else { return false }
         if gig.status?.lowercased() == "completed", photos.contains(where: { completionUploads[$0] == nil }) { return false }
         let attempt = UUID()
         completionAttempt = attempt
+        let session = proofSession
+        let foreground = foregroundID
         let selected = Set(photos)
         completionUploads = completionUploads.filter { selected.contains($0.key) }
         func current() -> Bool {
             completionAttempt == attempt && writeIdentityIsCurrent && !Task.isCancelled
-                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId
+                && !assignmentPending && proofSession == session && foregroundID == foreground
+                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId && rawGig?.acceptedAt == gig.acceptedAt
                 && api.apiBaseURL == uploader.apiBaseURL
         }
         defer {
@@ -1562,9 +1673,13 @@ public final class GigDetailViewModel {
             await load()
             return current()
         } catch {
-            deliveryProofFailureMessage = (error as? LocalizedError)?.errorDescription
+            recordProofFailure(error, ifCurrent: current())
             return false
         }
+    }
+
+    private func recordProofFailure(_ error: any Error, ifCurrent current: Bool) {
+        if current { deliveryProofFailureMessage = (error as? any LocalizedError)?.errorDescription }
     }
 
     /// Why the last delivery proof send failed, when the server or network said; the sheet shows it.
@@ -1972,7 +2087,17 @@ public extension GigDetailViewModel {
     /// rung. Returns `nil` on success.
     @discardableResult
     func advanceFulfillment(to status: GigFulfillmentStatus) async -> String? {
-        guard !fulfillmentActionInFlight else { return nil }
+        let changed = "Reopen the task to check its current status."
+        guard !fulfillmentActionInFlight, !assignmentPending, !assignmentIdentityChanged,
+              let original = rawGig, viewerIsWorker || viewerIsOwner else { return changed }
+        let foreground = foregroundID
+        let session = proofSession
+        let read = readID
+        func current() -> Bool {
+            foregroundID == foreground && proofSession == session
+                && !assignmentPending && !assignmentIdentityChanged && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
         fulfillmentActionInFlight = true
         defer { fulfillmentActionInFlight = false }
         do {
@@ -1982,16 +2107,21 @@ public extension GigDetailViewModel {
                     body: GigFulfillmentStatusBody(status: status)
                 )
             )
+            guard current() else { return changed }
+            guard response.fulfillmentStatus == status.rawValue else { return changed }
+            // A newer detail read owns the display. The request still succeeded.
+            guard readID == read else { return nil }
             fulfillment = GigActiveStatusResponse(
                 gigId: gigId,
                 gigStatus: rawGig?.status,
-                fulfillmentStatus: response.fulfillmentStatus ?? status.rawValue,
+                fulfillmentStatus: status.rawValue,
                 fulfillmentStatusUpdatedAt: fulfillment?.fulfillmentStatusUpdatedAt,
                 helperEtaMinutes: fulfillment?.helperEtaMinutes,
                 helperLocation: fulfillment?.helperLocation
             )
             return nil
         } catch {
+            guard current() else { return changed }
             return (error as? APIError)?.errorDescription ?? "Failed to update status"
         }
     }
@@ -2036,36 +2166,57 @@ public extension GigDetailViewModel {
         }
     }
 
-    /// Worker's "I'm on it" — `worker-ack` with `starting_now`.
-    @discardableResult
-    func sendWorkerAck() async -> String? {
-        guard showWorkerAck else { return nil }
-        do {
-            let _: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(gigId: gigId, body: WorkerAckBody(status: "starting_now"))
-            )
-            await refreshSilently()
-            return nil
-        } catch {
-            return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
-        }
+    struct WorkerAckTarget: Identifiable, Equatable {
+        public let id: String
+        let assignment: WorkerAckBody.Assignment
     }
 
-    /// Worker's "Running late" — `worker-ack` with `running_late` plus
-    /// an ETA (1–480 min) and optional note (gigs.js:5838).
+    /// Capture what the worker saw, including when they first opened the delay sheet.
+    var workerAckTarget: WorkerAckTarget? {
+        guard !assignmentPending, writeIdentityIsCurrent, canReportRunningLate || showWorkerAck,
+              let gig = rawGig, gig.id == gigId, gig.acceptedBy == currentUserId else { return nil }
+        return WorkerAckTarget(id: proofSession, assignment: .init(gig))
+    }
+
+    /// Both "I'm on it" and "Running late" can race a new assignment or another device's update.
     @discardableResult
-    func sendRunningLate(etaMinutes: Int, note: String?) async -> String? {
-        guard canReportRunningLate else { return nil }
+    func sendWorkerAck(_ target: WorkerAckTarget, etaMinutes: Int? = nil, note: String? = nil) async -> String? {
+        let changed = "Reopen the task to check your update."
+        guard target == workerAckTarget, etaMinutes == nil ? showWorkerAck : canReportRunningLate,
+              !Task.isCancelled, let original = rawGig else { return changed }
+        let foreground = foregroundID
+        func current() -> Bool {
+            foregroundID == foreground && proofSession == target.id
+                && !assignmentPending && writeIdentityIsCurrent && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
+        let status = etaMinutes == nil ? "starting_now" : "running_late"
+        let body = WorkerAckBody(status: status, etaMinutes: etaMinutes, note: note, expectedAssignment: target.assignment)
         do {
-            let _: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(
-                    gigId: gigId,
-                    body: WorkerAckBody(status: "running_late", etaMinutes: etaMinutes, note: note)
-                )
-            )
-            await refreshSilently()
+            let request = GigsEndpoints.workerAck(gigId: gigId, body: body) { [weak self] in
+                guard self?.foregroundID == foreground, self?.workerAckTarget == target, !Task.isCancelled else {
+                    throw CancellationError()
+                }
+            }
+            let response: WorkerAckResponse = try await api.request(request)
+            guard current(), response.success == true, response.workerAckStatus == status else { return changed }
+            await refreshSilently(whileCurrent: current)
+            guard current(), rawGig?.workerAckStatus == status,
+                  etaMinutes == nil || rawGig?.workerAckEtaMinutes == etaMinutes else { return changed }
             return nil
         } catch {
+            guard current() else { return changed }
+            if case APIError.clientError(status: 409, message: _) = error {
+                // The displayed assignment is stale. Hide its actions until another read succeeds.
+                endAssignment()
+                assignmentPending = true
+                await load()
+                return changed
+            }
+            if shouldShow(error, silently: true) {
+                state = .error(message: changed)
+                return changed
+            }
             return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
         }
     }

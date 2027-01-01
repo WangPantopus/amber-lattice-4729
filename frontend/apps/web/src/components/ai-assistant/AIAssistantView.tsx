@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, KeyboardEvent } from 'react';
 import {
   Sparkles,
   Send,
@@ -95,6 +95,16 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     inputRef.current?.focus();
   };
 
+  // Handed-off questions and edits change the value without a DOM input event.
+  // Older browsers need an explicit height when field-sizing is unavailable.
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    if (!box || globalThis.CSS?.supports?.('field-sizing', 'content')) return;
+    box.style.height = 'auto';
+    const borders = box.offsetHeight - box.clientHeight;
+    box.style.height = `${box.scrollHeight + borders}px`;
+  }, [input]);
+
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     if (scrollRef.current) {
@@ -105,9 +115,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
   const handleSend = useCallback(() => {
     const text = input.trim();
     if (!text || isStreaming || deleting) return;
+    if (!sendMessage(text)) return;
     setInput('');
     setLead(null);
-    sendMessage(text);
   }, [input, isStreaming, deleting, sendMessage]);
 
   const handleKeyDown = useCallback(
@@ -234,7 +244,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
         ))}
 
         {error && (
-          <div className="mx-auto max-w-md px-4 py-2.5 rounded-xl bg-red-50 text-red-700 text-sm text-center">
+          <div role="alert" className="mx-auto max-w-md px-4 py-2.5 rounded-xl bg-red-50 text-red-700 text-sm text-center">
             {error}
           </div>
         )}
@@ -257,17 +267,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
               onKeyDown={handleKeyDown}
               rows={1}
               placeholder="Describe what you need…"
-              className="w-full resize-none rounded-xl border border-app-border bg-app-surface pl-4 pr-12 py-2.5 text-base md:text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 placeholder:text-app-text-muted max-h-32 scrollbar-thin"
-              style={{
-                height: 'auto',
-                minHeight: '40px',
-                maxHeight: '128px',
-              }}
-              onInput={(e) => {
-                const target = e.target as HTMLTextAreaElement;
-                target.style.height = 'auto';
-                target.style.height = Math.min(target.scrollHeight, 128) + 'px';
-              }}
+              className="w-full resize-none rounded-xl border border-app-border bg-app-surface pl-4 pr-12 py-2.5 text-base md:text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 placeholder:text-app-text-muted min-h-10 max-h-32 [field-sizing:content] scrollbar-thin"
               disabled={isStreaming || deleting}
             />
           </div>

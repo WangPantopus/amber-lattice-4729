@@ -19,15 +19,15 @@ import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
+import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
 import NoShowModal from './NoShowModal';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 
 /** Shape of gig data used by CompletionFlow */
-interface CompletionGigData {
+interface CompletionGigData extends WorkerAcknowledgement {
   price?: number | string;
-  accepted_by?: string | null;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
   acceptedBy?: { type?: string | null; displayName?: string | null } | null;
   payment_status?: string;
@@ -46,8 +46,6 @@ interface CompletionGigData {
   ending?: api.gigs.GigEnding | null;
   /** A new time that was suggested, or the way to suggest one, before the start. */
   new_time?: api.gigs.GigNewTime | null;
-  /** The reader blocked the other side: their way out of the task. */
-  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
 }
 
@@ -113,6 +111,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const iAmWorkerAssigned = isWorker && isAssigned;
   const iAmWorkerInProgress = isWorker && isInProgress;
   const iAmWorkerCompleted = isWorker && isCompleted;
+  const isDelivery = gig.task_archetype === 'delivery_errand' || Boolean(gig.pickup_address && gig.dropoff_address);
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
@@ -421,6 +420,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </section>
       )}
 
+      {isOwner && !asBusiness && !isWorker && isAssigned &&
+        currentUserId && gig.user_id === currentUserId && gig.id === gigId && (
+          <WorkerAckBanner gig={gig} />
+        )}
+
       {/* Owner panel */}
       {isOwner && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
@@ -524,6 +528,15 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : booking ? '' : 'The poster picked you.'} ${isCompleted
                   ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
+          {isDelivery && (iAmWorkerAssigned || iAmWorkerInProgress) && (
+            <details className="mb-4 rounded-lg bg-app-surface p-3 text-sm text-app-text">
+              <summary className="cursor-pointer font-semibold">Trouble with pickup or drop-off?</summary>
+              <p className="mt-2">If the item is wrong or damaged, ask the poster before taking it.</p>
+              <p className="mt-2">If nobody answers, keep the item safe. Only leave it where the poster agreed.
+                Message the poster before changing the plan. Mark the task done only after drop-off.</p>
+              <p className="mt-2">Leave right away if you feel unsafe.</p>
+            </details>
+          )}
           <div className="flex gap-2">
             <button
               onClick={onOpenChat}

@@ -8,6 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
@@ -372,6 +373,9 @@ async function assertNotBeingHeld(offer) {
 }
 
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
+  // The shared intent endpoint also serves Tasks. Gate only a new listing checkout, before reading the offer.
+  if (!isLaunchFeatureEnabled('marketplace')) throw paymentRouteError(404, 'Offer not found');
+
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
     .select('*') // (Its newest columns are read only where they are there.)
@@ -656,11 +660,9 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
     // Pantopus's own pages are used. A caller's returnUrl/refreshUrl is ignored
     // (no client sends one): taking it made a lasting Stripe link that
     // redirected to any site.
-    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
-    const returnUrl = `${clientUrl}/app/settings/payments?onboarding=success`;
-    const refreshUrl = `${clientUrl}/app/settings/payments?onboarding=refresh`;
+    const pages = payoutSetup.returnPages(req.body?.platform, ['/app/settings/payments?onboarding=success', '/app/settings/payments?onboarding=refresh']);
 
-    const result = await stripeService.createAccountLink(userId, returnUrl, refreshUrl);
+    const result = await stripeService.createAccountLink(userId, ...pages);
     
     res.json({
       onboardingUrl: result.url,
@@ -676,9 +678,9 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
 /**
  * POST /api/payments/payout-setup
  * The one button of "Add your bank account" (services/payoutSetup.js): makes the account when there is none, with what we know
- * filled in, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to.
+ * filled in, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to on the website.
  */
-router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.string().uuid() })), async (req, res) => {
+router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.string().uuid(), platform: Joi.string().valid('web', 'ios', 'android') })), async (req, res) => {
   try {
     const userId = req.user.id;
     const { data: user, error } = await supabaseAdmin.from('User')
@@ -689,9 +691,8 @@ router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.stri
         email: user.email, person: personOf(user), profile: payoutSetup.TASK_HELPER_PROFILE,
       });
     }
-    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
-    const back = req.body.gig_id ? `${clientUrl}/app/gigs/${req.body.gig_id}?payout=` : `${clientUrl}/app/wallet?payout=`;
-    const link = await stripeService.createAccountLink(userId, `${back}back`, `${back}again`);
+    const page = req.body.gig_id ? `/app/gigs/${req.body.gig_id}` : '/app/wallet';
+    const link = await stripeService.createAccountLink(userId, ...payoutSetup.returnPages(req.body.platform, [`${page}?payout=back`, `${page}?payout=again`]));
     res.json({ url: link.url, expires_at: link.expiresAt });
   } catch (err) {
     logger.error('Payout setup could not be opened', { userId: req.user.id, error: err.message });
@@ -739,7 +740,8 @@ router.get('/connect/account', verifyToken, async (req, res) => {
       return res.status(404).json({ error: result.error });
     }
     
-    res.json({ account: result.account });
+    // How an unfinished one stands, in the words of the wallet. Null once this person can be paid.
+    res.json({ account: result.account, payout_setup: payoutSetup.viewOf(result.account) });
     
   } catch (err) {
     logger.error('Get Connect account error', { error: err.message });

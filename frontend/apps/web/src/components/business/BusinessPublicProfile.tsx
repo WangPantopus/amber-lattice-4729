@@ -17,7 +17,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
 import { chatFromHere } from '@/lib/chatReturn';
@@ -27,6 +27,7 @@ import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, Bu
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
 import { categoryLabel } from '@/components/discover/constants';
+import { formatCents } from '@/components/money/money';
 import { priceLine } from '@/components/businessMap/format';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
@@ -34,7 +35,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import { streetLine } from './shared/streetLine';
 import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import { ShieldCheck } from 'lucide-react';
+import { BriefcaseBusiness, Package, ShieldCheck, Utensils } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
 import BusinessCrewDays from '@/components/crew-day/BusinessCrewDays';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
@@ -47,7 +48,8 @@ import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
 import SaveProductButton, { SavedProductsProvider } from '@/components/saved/SaveProduct';
 import OnlyAt from './shared/OnlyAt';
-import { storeLine } from '@/components/storefront/storeWords';
+import { pausedNow, pausedText, storeLine } from '@/components/storefront/storeWords';
+import { useHydrated } from '@/hooks/useHydrated';
 import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
 import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
@@ -62,6 +64,8 @@ interface BusinessPublicProfileProps {
   /** Server-rendered initial public business payload for instant SSR & SEO crawlers. */
   initialData?: Record<string, any> | null;
 }
+
+const ITEM_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export default function BusinessPublicProfile({ username, currentUser, initialSlug, initialData = null }: BusinessPublicProfileProps) {
   const router = useRouter();
@@ -113,11 +117,14 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [verifiedBadge, setVerifiedBadge] = useState<string | null>(() => (seeded ? initialData.trust?.verification_badge || null : null));
   const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
-  const [activeTab, setActiveTab] = useState<string>(() => (
+  // Explicit tabs and incoming links always win. Only a shop taking orders starts on its catalog.
+  const ordering = commerce?.ordering_enabled === true && catalog.some((item) => item.is_orderable);
+  const [chosenTab, setActiveTab] = useState<string | null>(() => (
     seeded && initialSlug && Array.isArray(initialData.pages) && initialData.pages.some((p: { slug?: string }) => p.slug === initialSlug)
       ? `page:${initialSlug}`
-      : 'overview'
+      : null
   ));
+  const activeTab = chosenTab ?? (ordering ? 'catalog' : 'overview');
   // "View item" on a business's reply or Moment, and a saved item, link here with ?item=: its tab opens at that item, once.
   const [linkedItemId, setLinkedItemId] = useState<string | null>(null);
   // One from further down a catalog too long for its page.
@@ -169,16 +176,22 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   });
   const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
 
-  // The business's own team can't order from it, so its page doesn't offer to. Asked only where there is ordering, and kept
-  // with the side menu's copy of the same list.
+  // A storefront link can replace a bag. Leave it untouched until the viewer and
+  // current team membership are known, even if the menu has an older cached list.
   const myTeams = useQuery({
-    queryKey: queryKeys.myBusinesses(),
+    queryKey: [...queryKeys.myBusinesses(), 'storefront', currentUser?.id ?? null],
     queryFn: () => api.businesses.getMyBusinesses(),
     enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
     retry: false,
   });
-  const isTeam = !!business?.id && (currentUser?.id === business.id || !!myTeams.data?.businesses?.some((team) => team.business_user_id === business.id));
+  const teamKnown = myTeams.isFetchedAfterMount && myTeams.isSuccess && Array.isArray(myTeams.data?.businesses);
+  const isTeam = !!currentUser?.id && !!business?.id && (currentUser.id === business.id ||
+    (teamKnown && myTeams.data.businesses.some((team) => team.business_user_id === business.id)));
+  const guest = currentUser === null && !api.getAuthToken();
+  const orderViewerReady = guest || (!!currentUser?.id && teamKnown);
+  const orderCheckFailed = !orderViewerReady && !isTeam && (currentUser === null || (!!currentUser?.id && myTeams.isError));
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
@@ -235,7 +248,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         // A background refresh keeps the tab the viewer has open.
         if (!background) setActiveTab(`page:${initialSlug}`);
       } else if (!background && !/[?&]reviews?=1(?:&|$)/.test(window.location.search)) {
-        setActiveTab('overview');
+        setActiveTab(null);
       }
     } catch (e: unknown) {
       if (!background) {
@@ -293,9 +306,22 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     return () => { ignore = true; };
   }, [currentUser?.id, business?.id]);
 
+  // Signing in comes back to what they were looking at, and still says where they came from. The sign-in page is told only
+  // the item, that the link asked for the menu or the reviews, and a source we know: nothing else the address may hold.
+  const signIn = () => {
+    const asked = new URLSearchParams(window.location.search);
+    const back = new URLSearchParams();
+    const itemId = asked.get('item');
+    if (itemId && ITEM_ID.test(itemId)) back.set('item', itemId);
+    for (const intent of ['order', 'review', 'reviews']) if (asked.get(intent) === '1') back.set(intent, '1');
+    const from = pageOrigin();
+    if (from && from !== 'direct_link') back.set('source', from);
+    router.push(authPageHref('/login', back.size ? `${pathname}?${back}` : pathname));
+  };
+
   const handleFollow = async () => {
     if (!currentUser) {
-      router.push(authPageHref('/login', pathname));
+      signIn();
       return;
     }
     if (!business?.id || currentUser.id === business.id) return;
@@ -355,11 +381,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
   const bookPage = businessBookPath(catalog);
-  const ordering = commerce?.ordering_enabled === true && catalog.some((item) => item.is_orderable);
+  const shop = ordering && activeTab === 'catalog';
+  const cover = shop && business.cover_photo_url;
+  const logo = shop ? 'size-[76px] rounded-[20px] border-4 border-app-surface' : 'size-24 rounded-2xl border-2 border-app-border';
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return; }
+    if (!currentUser) { signIn(); return; }
     if (!business?.id) return;
     setOpeningChat(true);
     try {
@@ -374,7 +402,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   };
   // The page's contact form: the typed message is sent into the same inquiry chat, which then opens.
   const handleSendContactMessage = async (text: string): Promise<boolean> => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
+    if (!currentUser) { signIn(); return false; }
     if (!business?.id) return false;
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
@@ -438,8 +466,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   return (
     <SavedProductsProvider businessId={String(business.id)} viewerId={currentUser?.id ? String(currentUser.id) : undefined}>
-    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={shownCatalog} catalogTotal={catalogTotal}
-      locations={locations} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={orderViewerReady ? commerce : null} catalog={shownCatalog} catalogTotal={catalogTotal}
+      locations={locations} signedIn={!!currentUser} isTeam={isTeam || !orderViewerReady} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
       // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
@@ -450,23 +478,29 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       }}
     >
       {/* ===== Business Header ===== */}
-      <div className="bg-app-surface border-b border-app-border">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-          <div className="flex flex-col sm:flex-row gap-5">
+      {cover && (
+        <Image src={cover} alt="" width={1440} height={250} sizes="100vw" priority
+          className="h-[140px] w-full object-cover sm:h-[250px]" />
+      )}
+      <div className={shop ? 'mx-auto grid max-w-6xl items-start gap-x-7 px-4 pb-6 sm:px-6 lg:px-8 lg:grid-cols-[minmax(0,1fr)_320px]' : ''}>
+      <div className={shop ? 'contents' : 'bg-app-surface border-b border-app-border'}>
+        <div className={shop ? 'contents' : 'max-w-4xl mx-auto px-4 sm:px-6 py-8'}>
+          <div className={shop ? 'contents' : 'flex flex-col sm:flex-row gap-5'}>
+            <div className={shop ? 'flex min-w-0 flex-col items-start gap-2 pt-4 lg:col-start-1' : 'contents'}>
             {/* Logo / Avatar */}
-            <div className="flex-shrink-0">
+            <div className={cover ? 'relative -mt-12 shrink-0' : 'shrink-0'}>
               {business.profile_picture_url ? (
                 <Image
                   src={business.profile_picture_url}
                   alt={business.name}
-                  className="w-24 h-24 rounded-2xl object-cover border-2 border-app-border"
+                  className={`${logo} bg-app-surface object-cover`}
                   width={96}
                   height={96}
                   sizes="96px"
                   quality={75}
                 />
               ) : (
-                <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-violet-500 via-purple-500 to-indigo-600 flex items-center justify-center text-white text-4xl font-bold border-2 border-app-border">
+                <div className={`${logo} bg-gradient-to-br from-violet-500 via-purple-500 to-indigo-600 flex items-center justify-center text-white text-4xl font-bold`}>
                   {(business.name || 'B')[0].toUpperCase()}
                 </div>
               )}
@@ -474,7 +508,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* Info */}
             <div className="flex-1 min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold text-app-text">{business.name}</h1>
+              <h1 className={shop ? 'break-words text-[26px] leading-8 tracking-[-0.015em] font-bold text-app-text' : 'text-2xl sm:text-3xl font-bold text-app-text'}>{business.name}</h1>
+              <div className={shop ? 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm' : 'contents'}>
               {(claimOn || trustKeysSent) && (verifiedBadge === 'verified' || verifiedBadge === 'gov_verified') && (
                 <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-violet-700 dark:text-violet-300" data-testid="business-verified-mark">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -484,7 +519,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Categories */}
               {profile.categories && profile.categories.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-1.5">
+                <div className={shop ? 'hidden sm:order-last sm:flex sm:w-full sm:flex-wrap sm:gap-1.5' : 'mt-1 flex flex-wrap gap-1.5'}>
                   {profile.categories.map((cat: string, i: number) => (
                     <span
                       key={i}
@@ -498,9 +533,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Rating */}
               {displayReviewCount > 0 && (
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-yellow-500">
-                    {'★'.repeat(Math.round(displayRating))}{'☆'.repeat(5 - Math.round(displayRating))}
+                <div className={shop ? 'flex items-center gap-1' : 'mt-2 flex items-center gap-2'}>
+                  <span className="text-yellow-500" aria-hidden>
+                    {shop ? '★' : '★'.repeat(Math.round(displayRating)) + '☆'.repeat(5 - Math.round(displayRating))}
                   </span>
                   <span className="text-sm text-app-text-secondary">
                     {displayRating.toFixed(1)} ({displayReviewCount} review{displayReviewCount !== 1 ? 's' : ''})
@@ -510,7 +545,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Location */}
               {primaryLocation && (
-                <div className="mt-2 text-sm text-app-text-secondary flex items-center gap-1">
+                <div className={shop ? 'flex items-center gap-1 text-app-text-secondary' : 'mt-2 text-sm text-app-text-secondary flex items-center gap-1'}>
                   <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -522,20 +557,29 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 </div>
               )}
 
+              </div>
               {ordering && <OrderingLine commerce={commerce} />}
+              {ordering && orderCheckFailed && (
+                <p role="status" className="mt-1 text-xs text-app-text-secondary">
+                  We couldn’t check whether you can order here.{' '}
+                  <button type="button" className="underline" onClick={() => currentUser?.id ? void myTeams.refetch() : window.location.reload()}>Try again</button>
+                </p>
+              )}
               {ordering && isTeam && <p className="mt-1 text-xs text-app-text-secondary" data-testid="ordering-team-note">Customers see an Order button here. You can’t order from your own business.</p>}
 
               {/* Tagline */}
               {business.tagline && (
-                <p className="mt-2 text-sm text-app-text-secondary italic">{business.tagline}</p>
+                <p className={shop ? 'mt-2 hidden text-sm italic text-app-text-secondary sm:block' : 'mt-2 text-sm text-app-text-secondary italic'}>{business.tagline}</p>
               )}
-              <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />
+              {!shop && <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />}
+            </div>
             </div>
 
-            {/* CTAs */}
-            <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
+            {/* Keep contact, booking and other business actions alongside the shop on wide screens. */}
+            <div className={shop ? 'mt-2 flex min-w-0 items-center gap-2 overflow-x-auto py-1 max-lg:[&>*]:w-auto max-lg:[&>*]:shrink-0 max-lg:[&>*]:whitespace-nowrap lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex-col lg:items-stretch lg:overflow-visible lg:rounded-2xl lg:border lg:border-app-border lg:bg-app-surface lg:p-4' : 'flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0'}>
+              {shop && <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />}
               {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
-              {ordering && !isTeam && (
+              {ordering && !shop && orderViewerReady && !isTeam && (
                 <button type="button" onClick={showMenu} data-testid="business-order"
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
                   Order for pickup
@@ -612,7 +656,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           </div>
 
           {/* Tab bar */}
-          <div role="tablist" aria-label="Business page" className="mt-6 -mb-px flex gap-1 overflow-x-auto">
+          <div role="tablist" aria-label="Business page" className={shop ? 'mt-1 flex min-w-0 gap-1 overflow-x-auto lg:col-start-1 [&>button]:px-2 [&>button]:min-h-11' : 'mt-6 -mb-px flex gap-1 overflow-x-auto'}>
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -633,7 +677,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       </div>
 
       {/* ===== Tab Content ===== */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+      <div className={shop ? 'min-w-0 pt-3 lg:col-start-1' : 'max-w-4xl mx-auto px-4 sm:px-6 py-6'}>
         {activeTab === 'catalog' && loyaltySummary && (
           <div className="mb-4"><StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} brief /></div>
         )}
@@ -773,6 +817,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           />
         )}
       </div>
+      </div>
     </div>
     </StorefrontProvider>
     </SavedProductsProvider>
@@ -787,7 +832,9 @@ const SECOND_BUTTON = 'border border-app-border text-app-text-strong hover:bg-ap
 function OrderingLine({ commerce }: { commerce: StorefrontCommerce }) {
   const now = useStorefront()?.commerce ?? commerce;
   const line = storeLine(now);
-  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{line.text}</p>;
+  // "Back at 5:30 PM" is on this browser's clock, which the server that draws the page first doesn't have.
+  const text = !useHydrated() && pausedNow(now) ? pausedText(null) : line.text;
+  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{text}</p>;
 }
 
 
@@ -902,6 +949,15 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
 
 /* ─── Catalog Tab ──────────────────────────── */
 
+// The phone drawing puts the first item above the filters. Move the actual
+// card so touch, Tab and screen readers all encounter a single Add control.
+const PHONE_MENU = '(width < 40rem)';
+function watchPhoneMenu(change: () => void) {
+  const query = window.matchMedia(PHONE_MENU);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+
 function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; locations: BusinessLocation[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -924,13 +980,24 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
   };
   // By the business's own groups (Breads, Coffee…) when it has them, otherwise by kind.
   const byCategory = menu.categories.length > 0;
-  const grouped: Record<string, CatalogItem[]> = {};
-  for (const item of menu.shown) {
-    const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
+  const shop = !!store && store.catalog.some((item) => item.is_orderable);
+  const phone = useSyncExternalStore(watchPhoneMenu, () => window.matchMedia(PHONE_MENU).matches, () => false);
+  const available = menu.shown.filter((item) => item.is_orderable && item.in_stock !== false);
+  const lead = available.find((item) => item.is_featured) ?? available[0];
+  const first = phone && shop && !menu.words && !menu.category ? lead : null;
+  const grouped: Record<string, CatalogItem[]> = Object.create(null);
+  // Keep keyboard and screen-reader order aligned with the first visible product.
+  const shown = shop && lead ? [lead, ...menu.shown.filter((item) => item !== lead)] : menu.shown;
+  const groupOf = (item: CatalogItem) => byCategory ? item.category_name?.trim() || '' : item.kind || 'other';
+  for (const item of shown) {
+    if (item === first) continue;
+    const k = groupOf(item);
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
   }
 
+  const leadGroup = lead && groupOf(lead);
+  const showGroups = !shop || Object.keys(grouped).length > 1;
   const kindLabels: Record<string, string> = {
     service: 'Services',
     product: 'Products',
@@ -943,52 +1010,78 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     other: 'Other',
   };
 
+  const renderItem = (item: CatalogItem) => {
+    const featured = shop && item === lead;
+    const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
+    const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
+    // Sold out opens too: its sheet says so and is where watching it starts. Nothing sold out can go into the bag from there.
+    const openItem = store && item.is_orderable;
+    const picture = item.image_url ? (
+      <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
+        sizes={featured ? '(max-width: 639px) 100vw, 280px' : '(max-width: 639px) 50vw, 300px'} quality={80} />
+    ) : shop ? (
+      <div aria-hidden className={`${photo} flex items-center justify-center bg-gradient-to-br from-violet-100 to-orange-100 text-violet-700 dark:from-violet-950 dark:to-app-surface-sunken dark:text-violet-300`}>
+        <Art className="size-16 -rotate-6" strokeWidth={1.4} />
+      </div>
+    ) : (
+      <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
+        <span className="text-2xl">{item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}</span>
+      </div>
+    );
+    return (
+      <div
+        key={item.id}
+        ref={item.id === linkedItemId ? linkedItem : undefined}
+        className={`${featured ? 'col-span-2 sm:col-span-1' : ''} relative flex min-w-0 flex-col rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+      >
+        <SaveProductButton item={item} />
+        {openItem ? (
+          <button type="button" onClick={() => store.openItem(item)} aria-label={`View ${item.name}`}
+            className="block w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-600">
+            {picture}
+          </button>
+        ) : picture}
+        <div className={shop ? 'flex flex-1 flex-col break-words p-3' : 'p-4'}>
+          <div className={shop ? 'flex flex-wrap items-start justify-between gap-x-2 gap-y-1' : 'flex items-start justify-between gap-2'}>
+            <h4 className={featured ? 'text-base font-bold text-app-text' : 'text-sm font-semibold text-app-text'}>{item.name}</h4>
+            {item.price_cents != null && (
+              <span className="text-sm font-bold text-app-text whitespace-nowrap">
+                {shop && item.is_orderable && item.currency === 'USD' && !item.price_max_cents && (!item.price_unit || ['fixed', 'each', 'flat'].includes(item.price_unit))
+                  ? formatCents(item.price_cents)
+                  : priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
+              </span>
+            )}
+          </div>
+          {item.description && (
+            <p className="text-xs text-app-text-secondary mt-1 line-clamp-2">{item.description}</p>
+          )}
+          {item.duration_minutes && (
+            <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
+          )}
+          <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
+          <div className={shop ? 'mt-auto [&>div]:flex-wrap [&>button]:min-h-11' : 'contents'}>
+            <OrderButton item={item} />
+          </div>
+          <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-6">
+    <div className={shop ? 'space-y-4' : 'space-y-6'}>
+      {first && renderItem(first)}
       <MenuFilters menu={menu} />
-      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
+      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">{menu.words.trim() ? `Nothing here matches “${menu.words.trim()}”.` : 'Nothing is for sale here right now.'}</p>}
       {/* What has no group of its own comes after those that have one. */}
-      {Object.entries(grouped).sort(([a], [b]) => (byCategory ? Number(a === 'other') - Number(b === 'other') : 0)).map(([group, items]) => (
+      {Object.entries(grouped).sort(([a], [b]) => {
+        if (shop && lead && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);
+        return byCategory ? Number(!a) - Number(!b) : 0;
+      }).map(([group, items]) => (
         <div key={group}>
-          <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {items.map((item: CatalogItem) => (
-              <div
-                key={item.id}
-                ref={item.id === linkedItemId ? linkedItem : undefined}
-                className={`relative rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
-              >
-                <SaveProductButton item={item} />
-                {item.image_url ? (
-                  <Image src={item.image_url} alt={item.name} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
-                ) : (
-                  <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
-                    <span className="text-2xl">
-                      {item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}
-                    </span>
-                  </div>
-                )}
-                <div className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-app-text">{item.name}</h4>
-                    {item.price_cents != null && (
-                      <span className="text-sm font-bold text-app-text whitespace-nowrap">
-                        {priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
-                      </span>
-                    )}
-                  </div>
-                  {item.description && (
-                    <p className="text-xs text-app-text-secondary mt-1 line-clamp-2">{item.description}</p>
-                  )}
-                  {item.duration_minutes && (
-                    <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
-                  )}
-                  <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
-                  <OrderButton item={item} />
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
-                </div>
-              </div>
-            ))}
+          {showGroups && <h3 className="text-lg font-semibold text-app-text mb-3">{byCategory ? group || 'Other' : kindLabels[group] || group}</h3>}
+          <div className={shop ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'}>
+            {items.map(renderItem)}
           </div>
         </div>
       ))}

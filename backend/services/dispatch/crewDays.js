@@ -6,8 +6,8 @@
  * own dispatch, its own quote and its own `terms_digest`, its own card hold and its own confirm, and reads nothing of
  * the other homes.
  *
- *  - A requester starts one (one business, a window) or joins one that is forming near them (the draft says a crew is
- *    already coming; never which homes or how many).
+ *  - None starts here any more and no home joins one: group work has its own Crew Days (services/crewDay). What stands here
+ *    goes on to its end as it was agreed: its prices, holds, moves, refunds and history.
  *  - The crew answers each home with a price (bundled or not is its choice). The quote lives on the invite: there is
  *    no Wave C quote, and the money is the dispatch rail's (payments.js).
  *  - Each home approves its own quote: the card hold for its price is authorized before it is scheduled.
@@ -20,19 +20,20 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { money } = require('../businessMoney/shared');
-const trades = require('./trades');
 const scope = require('./scope');
-const homes = require('./homes');
-const candidates = require('./candidates');
 const payments = require('./payments');
 const store = require('./store');
 const notices = require('./notices');
 const { fail, notFound, unavailable, invalidState, validation, isUuid, same } = require('./errors');
 
-const MAX_HOMES = 8;
-const JOIN_METERS = 483;          // 0.3 mile between a joining home and a home already in the group
+const paidRoutes = () => require('../crewDay/paidRoutes');
+/** This older way takes nothing new that is paid (crewDay/paidRoutes.js); what is booked carries on. */
+function mayCommit() {
+  const { status, code, message } = paidRoutes().olderWay();
+  throw fail(status, code, message);
+}
+
 const HOUR = 60 * 60 * 1000;
 // A home's card is held when it approves, and a card hold lasts seven days: the day must be within five, and one
 // day's work, so the hold is still there a day after the proof. (A longer horizon needs a hold made nearer the day.)
@@ -92,137 +93,21 @@ async function crewOf(rows) {
 const windowOfRow = (row) => scope.labelled(row.scope_packet?.preferred_window?.start_at ? row.scope_packet.preferred_window
   : row.scheduled_start_at ? { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at || row.scheduled_start_at, label: null } : null, scope.zoneOf(row.scope_packet));
 
-async function pointsOf(homeIds) {
-  const { data, error } = await supabaseAdmin.from('Home').select('id, location, map_center_lat, map_center_lng').in('id', homeIds);
-  if (error) throw unavailable();
-  return new Map((data || []).map((row) => {
-    const point = parsePostGISPoint(row.location);
-    return [String(row.id).toLowerCase(), point || (row.map_center_lat != null ? { latitude: Number(row.map_center_lat), longitude: Number(row.map_center_lng) } : null)];
-  }));
-}
-
-function metersBetween(a, b) {
-  const rad = (deg) => (deg * Math.PI) / 180;
-  const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(h));
-}
+/** Offered in a draft until group work got its own Crew Days. Nothing is offered now. */
+const openNear = async () => null;
 
 /**
- * A Crew Day forming near this home for this kind of work that it could join: fewer than eight homes, its day not
- * started, a home of it within 0.3 miles. What a draft may say of it: the crew and the day, never the homes.
- * @returns {Promise<{ group_id, business, window, text } | null>} never throws
+ * Start a Crew Day here, or join one (`groupId`): refused, also from apps made before that. They show these words under the
+ * button and keep the draft, so the business can still be asked for a price. A request that went out before is answered as it is.
  */
-async function openNear({ user, home, category }) {
-  try {
-    if (!Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return null;
-    // Only homes around this one are read (a square a little wider than the 0.3 mile a joining home may be from one
-    // of the group), newest move first: the limit then cuts among homes nearby, never among every city's.
-    const dLat = 0.012;
-    const dLng = dLat / Math.max(0.2, Math.cos((home.lat * Math.PI) / 180));
-    const { data, error } = await supabaseAdmin.from('Dispatch')
-      .select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at, home:Home!inner(map_center_lat, map_center_lng)')
-      .eq('route_mode', 'crew_day').not('crew_day_group_id', 'is', null).in('status', FORMING)
-      .eq('scope_packet->>category', category).neq('origin_user_id', user.id)
-      .gte('home.map_center_lat', home.lat - dLat).lte('home.map_center_lat', home.lat + dLat)
-      .gte('home.map_center_lng', home.lon - dLng).lte('home.map_center_lng', home.lon + dLng)
-      .order('updated_at', { ascending: false }).limit(200);
-    if (error) {
-      logger.warn('dispatch.crew_day_unread', { error: error.message, code: error.code });
-      return null;
-    }
-    if (!data?.length) return null;
-    const points = await pointsOf([...new Set(data.map((row) => row.home_id).filter(Boolean))]);
-    const here = { latitude: home.lat, longitude: home.lon };
-    const blocked = await require('../blockService').blockedUserIds(user.id);
-    const groups = new Map();
-    for (const row of data) groups.set(row.crew_day_group_id, [...(groups.get(row.crew_day_group_id) || []), row]);
-    for (const [groupId, nearby] of groups) {
-      if (!nearby.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
-      // The whole group, for its day and its room: only the homes around this one were read above.
-      const all = await groupRows(groupId);
-      if (all.some((row) => same(row.home_id, home.id))) continue;
-      const rows = all.filter((row) => FORMING.includes(row.status));
-      const window = groupWindow(rows);
-      if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || all.length >= MAX_HOMES) continue;
-      const crewId = await crewOf(rows);
-      if (!crewId || blocked.has(crewId)) continue;
-      const { data: crew } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url').eq('id', crewId).maybeSingle();
-      if (!crew) continue;
-      return {
-        group_id: groupId,
-        business: { id: crew.id, name: crew.name || crew.username, username: crew.username, avatar_url: crew.profile_picture_url || null },
-        window,
-        text: `A crew is already coming near you on ${dayOf(window.start_at, rows[0])}.`,
-      };
-    }
-    return null;
-  } catch (err) {
-    logger.warn('dispatch.crew_day_unread', { error: err.message });
-    return null;
-  }
-}
-
-/**
- * Route for a Crew Day: start one (one business, a window) or join one (`groupId`). The dispatch moves to `routing`
- * with one invite, to the crew.
- * @returns {Promise<object>} the Dispatch row
- */
-async function route({ user, row, businessIds, scopeEdits, preferredWindow, groupId = null }) {
+async function route({ row, groupId = null }) {
   if (row.status !== 'drafting') {
     if (row.status === 'routing' && row.route_mode === 'crew_day') return row;
     throw invalidState(row.id, 'This request was already sent.');
   }
-  row = await require('./requests').plainDraft(row);
-  const packet = require('./requests').editedPacket(row, scopeEdits, groupId ? undefined : preferredWindow);
-  const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
-  if (!row.home_id) throw fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
-  const home = await homes.resolve(user.id, row.home_id);
-  let businessId;
-  let group = groupId;
-  if (groupId) {
-    const rows = await groupRows(groupId);
-    const open = rows.filter((one) => FORMING.includes(one.status));
-    const window = open.length ? groupWindow(open) : null;
-    if (!open.length || !window?.start_at || Date.parse(window.start_at) <= Date.now()) throw fail(409, 'CREW_DAY_CLOSED', 'That crew day has already started or is over.');
-    if (rows.length >= MAX_HOMES) throw fail(409, 'CREW_DAY_FULL', 'That crew day is full. You can ask the crew for another day.');
-    if (open[0].scope_packet?.category !== packet.category) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', 'That crew day is for another kind of work.');
-    const points = await pointsOf(open.map((one) => one.home_id).filter(Boolean));
-    const here = { latitude: home.lat, longitude: home.lon };
-    if (![...points.values()].some((point) => point && metersBetween(here, point) <= JOIN_METERS)) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "That crew day isn't near enough to your home.");
-    businessId = await crewOf(open);
-    packet.preferred_window = window;
-  } else {
-    if (businessIds.length !== 1) throw validation('selected_business_ids', 'Choose the one crew to ask.');
-    [businessId] = businessIds;
-    checkDay(packet.preferred_window, 'preferred_window');
-    group = crypto.randomUUID();
-  }
-  const passed = businessId ? await candidates.eligible({ userId: user.id, home, category: packet.category, licenseRequired, businessIds: [businessId], words: [packet.prompt, packet.summary] }) : [];
-  if (passed.length !== 1) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "That crew can't be asked. Choose again.");
-
-  const start = Date.parse(packet.preferred_window.start_at);
-  const expires = new Date(Math.min(Date.now() + 72 * HOUR, start)).toISOString();
-  const moved = await store.transition(row.id, ['drafting'], 'routing', {
-    actor: 'origin', actor_id: user.id,
-    invites: [{ candidate_type: 'business', candidate_id: businessId, expires_at: new Date(start).toISOString() }],
-    routing_expires_at: expires, scope_packet: packet, route_mode: 'crew_day', license_required: licenseRequired, crew_day_group_id: group,
-  });
-  if (groupId && !moved.replayed) {
-    // Two homes joining at the same moment both saw room: count every active home in the group (same set as the
-    // pre-check above), keep the first MAX_HOMES by when the crew was asked, and cancel any home past the eighth.
-    const homes = await groupRows(group);
-    if (homes.length > MAX_HOMES) {
-      const asked = (await store.invitesOf(homes.map((one) => one.id))).filter((one) => same(one.candidate_id, businessId))
-        .sort((a, b) => (Date.parse(a.sent_at) - Date.parse(b.sent_at)) || String(a.dispatch_id).localeCompare(String(b.dispatch_id)));
-      if (asked.findIndex((one) => same(one.dispatch_id, row.id)) >= MAX_HOMES) {
-        await store.transition(row.id, ['routing'], 'cancelled', { actor: 'origin', actor_id: user.id });
-        throw fail(409, 'CREW_DAY_FULL', 'That crew day is full. You can ask the crew for another day.');
-      }
-    }
-  }
-  const invite = (await store.invitesOf([row.id])).find((one) => one.status === 'sent');
-  if (invite) await notices.inviteSent(moved.dispatch, invite);
-  return moved.dispatch;
+  throw fail(409, 'USE_CREW_DAYS', groupId
+    ? 'This day takes no more homes. To ask for a crew on your street, open Crew Days in the menu. You can also ask a business for a price for your home here.'
+    : 'Crew Days have their own place now. To ask for one on your street, open Crew Days in the menu. To ask only this business, turn that choice off here and send again.');
 }
 
 /**
@@ -327,6 +212,7 @@ async function approve({ user, dispatch, invite, termsDigest, access = null }) {
     return { dispatchId: dispatch.id, pay: null };
   }
   if (!invite || invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
+  mayCommit();
   const approved = await require('./quoteLink').approveInDatabase(dispatch, invite, termsDigest);
   let now = approved.dispatch;
   if (access && ['routing', 'offers_ready'].includes(now.status) && (!approved.replayed || !now.access_expires_at)) {
@@ -505,4 +391,4 @@ function lapseAt(dispatch) {
   return approveBy(start, movedAt);
 }
 
-module.exports = { MAX_HOMES, openNear, route, quote, approve, finish, onPaymentEvent, read, reschedule, viewFor, digestOf, groupRows, lapseAt };
+module.exports = { openNear, route, quote, approve, finish, onPaymentEvent, read, reschedule, viewFor, digestOf, groupRows, lapseAt };

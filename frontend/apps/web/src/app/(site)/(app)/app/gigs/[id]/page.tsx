@@ -2,10 +2,11 @@
 'use client';
 
 import InsightsLink from '@/components/insights/InsightsLink';
+import { useGigListSession } from '@/hooks/useGigListSession';
 import { useBusinessGigAccess } from '@/hooks/useBusinessGigAccess';
 import { usePaymentRedirectCleanup } from '@/hooks/usePaymentRedirectCleanup';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 // The mini map below renders react-leaflet directly, so it brings Leaflet's stylesheet itself.
@@ -25,6 +26,7 @@ import GigTimeline from '@/components/gig-detail/GigTimeline';
 import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
+import TaskInquiry from '@/components/gig-detail/TaskInquiry';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
@@ -136,6 +138,7 @@ interface GigActorSummary {
  * Extends GigWithDetails with additional optional fields the backend may return.
  */
 interface GigFullRecord extends GigWithDetails {
+  scope_version?: number;
   [key: string]: unknown;
   user_id?: string;
   poster_user_id?: string;
@@ -169,18 +172,24 @@ interface GigMediaItem {
 
 export default function GigDetailsPage() {
   usePaymentRedirectCleanup();
-  const router = useRouter();
-  const params = useParams();
-  const searchParams = useSearchParams();
-  const gigId = params.id as string;
-  const { socket, connected: socketConnected } = useBadges();
+  const { id } = useParams<{ id: string }>();
+  return <GigDetails key={id} gigId={id} />;
+}
 
-  const [gig, setGig] = useState<GigFullRecord | null>(null);
+function GigDetails({ gigId }: { gigId: string }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { socket, connected: socketConnected } = useBadges();
+  const { isCurrent, active: sessionActive, retired } = useGigListSession();
+  const detailRead = useRef(0);
+
+  // Undefined until the latest initial read settles. Null is an authoritative absence or error.
+  const [gig, setGig] = useState<GigFullRecord | null>();
   const [refundReturned, setRefundReturned] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   // A load that failed for any reason but "not found": the page can't say the task is gone.
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
 
   // Media gallery state
   const [gigMedia, setGigMedia] = useState<GigMediaItem[]>([]);
@@ -194,9 +203,9 @@ export default function GigDetailsPage() {
 
   // ---------- Loaders ----------
   useEffect(() => {
-    void init();
+    if (!retired) void init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId]);
+  }, [gigId, isCurrent, retired]);
 
   const init = async () => {
     const token = getAuthToken();
@@ -204,49 +213,57 @@ export default function GigDetailsPage() {
       router.push('/login');
       return;
     }
+    if (!isCurrent()) return;
     setLoading(true);
-    setLoadError(null);
+    setGig(undefined);
+    // A socket refresh can supersede this read before the viewer and media arrive.
+    void loadGigDetails();
     try {
-      await Promise.all([loadCurrentUser(), loadGigDetails(), loadGigMedia()]);
+      await Promise.all([loadCurrentUser(), loadGigMedia()]);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
   const loadCurrentUser = async () => {
     try {
       const userData = await fetchMe();
-      setUser(userData as UserProfile);
+      if (isCurrent()) setUser(userData as UserProfile);
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('Failed to load user:', err);
       setUser(null);
-      // Without the viewer the page can't tell a poster from a bidder (it would offer the poster a bid form).
-      setLoadError("Couldn't load this task. Check your connection and try again.");
     }
   };
 
-  const loadGigDetails = async () => {
+  const loadGigDetails = useCallback(async () => {
+    if (!isCurrent()) return;
+    const read = ++detailRead.current;
+    const current = () => isCurrent() && read === detailRead.current;
     try {
       const gigData = await api.gigs.getGigById(gigId);
+      if (!current()) return;
+      if (gigData?.id !== gigId) throw new Error('Unexpected task response');
+      // Replace the whole task: a release or reassignment can remove the previous worker's update.
       setGig(gigData as GigFullRecord);
+      setDetailFailed(false);
     } catch (err) {
+      if (!current()) return;
       console.error('Failed to load gig:', err);
       setGig(null);
-      if ((err as { statusCode?: number })?.statusCode !== 404) {
-        setLoadError("Couldn't load this task. Check your connection and try again.");
-      }
+      setDetailFailed((err as { statusCode?: number })?.statusCode !== 404);
     }
-  };
+  }, [gigId, isCurrent]);
 
   const loadGigMedia = async () => {
     setMediaLoading(true);
     try {
       const result = await api.upload.getGigMedia(gigId);
-      setGigMedia(result.media ?? []);
+      if (isCurrent()) setGigMedia(result.media ?? []);
     } catch {
-      setGigMedia([]);
+      if (isCurrent()) setGigMedia([]);
     } finally {
-      setMediaLoading(false);
+      if (isCurrent()) setMediaLoading(false);
     }
   };
 
@@ -337,9 +354,24 @@ export default function GigDetailsPage() {
 
   // Real-time updates via Socket.IO (replaces 12s polling)
   useEffect(() => {
-    if (!gigId || !socket) return;
+    if (!gigId || !socket || !sessionActive) return;
+    // A reconnect creates a new room membership. Reread changes missed
+    // between the initial request and joining, or during a disconnect.
+    const join = () => {
+      if (!isCurrent()) return;
+      socket.emit('gig:join', { gigId });
+      void loadGigDetails();
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
+    return () => {
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('gig:leave', { gigId });
+    };
+  }, [gigId, socket, sessionActive, isCurrent, loadGigDetails]);
 
-    socket.emit('gig:join', { gigId });
+  useEffect(() => {
+    if (!gigId || !socket || !sessionActive) return;
 
     const onStatusChange = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidUpdate = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
@@ -348,6 +380,10 @@ export default function GigDetailsPage() {
     const onCompletionUpdate = () => void loadGigDetails();
     const onQaUpdate = () => void loadGigDetails();
 
+    const onWorkerAck = (event: { gigId?: string }) => {
+      if (event?.gigId === gigId) void loadGigDetails();
+    };
+    socket.on('gig:worker-ack', onWorkerAck);
     socket.on('gig:status-change', onStatusChange);
     socket.on('gig:bid-update', onBidUpdate);
     socket.on('gig:bid-accepted', onBidAccepted);
@@ -356,7 +392,7 @@ export default function GigDetailsPage() {
     socket.on('gig:qa-update', onQaUpdate);
 
     return () => {
-      socket.emit('gig:leave', { gigId });
+      socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', onStatusChange);
       socket.off('gig:bid-update', onBidUpdate);
       socket.off('gig:bid-accepted', onBidAccepted);
@@ -364,19 +400,17 @@ export default function GigDetailsPage() {
       socket.off('gig:completion-update', onCompletionUpdate);
       socket.off('gig:qa-update', onQaUpdate);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId, socket]);
+  }, [gigId, socket, sessionActive, loadGigDetails]);
 
   // Fallback: poll every 60s when socket is disconnected
   useEffect(() => {
-    if (!gigId || !currentUserId || socketConnected) return;
+    if (!gigId || !currentUserId || socketConnected || !sessionActive) return;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void loadGigDetails();
     }, 60000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId, currentUserId, socketConnected]);
+  }, [gigId, currentUserId, socketConnected, sessionActive, loadGigDetails]);
 
   // After the owner confirms, read whether the viewer already reviewed this task so the
   // timeline's Reviewed step completes instead of asking again. A failed read keeps the ask;
@@ -471,7 +505,8 @@ export default function GigDetailsPage() {
   const documentMedia = allMediaUrls.filter((m) => m.type === 'document');
 
   // ---------- Render ----------
-  if (loading) {
+  if (retired) return <ErrorState message="Your session changed. Reopen this task to continue." onRetry={() => window.location.reload()} />;
+  if (loading || !sessionActive || gig === undefined) {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
@@ -482,10 +517,11 @@ export default function GigDetailsPage() {
     );
   }
 
-  if (loadError) {
+  // Without the viewer the page could offer a poster their own bid form.
+  if (detailFailed || !user) {
     return (
       <>
-        <ErrorState message={loadError} onRetry={() => void init()} />
+        <ErrorState message="Couldn't load this task. Check your connection and try again." onRetry={() => void init()} />
         <GigStopRecoveryEntry key={gigId} gigId={gigId} />
       </>
     );
@@ -799,6 +835,17 @@ export default function GigDetailsPage() {
                 )}
               </div>
             </div>
+
+            {launchFeatures.openGigs && isPoster && currentUserId && gigStatus === 'open' &&
+              gig?.id === gigId && gig.user_id === currentUserId && gig.updated_at &&
+              (gig.scope_version === undefined || (Number.isSafeInteger(gig.scope_version) && gig.scope_version > 0)) && (
+              <ErrorBoundary>
+                <TaskInquiry refreshKey={offersRefreshKey} job={{
+                  gigId, actorId: currentUserId, scopeVersion: gig.scope_version, updatedAt: gig.updated_at,
+                  start: gig.scheduled_start ?? undefined, fixedPrice: setPrice ? gig.price : undefined,
+                }} />
+              </ErrorBoundary>
+            )}
 
             {/* ─── Q&A Section ─── */}
             {/* Launch cut #4 (Open Gigs): task Q&A is hidden. */}

@@ -145,13 +145,20 @@ class BusinessProfileViewModel
         /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
         private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
 
+        /** Opened from beside something sold out at another shop: the server counts that only with its own mark. */
+        private val foundElsewhere: Boolean = savedStateHandle.get<String>(BUSINESS_PROFILE_SOURCE_KEY) == "elsewhere"
+
         /** An order's way in (Wave D, `way_in`): where the page was opened from, else the page itself. */
         val wayIn: String
             get() =
                 // A visit from mail never makes a buyer one Pantopus brought: its order is the page's own.
-                when (inquirySource) {
-                    BusinessBeaconSource.MailOffer.key, BusinessBeaconSource.MailNote.key -> BusinessBeaconSource.BusinessPage.key
-                    else -> inquirySource
+                if (foundElsewhere) {
+                    "elsewhere"
+                } else {
+                    when (inquirySource) {
+                        BusinessBeaconSource.MailOffer.key, BusinessBeaconSource.MailNote.key -> BusinessBeaconSource.BusinessPage.key
+                        else -> inquirySource
+                    }
                 }
 
         /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
@@ -557,17 +564,26 @@ class BusinessProfileViewModel
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
             BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
-        /** Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone. */
-        suspend fun findFurther(ids: List<String>) {
-            val now = page ?: return
-            val shown = now.publicResponse ?: return
+        /**
+         * Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone.
+         * True once it is known which of them the shop has: what isn't on the page then isn't sold now. False when that
+         * couldn't be read or asked, or the page was read anew meanwhile (the answer is dropped): nothing is known then.
+         */
+        suspend fun findFurther(ids: List<String>): Boolean {
+            val now = page
+            val shown = now?.publicResponse ?: return false
             val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
-            val username = now.detail.business.username
-            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return
-            val more = (businessPages.publicCatalogItems(username, missing) as? NetworkResult.Success)?.data?.items.orEmpty()
-            if (more.isEmpty()) return
-            page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
-            publish()
+            val hasWholeMenu = shown.catalog.size < CATALOG_PAGE && shown.commerce?.catalogUnread != true
+            if (missing.isEmpty() || hasWholeMenu) return true
+            val username = now.detail.business.username?.takeIf { it.isNotEmpty() }
+            val answer = username?.let { businessPages.publicCatalogItems(it, missing) }
+            if (answer !is NetworkResult.Success || page !== now) return false
+            val more = answer.data.items
+            if (more.isNotEmpty()) {
+                page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
+                publish()
+            }
+            return true
         }
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */

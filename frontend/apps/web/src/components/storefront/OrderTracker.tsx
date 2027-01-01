@@ -8,7 +8,7 @@ import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
-import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import type { BuyerOrder, GuestOrderAnswer } from '@pantopus/api/endpoints/storefrontOrders';
 import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import MapsButton from '@/components/map/MapsMenu';
@@ -22,8 +22,10 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
-import { emptyBag, reorder } from './bag';
-import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
+import FindMyOrder from './FindMyOrder';
+import GuestOrderGate from './GuestOrderGate';
+import { reorder } from './bag';
+import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -39,7 +41,8 @@ const STEP_OF: Record<string, number> = { placed: 0, accepted: 1, preparing: 1, 
 
 /**
  * An order, for the person who placed it: the number to show at the counter, where it is now (live), what is in it, and
- * what they can do. `id` is the order's, or a guest's receipt link, which opens it without an account.
+ * what they can do. `id` is the order's, or a guest's receipt link, which opens it without an account: how far it is, and the
+ * rest once they confirm the email they ordered with (GuestOrderGate).
  */
 export default function OrderTracker({ id }: { id: string }) {
   const router = useRouter();
@@ -48,22 +51,26 @@ export default function OrderTracker({ id }: { id: string }) {
   useOrderStatusEvents();
 
   // A guest's key to this order: from the link in their email, or kept in this tab since they placed it.
-  const [guest, setGuest] = useState<{ token: string; email: string } | null>(null);
+  const [guest, setGuest] = useState<{ token: string; email: string; proof?: string; until?: number } | null>(null);
+  // The order's own id once it turned out to be saved to the account signed in here: it is read as theirs from then on.
+  const [owned, setOwned] = useState<string | null>(null);
   const [looked, setLooked] = useState(false);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
       const kept = keptPurchase(`order:${id}`);
-      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email });
+      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email, proof: kept.proof, until: kept.proofUntil });
     }
     setLooked(true);
   }, [id]);
 
-  const key = [...ORDERS_KEY, 'one', id, guest ? 'guest' : 'mine'];
+  // A proof is part of what is asked: what was answered without it (or with one that ran out) is another answer.
+  const keyFor = (proof?: string) => [...ORDERS_KEY, 'one', id, !guest ? 'mine' : proof ? `proven:${proof.slice(-12)}` : 'guest'];
+  const key = keyFor(guest?.proof);
   const read = useQuery({
     queryKey: key,
-    queryFn: async (): Promise<{ order: BuyerOrder; claim_token?: string }> =>
-      guest ? storefrontOrders.openGuestOrder(guest.token) : asMyself(() => storefrontOrders.getOrder(id)),
+    queryFn: async (): Promise<GuestOrderAnswer> =>
+      guest ? storefrontOrders.openGuestOrder(guest.token, guest.proof) : asMyself(() => storefrontOrders.getOrder(owned ?? id)),
     enabled: looked && (Boolean(guest) || getAuthToken() !== null),
     retry: false,
     staleTime: 0,
@@ -71,34 +78,78 @@ export default function OrderTracker({ id }: { id: string }) {
     // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
-      if (!status || CLOSED.has(status)) return false;
+      if (!status) return false;
+      // Over, but its card isn't settled yet: this page says when it is. A guest's is asked for now and then all the same, as their
+      // check can be ended early.
+      const answer = query.state.data;
+      const settling = answer && !answer.needs_proof && ['releasing', 'paid'].includes(answer.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show';
+      if (CLOSED.has(status)) return settling ? 20_000 : guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
   });
-  const order = read.data?.order;
+  const answer = read.data;
+  const outline = answer?.needs_proof ? answer.order : null;
+  const order = answer && !answer.needs_proof ? answer.order : undefined;
+  const either = order ?? outline;
 
   // The link's token leaves the address bar (and this tab keeps it), so a copied address opens nothing.
   useEffect(() => {
-    if (!order || !guest || !isToken(id)) return;
-    keepPurchase(`order:${order.id}`, { requestId: order.id, what: order.id, email: '', name: '', receiptToken: guest.token });
-    window.history.replaceState(window.history.state, '', `/order/${order.id}`);
-  }, [order, guest, id]);
+    if (!either || !guest || !isToken(id)) return;
+    // The same order kept in this tab already has its proof, and the email it was placed with.
+    const kept = keptPurchase(`order:${either.id}`);
+    if (kept?.receiptToken === guest.token) {
+      if (kept.proof && !guest.proof) setGuest({ token: guest.token, email: kept.email, proof: kept.proof, until: kept.proofUntil });
+    } else keepPurchase(`order:${either.id}`, { requestId: either.id, what: either.id, email: '', name: '', receiptToken: guest.token });
+    window.history.replaceState(window.history.state, '', `/order/${either.id}`);
+  }, [either, guest, id]);
+
+  // The proof ran out, or the server no longer takes it: what it opened leaves the screen, a finished order's too.
+  const provenBy = guest?.proof;
+  const provenUntil = guest?.until;
+  const refused = Boolean(outline && provenBy);
+  const knownId = either?.id;
+  useEffect(() => {
+    if (!provenBy || !knownId) return undefined;
+    const end = () => {
+      const kept = keptPurchase(`order:${knownId}`);
+      if (kept?.proof === provenBy) keepPurchase(`order:${knownId}`, { ...kept, proof: undefined, proofUntil: undefined });
+      setGuest((was) => (was?.proof === provenBy ? { token: was.token, email: was.email } : was));
+      queryClient.removeQueries({ queryKey: [...ORDERS_KEY, 'one', id, `proven:${provenBy.slice(-12)}`] });
+    };
+    if (refused) { end(); return undefined; }
+    if (!provenUntil) return undefined;
+    const look = () => { if (Date.now() >= provenUntil) end(); };
+    const timer = setTimeout(end, Math.max(0, provenUntil - Date.now()));
+    // A tab that slept: its timers stood still.
+    document.addEventListener('visibilitychange', look);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', look); };
+  }, [provenBy, provenUntil, refused, knownId, id, queryClient]);
+
+  // Saved to an account, and that account is signed in here: opened as theirs, and nothing of the guest's stays in this tab.
+  const savedId = outline && guest && answer?.claimed ? outline.id : null;
+  useEffect(() => {
+    if (!savedId || getAuthToken() === null) return;
+    asMyself(() => storefrontOrders.getOrder(savedId)).then(() => {
+      dropPurchase(`order:${savedId}`);
+      setOwned(savedId);
+      setGuest(null);
+      queryClient.removeQueries({ queryKey: [...ORDERS_KEY, 'one', id] });
+    }, () => undefined);
+  }, [savedId, id, queryClient]);
 
   // A bank's page came back here, or the tab closed between the card and the answer: the server asks Stripe once more.
   const asked = useRef(false);
   const [checking, setChecking] = useState(false);
-  const businessId = order?.business.id;
-  const pending = order?.status === 'pending_payment';
-  const orderId = order?.id;
+  const businessId = either?.business.id;
+  const pending = either?.status === 'pending_payment';
+  const orderId = either?.id;
   useEffect(() => {
     if (!pending || !orderId || !businessId || asked.current) return;
     asked.current = true;
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
-      emptyBag(businessId);
-      forgetCheckout(businessId);
-      dropPurchase(`bag:${businessId}`);
+      finishBag(businessId, orderId);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -109,20 +160,33 @@ export default function OrderTracker({ id }: { id: string }) {
     });
   }, [pending, orderId, businessId, guest, queryClient]);
   // Stripe can tell the server first: this tab's checkout was already sent when its page opened, so its bag is done with.
-  const sent = Boolean(order?.placed_at);
+  const sent = Boolean(either?.placed_at);
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
-    emptyBag(businessId);
-    forgetCheckout(businessId);
-    dropPurchase(`bag:${businessId}`);
+    finishBag(businessId, orderId);
   }, [sent, orderId, businessId]);
 
-  const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
+  // It ended with nothing left on a card, and they have seen so: the bag it was started from may begin another.
+  const nothingLeft = order ? became(order) === 'over' : false;
+  useEffect(() => { if (nothingLeft && orderId && businessId) letGoOf(businessId, orderId, false); }, [nothingLeft, orderId, businessId]);
+
+  const [busy, setBusy] = useState<'cancel' | 'message' | 'code' | null>(null);
   const [stars, setStars] = useState(0);
 
   if (!looked || (read.isPending && read.fetchStatus !== 'idle')) {
     return <div className="flex min-h-[50vh] items-center justify-center" aria-label="Loading"><div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" /></div>;
   }
+  if (outline && guest && !pending) {
+    return <GuestOrderGate order={outline} token={guest.token} email={guest.email} claimed={Boolean(answer?.claimed)}
+      onOpen={(proof, until, whole) => {
+        const kept = keptPurchase(`order:${outline.id}`);
+        keepPurchase(`order:${outline.id}`, { requestId: outline.id, what: outline.id, email: '', name: '', ...kept, receiptToken: guest.token, proof, proofUntil: until });
+        // Shown at once; asked again with the proof, it also carries what saves the order to an account.
+        queryClient.setQueryData(keyFor(proof), { order: whole });
+        setGuest({ ...guest, proof, until });
+      }} />;
+  }
+  if (outline) return <UnpaidOrder name={outline.business.name} username={outline.business.username} checking={checking} />;
   if (!order) {
     const problem = read.error ? orderProblem(read.error) : null;
     const missing = !problem || problem.status === 404 || problem.status === 401;
@@ -130,11 +194,12 @@ export default function OrderTracker({ id }: { id: string }) {
       <div className="py-16 text-center" role="alert" data-testid="order-missing">
         <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
-          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your receipt email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
+          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
         </p>
         {!missing ? <button type="button" onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Try again</button>
           : getAuthToken() === null ? <Link href={authPageHref('/login', isToken(id) ? '/app/orders' : `/order/${id}`)} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
             : <Link href={activityHref('orders')} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Orders, bookings &amp; rewards</Link>}
+        {missing && getAuthToken() === null && <div className="mx-auto mt-8 max-w-md"><FindMyOrder /></div>}
       </div>
     );
   }
@@ -155,7 +220,7 @@ export default function OrderTracker({ id }: { id: string }) {
     }))) return;
     setBusy('cancel');
     try {
-      await asMyself(() => storefrontOrders.cancelOrder(order.id, guest?.token));
+      await asMyself(() => storefrontOrders.cancelOrder(order.id, guest?.token, guest?.proof));
     } catch (error) {
       const problem = orderProblem(error);
       // The business answered first: the page shows what it is now.
@@ -164,6 +229,18 @@ export default function OrderTracker({ id }: { id: string }) {
       // Calling it off gives back the reward or the gift card's money it used.
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
+      await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+      setBusy(null);
+    }
+  };
+  const renewCode = async () => {
+    setBusy('code');
+    try {
+      await asMyself(() => storefrontOrders.newPickupCode(order.id, guest?.token, guest?.proof));
+      toast.success('Your new code is ready. The one before no longer works.');
+    } catch (error) {
+      toast.error(orderProblem(error).text);
+    } finally {
       await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
       setBusy(null);
     }
@@ -216,7 +293,7 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
               <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>
             </div>
             <div className="text-right">
@@ -224,7 +301,7 @@ export default function OrderTracker({ id }: { id: string }) {
               <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
             </div>
           </div>
-          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
           {order.receipt_line && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
           {order.scheduled_pickup_text && !over && order.status !== 'completed' && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
@@ -246,11 +323,23 @@ export default function OrderTracker({ id }: { id: string }) {
               })}
             </ol>
           )}
+          {order.pickup_code_required && ['accepted', 'preparing'].includes(order.status) && <p className="mt-3 text-sm text-app-text-secondary">Your pickup code shows here once it’s ready.</p>}
           {deadline && (
             <p className="mt-3 text-sm text-app-text-secondary">
               {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? `If it can’t, ${holdText(order).replace(/^Your/, 'your')}` : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
             </p>
           )}
+        </section>
+      )}
+
+      {order.pickup_code && (
+        <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
+          <div className="min-w-0 flex-1 basis-40">
+            <h2 className="text-base font-semibold text-app-text">Your pickup code</h2>
+            <p className="mt-0.5 text-sm text-app-text-secondary">Say it when you collect. The shop types it in.</p>
+          </div>
+          <p className="text-4xl font-extrabold tracking-[0.2em] tabular-nums text-app-text" aria-label={`Pickup code ${order.pickup_code.split('').join(' ')}`}>{order.pickup_code}</p>
+          <button type="button" onClick={() => void renewCode()} disabled={busy !== null} className="min-h-11 w-full text-left text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">{busy === 'code' ? 'Getting a new code…' : 'Did someone else see it? Get a new code'}</button>
         </section>
       )}
 
@@ -275,7 +364,7 @@ export default function OrderTracker({ id }: { id: string }) {
 
       {order.help && !guest && (
         <OrderHelp key={order.id} order={order} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
-          onAgain={async () => { const { data, isError } = await read.refetch(); return isError ? undefined : data?.order; }} />
+          onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
@@ -311,12 +400,27 @@ export default function OrderTracker({ id }: { id: string }) {
       </section>
 
       {/* A receipt, and an order to save, once the card was charged. */}
-      {guest && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_state ?? '') && <GuestReceiptActions receiptToken={guest.token} claimToken={read.data?.claim_token} email={guest.email || undefined} saveText="Keep this order with your others, and review the business as a paying customer." />}
+      {guest && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_state ?? '') && <GuestReceiptActions receiptToken={guest.token} claimToken={answer && !answer.needs_proof ? answer.claim_token : undefined} pdf={false} saveText="Keep this order with your others, and review the business as a paying customer." />}
 
       {stars > 0 && order.review && (
         <ReviewSheet businessId={shop.id} stars={stars} onClose={() => setStars(0)} onPosted={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
           opening={{ source: 'order', post: order.review.post, prompt: order.review.prompt, detail_text: `Order ${order.order_number}`, happened_at: order.completed_at ?? '', closes_at: '', paid_customer: order.review.paid_customer }} />
       )}
     </div>
+  );
+}
+
+/** A guest's checkout whose card was never authorized: nothing was sent, so there is nothing to prove. */
+function UnpaidOrder({ name, username, checking }: { name: string; username: string | null; checking: boolean }) {
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5" role="status" data-testid="order-unpaid">
+      <h1 className="text-base font-semibold text-app-text">{checking ? 'Checking your card…' : 'This order hasn’t been sent yet'}</h1>
+      {!checking && (
+        <>
+          <p className="mt-1 text-sm text-app-text">Your card wasn’t authorized, so {name} hasn’t seen it and nothing was charged.</p>
+          {username && <Link href={`/b/${encodeURIComponent(username)}?bag=1`} className="mt-4 inline-flex h-11 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Back to your bag</Link>}
+        </>
+      )}
+    </section>
   );
 }

@@ -167,6 +167,7 @@ class NotificationDispatcher
                 HomeTaskNotificationRoute.pushPath(data)
                     // A brief or nudge opens the assistant at its message, in the conversation it was added to.
                     ?: DeepLinkRouter.assistantNotificationPath(data["type"], data["notificationId"], data["link"], data["conversation_id"])
+                    ?: DeepLinkRouter.heldItemPath(data["type"], data["link"], data)
                     ?: DeepLinkRouter.notificationPath(data["type"], data["link"])
                     ?: data["deepLink"]
                     ?: briefingOrReceiptLink(data)

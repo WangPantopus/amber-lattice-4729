@@ -17,6 +17,7 @@ final class StorefrontStockModel {
         let name: String
         let detail: String
         var inStock: Bool
+        var groups: [StorefrontModifierGroupDTO] = []
     }
 
     enum State: Equatable {
@@ -42,7 +43,7 @@ final class StorefrontStockModel {
             let answer: BusinessCatalogManagedItemsResponse = try await api.request(BusinessCatalogEndpoints.items(businessId: businessId))
             items = answer.items
                 .filter { $0.isOrderable == true && $0.status != BusinessCatalogStatus.archived.rawValue }
-                .map { Item(id: $0.id, name: $0.name, detail: Self.detail($0), inStock: $0.inStock ?? true) }
+                .map { Item(id: $0.id, name: $0.name, detail: Self.detail($0), inStock: $0.inStock ?? true, groups: $0.modifiers ?? []) }
             state = .loaded
         } catch {
             guard state != .loaded else { return }
@@ -56,18 +57,22 @@ final class StorefrontStockModel {
         return [price, left, CatalogSource.words(item.externalProvider)].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
-    func set(_ id: String, inStock: Bool) async {
+    /// With `option`, only that size or extra.
+    func set(_ id: String, inStock: Bool, option: CatalogItemStockBody.Option? = nil) async {
         guard let index = items.firstIndex(where: { $0.id == id }), !busy.contains(id) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
         error = nil
         let before = items[index].inStock
-        items[index].inStock = inStock
+        if option == nil { items[index].inStock = inStock }
         do {
             let answer: CatalogItemStockResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.setInStock(businessId: businessId, itemId: id, inStock: inStock), api: api
+                StorefrontEndpoints.setInStock(businessId: businessId, itemId: id, inStock: inStock, option: option), api: api
             )
-            if let now = items.firstIndex(where: { $0.id == id }) { items[now].inStock = answer.item.inStock }
+            if let now = items.firstIndex(where: { $0.id == id }) {
+                items[now].inStock = answer.item.inStock
+                items[now].groups = answer.item.modifiers ?? items[now].groups
+            }
         } catch {
             if let now = items.firstIndex(where: { $0.id == id }) { items[now].inStock = before }
             let fallback = "Couldn't change that. Try again."
@@ -205,6 +210,21 @@ struct StorefrontStockSheet: View {
     private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)]
 
     private func row(_ item: StorefrontStockModel.Item) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            whole(item)
+            OptionStockMenu(
+                itemId: item.id,
+                name: item.name,
+                groups: item.groups,
+                isBusy: model.busy.contains(item.id)
+            ) { inStock, option in
+                Task { await model.set(item.id, inStock: inStock, option: option) }
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    private func whole(_ item: StorefrontStockModel.Item) -> some View {
         Toggle(isOn: Binding(
             get: { item.inStock },
             set: { new in Task { await model.set(item.id, inStock: new) } }

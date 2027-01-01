@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceRequ
 import app.pantopus.android.data.api.models.businesses.InvoiceRecipientsResponse
 import app.pantopus.android.data.api.models.businesses.UpdateBusinessPrivateRequest
 import app.pantopus.android.data.api.models.businesses.VoidBusinessInvoiceRequest
+import app.pantopus.android.data.api.models.connect.ConnectOnboardingRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessFinanceApi
@@ -49,7 +50,7 @@ open class BusinessFinanceRepository
 
         /** `POST /{id}/stripe/refresh-link` — Stripe-hosted Account Link. */
         open suspend fun stripeRefreshLink(businessId: String): NetworkResult<BusinessStripeAccountLinkResponse> =
-            safeApiCall { api.stripeRefreshLink(businessId) }
+            safeApiCall { api.stripeRefreshLink(businessId, ConnectOnboardingRequest()) }
 
         /** `POST /{id}/stripe/dashboard-link` — Express dashboard login link. */
         open suspend fun stripeDashboardLink(businessId: String): NetworkResult<BusinessStripeDashboardLinkResponse> =

@@ -9,6 +9,7 @@ const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
 const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord, recordFromCatalog } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
+const { websiteOfCandidate } = require('./fromWebsite');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const CACHE_MAX = 500;
@@ -193,7 +194,9 @@ async function websitePart(url, userId, known, requestSignal) {
  */
 async function enrichPreview(body, { userId, signal }) {
   const candidateId = String(body.candidate_id || '');
-  const websiteInput = body.website_url ? String(body.website_url).slice(0, 2048) : '';
+  // A business known only from the website its owner pasted (fromWebsite.js).
+  const ownSite = websiteOfCandidate(candidateId);
+  const websiteInput = ownSite || (body.website_url ? String(body.website_url).slice(0, 2048) : '');
   const key = `${userId}|${candidateId}|${websiteInput}`;
   const hit = cached(key);
   if (hit) return hit;
@@ -201,7 +204,9 @@ async function enrichPreview(body, { userId, signal }) {
   let record = null;
   let place = null;
   let osmRef = null;
-  if (candidateId.startsWith('rec:')) {
+  if (ownSite) {
+    // Nothing to look up: the site is all there is.
+  } else if (candidateId.startsWith('rec:')) {
     const id = recordIdOf(candidateId);
     const { ok, value } = id ? await sources.call('records', 'getRecord', [id], null) : { ok: true, value: null };
     if (!ok) return { unavailable: true };
@@ -233,7 +238,7 @@ async function enrichPreview(body, { userId, signal }) {
       osmRef = ref.osmRef;
     }
   }
-  if (!record && !place && !osmRef) return null;
+  if (!record && !place && !osmRef && !ownSite) return null;
 
   const [listings, records] = await Promise.all([
     record ? listingsForRecord(record) : Promise.resolve(place && place.has_place_listing !== false ? [place] : []),
@@ -294,10 +299,14 @@ async function enrichPreview(body, { userId, signal }) {
       checked_on: null, official: false }] : []),
     ...websiteFields,
     ...osmFields,
+    ...(ownSite && site.website?.fetched ? [{ key: 'website', value: httpsUrl(site.website.final_url) || ownSite, source: 'website',
+      source_label: 'Your website', checked_on: null, official: false }] : []),
   ];
+  // The address a site gives for itself, when nothing else says where the business is.
+  const siteAddress = ownSite ? websiteFields.find((f) => f.key === 'address')?.value || null : null;
 
   const homeLike = Boolean(officialRecord?.is_home_like || officialRecord?.is_individual || listing?.home_like);
-  const street = homeLike ? null : (listing?.street || officialRecord?.address || null);
+  const street = homeLike ? null : (listing?.street || officialRecord?.address || siteAddress?.street || null);
   const answer = {
     candidate_id: candidateId,
     fields,
@@ -310,9 +319,9 @@ async function enrichPreview(body, { userId, signal }) {
     suggested_entity_type: entityTypeOf(officialRecord) || site.suggested_entity_type || null,
     location: {
       street,
-      city: listing?.city || officialRecord?.city || null,
-      state: listing?.state || officialRecord?.state || null,
-      zipcode: listing?.zipcode || officialRecord?.zipcode || null,
+      city: listing?.city || officialRecord?.city || siteAddress?.city || null,
+      state: listing?.state || officialRecord?.state || siteAddress?.state || null,
+      zipcode: listing?.zipcode || officialRecord?.zipcode || siteAddress?.zipcode || null,
       lat: Number.isFinite(listing?.lat) ? listing.lat : (osm?.lat ?? null),
       lng: Number.isFinite(listing?.lng) ? listing.lng : (osm?.lng ?? null),
       home_like: homeLike,
@@ -323,7 +332,8 @@ async function enrichPreview(body, { userId, signal }) {
   };
   if (!domainOf(answer.website.url)) answer.website.url = websiteUrl;
   // Not kept while OSM hasn't answered yet: its answer lands in its own cache, so the next ask has the hours.
-  if (!osmAsked || osm) remember(key, answer);
+  // Nor a pasted site that couldn't be opened: its owner tries again.
+  if ((!osmAsked || osm) && !(ownSite && !answer.website.fetched)) remember(key, answer);
   return answer;
 }
 

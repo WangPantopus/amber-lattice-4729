@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.gigs.GigReportReason
 import app.pantopus.android.data.api.models.gigs.PlaceBidBody
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
+import app.pantopus.android.data.api.models.gigs.WorkerAckAssignment
 import app.pantopus.android.data.api.models.gigs.WorkerCompletionReceipt
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.UpdateBidBody
@@ -121,6 +122,9 @@ data class GigActiveTaskUi(
 data class CompletionConfirmation(
     val workerName: String,
     val amountCents: Int?,
+    val actor: String,
+    val session: String,
+    val review: String,
 )
 
 /** What the helper reads about the money for their task: what they get, and whether it is held. */
@@ -362,7 +366,7 @@ class GigDetailViewModel
             private const val RELEASE_ASKS = 10
             private const val RELEASE_WAIT_MS = 2_000L
 
-            /** Refusals that send a helper to set up payouts first. */
+            /** Refusals that send a helper to add a bank account first. Whom Stripe has refused reads the server's sentence (`payout_refused`). */
             private val PAYOUTS_FIRST = setOf("payout_onboarding_required", "payout_required")
 
             /** The helper said they are coming (`worker_ack_status`). */
@@ -566,6 +570,7 @@ class GigDetailViewModel
          */
         private val _fulfillment = MutableStateFlow<GigActiveStatusResponse?>(null)
         val fulfillment: StateFlow<GigActiveStatusResponse?> = _fulfillment.asStateFlow()
+        private var fulfillmentRead = 0L
 
         /** True while an `on_the_way` / `arrived` / `in_progress` advance is in flight. */
         private val _fulfillmentActionInFlight = MutableStateFlow(false)
@@ -637,7 +642,7 @@ class GigDetailViewModel
         val workerReminderCooldownEndsAt: StateFlow<Long?> = _workerReminderCooldownEndsAt.asStateFlow()
 
         /** Current gig snapshot — null until the first fetch resolves. */
-        fun gigSnapshot(): GigDto? = rawGig
+        fun gigSnapshot(): GigDto? = rawGig.takeIf { _state.value is ContentDetailUiState.Loaded }
 
         /** True when the viewer is the assigned worker on an in-progress task. */
         fun canMarkDelivered(): Boolean = canMarkDelivered
@@ -920,62 +925,158 @@ class GigDetailViewModel
             fetch(showLoading = true)
         }
 
-        /**
-         * Phase 5 — refetch triggered by a `gig:*` room event: refreshes the
-         * loaded projection in place without flashing the skeleton, and
-         * never downgrades a loaded screen to Error.
-         */
+        private var detailPaused = false
+        private var detailRevision = 0L
+        private var refreshQueued = false
+        private var detailRead: Job? = null
+
+        // Keep only the terms the proof belongs to, never a private address.
+        data class DeliveryAssignment(
+            val task: String,
+            val worker: String,
+            val session: String,
+            val acceptedAt: String?,
+            val startedAt: String?,
+            val paymentId: String?,
+            val price: Double?,
+            val photoRequired: Boolean,
+            val legacyRead: Long?,
+        )
+
+        private var proofDenied = false
+
+        fun deliveryAssignment(): DeliveryAssignment? {
+            val gig = gigSnapshot() ?: return null
+            val actor = currentUserId() ?: return null
+            if (actor != gig.acceptedBy || gig.status !in listOf("in_progress", "completed")) return null
+            return DeliveryAssignment(
+                gig.id,
+                actor,
+                checkoutIdentities.scopeMarker(),
+                gig.acceptedAt,
+                gig.startedAt,
+                gig.paymentId,
+                gig.price,
+                gig.deliveryProofRequired == true,
+                detailRevision.takeIf { gig.acceptedAt == null && gig.startedAt == null },
+            )
+        }
+
+        /** Keep the picker registered through a transient failure. Only a fresh match can submit. */
+        fun deliveryAssignmentLost(original: DeliveryAssignment?): Boolean {
+            if (original == null || proofDenied || currentUserId() != original.worker) return true
+            if (checkoutIdentities.scopeMarker() != original.session) return true
+            return _state.value is ContentDetailUiState.Loaded && deliveryAssignment() != original
+        }
+
+        fun resumeDetail() {
+            detailPaused = false
+            load()
+        }
+
+        fun pauseDetail() {
+            detailPaused = true
+            detailRevision++
+            detailRead?.cancel()
+            detailRead = null
+            refreshQueued = false
+            refetchInFlight = false
+            _bidsRefreshing.value = false
+            withholdDetail()
+        }
+
+        // The room may miss a reassignment. Keep the picker and checkout hosts alive,
+        // but only let a fresh read authorize the task body and its overflow actions.
+        private fun withholdDetail(message: String? = null) {
+            arrivalSession++
+            // Preserve the original for matching an outstanding receipt across a pause.
+            if (message != null || (!completionInFlight && startAttempt == null)) rawGig = null
+            viewerIsOwner = false
+            viewerIsWorker = false
+            viewerActsForBusiness = false
+            canMarkDelivered = false
+            canTip = false
+            canInstantAccept = false
+            _activeTask.value = null
+            clearChangeOrders()
+            _noShowConsequences.value = emptyList()
+            _fulfillment.value = null
+            _state.value = if (message == null) ContentDetailUiState.Loading else ContentDetailUiState.Error(message)
+        }
+
+        /** Refresh in place on a room event, withholding actions if access cannot be confirmed. */
         fun silentRefetch() = fetch(showLoading = false)
 
         private fun fetch(showLoading: Boolean) {
-            if (!showLoading && refetchInFlight) return
-            if (showLoading) _state.value = ContentDetailUiState.Loading
+            if (detailPaused) return
+            if (!showLoading && refetchInFlight) {
+                refreshQueued = true
+                return
+            }
+            val revision = ++detailRevision
+            detailRead?.cancel()
+            if (showLoading) withholdDetail()
             refetchInFlight = true
             _bidsRefreshing.value = true
-            viewModelScope.launch {
-                if (!bidCheckout.isCurrentReadScope()) {
-                    _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
-                    refetchInFlight = false
-                    _bidsRefreshing.value = false
-                    return@launch
-                }
-                val result = repo.detail(gigId)
-                if (!bidCheckout.isCurrentReadScope()) {
-                    _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
-                    refetchInFlight = false
-                    _bidsRefreshing.value = false
-                    return@launch
-                }
-                when (result) {
-                    is NetworkResult.Success -> {
-                        val bids = fetchOwnerBids(result.data.gig)
-                        // Bidder side — resolve before projecting so the
-                        // dock renders "Update bid" on the first frame.
-                        loadViewerBid(result.data.gig)
-                        val historicalTip = hasHistoricalTipEntry(result.data.gig)
-                        // Resolved before the page shows, so the launch-cut placeholder never flashes.
-                        val actsForBusiness = viewerActsForPostingBusiness(result.data.gig)
-                        if (!bidCheckout.isCurrentReadScope()) {
-                            _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
+            detailRead =
+                viewModelScope.launch {
+                    try {
+                        // A room event during the read may already supersede the assignment.
+                        do {
+                            refreshQueued = false
+                            readDetail(revision)
+                        } while (revision == detailRevision && refreshQueued)
+                    } finally {
+                        if (revision == detailRevision) {
                             refetchInFlight = false
                             _bidsRefreshing.value = false
-                            return@launch
-                        }
-                        viewerActsForBusiness = actsForBusiness
-                        applyLoaded(result.data.gig, bids, historicalTip)
-                        loadQuestions()
-                    }
-                    is NetworkResult.Failure -> {
-                        if (showLoading) {
-                            _state.value = ContentDetailUiState.Error(result.error.displayMessage("Couldn't load detail."))
-                        } else if (viewerIsOwner) {
-                            val offers = offerWord(rawGig?.priceStyle, 2, rawGig?.category)
-                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh $offers.")
                         }
                     }
                 }
-                refetchInFlight = false
-                _bidsRefreshing.value = false
+        }
+
+        private suspend fun detailIsCurrent(revision: Long): Boolean {
+            if (revision != detailRevision) return false
+            val allowed = bidCheckout.isCurrentReadScope()
+            if (revision != detailRevision) return false
+            if (!allowed) {
+                proofDenied = true
+                withholdDetail("Your account changed. Reopen this task to continue.")
+            }
+            return allowed && !refreshQueued
+        }
+
+        private suspend fun readDetail(revision: Long) {
+            if (!detailIsCurrent(revision)) return
+            val result = repo.detail(gigId)
+            if (!detailIsCurrent(revision)) return
+            when {
+                result is NetworkResult.Success && (gigId.isBlank() || result.data.gig.id != gigId) -> {
+                    proofDenied = true
+                    withholdDetail("Couldn’t verify this task. Try again.")
+                }
+                result is NetworkResult.Success -> {
+                    val gig = result.data.gig
+                    val bids = fetchOwnerBids(gig)
+                    if (revision != detailRevision || refreshQueued) return
+                    loadViewerBid(gig)
+                    val historicalTip = hasHistoricalTipEntry(gig)
+                    val actsForBusiness = viewerActsForPostingBusiness(gig)
+                    if (!detailIsCurrent(revision)) return
+                    val previous = rawGig
+                    if (previous == null || previous.acceptedBy != gig.acceptedBy || previous.acceptedAt != gig.acceptedAt) {
+                        _fulfillment.value = null
+                        _noShowConsequences.value = emptyList()
+                    }
+                    proofDenied = false
+                    viewerActsForBusiness = actsForBusiness
+                    applyLoaded(gig, bids, historicalTip)
+                    loadQuestions()
+                }
+                result is NetworkResult.Failure -> {
+                    if (result.error.code in listOf(401, 403, 404, 410)) proofDenied = true
+                    withholdDetail(result.error.displayMessage("Couldn't load detail."))
+                }
             }
         }
 
@@ -1088,7 +1189,10 @@ class GigDetailViewModel
             historicalTip: Boolean = false,
         ) {
             val uid = currentUserId()
-            if (!sameStartAssignment(rawGig, gig) || gig.status !in listOf("assigned", "in_progress")) startAttempt = null
+            val sameAssignment = sameStartAssignment(rawGig, gig)
+            if (!sameAssignment || rawGig?.status != gig.status) clearChangeOrders()
+            if (!sameAssignment || gig.status !in listOf("assigned", "in_progress")) startAttempt = null
+            if (!sameAssignment || rawGig?.scheduledStart != gig.scheduledStart || !awaitingStart(gig)) arrivalSession++
             rawGig = gig
             taskStop.probeRecovery(gigId)
             _saved.value = gig.savedByUser == true
@@ -1446,14 +1550,14 @@ class GigDetailViewModel
                 phaseIndex = phase,
                 viewerIsOwner = isOwner,
                 viewerIsWorker = isWorker,
-                showWorkerAck = isWorker && status == "assigned" && gig.workerAckStatus.isNullOrEmpty(),
+                showWorkerAck = isWorker && awaitingStart(gig) && gig.workerAckStatus.isNullOrEmpty(),
                 acked = isWorker && gig.workerAckStatus == "starting_now",
                 showStartTask = isWorker && status == "assigned",
                 showMarkDelivered = canMarkDelivered,
                 showConfirmCompletion = ownerCanConfirmCompletion(gig, uid),
                 showNoShow = noShowEligible,
                 // 5b — secondary "Running late" while assigned, unless already flagged.
-                showRunningLate = isWorker && status == "assigned" && gig.workerAckStatus != "running_late",
+                showRunningLate = isWorker && awaitingStart(gig) && gig.workerAckStatus != "running_late",
                 runningLate = runningLate,
                 lateEtaMinutes = if (runningLate) gig.workerAckEtaMinutes else null,
                 showCantMakeIt = workerCanRelease(gig, uid),
@@ -1518,8 +1622,11 @@ class GigDetailViewModel
             val participant = uid != null && (uid == gig.userId || uid == gig.acceptedBy)
             val status = gig.status?.lowercase()
             if (!participant || (status != "assigned" && status != "in_progress")) return
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = repo.noShowCheck(gigId)) {
+                val result = repo.noShowCheck(gigId)
+                if (revision != detailRevision || rawGig != gig || uid != currentUserId()) return@launch
+                when (result) {
                     is NetworkResult.Success ->
                         if (result.data.canReport == true) {
                             _noShowConsequences.value = result.data.consequences.orEmpty()
@@ -1649,6 +1756,11 @@ class GigDetailViewModel
 
         // MARK: - Phase 5b · change orders (work item 2)
 
+        private fun clearChangeOrders() {
+            _changeOrders.value = emptyList()
+            _newPrice.value = null
+        }
+
         /** Both participants while assigned / in progress; cleared otherwise. */
         private fun refreshChangeOrders(
             gig: GigDto,
@@ -1657,21 +1769,20 @@ class GigDetailViewModel
             val participant = uid != null && (uid == gig.userId || uid == gig.acceptedBy)
             val status = gig.status?.lowercase()
             if (!participant || (status != "assigned" && status != "in_progress")) {
-                _changeOrders.value = emptyList()
-                _newPrice.value = null
+                clearChangeOrders()
                 return
             }
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = repo.changeOrders(gigId)) {
-                    is NetworkResult.Success -> {
-                        // A new time has its own card.
-                        _changeOrders.value = result.data.changeOrders.filter { it.type != "new_time" }
-                        _newPrice.value = gigNewPrice(gig, result.data.changeOrders, uid)
-                        (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
-                            _state.value = loaded.copy(content = holdStart(loaded.content))
-                        }
-                    }
-                    is NetworkResult.Failure -> Unit
+                val orders = (repo.changeOrders(gigId) as? NetworkResult.Success)?.data?.changeOrders ?: return@launch
+                // A late response must not restore an old assignment’s price or disable Start on the new one.
+                if (!detailIsCurrent(revision) || rawGig != gig || uid != currentUserId()) return@launch
+                if (orders.any { it.gigId != null && it.gigId != gigId }) return@launch
+                // A new time has its own card.
+                _changeOrders.value = orders.filter { it.type != "new_time" }
+                _newPrice.value = gigNewPrice(gig, orders, uid)
+                (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
+                    _state.value = loaded.copy(content = holdStart(loaded.content))
                 }
             }
         }
@@ -1751,17 +1862,23 @@ class GigDetailViewModel
             gig: GigDto,
             uid: String?,
         ) {
+            val read = ++fulfillmentRead
             val participant = uid != null && (uid == gig.userId || uid == gig.acceptedBy)
             val status = gig.status?.lowercase()
             if (!gig.usesLiveFulfillment() || !participant || (status != "assigned" && status != "in_progress")) {
                 _fulfillment.value = null
                 return
             }
+            // The action owns its preflight. No room read started before the write may publish after it.
+            if (_fulfillmentActionInFlight.value) return
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = ownerActionsRepo.activeStatus(gigId)) {
-                    is NetworkResult.Success -> _fulfillment.value = result.data
-                    is NetworkResult.Failure -> _fulfillment.value = null
-                }
+                val result = ownerActionsRepo.activeStatus(gigId)
+                if (!detailIsCurrent(revision) || read != fulfillmentRead || rawGig != gig || uid != currentUserId()) return@launch
+                _fulfillment.value =
+                    (result as? NetworkResult.Success)?.data?.takeIf {
+                        it.gigId == gigId && it.gigStatus == gig.status && (it.fulfillmentStatus == null || it.status != null)
+                    }
             }
         }
 
@@ -1798,28 +1915,62 @@ class GigDetailViewModel
          * server-side; the panel only ever offers the caller's own next
          * rung.
          */
-        fun advanceFulfillment(status: GigFulfillmentStatus) {
-            if (_fulfillmentActionInFlight.value) return
+        fun advanceFulfillment(
+            shown: GigActiveStatusResponse,
+            status: GigFulfillmentStatus,
+        ) {
+            val original = gigSnapshot() ?: return
+            val actor = currentUserId() ?: return
+            if (_fulfillmentActionInFlight.value || _fulfillment.value !== shown || nextFulfillmentAction()?.first != status) return
+            val session = checkoutIdentities.scopeMarker()
+            fulfillmentRead++
             _fulfillmentActionInFlight.value = true
             viewModelScope.launch {
-                when (val result = ownerActionsRepo.updateFulfillmentStatus(gigId, status)) {
-                    is NetworkResult.Success -> {
-                        _fulfillment.value =
-                            (_fulfillment.value ?: GigActiveStatusResponse(gigId = gigId)).copy(
-                                fulfillmentStatus = result.data.fulfillmentStatus ?: status.wire,
-                            )
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Status updated."))
+                try {
+                    val confirmed = saveFulfillment(original, actor, session, shown, status)
+                    // Our own room update can arrive before the receipt. Recheck the assignment after that read.
+                    detailRead?.join()
+                    if (currentStepScope(actor, session)) {
+                        val saved = confirmed && !refetchInFlight && gigSnapshot()?.sameLiveAssignment(original) == true
+                        val message = if (saved) "Status updated." else "Check the latest task before updating your progress."
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(message, isError = !saved))
                     }
-                    is NetworkResult.Failure ->
-                        _lifecycleEvents.emit(
-                            GigLifecycleEvent.Toast(
-                                result.error.displayMessage("Failed to update status"),
-                                isError = true,
-                            ),
-                        )
+                } finally {
+                    _fulfillmentActionInFlight.value = false
+                    _fulfillment.value = null
+                    silentRefetch()
                 }
-                _fulfillmentActionInFlight.value = false
             }
+        }
+
+        private fun GigActiveStatusResponse.matchesShownStep(
+            shown: GigActiveStatusResponse,
+            current: GigDto,
+        ): Boolean =
+            this.gigId == current.id && this.gigId == shown.gigId && gigStatus == current.status && gigStatus == shown.gigStatus &&
+                fulfillmentStatus == shown.fulfillmentStatus && fulfillmentStatusUpdatedAt == shown.fulfillmentStatusUpdatedAt
+
+        private fun GigDto.sameLiveAssignment(original: GigDto): Boolean =
+            sameStartAssignment(this, original) && startedAt == original.startedAt && status == original.status &&
+                usesLiveFulfillment() && !acceptedBy.isNullOrBlank()
+
+        private suspend fun saveFulfillment(
+            original: GigDto,
+            actor: String,
+            session: String,
+            shown: GigActiveStatusResponse,
+            status: GigFulfillmentStatus,
+        ): Boolean {
+            if (!recheckTaskStep(actor, session)) return false
+            val current = gigSnapshot() ?: return false
+            if (!current.sameLiveAssignment(original) || _fulfillment.value !== shown) return false
+            val revision = detailRevision
+            val live = (ownerActionsRepo.activeStatus(gigId) as? NetworkResult.Success)?.data
+            val sameStep = live?.matchesShownStep(shown, current) == true && nextFulfillmentAction()?.first == status
+            if (!sameStep || !currentStepScope(actor, session) || revision != detailRevision) return false
+            val receipt = (ownerActionsRepo.updateFulfillmentStatus(gigId, status) as? NetworkResult.Success)?.data
+            val saved = receipt?.gig
+            return receipt?.fulfillmentStatus == status.wire && saved?.id == gigId && saved.status == current.status
         }
 
         /** True when the "Changes" card renders (both roles, assigned/in_progress). */
@@ -1972,19 +2123,15 @@ class GigDetailViewModel
             note: String?,
             onResult: (Boolean) -> Unit = {},
         ) {
-            val gig = rawGig
-            val actor = currentUserId()
-            if (gig == null || actor == null || (photos.isEmpty() && gig.deliveryProofRequired == true)) {
+            val gig = gigSnapshot()
+            val original = deliveryAssignment()
+            if (gig == null || original == null || completionInFlight || (original.photoRequired && photos.isEmpty())) {
                 onResult(false)
                 return
             }
-            val workerMaySubmit = gig.acceptedBy == actor && gig.status?.lowercase() in listOf("in_progress", "completed")
-            if (completionInFlight || !workerMaySubmit) {
-                onResult(false)
-                return
-            }
+            val actor = original.worker
+            val marker = original.session
             val generation = completionGeneration
-            val marker = checkoutIdentities.scopeMarker()
             completionInFlight = true
             completionJob =
                 viewModelScope.launch {
@@ -1996,7 +2143,9 @@ class GigDetailViewModel
                         }
                         val identity = checkoutIdentities.paymentIdentity() ?: return@launch
 
-                        suspend fun current(): Boolean = completionIsCurrent(identity, actor, marker, gig.id, generation)
+                        suspend fun current(): Boolean =
+                            completionIsCurrent(identity, actor, marker, gig.id, generation) &&
+                                sameStartAssignment(gigSnapshot(), gig) && deliveryAssignment() == original
 
                         if (!current()) return@launch
                         val urls = deliveryProofUrls(photos, gig.status?.lowercase() == "completed", ::current) ?: return@launch
@@ -2301,51 +2450,117 @@ class GigDetailViewModel
 
         // MARK: - Phase 5 · active task (work item 4)
 
-        /** Worker "I'm on it" — `POST /worker-ack` with `starting_now`. */
-        fun workerAck() {
+        // The two arrival actions write the same record. Bind both to the assignment
+        // and prior acknowledgement the helper actually saw, without retaining the task.
+        data class ArrivalTarget(
+            val assignment: Long,
+            val actor: String,
+            val session: String,
+            val expectedAssignment: WorkerAckAssignment,
+        )
+
+        private var arrivalSession = 0L
+        private var arrivalInFlight = false
+
+        private fun awaitingStart(gig: GigDto): Boolean = gig.status == "assigned" && gig.startedAt.isNullOrEmpty()
+
+        fun arrivalTarget(): ArrivalTarget? {
+            val gig = gigSnapshot() ?: return null
+            val actor = currentUserId() ?: return null
+            if (actor != gig.acceptedBy || !awaitingStart(gig)) return null
+            // A new time can be agreed before the first update. Echo every server timestamp at its original precision.
+            val expected = WorkerAckAssignment(gig.acceptedAt, gig.workerAckStatus, gig.workerAckUpdatedAt, gig.scheduledStart)
+            return ArrivalTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), expected)
+        }
+
+        private suspend fun currentStepScope(
+            actor: String,
+            session: String,
+        ): Boolean =
+            bidCheckout.isCurrentReadScope() && checkoutIdentities.paymentIdentity()?.userId == actor &&
+                checkoutIdentities.scopeMarker() == session && currentUserId() == actor && !detailPaused
+
+        private suspend fun recheckTaskStep(
+            actor: String,
+            session: String,
+        ): Boolean {
+            if (!currentStepScope(actor, session)) {
+                if (!detailPaused) load()
+                return false
+            }
+            silentRefetch()
+            detailRead?.join()
+            return currentStepScope(actor, session) && !refetchInFlight
+        }
+
+        private suspend fun currentArrival(target: ArrivalTarget): Boolean =
+            currentStepScope(target.actor, target.session) && arrivalSession == target.assignment
+
+        fun workerAck(target: ArrivalTarget) {
+            if (target.expectedAssignment.workerAckStatus.isNullOrEmpty()) sendArrival(target, "starting_now")
+        }
+
+        fun workerRunningLate(
+            target: ArrivalTarget,
+            etaMinutes: Int,
+            note: String?,
+            onResult: (Boolean) -> Unit,
+        ) = sendArrival(target, "running_late", etaMinutes, note, onResult)
+
+        private fun sendArrival(
+            target: ArrivalTarget,
+            status: String,
+            etaMinutes: Int? = null,
+            note: String? = null,
+            onResult: (Boolean) -> Unit = {},
+        ) {
+            if (arrivalInFlight || target != arrivalTarget() || target.expectedAssignment.workerAckStatus == "running_late") {
+                onResult(false)
+                return
+            }
+            arrivalInFlight = true
             viewModelScope.launch {
-                when (val result = repo.workerAck(gigId)) {
-                    is NetworkResult.Success -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Owner notified — you're on it"))
-                        silentRefetch()
+                try {
+                    val saved = saveArrival(target, status, etaMinutes, note)
+                    onResult(saved)
+                    if (currentArrival(target)) {
+                        val message =
+                            when {
+                                !saved -> "Check the task before sending another update."
+                                status == "running_late" -> "Your delay was saved."
+                                else -> "Your update was saved."
+                            }
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(message, isError = !saved))
                     }
-                    is NetworkResult.Failure ->
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
+                } finally {
+                    arrivalInFlight = false
                 }
             }
         }
 
-        /**
-         * Phase 5b — worker "Running late": `POST /worker-ack` with
-         * `running_late` + the optional ETA (1..480 min) and note.
-         */
-        fun workerRunningLate(
+        private suspend fun saveArrival(
+            target: ArrivalTarget,
+            status: String,
             etaMinutes: Int?,
             note: String?,
-            onFailure: (String) -> Unit = {},
-            onResult: (Boolean) -> Unit = {},
-        ) {
-            viewModelScope.launch {
-                val result =
-                    repo.workerAck(
-                        gigId = gigId,
-                        status = "running_late",
-                        etaMinutes = etaMinutes,
-                        note = note,
-                    )
-                when (result) {
-                    is NetworkResult.Success -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Owner notified — running late"))
-                        silentRefetch()
-                        onResult(true)
-                    }
-                    is NetworkResult.Failure -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
-                        onFailure(result.error.message)
-                        onResult(false)
-                    }
-                }
-            }
+        ): Boolean {
+            // A room event may have been missed while the helper drafted the note.
+            if (!currentArrival(target)) return false
+            silentRefetch()
+            detailRead?.join()
+            if (!currentArrival(target) || refetchInFlight || target != arrivalTarget()) return false
+            val result = repo.workerAck(gigId, target.expectedAssignment, status, etaMinutes, note)
+            if (!currentArrival(target)) return false
+            silentRefetch()
+            detailRead?.join()
+            if (!currentArrival(target) || refetchInFlight || result !is NetworkResult.Success) return false
+            val receipt = result.data
+            val savedAt = receipt.workerAckUpdatedAt ?: return false
+            val gig = gigSnapshot() ?: return false
+            val refreshedAt = gig.workerAckUpdatedAt ?: return false
+            return receipt.success == true && receipt.workerAckStatus == status &&
+                gig.workerAckStatus == status && gig.workerAckEtaMinutes == etaMinutes &&
+                runCatching { Instant.parse(refreshedAt) == Instant.parse(savedAt) }.getOrDefault(false)
         }
 
         private var startSequence = 0L
@@ -2426,22 +2641,29 @@ class GigDetailViewModel
          * authorization hold, the amount that confirming charges.
          */
         fun completionConfirmation(): CompletionConfirmation? {
-            val gig = rawGig ?: return null
-            val payment = _payment.value?.payment
-            val held = payment?.takeIf { gig.paymentId != null && it.paymentStatus == "authorized" }?.amountTotal
+            val actor = currentUserId() ?: return null
+            val gig = gigSnapshot()?.takeIf { ownerCanConfirmCompletion(it, actor) } ?: return null
+            val review = gig.completionReview
+            val payment = _payment.value?.takeIf { paymentCardMatches(it, gig, assignedPlus = true) }?.payment
+            val authorized = payment?.paymentStatus == "authorized"
+            val missingPayment = gig.paymentId != null && payment == null
+            if (review.isNullOrBlank() || missingPayment || (authorized && payment?.amountTotal == null)) return null
+            // The server's review binds the task, assignment, payment, price and submitted work.
             return CompletionConfirmation(
                 workerName = Projection.awardWinnerName(gig, _bids.value) ?: "the worker",
-                amountCents = held,
+                amountCents = payment?.amountTotal?.takeIf { authorized },
+                actor = actor,
+                session = checkoutIdentities.scopeMarker(),
+                review = review,
             )
         }
 
-        fun confirmCompletion() {
-            val gig = rawGig ?: return
-            val actor = currentUserId() ?: return
-            val review = gig.completionReview
-            if (completionInFlight || !ownerCanConfirmCompletion(gig, actor) || review.isNullOrEmpty()) return
+        fun confirmCompletion(prompt: CompletionConfirmation? = completionConfirmation()) {
+            if (prompt == null || completionInFlight || prompt != completionConfirmation()) return
+            val actor = prompt.actor
+            val review = prompt.review
             val generation = completionGeneration
-            val marker = checkoutIdentities.scopeMarker()
+            val marker = prompt.session
             completionInFlight = true
             _confirmingCompletion.value = true
             completionJob =
@@ -2450,9 +2672,9 @@ class GigDetailViewModel
                         val identity = checkoutIdentities.paymentIdentity() ?: return@launch
 
                         suspend fun current(): Boolean =
-                            completionIsCurrent(identity, actor, marker, gig.id, generation, owner = true) &&
+                            completionIsCurrent(identity, actor, marker, gigId, generation, owner = true) &&
                                 rawGig?.completionReview == review
-                        if (!current()) return@launch
+                        if (!current() || prompt != completionConfirmation()) return@launch
                         val result = repo.completeGigAsPoster(gigId, review)
                         if (!current()) return@launch
                         when (result) {
@@ -2513,16 +2735,73 @@ class GigDetailViewModel
             onResult: (Boolean) -> Unit,
         ) = taskStep(onFailure, onResult, { "We have your message and answer by email." }) { extrasRepo.reportProblem(gigId, message) }
 
-        /** The poster of a booked task, until the start; the server says when. */
-        fun canSuggestNewTime(): Boolean = "suggest" in rawGig?.newTime?.can.orEmpty()
+        /** A suggestion belongs to the helper and booking shown when the poster opened the sheet. */
+        data class NewTimeTarget(
+            val assignment: Long,
+            val actor: String,
+            val session: String,
+            val poster: String,
+            val helper: String,
+            val acceptedAt: String?,
+            val previousSuggestion: String?,
+        )
+
+        private var suggestingTime = false
+
+        fun newTimeTarget(shown: GigDto? = gigSnapshot()): NewTimeTarget? {
+            val task = shown?.takeIf { it == gigSnapshot() && it.id == gigId && awaitingStart(it) } ?: return null
+            val actor = currentUserId() ?: return null
+            val poster = task.userId?.takeIf { it.isNotBlank() } ?: return null
+            val helper = task.acceptedBy?.takeIf { it.isNotBlank() && it != actor } ?: return null
+            if ("suggest" !in task.newTime?.can.orEmpty()) return null
+            return NewTimeTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), poster, helper, task.acceptedAt, task.newTime?.id)
+        }
+
+        fun canSuggestNewTime(): Boolean = newTimeTarget() != null
 
         /** Suggests a new time for a booked task. The time they agreed on stands until the helper says yes. */
         fun suggestNewTime(
+            target: NewTimeTarget?,
             startIso: String,
             note: String?,
             onFailure: (String) -> Unit,
             onResult: (Boolean) -> Unit,
-        ) = taskStep(onFailure, onResult, { "Your suggestion is out." }) { extrasRepo.suggestNewTime(gigId, startIso, note) }
+        ) {
+            val check = "Check the latest task before suggesting a new time."
+            if (target == null || suggestingTime || target != newTimeTarget()) {
+                onFailure(check)
+                onResult(false)
+                return
+            }
+            suggestingTime = true
+            viewModelScope.launch {
+                try {
+                    if (!recheckTaskStep(target.actor, target.session) || target != newTimeTarget()) {
+                        onFailure(check)
+                        onResult(false)
+                        return@launch
+                    }
+                    val result = extrasRepo.suggestNewTime(gigId, startIso, note)
+                    val saved = (result as? NetworkResult.Success)?.data?.gig
+                    val matches =
+                        saved?.id == gigId && saved.status == "assigned" && saved.userId == target.poster &&
+                            saved.acceptedBy == target.helper && saved.acceptedAt == target.acceptedAt
+                    detailRead?.join()
+                    val current = currentStepScope(target.actor, target.session) && !refetchInFlight && arrivalSession == target.assignment
+                    if (matches && current) {
+                        onResult(true)
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Your suggestion is out."))
+                    } else {
+                        val error = (result as? NetworkResult.Failure)?.error?.message
+                        onFailure(if (current) error ?: "We couldn’t confirm your suggestion. Check the task again." else check)
+                        onResult(false)
+                    }
+                    silentRefetch()
+                } finally {
+                    suggestingTime = false
+                }
+            }
+        }
 
         /** [answer] to the suggestion [id]: yes, no or withdraw. */
         fun answerNewTime(

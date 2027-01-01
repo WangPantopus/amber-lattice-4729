@@ -167,6 +167,30 @@ class BusinessDiscoveryRepository
                 )
             }
 
+        /**
+         * The item search's answer with a few shops near there (`shops`), for words that found little. Around [near], or the
+         * person's home without it.
+         */
+        suspend fun shopsNear(
+            q: String,
+            near: ReinventedPoint?,
+            radiusMiles: Double,
+        ): NetworkResult<ItemSearchResponse> =
+            safeApiCall {
+                api.searchItems(
+                    buildMap {
+                        put("q", q)
+                        near?.let {
+                            put("lat", it.latitude.toString())
+                            put("lon", it.longitude.toString())
+                        }
+                        put("radius_miles", radiusMiles.toString())
+                        put("page_size", "1")
+                        put("shops", "1")
+                    },
+                )
+            }
+
         /** One listing's card (CONTRACT 6); [at] is where it stands, when known. */
         suspend fun listing(
             id: String,

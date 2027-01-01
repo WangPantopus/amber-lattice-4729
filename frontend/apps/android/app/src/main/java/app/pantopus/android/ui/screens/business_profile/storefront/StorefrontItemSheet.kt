@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -60,6 +61,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 private const val MAX_ITEM_NOTE = 200
+private const val SOLD_OUT_ALPHA = 0.55f
 
 /** One item: its choices, a note for the kitchen, how many, and the button that puts it in the bag. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,14 +76,37 @@ internal fun StorefrontItemSheet(
     businessName: String? = null,
     /** Pantopus suggested it: every choice is left to the person. */
     suggested: Boolean = false,
+    /** The line it is in the bag already: what was chosen and is still there stays, and the button changes that line. */
+    before: BagLine? = null,
 ) {
     val palette = commercePalette
-    var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
-    var note by rememberSaveable(item.id) { mutableStateOf("") }
-    var quantity by rememberSaveable(item.id) { mutableIntStateOf(1) }
+    var picked by rememberSaveable(item.id) {
+        mutableStateOf(item.startsWith(before, suggested).toList())
+    }
+    var note by rememberSaveable(item.id) { mutableStateOf(before?.note.orEmpty()) }
+    var quantity by rememberSaveable(item.id) { mutableIntStateOf(before?.quantity ?: 1) }
     val choices = picked.toSet()
     val missing = item.missing(choices)
     val line = item.line(choices, note, quantity)
+    // On a shop's own page; over the bag and over a Moment it is said there.
+    val onItsPage = isOnItsPage(before, businessName)
+    val soldOut = item.isSoldOutHere(onItsPage)
+    val groups: @Composable () -> Unit = {
+        item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
+            ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
+        }
+    }
+    val watch: @Composable () -> Unit = {
+        if (onItsPage) StorefrontWatchItem(item, WatchChoice(line.optionIds, missing?.name), onClose = onDismiss, choices = groups)
+    }
+    // Another shop that has something like it, where this one can't be ordered: the shop's own page is where to choose.
+    val elsewhere: @Composable () -> Unit = { if (onItsPage) StorefrontElsewhere(item, onDismiss) }
+    if (item.batch != null && item.whyNot != null) {
+        return StorefrontItemGone(item, businessName, onDismiss) {
+            elsewhere()
+            watch()
+        }
+    }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
@@ -121,9 +146,15 @@ internal fun StorefrontItemSheet(
                 }
                 item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-                item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
-                    ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
+                item.batch?.let { BatchWords(it, size = 14.sp, modifier = Modifier.testTag("storefront.itemSheet.batch")) }
+                if (soldOut) {
+                    SoldOutHere(onDismiss) {
+                        elsewhere()
+                        watch()
+                    }
+                    return@Column
                 }
+                groups()
                 PantopusTextField(
                     label = "Anything to add? (optional)",
                     value = note,
@@ -147,29 +178,10 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
-                val total = MoneyText.money(line.totalCents)
-                if (onBuyNow != null) {
-                    CommerceButton(
-                        title = if (missing == null) "Buy now · $total" else "Choose ${missing.name.lowercase()}",
-                        onClick = { onBuyNow(line) },
-                        enabled = missing == null && item.canAdd,
-                        minHeight = 52.dp,
-                        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
-                    )
-                }
-                CommerceButton(
-                    title =
-                        when {
-                            !item.canAdd -> "Sold out"
-                            missing != null -> "Choose ${missing.name.lowercase()}"
-                            else -> "Add to bag · $total"
-                        },
-                    onClick = { onAdd(line) },
-                    style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
-                    enabled = missing == null && item.canAdd,
-                    minHeight = 52.dp,
-                    modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
-                )
+                HowToGetHere(item, overBag = before != null, overMoment = businessName != null)
+                IntoBag(item, line, missing?.name, changes = before != null, onBuyNow = onBuyNow, onAdd = onAdd)
+                // Under the button, so that it stands where it did.
+                watch()
             }
             LocalSavedProducts.current?.notice?.let { words ->
                 Toast(
@@ -179,6 +191,71 @@ internal fun StorefrontItemSheet(
             }
         }
     }
+}
+
+/** "Buy now" and "Add to bag", or what is still to choose ([missing]). [changes]: it is in the bag already. */
+@Composable
+private fun IntoBag(
+    item: StorefrontItem,
+    line: BagLine,
+    missing: String?,
+    changes: Boolean,
+    onBuyNow: ((BagLine) -> Unit)?,
+    onAdd: (BagLine) -> Unit,
+) {
+    val total = MoneyText.money(line.totalCents)
+    if (onBuyNow != null) {
+        CommerceButton(
+            title = if (missing == null) "Buy now · $total" else "Choose ${missing.lowercase()}",
+            onClick = { onBuyNow(line) },
+            enabled = missing == null && item.canAdd,
+            minHeight = 52.dp,
+            modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
+        )
+    }
+    CommerceButton(
+        title =
+            when {
+                !item.canAdd -> "Sold out"
+                missing != null -> "Choose ${missing.lowercase()}"
+                changes -> "Update bag · $total"
+                else -> "Add to bag · $total"
+            },
+        onClick = { onAdd(line) },
+        style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
+        enabled = missing == null && item.canAdd,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
+    )
+}
+
+private fun isOnItsPage(
+    before: BagLine?,
+    businessName: String?,
+): Boolean = before == null && businessName == null
+
+private fun StorefrontItem.isSoldOutHere(onItsPage: Boolean): Boolean = onItsPage && !inStock
+
+/** Where an item can't be ordered: that it is sold out, [next], then the way to the rest of the shop. */
+@Composable
+private fun SoldOutHere(
+    onDismiss: () -> Unit,
+    next: @Composable () -> Unit,
+) {
+    Text(
+        "Sold out right now",
+        color = commercePalette.text,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.testTag("storefront.itemSheet.soldOut"),
+    )
+    next()
+    CommerceButton(
+        title = shopOnThisPage()?.let { "See what else ${it.name} has" } ?: "Close",
+        onClick = onDismiss,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.seeRest"),
+    )
 }
 
 @Composable
@@ -208,7 +285,8 @@ private fun ChoiceGroup(
                         .clip(shape)
                         .background(if (on) palette.accentBg else palette.surface)
                         .border(1.dp, if (on) palette.accent else palette.border, shape)
-                        .clickable(role = if (most == 1) Role.RadioButton else Role.Checkbox) { onPick(option) }
+                        .clickable(enabled = option.isLeft, role = if (most == 1) Role.RadioButton else Role.Checkbox) { onPick(option) }
+                        .alpha(if (option.isLeft) 1f else SOLD_OUT_ALPHA)
                         .semantics { selected = on }
                         .padding(horizontal = Spacing.s3, vertical = 10.dp)
                         .testTag("storefront.choice.${option.id}"),
@@ -231,7 +309,11 @@ private fun ChoiceGroup(
                 )
                 val more = option.priceDeltaCents ?: 0
                 Text(
-                    if (more > 0) "+${MoneyText.money(more)}" else "Included",
+                    when {
+                        !option.isLeft -> "Sold out"
+                        more > 0 -> "+${MoneyText.money(more)}"
+                        else -> "Included"
+                    },
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                 )

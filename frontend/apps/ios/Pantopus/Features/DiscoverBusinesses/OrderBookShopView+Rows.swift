@@ -98,7 +98,8 @@ extension OrderBookShopView {
     }
 
     private func open(_ item: BusinessItemSearchResponse.Item) {
-        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        let place = item.match.isOrderable && item.match.inStock ? item.business.placeId : nil
+        StorefrontOpening.want(.item(item.id, at: place), businessId: item.business.id)
         show(business: item.business.id, from: item.id)
     }
 
@@ -106,12 +107,52 @@ extension OrderBookShopView {
         actions.openMap?(.place(listing, around: model.here))
     }
 
+    /// What businesses sell couldn't be read: said, so that nobody takes it for none.
+    @ViewBuilder var itemsRetry: some View {
+        if model.itemsUnread, !model.loading {
+            link(icon: .refreshCw, "Couldn\u{2019}t look for items just now. Try again", identifier: "orderBookShop.itemsRetry") {
+                Task { await model.search() }
+            }
+        }
+    }
+
+    /// What is said below them: when it can be picked up and until when ordered, and how sure it is to be there.
+    private func more(_ item: BusinessItemSearchResponse.Item) -> [String] {
+        // The shop's own page says it of an old count too.
+        [
+            item.readyText,
+            item.orderByText,
+            item.lowStock ? "Few left" : nil,
+            item.stockUnsure ? "May have run out" : nil,
+            item.saysSoText
+        ].compactMap(\.self)
+    }
+
+    /// How many lines they may take: a long name and place take two, and never the price's, and so may each of the longer sentences.
+    private func lines(_ item: BusinessItemSearchResponse.Item) -> Int {
+        (item.business.placeName == nil ? 2 : 3) + more(item).count + [item.orderByText, item.saysSoText].compactMap(\.self).count
+    }
+
+    /// "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it.
+    private func facts(_ item: BusinessItemSearchResponse.Item) -> String {
+        let shop = item.business
+        func joined(_ words: [String?]) -> String {
+            words.compactMap(\.self).joined(separator: " \u{00B7} ")
+        }
+        let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
+        let last = more(item)
+        guard let place = shop.placeName else {
+            return ([joined([shop.name, item.match.priceText, miles])] + last).joined(separator: "\n")
+        }
+        return ([joined([shop.name, place]), joined([item.match.priceText, miles])] + last).joined(separator: "\n")
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
         Button { open(item) } label: {
             row(
                 title: item.match.name,
-                subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
-                    .compactMap { $0 }.joined(separator: " \u{00B7} "),
+                subtitle: facts(item),
+                lines: lines(item),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )
@@ -184,16 +225,33 @@ extension OrderBookShopView {
         }
     }
 
+    func heading(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 11, weight: .bold))
+            .kerning(0.9)
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .padding(.top, Spacing.s2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Where it looks, for a person with no home.
+    @ViewBuilder var areaLine: some View {
+        if let area = model.area, !model.needsPlace {
+            ShopAreaLine(name: area.name) { Task { await model.areaChanged() } }.modifier(OrderBookShopLine())
+        }
+    }
+
     /// A person with no home whose phone doesn't share where it is: there is nowhere to look around yet.
     var needsPlace: some View {
         VStack(spacing: Spacing.s1) {
             EmptyState(
                 icon: .mapPin,
                 headline: "Where should we look?",
-                subcopy: model.noFix ? "We couldn\u{2019}t find where you are. Try again, or add your home."
-                    : "Use your location, or add your home, to see shops and services near you.",
+                subcopy: model.noFix ? "We couldn\u{2019}t find where you are. Try again, choose an area, or add your home."
+                    : "Use your location, choose an area, or add your home, to see shops and services near you.",
                 cta: EmptyState.CTA(title: "Use my location") { await model.useMyLocation() }
             )
+            ShopAreaButton(title: "Choose an area") { Task { await model.areaChanged() } }
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
             marketplace
         }
@@ -243,7 +301,7 @@ extension OrderBookShopView {
     }
 
     /// `isOpen`: its business stands beside the results.
-    func row(title: String, subtitle: String, pill: Pill, isOpen: Bool = false) -> some View {
+    func row(title: String, subtitle: String, lines: Int = 2, pill: Pill, isOpen: Bool = false) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -254,7 +312,7 @@ extension OrderBookShopView {
                     Text(subtitle)
                         .scaledFont(12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(2)
+                        .lineLimit(lines)
                 }
             }
             Spacer(minLength: Spacing.s2)

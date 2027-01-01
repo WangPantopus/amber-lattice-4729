@@ -47,6 +47,13 @@ Read from `dev` and from the live site on November 23, 2026; kept up to date by 
 | Real-World Dispatch (asking local businesses, helpers and Crew Days; selling, renting, lending and giving away things) | Nothing, by design: every request is at someone's home. Every `/api/dispatch` answer says `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`, and so does every page under `/app/dispatch`, `/app/businesses/<id>/dispatch` and `/app/businesses/<id>/crew-days` (`next.config.js`); all of it is under `/app/`, in `PRIVATE_PATHS`, with no sitemap entry and no public page. An item someone puts up is matched privately and never listed. |
 | Crew Day (one crew, one trip, several homes on a street) | `/crew-day` says what it is, for a home and for a crew: in the sitemap, the footer, `/help`, `/businesses` and `/llms.txt`. A street's invitation (`/crew-day/<code>`) is shared by link, so it stays crawlable for its preview and says `noindex, nofollow`: it names a street and nobody has asked for it to be found by search. One home's visit (`/crew-day/visit/<token>`) is private: its link is its key, so it is in `PRIVATE_PATHS`, says `noindex` and `no-referrer`, and visitor counts get only `/crew-day/visit/[key]`. |
 
+## When something is taken down
+
+- A business's page (`/b/<username>`, its extra pages, its share picture) is read anew at each view; nothing of it is kept on the web
+  (`src/lib/site/shopPublic.ts`). Taken down, or an old username: 404 and `noindex` on the next view. The API can't say: 503, so that a search
+  engine comes back later. The sitemap reads the list of businesses anew each time.
+- A listing or a task that is over answers 410 (`src/lib/site/goneCheck.ts`).
+
 ## When a feature is switched on
 
 For a launch-cut key going on ([launch-scope flags](../launch-scope-flags-2026-10-01.md)) and for any new feature

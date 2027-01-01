@@ -42,8 +42,16 @@ let activeRoomJoins = 0;
 async function emitPrivateGigUpdate(io, gig, event, payload) {
   if (!io?.sockets?.sockets || !gig?.id) return;
   try {
-    const { data: current, error } = await supabaseAdmin.from('Gig')
-      .select('id, user_id, accepted_by').eq('id', gig.id).maybeSingle();
+    let query = supabaseAdmin.from('Gig').select('id, user_id, accepted_by').eq('id', gig.id);
+    if (event === 'gig:eta-update') {
+      // The same helper can already be on another leg by the time the write returns.
+      query = query.eq('status', gig.status).eq('urgent_details', JSON.stringify(gig.urgent_details))
+        .eq('helper_location_updated_at', gig.helper_location_updated_at);
+      for (const field of ['accepted_at', 'started_at']) {
+        query = gig[field] == null ? query.is(field, null) : query.eq(field, gig[field]);
+      }
+    }
+    const { data: current, error } = await query.maybeSingle();
     if (error || !current || current.user_id !== gig.user_id
       || current.accepted_by !== gig.accepted_by) return;
     const room = `gig:${gig.id}`;

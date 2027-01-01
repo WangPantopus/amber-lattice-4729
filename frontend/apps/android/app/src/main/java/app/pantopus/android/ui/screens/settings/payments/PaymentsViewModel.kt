@@ -179,7 +179,7 @@ class PaymentsViewModel
         /** A missing account permits setup; a failed status read must not claim that. */
         private suspend fun fetchPayouts(): PaymentsPayouts =
             when (val result = connectRepository.accountStatus()) {
-                is NetworkResult.Success -> PaymentsMapper.payouts(result.data.account)
+                is NetworkResult.Success -> PaymentsMapper.payouts(result.data.account, result.data.payoutSetup)
                 is NetworkResult.Failure ->
                     if (result.error.code == 404) PaymentsMapper.payouts(null) else PaymentsMapper.unavailablePayouts
             }

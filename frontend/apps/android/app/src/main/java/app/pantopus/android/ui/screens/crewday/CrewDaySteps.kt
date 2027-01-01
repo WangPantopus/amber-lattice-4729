@@ -69,6 +69,11 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     private val _done = MutableSharedFlow<CrewDayDone>(extraBufferCapacity = 4)
     val done: SharedFlow<CrewDayDone> = _done.asSharedFlow()
 
+    private val _unread = MutableStateFlow(false)
+
+    /** The last read got no answer: what the page shows may be from another day. */
+    val unread: StateFlow<Boolean> = _unread.asStateFlow()
+
     protected abstract suspend fun read(): NetworkResult<T>
 
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
@@ -78,6 +83,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Loading
         viewModelScope.launch { refresh(quiet = false) }
     }
+
+    /** Whether a page that was open goes away once the server says that it isn't for this person any more. */
+    protected open val leavesWhenClosed: Boolean get() = false
 
     /** Reads and steps in the order they were asked: an answer older than the page is dropped. */
     private var asked = 0
@@ -89,12 +97,16 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         val turn = ++asked
         when (val result = read()) {
             is NetworkResult.Success -> {
+                _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
                 val first = _state.value !is CrewDayUiState.Loaded
                 if (turn > shown && (first || mayRefresh)) put(turn, result.data)
             }
-            is NetworkResult.Failure ->
-                if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
+            is NetworkResult.Failure -> {
+                _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
+                val refused = CrewDayUiState.Error(result.error)
+                if (_state.value !is CrewDayUiState.Loaded || (leavesWhenClosed && refused.closed)) _state.value = refused
+            }
         }
     }
 
@@ -162,7 +174,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         if (error.code in REFUSALS) refresh()
     }
 
-    private companion object {
+    protected companion object {
         val REFUSALS = 400..499
     }
 }
@@ -183,6 +195,9 @@ fun CrewDayRefreshing(
         }
     }
 }
+
+/** For a page of sums over many days, where a minute changes nothing. */
+const val SLOW_REFRESH_MS = 60_000L
 
 /** Sooner than a list would be: something may be about to happen on the page. */
 const val REFRESH_MS = 20_000L

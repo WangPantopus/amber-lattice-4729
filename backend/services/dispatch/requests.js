@@ -15,6 +15,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { clinicalDirectoryMessage } = require('../../utils/clinicalDirectory');
 const trades = require('./trades');
 const scope = require('./scope');
 const homes = require('./homes');
@@ -29,6 +30,11 @@ const MAX_BUSINESSES = 3;
 const ENRICH_WAIT_MS = 2500;
 
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+
+function checkRequestWords(...texts) {
+  const guidance = clinicalDirectoryMessage(...texts);
+  if (guidance) throw notAvailable(guidance);
+}
 
 /**
  * What a model adds to a draft, when the assistant's own module is there and answers in time: a category where the
@@ -71,6 +77,7 @@ function pulseAsk(summary, areaLabel, buying) {
 /** Everything a draft answers, before anything is saved. */
 async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [], stored = null, withoutAi = false }) {
   const words = clean(prompt);
+  checkRequestWords(words, stored?.summary);
   if (words.length < 3 || words.length > scope.MAX_PROMPT) throw validation('prompt', 'Say what you need in a few words.');
   if (dispatchKind != null && !['service', 'item'].includes(dispatchKind)) throw validation('dispatch_kind', 'Choose a service or an item.');
   if (rebookBusinessId != null && !isUuid(rebookBusinessId)) throw validation('rebook_business_id', "That business isn't here.");
@@ -86,6 +93,7 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
       urgency: stored.urgency || null,
     } : withoutAi ? null : enrichment(words, dispatchKind),
   ]);
+  checkRequestWords(added?.summary);
   let classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
   const packet = scope.build({
     prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window, zone: scope.zoneOfHome(home),
@@ -183,6 +191,7 @@ const routeModeOf = (made) => (made.classification.buying ? 'item_sale' : made.a
  * @returns {Promise<{ made: boolean, row: object, answer: object }>} `row` is the Dispatch row, for the serializer
  */
 async function createScope({ user, clientRequestId, ...input }) {
+  checkRequestWords(input.prompt);
   if (!isUuid(clientRequestId)) throw validation('client_request_id', 'This request needs an id.');
   const earlier = await byRequestId(user.id, clientRequestId);
   if (earlier && clean(input.prompt).slice(0, scope.MAX_PROMPT) !== (earlier.scope_packet?.prompt || '')) {
@@ -257,6 +266,9 @@ async function own(dispatchId, userId) {
  */
 async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null, preferredWindow, routeMode = null, offerCents = null, crewDay = false, crewDayGroupId = null }) {
   let row = await own(dispatchId, user.id);
+  // A stored draft or a last-minute edit must not reach any of the business,
+  // person or group paths, even when the category looks like ordinary cleaning.
+  checkRequestWords(row.scope_packet?.prompt, row.scope_packet?.summary, scopeEdits?.summary);
   if (['fleet'].includes(row.route_mode) || row.origin_type === 'external_agent') throw notAvailable();
   if (row.dispatch_kind !== 'service') throw notAvailable("That can't be sent to businesses. Ask for the work you need instead.");
   const ids = [...new Set((selectedBusinessIds || []).map((id) => String(id).toLowerCase()))];

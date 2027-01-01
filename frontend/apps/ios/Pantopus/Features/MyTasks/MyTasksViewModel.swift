@@ -528,7 +528,11 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         await fetch()
     }
 
+    private(set) var helperRefresh = 0
+
     public func refresh() async {
+        guard canDisplay, !Task.isCancelled else { return }
+        helperRefresh += 1
         await fetch()
     }
 

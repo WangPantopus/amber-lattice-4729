@@ -55,14 +55,17 @@ async function assertActor(payment, actorId, actorMode) {
   throw fail('Access denied.', 403);
 }
 function publicRequest(r, actor = null) {
-  const retryActor = actor ? r.actor_id === actor.id && (r.actor_mode === 'payer' || (r.actor_mode === 'admin' && actor.mode === 'admin')) : false;
+  // A business's note is stored on a policy request. Only the author of a
+  // payer or support request needs their original text for a cold retry.
+  const retryActor = Boolean(actor?.id) && r.actor_id === actor.id && r.actor_mode === actor.mode
+    && (actor.mode === 'payer' || actor.mode === 'admin');
   return { requestId: r.id, paymentId: r.payment_id, operation: r.operation, amountCents: r.amount_cents,
     currency: r.currency, status: r.status, providerRefundId: r.provider_refund_id || null,
     canRetry: retryActor && (r.requested_amount === null || r.requested_amount >= 50)
       && ['pending', 'requires_action'].includes(r.status), reversalStatus: r.reversal_status,
     // Retain the original input so cold retries do not change an omitted amount
     // into a different explicit-amount operation.
-    requestedAmountCents: r.requested_amount, reason: r.reason, description: r.description || null };
+    requestedAmountCents: r.requested_amount, reason: r.reason, description: retryActor ? r.description || null : null };
 }
 // The hold of a task that somebody has taken is there for their work: it isn't let go on its own. Before the start the
 // way back is calling the task off, with its terms; after the start it is charged once the work is confirmed, by the
@@ -77,6 +80,15 @@ const HELD_FOR_TASK = {
   in_progress: `This money is held for work that has started. It’s charged when you confirm the work, or three days after it’s marked done if you don’t answer. ${WENT_WRONG}`,
   completed: `This money is held for work your helper has marked as done. It’s charged once the work is confirmed. If something is wrong, report a problem on the task or write to support: ${SUPPORT_EMAIL}.`,
 };
+/** After an automatic booking nobody picked, and silence counts only once its poster has opened it (21-hiring-hold-contract.md, sections 7.2 and 7.4). */
+async function heldWords(payment, gig) {
+  const attemptId = payment.metadata?.agent_attempt_id;
+  if (!attemptId) return HELD_FOR_TASK[gig.status];
+  if (gig.status === 'assigned') return HELD_FOR_TASK.assigned.replace('the helper you picked', 'the helper I booked for you');
+  const { data } = await db.from('AgentAttempt').select('events').eq('id', attemptId).maybeSingle();
+  const seen = data?.events.some((one) => one.did === 'seen');
+  return seen ? HELD_FOR_TASK[gig.status] : HELD_FOR_TASK[gig.status]?.replace(', or three days after it’s marked done if you don’t answer', ', or support decides');
+}
 const CONFIRMED_TASK = `You’ve confirmed this work, so a refund goes through support. Tell us what went wrong: ${SUPPORT_EMAIL}.`;
 const NOT_CHARGED = ['authorized', 'authorize_pending'];
 const CHARGED = ['captured_hold', 'transfer_scheduled', 'refunded_partial'];
@@ -92,7 +104,7 @@ async function notByPayerAlone(payment) {
   if (!gig || gig.payment_id !== payment.id || !gig.accepted_by) return null;
   // A task is charged by its confirmation alone; a late or no-show fee has rules of its own.
   const confirmed = CHARGED.includes(payment.payment_status) && gig.status === 'completed';
-  const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? HELD_FOR_TASK[gig.status] : null;
+  const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? await heldWords(payment, gig) : null;
   return why ? { code: confirmed ? 'SUPPORT_REQUIRED' : 'HELD_FOR_TASK', statusCode: confirmed ? 403 : 409,
     shown: { payee_release_status: 'unknown', release_note: why, support_asks: gig.status !== 'assigned', problem_asks: gig.status === 'completed' } } : null;
 }
@@ -128,13 +140,13 @@ async function history(paymentId, actorId, actorMode = 'payer') {
   const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
   return { requests: records.requests.map(r => publicRequest(r, { id: actorId, mode: actorMode })), refunds: records.receipts.map(legacyReceipt), payment: { ...publicPayment(payment), ...await payerReads(payment) }, refund_note: note && `${note}.` };
 }
-async function response(paymentId, requestId) {
+async function response(paymentId, requestId, actor = null) {
   const payment = await paymentById(paymentId);
   const records = await localRecords(payment);
   const request = records.requests.find(r => r.id === requestId);
   if (!request) throw fail('Refund request recovery is unavailable.', 503);
   const receipt = records.receipts.find(r => r.request_id === requestId);
-  return { success: request.status === 'succeeded', refundRequest: publicRequest(request, { id: request.actor_id, mode: request.actor_mode }),
+  return { success: request.status === 'succeeded', refundRequest: publicRequest(request, actor),
     refund: receipt ? legacyReceipt(receipt) : null, refundId: receipt?.provider_refund_id || null, payment: { ...publicPayment(payment), ...await payerReads(payment) } };
 }
 function assertIntent(payment, intent) {
@@ -660,25 +672,25 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       p_expected: beforePayout && refundedBefore !== null ? { ...snapshot(payment), refunded_before: refundedBefore } : snapshot(payment),
       p_operation: release ? 'release' : 'refund' });
     request = reserved.request; payment = reserved.payment;
-    if (!['pending', 'requires_action'].includes(request.status)) return response(paymentId, request.id);
+    if (!['pending', 'requires_action'].includes(request.status)) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (!release) {
       const recovered = await reconcile(paymentId);
       records = await localRecords(recovered.payment);
       request = records.requests.find(r => r.id === request.id);
-      if (request.provider_refund_id || request.status !== 'pending') return response(paymentId, request.id);
+      if (request.provider_refund_id || request.status !== 'pending') return response(paymentId, request.id, { id: actorId, mode: actorMode });
     }
     const { intent } = await verifyProvider(payment, release);
     if (release && intent.status === 'canceled') {
       await rpc('record_payment_refund_release', { p_request_id: request.id, p_expected: snapshot(payment),
         p_intent_id: intent.id, p_provider_status: intent.status });
-      return response(paymentId, request.id);
+      return response(paymentId, request.id, { id: actorId, mode: actorMode });
     }
     // A lease protects simultaneous HTTP/job retries. Discovery above always
     // runs, including after the conservative provider idempotency window.
     const claim = await rpc('claim_payment_refund', { p_request_id: request.id, p_actor_id: actorId,
       p_actor_mode: actorMode, p_lease_token: randomUUID() });
     request = claim.request;
-    if (!claim.claimed) return response(paymentId, request.id);
+    if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
       throw fail('The previous provider outcome is unknown. The same request is retained for reconciliation.', 409, 'refund_reconciliation_required');
     }
@@ -695,7 +707,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       const recorded = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id, p_expected: snapshot(payment), p_receipts: [receipt] });
       await afterRecorded(recorded.payment);
     }
-    return response(paymentId, request.id);
+    return response(paymentId, request.id, { id: actorId, mode: actorMode });
   } catch (error) {
     if (error.refundRow || request) error.refundRequest = publicRequest(error.refundRow || request, { id: actorId, mode: actorMode });
     if (error.refundRequest && ['FORBIDDEN', 'DISPUTED', 'SUPPORT_REQUIRED'].includes(error.code)) error.refundRequest.canRetry = false;

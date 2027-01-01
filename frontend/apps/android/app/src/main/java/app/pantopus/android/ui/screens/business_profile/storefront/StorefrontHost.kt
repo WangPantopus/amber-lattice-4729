@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.ui.screens.phone_verify.PhoneVerifySheet
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import com.stripe.android.paymentsheet.rememberPaymentSheet
@@ -36,11 +38,14 @@ internal fun StorefrontCheckoutHost(
     onSoldOut: () -> Unit = {},
     /** The start of a pickup window a link asked for; chosen while the store still offers it. */
     pickupAt: String? = null,
+    /** What a link asked for that couldn't go in: said here, over the page nobody would read it. */
+    missing: String? = null,
     viewModel: StorefrontCheckoutViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var verifiesPhone by rememberSaveable { mutableStateOf(false) }
+    var choosing by remember(businessId) { mutableStateOf<BagLine?>(null) }
     val paymentSheet = rememberPaymentSheet { viewModel.onOutcome(StripePaymentSheets.checkoutOutcome(it)) }
     val placed by rememberUpdatedState(onPlaced)
     val close by rememberUpdatedState(onClose)
@@ -69,6 +74,8 @@ internal fun StorefrontCheckoutHost(
                     customerId = params.stripeCustomerId,
                     ephemeralKey = params.ephemeralKeySecret,
                     publishableKey = params.publishableKey,
+                    // The sheet's button is the one that orders.
+                    buttonLabel = ui.dueText?.let { "Place order · $it" },
                 ),
         )
     }
@@ -79,7 +86,12 @@ internal fun StorefrontCheckoutHost(
             onDismiss = { if (!ui.placing) onClose() },
             onVerify = onVerify,
             onVerifyPhone = { verifiesPhone = true },
+            onChooseAgain = { choosing = it },
+            missing = missing,
         )
+        choosing?.let { line ->
+            StorefrontChooseAgain(businessId, line, places, onDone = { choosing = null })
+        }
         if (verifiesPhone) {
             PhoneVerifySheet(
                 why =

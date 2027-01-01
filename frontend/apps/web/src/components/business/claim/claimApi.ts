@@ -176,6 +176,19 @@ export const findBusinesses = (params: {
 export const findCandidate = (candidate: string, signal?: AbortSignal) =>
   api.get<FindAnswer>('/api/businesses/find', { candidate }, { signal });
 
+/**
+ * A business that is on no list, from its own website: what is listed with that website first, the website's own result
+ * last (`web:<address>`). A site that can't be read is refused with a sentence to show.
+ */
+export const fromWebsite = (url: string, signal?: AbortSignal) =>
+  api.post<FindAnswer>('/api/businesses/from-website', { url }, { signal });
+
+/** Made from the website its owner pasted, not found on a list. */
+export const isFromWebsite = (candidate: Pick<FindResult, 'candidate_id'>) => candidate.candidate_id.startsWith('web:');
+
+/** "joesbakery.com", "https://joes.shop/menu": something to open, not a name. */
+export const looksLikeWebsite = (text: string) => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}([/?#]\S*)?$/i.test(text.trim());
+
 export const enrichPreview = (body: { candidate_id: string; source: FindResult['source']; website_url?: string }) =>
   api.post<EnrichPreview>('/api/businesses/enrich-preview', body);
 

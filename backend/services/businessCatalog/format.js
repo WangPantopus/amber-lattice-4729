@@ -30,6 +30,8 @@
  *   cell_counts       the business map's count bubbles: (precision, cell, category_group, n, lat, lng) for live,
  *                     pinnable listings at geohash precisions 3 to 6 (files from December 2026 on; a reader that
  *                     doesn't know it reads the file as before)
+ *   known_names       the names people know companies by, and the row of each one's headquarters: (name folded, company,
+ *                     weight, rid), from backend/data/known-companies.ndjson (files from December 28, 2026 on)
  *   meta              key/value: release, built_at, rows, scope, sources, schema
  * No emails, no owner names, no OpenStreetMap data.
  */

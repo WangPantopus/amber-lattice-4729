@@ -47,6 +47,8 @@ export interface Quote {
 
 /** The payment sheet for a quote: Stripe's client secret and the server's total. */
 export interface PaymentSheet {
+  /** Release only this sheet’s Mail coupon hold. Never substitute the current offer on cleanup. */
+  coupon_reservation_version?: string;
   client_secret: string;
   payment_intent_id: string | null;
   payment_id: string;

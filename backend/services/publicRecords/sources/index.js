@@ -22,4 +22,5 @@ module.exports = {
   ...openData,
   ...federalLists,
   ...localPublic,
+  ...require('./additionalRegistries'),
 };

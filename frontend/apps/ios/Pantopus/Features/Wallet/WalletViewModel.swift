@@ -348,7 +348,7 @@ public final class WalletViewModel {
         }
     }
 
-    /// "Set up payouts" / "Re-verify" — ensure a connected account exists, then
+    /// "Add bank account" / "Re-verify" — ensure a connected account exists, then
     /// open the Stripe-hosted Account Link. On return, re-read status so the
     /// gate flips to Withdraw if payouts are now enabled.
     public func setupPayouts() async {
@@ -439,7 +439,7 @@ public final class WalletViewModel {
             return "Your wallet is frozen. Please contact support."
         }
         if !payoutsEnabled {
-            return "Set up payouts before withdrawing."
+            return "Add your bank account before withdrawing."
         }
         return "No funds to withdraw."
     }
@@ -467,7 +467,7 @@ public final class WalletViewModel {
         let pendingCents = pending?.totalPendingCents ?? 0
         let pendingCount = (pending?.inReviewCount ?? 0) + (pending?.releasingSoonCount ?? 0)
         let activity = transactions.map { activityItem(from: $0, calendar: calendar, now: now) }
-        return WalletContent(
+        var content = WalletContent(
             available: centsToPlain(balance.wallet.balance),
             pending: centsToCurrency(pendingCents),
             pendingMeta: pendingMeta(count: pendingCount, cents: pendingCents),
@@ -487,6 +487,8 @@ public final class WalletViewModel {
             withdrawalRecovery: withdrawalRecovery,
             withdrawalRecoveryCount: withdrawalRecoveryCount
         )
+        content.payoutSetup = balance.payoutSetup
+        return content
     }
 
     /// The hold frame while something is still owed for a payment refunded or
@@ -537,9 +539,9 @@ public final class WalletViewModel {
         }
         guard let id = account.stripeAccountId, !id.isEmpty else { return nil }
         return WalletPayoutAccount(
-            headline: "Account verification in progress",
-            bodyText: "Stripe is verifying your identity. This usually takes 1–2 business days.",
-            actionLabel: "Continue setup",
+            headline: "Stripe is checking your details",
+            bodyText: "This usually takes 1–2 business days.",
+            actionLabel: "Go on",
             warn: true
         )
     }

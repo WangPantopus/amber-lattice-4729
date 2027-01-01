@@ -1,216 +1,192 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { MagicPostResponse } from '@pantopus/types';
-import { CheckCircle, Loader2 } from 'lucide-react';
+import { CheckCircle, CircleHelp, ClipboardList, Loader2 } from 'lucide-react';
+import { codeOf, isRefusal } from '@/components/deals/words';
+import { money } from '@/components/gigs/priceWords';
+import { DANGER_BUTTON, FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 
-const UNDO_WINDOW_MS = 10_000;
-const AUTO_CLOSE_MS = 5_000;
+type Task = MagicPostResponse['gig'];
+type UndoState = 'idle' | 'sending' | 'undone' | 'refused' | 'unknown';
 
 interface PostConfirmationProps {
-  result: MagicPostResponse;
+  gig: Task | null;
+  sentAt: number;
+  draftTitle?: string;
   onClose: () => void;
-  onUndo: () => void;
+  onEdit: () => void;
+  onUndoingChange: (busy: boolean) => void;
 }
 
-export default function PostConfirmation({ result, onClose, onUndo }: PostConfirmationProps) {
-  const router = useRouter();
-  const [phase, setPhase] = useState<'countdown' | 'notifying' | 'done'>('countdown');
-  const [undoing, setUndoing] = useState(false);
-  const [countdown, setCountdown] = useState(Math.ceil(UNDO_WINDOW_MS / 1000));
-  const [progress, setProgress] = useState(100);
-  const startRef = useRef(Date.now());
-  const autoCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+const MAX_UNDO_MS = 10_000;
 
-  // Countdown timer
+function undoWindow(gig: Task | null) {
+  if (gig?.can_undo !== true || gig.status !== 'open') return 0;
+  if (gig.undo_window_ms == null) return MAX_UNDO_MS;
+  return Number.isFinite(gig.undo_window_ms) ? Math.min(gig.undo_window_ms, MAX_UNDO_MS) : 0;
+}
+
+function undoDeadline(gig: Task | null, sentAt: number) {
+  if (!gig) return 0;
+  const windowMs = undoWindow(gig);
+  if (windowMs <= 0) return 0;
+  // A slow response must not start a fresh window. Older responses may only have the duration.
+  if (gig.undo_expires_at != null) {
+    const expiry = Date.parse(gig.undo_expires_at);
+    return Number.isFinite(expiry) ? Math.min(expiry, Date.now() + windowMs) : 0;
+  }
+  const created = Date.parse(gig.created_at);
+  return Math.min(sentAt, Number.isFinite(created) ? created : sentAt) + windowMs;
+}
+
+/** The quick composer and the dialog use the same deadline and removal receipt. */
+export function usePostUndo({ gig, sentAt, onClose, onUndoingChange, onUndone }: {
+  gig: Task | null;
+  sentAt: number;
+  onClose: () => void;
+  onUndoingChange?: (busy: boolean) => void;
+  onUndone?: () => void;
+}) {
+  const requested = useRef(false);
+  const [undo, setUndo] = useState<UndoState>('idle');
+  const [deadline] = useState(() => undoDeadline(gig, sentAt));
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+  const available = undo === 'idle' && seconds > 0;
+  const busy = undo === 'sending';
+  const removed = undo === 'undone';
+  const uncertain = !gig || undo === 'unknown' || undo === 'refused';
+
   useEffect(() => {
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startRef.current;
-      const remaining = Math.max(0, UNDO_WINDOW_MS - elapsed);
-      setCountdown(Math.ceil(remaining / 1000));
-      setProgress((remaining / UNDO_WINDOW_MS) * 100);
-
-      if (remaining <= 0) {
-        clearInterval(interval);
-        setPhase('notifying');
-      }
-    }, 100);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Auto-close after notifying phase
-  useEffect(() => {
-    if (phase !== 'notifying') return;
-    autoCloseRef.current = setTimeout(() => {
-      setPhase('done');
-      onClose();
-    }, AUTO_CLOSE_MS);
-    return () => {
-      if (autoCloseRef.current) clearTimeout(autoCloseRef.current);
+    if (!available) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSeconds(previous => Math.min(previous, left));
     };
-  }, [phase, onClose]);
+    const timer = window.setInterval(tick, 200);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [available, deadline]);
 
   const handleUndo = async () => {
-    if (undoing) return;
-    setUndoing(true);
+    if (!gig || !available || requested.current) return;
+    if (Date.now() >= deadline) {
+      setSeconds(0);
+      return;
+    }
+    requested.current = true;
+    setUndo('sending');
+    onUndoingChange?.(true);
     try {
-      await api.magicTask.undoTask(result.gig.id);
-      onUndo();
-    } catch {
-      // Window likely expired, proceed to view
-      router.push(`/app/gigs/${result.gig.id}`);
-      onClose();
+      const receipt = await api.magicTask.undoTask(gig.id);
+      if (receipt?.gigId !== gig.id) {
+        setUndo('unknown');
+        return;
+      }
+      setUndo('undone');
+      onUndone?.();
+    } catch (err) {
+      if (codeOf(err) === 'AUTH_SESSION_CHANGED') onClose();
+      else setUndo(isRefusal(err) ? 'refused' : 'unknown');
+    } finally {
+      onUndoingChange?.(false);
     }
   };
 
-  const handleViewTask = () => {
-    router.push(`/app/gigs/${result.gig.id}`);
+  return { undo, seconds, available, busy, removed, uncertain, handleUndo };
+}
+
+export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onEdit, onUndoingChange }: PostConfirmationProps) {
+  const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { undo, seconds, available, busy, removed, uncertain, handleUndo } =
+    usePostUndo({ gig, sentAt, onClose, onUndoingChange });
+
+  useEffect(() => {
+    if (!busy) heading.current?.focus();
+  }, [busy]);
+
+  const open = (path: string) => {
+    router.push(path);
     onClose();
   };
 
+  const title = !gig ? 'We couldn’t confirm the post'
+    : busy ? 'Undoing your post…'
+    : removed ? 'Task removed'
+    : undo === 'unknown' ? 'We couldn’t confirm Undo'
+    : undo === 'refused' ? 'Undo isn’t available'
+    : 'Task received';
+  const hint = !gig ? 'Check My tasks before posting again. Your task may already be there.'
+    : removed ? 'You can edit the draft here. Closing this window discards it.'
+    : uncertain ? 'Check the task or My tasks before posting again.'
+    : available ? 'Closing this window won’t undo your post.'
+    : 'Open the task to check its status.';
+
   return (
-    <div className="confirmation">
-      <div className="confirmation-content">
-        <div className="success-icon">
-          <CheckCircle size={48} />
+    <div className="h-full overflow-y-auto bg-app-bg px-4 pb-6 pt-5 sm:p-8">
+      <h2 ref={heading} tabIndex={-1} className="mb-6 pr-14 text-2xl font-bold text-app-text outline-none">
+        Your task
+      </h2>
+      <div className="grid gap-4 md:grid-cols-2 md:items-start">
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-5 text-center">
+          {available ? (
+            <div className="relative grid h-28 w-28 place-items-center" role="timer">
+              <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden>
+                <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="6" className="text-app-border" />
+                <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="6" className="text-app-link"
+                  pathLength="100" strokeDasharray="100" strokeDashoffset={100 * (1 - seconds / Math.ceil(undoWindow(gig) / 1000))} strokeLinecap="round" />
+              </svg>
+              <span className="text-3xl font-bold tabular-nums">{seconds}<span className="block text-xs font-normal"> {seconds === 1 ? 'second' : 'seconds'} left</span></span>
+            </div>
+          ) : busy ? <Loader2 aria-hidden className="h-8 w-8 text-app-link motion-safe:animate-spin" />
+            : uncertain ? <CircleHelp aria-hidden className="h-8 w-8 text-app-warning" />
+            : <CheckCircle aria-hidden className="h-8 w-8 text-app-success" />}
+          <h3 role="status" className="text-xl font-bold">{title}</h3>
+          {available && (
+            <button type="button" className={`w-full ${QUIET_BUTTON}`} onClick={handleUndo}>Undo</button>
+          )}
+          {!busy && <p className="text-sm text-app-text-secondary">{hint}</p>}
         </div>
 
-        <h2 className="success-title">
-          {phase === 'countdown' ? 'Task posted!' : 'Top matches being notified'}
-        </h2>
-
-        <p className="success-subtitle">{result.gig.title}</p>
-
-        {phase === 'countdown' && (
-          <>
-            <div className="progress-track">
-              <div className="progress-bar" style={{ width: `${progress}%` }} />
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-start gap-3 rounded-2xl border border-app-border bg-app-surface p-4">
+            <ClipboardList aria-hidden className="h-6 w-6 shrink-0 text-app-link" />
+            <div className="min-w-0 flex-1 break-words">
+              <p className="font-semibold">{gig?.title || draftTitle || 'Your task'}</p>
+              {gig?.category && <p className="mt-1 text-sm text-app-text-secondary">{gig.category}</p>}
             </div>
+            {gig?.pay_type === 'fixed' && gig.price > 0 && (
+              <span className="font-bold tabular-nums text-app-success">{money(gig.price)}</span>
+            )}
+          </div>
 
-            <button
-              className="undo-btn"
-              onClick={handleUndo}
-              disabled={undoing}
-            >
-              {undoing ? (
-                <><Loader2 size={14} className="spinner" /> Undoing...</>
-              ) : (
-                `Undo (${countdown}s)`
+          {removed ? (
+            <>
+              <button type="button" className={`w-full ${FILLED_BUTTON}`} onClick={onEdit}>Edit the draft</button>
+              <button type="button" className={`w-full ${DANGER_BUTTON}`} onClick={onClose}>Discard draft</button>
+            </>
+          ) : !busy && (
+            <>
+              {gig && (
+                <button type="button" className={`w-full ${FILLED_BUTTON}`} onClick={() => open(`/app/gigs/${encodeURIComponent(gig.id)}`)}>
+                  View task
+                </button>
               )}
-            </button>
-          </>
-        )}
-
-        <button className="view-btn" onClick={handleViewTask}>
-          View Task
-        </button>
+              {uncertain && (
+                <button type="button" className={`w-full justify-center ${gig ? TEXT_BUTTON : FILLED_BUTTON}`} onClick={() => open('/app/my-gigs')}>
+                  Go to My tasks
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
-
-      <style jsx>{`
-        .confirmation {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          height: 100%;
-          padding: 40px;
-          animation: fadeIn 0.3s ease;
-        }
-        @keyframes fadeIn {
-          from { opacity: 0; transform: scale(0.95); }
-          to { opacity: 1; transform: scale(1); }
-        }
-        .confirmation-content {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 16px;
-          max-width: 360px;
-          text-align: center;
-        }
-        .success-icon {
-          color: #22c55e;
-          animation: pop 0.4s ease;
-        }
-        @keyframes pop {
-          0% { transform: scale(0); }
-          60% { transform: scale(1.2); }
-          100% { transform: scale(1); }
-        }
-        .success-title {
-          font-size: 22px;
-          font-weight: 700;
-          color: rgb(var(--app-text));
-          margin: 0;
-        }
-        .success-subtitle {
-          font-size: 15px;
-          color: rgb(var(--app-text-secondary));
-          margin: 0;
-        }
-        .progress-track {
-          width: 100%;
-          height: 4px;
-          background: rgb(var(--app-surface-sunken));
-          border-radius: 2px;
-          overflow: hidden;
-          margin-top: 8px;
-        }
-        .progress-bar {
-          height: 100%;
-          background: var(--color-primary-600);
-          border-radius: 2px;
-          transition: width 0.1s linear;
-        }
-        .undo-btn {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          padding: 10px 24px;
-          font-size: 14px;
-          font-weight: 500;
-          color: var(--color-primary-600);
-          background: transparent;
-          border: 1px solid rgb(var(--app-border));
-          border-radius: 10px;
-          cursor: pointer;
-          transition: background 0.15s, color 0.15s;
-        }
-        .undo-btn:hover:not(:disabled) {
-          background: rgb(var(--app-surface-raised));
-        }
-        .undo-btn:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-        @media (prefers-color-scheme: dark) {
-          .undo-btn {
-            color: var(--color-primary-300);
-          }
-        }
-        .spinner {
-          animation: spin 1s linear infinite;
-        }
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-        .view-btn {
-          padding: 12px 32px;
-          font-size: 15px;
-          font-weight: 600;
-          color: #ffffff;
-          background: var(--color-primary-600);
-          border: none;
-          border-radius: 12px;
-          cursor: pointer;
-          transition: opacity 0.15s;
-        }
-        .view-btn:hover {
-          opacity: 0.9;
-        }
-      `}</style>
     </div>
   );
 }

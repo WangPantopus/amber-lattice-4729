@@ -220,6 +220,8 @@ final class DeepLinkRouter {
         /// (mail_delivered / mail_claimed / mail_escrow_*), opened in the
         /// existing mail item detail.
         case mailItem(mailId: String)
+        /// `/app/mailbox/:drawer/offers/:deliveryId`: one local offer, over the Mailbox (a coupon in Saved opens it).
+        case mailOffer(deliveryId: String)
         /// `/app/mailbox/sent/:id` — a card the person sent, on its page in
         /// Sent (the holiday_card_claimed / holiday_card_expired notices, and
         /// holiday_card_email_failed for one card whose email didn't go out).
@@ -373,7 +375,10 @@ final class DeepLinkRouter {
         /// `/book/:slug`: a booking page, and `/book/:slug/:service`: one of its services' times.
         case bookPage(slug: String)
         /// `?slot=` is the time to start with, when it is still offered.
-        case bookService(slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil, slot: Date? = nil)
+        case bookService(
+            slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil,
+            time: BookingTime? = nil
+        )
         /// `/book/o/:token`: a link made for one booking.
         case bookOnce(token: String)
         /// `/booking/:token`: one booking, for whoever made it.
@@ -381,7 +386,7 @@ final class DeepLinkRouter {
         /// `/claim-receipt?t=`: saves what was paid without an account to this one.
         case claimReceipt(token: String)
         /// `/crew-day/:code`: a street's Crew Day invitation. A guest's `/crew-day/visit/:token` stays the web's.
-        case crewDayInvitation(code: String)
+        case crewDayInvitation(code: String, via: CrewDayVia? = nil)
         /// `/app/crew-days/bookings/:id`: a household's own visit, from its notices.
         case crewDayVisit(id: String)
         /// `/app/crew-days`: Your Crew Days; `/app/crew-days/ask`: asking for a day, `?crew=` of one crew.
@@ -390,6 +395,12 @@ final class DeepLinkRouter {
         /// `/app/businesses/:id/crew-days/d/:dayId?home=`: a crew's day, at that home.
         case businessCrewDay(businessId: String, dayId: String, homeId: String?)
         case unknown(URL)
+    }
+
+    /// A calendar hint cannot also select a time. Only a waitlist opening fixes its length.
+    enum BookingTime: Hashable {
+        case slot(start: Date, minutes: Int?)
+        case day(String)
     }
 
     /// The clipped mail coupon a pay or booking link carries (`?coupon=&offer=`), as the web's own "Order" link does.
@@ -1018,7 +1029,7 @@ final class DeepLinkRouter {
         case "pay", "book", "booking":
             return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "crew-day", "crew-days":
-            return crewDayDestination(segments, crew: idValue("crew", in: comps)) ?? .unknown(url)
+            return crewDayDestination(segments, crew: idValue("crew", in: comps), via: .inLink(comps?.queryItems)) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1381,11 +1392,11 @@ final class DeepLinkRouter {
 
     /// Crew Day's own addresses. A share code is eight characters with no look-alikes (`crewDay/rules.js`), so
     /// `/crew-day/visit/<token>`, a guest's private page, never opens here.
-    private func crewDayDestination(_ segments: [String], crew: String?) -> Destination? {
+    private func crewDayDestination(_ segments: [String], crew: String?, via: CrewDayVia?) -> Destination? {
         let rest = Array(segments.dropFirst())
         if segments.first == "crew-day" {
             guard rest.count == 1, rest[0].range(of: "^[a-hjkmnp-z2-9]{8}$", options: .regularExpression) != nil else { return nil }
-            return .crewDayInvitation(code: rest[0])
+            return .crewDayInvitation(code: rest[0], via: via)
         }
         if rest.isEmpty { return .crewDays }
         if rest == ["ask"] { return .crewDayAsk(businessId: crew.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }) }
@@ -1405,6 +1416,36 @@ final class DeepLinkRouter {
         )
     }
 
+    /// A waitlist notice offers one start and one length. Never substitute a legacy
+    /// slot or silently discard a provider, discount or conflicting time.
+    private func opening(_ items: [URLQueryItem]) -> BookingTime? {
+        let starts = items.filter { $0.name == "opening" }
+        let lengths = items.filter { $0.name == "minutes" }
+        let otherTerms = ["host", "slot", "coupon", "offer", "source", "start", "end", "duration", "payment_intent"]
+        guard !items.contains(where: { otherTerms.contains($0.name) }),
+              starts.count == 1, let start = starts.first?.value,
+              start.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$/#) != nil,
+              let date = StorefrontTime.date(start),
+              lengths.count == 1, let raw = lengths.first?.value,
+              raw.wholeMatch(of: #/^[0-9]{1,4}$/#) != nil, let minutes = Int(raw), (5...1440).contains(minutes) else { return nil }
+        let format = ISO8601DateFormatter()
+        if start.contains(".") { format.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+        guard format.string(from: date) == start else { return nil }
+        return .slot(start: date, minutes: minutes)
+    }
+
+    /// A Crew Day comparison can point at a calendar day. Keep it in the business's
+    /// calendar, without interpreting it as a time in the phone's time zone.
+    private func bookingTime(_ items: [URLQueryItem], allowDay: Bool) -> BookingTime? {
+        if let slot = items.first(where: { $0.name == "slot" }) {
+            return StorefrontTime.date(slot.value).map { .slot(start: $0, minutes: nil) }
+        }
+        let days = items.filter { $0.name == "preferredDay" }
+        guard allowDay, days.count == 1, let day = days.first?.value,
+              day.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/#) != nil else { return nil }
+        return .day(day)
+    }
+
     /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.
     private func checkoutDestination(_ segments: [String], comps: URLComponents?) -> Destination? {
         let rest = segments.dropFirst().filter { !$0.isEmpty }
@@ -1421,6 +1462,12 @@ final class DeepLinkRouter {
             if first == "b" { return second.map { .counterPay(username: $0, coupon: coupon) } }
             return .payLink(token: first, coupon: coupon, stopsEmails: queryValue("stop_emails", in: comps) == "1")
         case "book":
+            let items = comps?.queryItems ?? []
+            if items.contains(where: { $0.name == "opening" || $0.name == "minutes" }) {
+                guard rest.count == 2, first != "o", let second, second != "embed",
+                      let offer = opening(items) else { return nil }
+                return .bookService(slug: first, eventTypeSlug: second, time: offer)
+            }
             if first == "o" { return second.map { .bookOnce(token: $0) } }
             // `/book/:slug/embed` is the same page, drawn inside someone's own site.
             guard let second, second != "embed" else { return .bookPage(slug: first) }
@@ -1430,7 +1477,7 @@ final class DeepLinkRouter {
                 slug: first,
                 eventTypeSlug: second,
                 coupon: coupon,
-                slot: StorefrontTime.date(queryValue("slot", in: comps))
+                time: bookingTime(items, allowDay: rest.count == 2)
             )
         case "booking":
             return .manageBooking(token: first)
@@ -1498,6 +1545,11 @@ final class DeepLinkRouter {
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
             return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
+            // The web's drawers: an offer is the same one whichever it was opened from.
+            if segments.count == 4, ["personal", "home", "business", "earn"].contains(sub), segments[2] == "offers",
+               UUID(uuidString: segments[3]) != nil {
+                return .mailOffer(deliveryId: segments[3])
+            }
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)
         }
@@ -1584,6 +1636,9 @@ extension DeepLinkRouter.Destination {
         // Launch cut #2 (Personas): "View as".
         case .viewAs:
             LaunchFeatures.personas
+        // A card that is held keeps its page, for its two people alone: they can still confirm it or cancel it.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
         case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
@@ -1624,7 +1679,7 @@ extension DeepLinkRouter.Destination {
     var opensMailbox: Bool {
         switch self {
         case .vacationHold, .mailDay, .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailOffer, .mailSentCard, .mailCards:
             true
         default:
             false

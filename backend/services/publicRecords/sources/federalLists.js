@@ -21,12 +21,14 @@
  * names or emails are read or stored.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const readline = require('node:readline');
 const zlib = require('node:zlib');
 const config = require('../../../config/publicRecordSources');
+const { looksLikePersonName } = require('../normalize');
 
 const titleCase = (text) => {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
@@ -902,6 +904,119 @@ const kingHealth = {
   },
 };
 
+// ── 8. U.S. Small Business Administration 7(a) & 504 Active/Recent Borrowers (17 U.S.C. § 105, nationwide) ───────────
+let sbaCatalogPromise = null;
+function fetchSbaDataJson() {
+  if (!sbaCatalogPromise) {
+    sbaCatalogPromise = fetch('https://data.sba.gov/data.json', {
+      headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+      signal: AbortSignal.timeout(30000),
+    }).then((res) => {
+      if (!res.ok) throw new Error(`SBA data.json HTTP ${res.status}`);
+      return res.json();
+    });
+  }
+  return sbaCatalogPromise;
+}
+
+async function fetchLatestSbaCsv(distRe, dest) {
+  const catalog = await fetchSbaDataJson();
+  const ds = (catalog.dataset || []).find((d) => /7\(a\)\s*&\s*504\s+FOIA/i.test(String(d.title || '')));
+  if (!ds) throw new Error('SBA data.json missing 7(a) & 504 FOIA dataset');
+  const dist = (ds.distribution || []).find((x) => {
+    const u = String(x.downloadURL || x.accessURL || '');
+    const t = String(x.title || '');
+    return /\.csv$/i.test(u) && (distRe.test(u) || distRe.test(t));
+  });
+  if (!dist) throw new Error(`SBA 7(a) & 504 FOIA missing CSV matching ${distRe}`);
+  const url = dist.downloadURL || dist.accessURL;
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+    signal: AbortSignal.timeout(300000),
+  });
+  if (!res.ok || !res.body) throw new Error(`SBA CSV HTTP ${res.status}`);
+  const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
+  const reader = res.body.getReader();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (!out.write(value)) await new Promise((resolve) => out.once('drain', resolve));
+  }
+  await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+}
+
+const sbaLoans = {
+  key: 'sba_loans',
+  files: () => [
+    { role: 'loans_7a', name: 'sba-7a-2020-present.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2020.*Present/i, dest) },
+    { role: 'loans_7a_older', name: 'sba-7a-2010-2019.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2010.*FY2019/i, dest) },
+    { role: 'loans_504', name: 'sba-504-2010-present.csv', fetch: (dest) => fetchLatestSbaCsv(/504.*FY2010.*Present/i, dest) },
+  ],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const wantedStates = stateSet(ctx.scope);
+    const seenBiz = new Set();
+    let kept = 0;
+    for (const [role, prog] of [['loans_7a', '7A'], ['loans_504', '504'], ['loans_7a_older', '7A']]) {
+      const filePath = ctx.file(role);
+      if (!filePath) continue;
+      for await (const row of ctx.csvRows(filePath, {
+        label: `SBA ${prog} FOIA`,
+        columns: ['borrname', 'borrstreet', 'borrcity', 'borrstate', 'borrzip', 'loanstatus', 'approvalfy'],
+        optional: ['approvaldate', 'naicscode', 'naicsdescription', 'businesstype'],
+      })) {
+        const status = String(row.loanstatus || '').replace(/\s+/g, '').toUpperCase();
+        // Keep active SBA loans (EXEMPT) plus recent FY2020+ paid-in-full loans; skip charged-off, cancelled, and old loans.
+        const fy = Number(row.approvalfy) || 0;
+        const activeOrRecent = status === 'EXEMPT' || (status === 'PIF' && fy >= 2020);
+        if (ctx.scope.activeOnly && !activeOrRecent) continue;
+        const st = n.state(row.borrstate);
+        if (!st || (wantedStates && !wantedStates.has(st))) continue;
+        const name = n.clean(row.borrname);
+        if (!name) continue;
+        const zip = n.zipcode(row.borrzip);
+        // The file numbers no borrower: its LocationID is the lender's. The id has to come from the business itself, or the
+        // next quarter's file gives it, and the Pantopus id that follows it, to another business.
+        const key = `${n.nameFolded(name)}|${st}|${zip || ''}`;
+        if (seenBiz.has(key)) continue;
+        seenBiz.add(key);
+        const id = `SBA${crypto.createHash('sha1').update(key).digest('hex').slice(0, 16).toUpperCase()}`;
+        const isSole = /individual|sole/i.test(String(row.businesstype || ''));
+        const individual = isSole && looksLikePersonName(name);
+        const formed = n.isoDate(row.approvaldate);
+        const naics = n.clean(row.naicscode);
+        const desc = titleCase(row.naicsdescription);
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'registration',
+          name: titleCase(name) || name,
+          address: row.borrstreet,
+          city: titleCase(row.borrcity),
+          state: st,
+          zipcode: zip,
+          status: 'ACTIVE',
+          valid_from: formed,
+          is_individual: individual,
+          is_home_like: individual || undefined,
+          individual_credential: false,
+          identifiers: {},
+          facts: {
+            registration: {
+              entity_type: desc || 'Small business',
+              ...(formed ? { formed } : {}),
+              ...(naics ? { naics } : {}),
+            },
+          },
+          private_people: [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   fdic_banks: fdicBanks,
   ncua_cu: ncuaCu,
@@ -912,4 +1027,5 @@ module.exports = {
   cms_clia: cmsClia,
   cms_pos: cmsPos,
   king_health: kingHealth,
+  sba_loans: sbaLoans,
 };

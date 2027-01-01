@@ -2,27 +2,22 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
-/**
- * Recurrence cadence for a series. Design only specifies Weekly; Daily is
- * removed to match the design's single-option dropdown (recurring-frames.jsx
- * lines 92-103 — RepeatsSelect shows one value + chevron, no Daily option).
- */
-enum class RecurrenceRepeat {
-    Weekly,
+enum class RecurrenceRepeat(val label: String) {
+    Weekly("Weekly"),
+    Biweekly("Every 2 weeks"),
+    Monthly("Monthly"),
 }
 
-/**
- * Per-occurrence status in the preview / after submit.
- * - Open: slot is available (calendar-check icon, green).
- * - Failed: conflict — time is already taken, user can pick another (alert-circle, warn).
- * - Unavailable: host is fully booked for that slot — cannot be resolved by changing
- *   time; row is dimmed 0.6 + strikethrough + calendar-x icon + "Full" badge
- *   (design Frame 3, recurring-frames.jsx lines 203-231).
- */
+data class RecurringService(val id: String, val label: String)
+
+/** The preview is a proposal. Only a returned booking can confirm a date. */
 enum class OccurrenceStatus {
     Open,
     Failed,
     Unavailable,
+    Confirmed,
+    Pending,
+    Unknown,
 }
 
 /** One generated session in the series. */
@@ -41,9 +36,7 @@ data class RecurringConfig(
     /** Minutes from midnight (local). */
     val startMinutes: Int = 14 * 60,
     val count: Int = 6,
-    val durationMin: Int = 30,
-    /** Whether the Repeats dropdown row is expanded (showing a future sheet/picker). */
-    val repeatsDropdownOpen: Boolean = false,
+    val dateProblem: String? = null,
 )
 
 /** Loading the user's event type to attach the series to. */
@@ -55,9 +48,8 @@ sealed interface RecurringLoadState {
     data class Error(val message: String) : RecurringLoadState
 
     data class Loaded(
-        val eventTypeId: String,
-        val eventTypeName: String,
-        val durationMin: Int,
+        val services: List<RecurringService>,
+        val selected: RecurringService?,
     ) : RecurringLoadState
 }
 

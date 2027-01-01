@@ -59,6 +59,9 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.businesses.BusinessAccessNotice
+import app.pantopus.android.ui.screens.businesses.catalog.batch.OfferBatchSheet
+import app.pantopus.android.ui.screens.businesses.catalog.batch.OfferBatchViewModel
+import app.pantopus.android.ui.screens.businesses.catalog.batch.canBeBatch
 import app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosPanel
 import app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosViewModel
 import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportReviewScreen
@@ -67,6 +70,8 @@ import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImport
 import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogPublishedDialog
 import app.pantopus.android.ui.screens.businesses.catalog.importer.ImportLane
 import app.pantopus.android.ui.screens.businesses.rememberSlowAccessCheck
+import app.pantopus.android.ui.screens.orders.CommerceButton
+import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
@@ -108,6 +113,7 @@ fun BusinessCatalogScreen(
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),
     importer: CatalogImportViewModel = hiltViewModel(),
     pos: BusinessPosViewModel = hiltViewModel(),
+    batches: OfferBatchViewModel = hiltViewModel(),
     /** Opens the importer with this website filled in (blank: none), from the dashboard's "Import your menu and services". */
     importUrl: String? = null,
     /** The item something else asked for (Insights' "Update … stock"): its editor opens over the list, once. */
@@ -121,6 +127,7 @@ fun BusinessCatalogScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val countNow by viewModel.countNow.collectAsStateWithLifecycle()
     val access by viewModel.access.collectAsStateWithLifecycle()
     // A check too slow to go unnoticed counts as no access: its controls go, and the notice says why.
     val isSlowCheck = rememberSlowAccessCheck(access.isChecking)
@@ -148,6 +155,7 @@ fun BusinessCatalogScreen(
             editorTarget = CatalogEditorTarget.Edit(row)
         }
     }
+    var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
@@ -233,6 +241,8 @@ fun BusinessCatalogScreen(
                     isEditing = target is CatalogEditorTarget.Edit,
                     categories = state.categoryRows,
                     isSaving = isMutating,
+                    countNow = countNow?.takeIf { it.itemId == (target as? CatalogEditorTarget.Edit)?.row?.id },
+                    onCountTaken = viewModel::countTaken,
                     onClose = closeSubview,
                     onSave = { draft ->
                         when (target) {
@@ -274,6 +284,7 @@ fun BusinessCatalogScreen(
                     onBack = onBack,
                     onOpenCategories = ({ showsCategories = true }).takeIf { canManage },
                     onAddItem = ({ editorTarget = CatalogEditorTarget.Create }).takeIf { canEditItems },
+                    onOfferBatch = ({ batches.open(null) }).takeIf { canEditItems && commerce != null },
                     onEditItem = ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Edit(row) }).takeIf { canEditItems },
                     onMove = if (canEditItems) viewModel::move else null,
                     onRequestDelete = ({ row: BusinessCatalogItemRow -> pendingDelete = row }).takeIf { canManage },
@@ -285,6 +296,11 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
+                            counts =
+                                OldCountActions(
+                                    waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
+                                    onKeep = viewModel::keepCounts,
+                                ).takeIf { commerce?.orderingEnabled == true },
                         ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,
                     more =
@@ -302,6 +318,8 @@ fun BusinessCatalogScreen(
                                     editorTarget = CatalogEditorTarget.Copy(row)
                                 }.takeIf { canEditItems },
                             onStatus = if (canEditItems) viewModel::setStatus else null,
+                            onLink = commerce?.let { { row: BusinessCatalogItemRow -> linkedId = row.id } },
+                            onBatch = commerce?.takeIf { canEditItems }?.let { { row: BusinessCatalogItemRow -> batches.open(row) } },
                             places = places,
                         ),
                     accessNotice = { accessNotice(null) },
@@ -313,6 +331,40 @@ fun BusinessCatalogScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
         }
+    }
+
+    LaunchedEffect(places) { batches.know(places) }
+    val ordinary by batches.ordinary.collectAsStateWithLifecycle()
+    LaunchedEffect(ordinary) {
+        ordinary?.let {
+            batches.heard()
+            viewModel.showNotice("$it is sold without a batch again.")
+            viewModel.refresh()
+        }
+    }
+    OfferBatchSheet(
+        viewModel = batches,
+        items = (state as? BusinessCatalogUiState.Loaded)?.content?.items.orEmpty(),
+        places = places,
+        onLink = {
+            batches.close()
+            viewModel.refresh()
+            linkedId = it.id
+        },
+        onDismiss = {
+            batches.close()
+            viewModel.refresh()
+        },
+    )
+
+    (state as? BusinessCatalogUiState.Loaded)?.content?.items?.firstOrNull { it.id == linkedId }?.let { row ->
+        CatalogItemLinkSheet(
+            row = row,
+            pageUrl = commerce?.pageUrl,
+            takesOrders = commerce?.orderingEnabled == true,
+            onCopied = { viewModel.showNotice("Link copied.") },
+            onDismiss = { linkedId = null },
+        )
     }
 
     if (showsBooking) {
@@ -394,6 +446,8 @@ private fun CatalogListFrame(
     onBack: () -> Unit,
     onOpenCategories: (() -> Unit)?,
     onAddItem: (() -> Unit)?,
+    /** "Offer a batch"; null where nobody may, or the business can't take orders here. */
+    onOfferBatch: (() -> Unit)?,
     onEditItem: ((BusinessCatalogItemRow) -> Unit)?,
     onMove: ((String, BusinessCatalogMoveDirection) -> Unit)?,
     onRequestDelete: ((BusinessCatalogItemRow) -> Unit)?,
@@ -487,7 +541,7 @@ private fun CatalogListFrame(
         // On the tab bar, or on the strip it leaves while slid away: both already sit below this screen.
         Column(modifier = Modifier.align(Alignment.BottomCenter)) {
             accessNotice()
-            onAddItem?.let { CatalogDock(onAddItem = it) }
+            onAddItem?.let { CatalogDock(onAddItem = it, onOfferBatch = onOfferBatch) }
         }
     }
 }
@@ -531,7 +585,13 @@ private fun CatalogList(
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        if (!isArchive) storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+        if (!isArchive) {
+            storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+            storefront?.counts?.let { counts ->
+                val asked = items.filter { it.countIsAsked(counts.waits) }
+                if (asked.isNotEmpty()) item(key = "oldCounts") { BusinessCatalogOldCounts(asked, counts, storefront.stockWorking) }
+            }
+        }
         item(key = "filters") { BusinessCatalogFilterBar(filter, more.onFilter, source.size, categories) }
         when {
             isArchive && more.archived is BusinessCatalogArchive.Loading -> item(key = "loading") { CatalogLoadingRows() }
@@ -565,6 +625,8 @@ private fun CatalogList(
                         onMove = onMove?.takeIf { filter.isWhole }?.let { move -> { direction -> move(row.id, direction) } },
                         onCopy = more.onCopy?.let { copy -> { copy(row) } },
                         onStatus = more.onStatus?.let { set -> { status -> set(row, status) } },
+                        onLink = more.onLink?.let { open -> { open(row) } },
+                        onBatch = more.onBatch?.takeIf { row.batch != null || row.canBeBatch }?.let { open -> { open(row) } },
                         onDelete = onRequestDelete?.let { archive -> { archive(row) } },
                         storefront = storefront,
                         places = more.places,
@@ -596,6 +658,7 @@ private fun CatalogNote(
 @Composable
 private fun CatalogDock(
     onAddItem: () -> Unit,
+    onOfferBatch: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth().background(PantopusColors.appSurface)) {
@@ -606,7 +669,17 @@ private fun CatalogDock(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
                     .padding(top = 10.dp, bottom = Spacing.s2),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            onOfferBatch?.let {
+                CommerceButton(
+                    "Offer a batch",
+                    it,
+                    style = CommerceButtonStyle.Outline,
+                    minHeight = 44.dp,
+                    modifier = Modifier.weight(1f).testTag("businessCatalog.offerBatch"),
+                )
+            }
             Row(
                 modifier =
                     Modifier

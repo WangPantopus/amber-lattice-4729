@@ -13,13 +13,15 @@ import { apiError } from './money';
  * After a guest has paid: the receipt as a PDF, and saving it to an account. The claim token waits in this browser while
  * they sign in or sign up, and /claim-receipt finishes it.
  */
-export default function GuestReceiptActions({ receiptToken, claimToken, email, saveText }: {
+export default function GuestReceiptActions({ receiptToken, claimToken, email, saveText, pdf = true }: {
   receiptToken: string;
   /** Absent once the purchase is saved to an account. */
   claimToken?: string;
   email?: string;
   /** What saving is for, when it is more than keeping the receipt (a package's sessions). */
   saveText?: string;
+  /** False for a storefront order: its page is the receipt, and it has no PDF. */
+  pdf?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -37,14 +39,14 @@ export default function GuestReceiptActions({ receiptToken, claimToken, email, s
   };
   return (
     <div className="mt-4 space-y-4">
-      <div className="rounded-2xl border border-app-border bg-app-surface p-5">
+      {pdf && <div className="rounded-2xl border border-app-border bg-app-surface p-5">
         {email && <p className="mb-3 text-sm text-app-text-secondary">Your receipt is also on its way to <span className="break-words font-medium text-app-text">{email}</span>.</p>}
         <button type="button" disabled={busy} onClick={() => void download()} data-testid="receipt-pdf"
           className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">
           <Download className="h-4 w-4" aria-hidden /> {busy ? 'Getting your receipt…' : 'Download receipt (PDF)'}
         </button>
         {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
-      </div>
+      </div>}
       {claimToken && (
         <div className="space-y-3 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="save-to-pantopus">
           <div>

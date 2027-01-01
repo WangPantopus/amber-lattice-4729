@@ -605,6 +605,10 @@ export interface OneOffLinkInput {
 
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
+  allow_invitee_cancel?: boolean;
+  allow_invitee_reschedule?: boolean;
+  /** Public business service as shown for review. Absent on older servers. */
+  terms_revision?: string;
   id: string;
   /** Whether someone without an account can pay for it. Absent from older servers. */
   guest_checkout?: { available: boolean };
@@ -698,6 +702,10 @@ export interface PublicOneOff {
 
 /** Body for POST /public/book/:slug/:eventTypeSlug (and the one-off variant). */
 export interface PublicBookingInput {
+  /** The account reviewing the booking, even for someone else. Explicit null means signed out. */
+  expected_actor_id?: string | null;
+  /** Echo the reviewed service on regular bookings and one-off invitations. A change returns 409 BOOKING_TERMS_CHANGED. */
+  terms_revision?: string;
   start_at: string;
   duration_min?: number;
   name: string;
@@ -752,6 +760,8 @@ export type ManageBookingRow = PublicBookingSummary &
     Booking,
     "invitee_name" | "invitee_timezone" | "previous_start_at" | "cancel_reason"
   > & {
+    /** The public service name of the person the guest picked, while still visible. */
+    selected_host_name?: string | null;
     location_mode: EventTypeLocationMode | null;
     location_detail: string | null;
     /** Another time the business suggested; absent with the switch off, or for a booking that isn't a business's. */
@@ -836,8 +846,16 @@ export interface BookingManageView {
 }
 
 export interface PublicWaitlistInput {
+  /** The public business terms shown before the customer asked for an opening. */
+  terms_revision?: string;
+  /** The service the customer saw when giving consent. Slugs can change. */
+  expected_event_type_id?: string;
+  /** Reuse for the same customer's unchanged waitlist request only. */
+  client_request_id?: string;
   name?: string | null;
   email: string;
+  /** Refuse a guest fallback if this request began in the customer's account. */
+  account_only?: boolean;
   desired_from?: string | null;
   desired_to?: string | null;
 }

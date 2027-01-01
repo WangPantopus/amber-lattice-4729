@@ -5,6 +5,9 @@
 // noindex — a transient step; the canonical surface is the event page.
 
 import type { Metadata } from "next";
+import { fitsFinishBy, readFinishBy, writeFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
+import { redirect } from "next/navigation";
+import { buildBookingEventPath } from "@pantopus/utils";
 import type { PublicBookingPage, PublicBookingHost } from "@pantopus/types";
 import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
@@ -18,7 +21,7 @@ import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtil
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
+type Search = FinishParams & { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -36,13 +39,15 @@ export async function generateMetadata({
   const { slug, eventType } = await params;
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
-  const et = (data?.eventTypes ?? []).find((e) => e.slug === eventType);
-  const host = hostName(data?.page.title, "a Pantopus host");
+  const et = data?.status === "active" && data.page?.slug === slug && Array.isArray(data.eventTypes)
+    ? data.eventTypes.find((e) => e.slug === eventType) : null;
+  const host = hostName(data?.page?.title, "a Pantopus host");
   return {
     title: et
       ? `Confirm your ${et.name} with ${host} | Pantopus`
       : "Confirm your booking | Pantopus",
-    description: "Add your details and confirm your time.",
+    description: et ? "Add your details and confirm your time." : null,
+    referrer: "no-referrer",
     robots: { index: false, follow: false },
   };
 }
@@ -59,11 +64,8 @@ export default async function ConfirmPage({
   const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType)]);
   const data = result.data as PublicBookingPage | null;
 
-  // The host's questions couldn't be read: a form without them would book without the answers the host asked for.
-  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState />;
-
-  if (!data) {
-    if (readFailed(result.status)) return <PublicErrorState />;
+  if (!data?.page || data.page.slug !== slug) {
+    if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
         title="This link isn't available"
@@ -76,7 +78,7 @@ export default async function ConfirmPage({
   const pillar = pillarForOwner(page.owner_type);
   const host = hostName(page.title);
 
-  if (data.status === "unavailable") {
+  if (data.status !== "active" && data.status !== "paused") {
     return (
       <UnavailableView
         title="This link isn't available"
@@ -96,10 +98,13 @@ export default async function ConfirmPage({
     );
   }
 
-  const et = (data.eventTypes ?? []).find((e) => e.slug === eventType) as
-    | PublicEventTypeWithQuestions
-    | undefined;
-  if (!et) {
+  // Read the terms, questions and staff together. The menu omits link-only
+  // services and must never stand in for a failed or removed service.
+  if (readFailed(asked.status)) return <PublicErrorState status={asked.status} />;
+  if (!Array.isArray(data.eventTypes)) return <PublicErrorState />;
+  const listed = data.eventTypes.find((e) => e.slug === eventType);
+  const direct = asked.data as (PublicEventTypeWithQuestions & { hosts?: PublicBookingHost[] }) | null;
+  if (!direct?.id || direct.slug !== eventType) {
     return (
       <UnavailableView
         title="This time isn't available"
@@ -108,6 +113,9 @@ export default async function ConfirmPage({
       />
     );
   }
+
+  if ((listed && listed.id !== direct.id) || !Array.isArray(direct.questions)) return <PublicErrorState />;
+  const { hosts, ...et } = direct;
 
   // Nobody holds a time here that the server won't take the payment for.
   if (!bookableHere(et, page.owner_type)) {
@@ -120,20 +128,42 @@ export default async function ConfirmPage({
     );
   }
 
+  // A saved link can outlast a provider assignment. Do not start intake
+  // or reserve a coupon without knowing who the guest chose. The picker
+  // checks the current roster and lets the guest explicitly change people.
+  const hostId = typeof sp.host === "string" ? sp.host : null;
+  const selected = hostId ? hosts?.find((h) => h.id === hostId) : null;
   const duration = Number(sp.duration);
+  const finish = readFinishBy(sp);
+  const start = Date.parse(sp.start ?? "");
+  const end = Date.parse(sp.end ?? "");
+  const outsideLimit = finish && (end - start !== duration * 60_000 || !fitsFinishBy(start, end, finish));
+  if (outsideLimit || (sp.host !== undefined && !selected?.name?.trim())) {
+    const params = new URLSearchParams();
+    writeFinishBy(params, finish);
+    if (hostId) params.set("host", hostId);
+    if (sp.coupon && sp.offer) {
+      params.set("coupon", sp.coupon);
+      params.set("offer", sp.offer);
+    }
+    if (sp.source === "mcp_agent") params.set("source", sp.source);
+    const path = buildBookingEventPath(slug, eventType);
+    redirect(params.size ? path + "?" + params.toString() : path);
+  }
 
   return (
     <ConfirmFlow
       slug={slug}
       eventTypeSlug={eventType}
-      eventType={{ ...et, questions: (asked.data as PublicEventTypeWithQuestions | null)?.questions }}
+      eventType={et}
       page={page}
       hostName={host}
       startAt={sp.start ?? null}
       endAt={sp.end ?? null}
       initialTz={sp.tz ?? page.timezone ?? ""}
+      finish={finish}
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
-      host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
+      host={selected ? { id: selected.id, name: selected.name } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
       source={sp.source === "mcp_agent" ? "mcp_agent" : null}
     />

@@ -437,9 +437,14 @@ async function letItGo(offer, attempt, why) {
     if (sale?.status === 'accepted' && !sale.ending && sale.handover?.received_at) await sales().lookAtUncharged(sale);
     return 'held';
   }
-  if (may.go) await stripeService.cancelAuthorization(attempt.payment_id);
-  await require('../../marketplace/holdWatchman').look(attempt.id);
-  await tellGone(offer, attempt, why);
+  const watchman = require('../../marketplace/holdWatchman');
+  if (!may.go) {
+    await watchman.look(attempt.id);
+    return 'held';
+  }
+  const released = await watchman.releaseSelected(attempt, may, offer);
+  await watchman.look(attempt.id);
+  await tellGone(released, attempt, why);
   return 'asked';
 }
 
@@ -449,8 +454,8 @@ async function letGoChanged(attempt) {
   if (offer.ending || offer.status !== 'accepted' || !(await sales().isUnread(offer))) return false;
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'CHANGED' });
   if (!may.go) return false;
-  await stripeService.cancelAuthorization(attempt.payment_id);
-  await tellChanged(offer);
+  const released = await require('../../marketplace/holdWatchman').releaseSelected(attempt, may, offer);
+  await tellChanged(released);
   return true;
 }
 /**
@@ -477,8 +482,8 @@ async function letGoOverMonth(attempt, now) {
   if (!over) return false;
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'OVER_MONTH', p_before: ids });
   if (!may.go) return false;
-  await stripeService.cancelAuthorization(attempt.payment_id);
-  await tellChanged(await offerOf(attempt), 'OVER_MONTH');
+  const released = await require('../../marketplace/holdWatchman').releaseSelected(attempt, may, await offerOf(attempt));
+  await tellChanged(released, 'OVER_MONTH');
   return true;
 }
 const heldOnes = () => OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').eq('reservation_state', 'reserved').eq('dispatch_state', 'sent');
@@ -515,17 +520,12 @@ async function offerOf(attempt) {
 /** An attempt nobody is working on any more, and nobody wrote what became of it. */
 async function recover(attempt, now) {
   const offer = await offerOf(attempt);
-  let intent;
-  try { intent = await itemHold.find(attempt); } catch (err) {
+  let said;
+  try { said = await itemHold.find(attempt); } catch (err) {
     if (now - Date.parse(attempt.reserved_at) > AGAIN_MS) await tellUnknown(offer);
     throw err;
   }
-  if (intent) {
-    const said = itemHold.read(intent);
-    // It is there and nobody has said no: the bank may still be thinking about it.
-    if (said.state === 'refused' && intent.status !== 'canceled' && !intent.last_payment_error && now - intent.created * 1000 < 2 * 60 * 1000) return 'unknown';
-    return finish(offer, attempt, said);
-  }
+  if (said) return finish(offer, attempt, said);
   // Stripe has nothing: it is sent again, after everything was asked again. Too late for that, or no: then nothing can come under its key any more.
   if (now - Date.parse(attempt.reserved_at) < AGAIN_MS) {
     const again = await askDatabase(attempt.watch_id, offer, attempt.terms_snapshot.card);
@@ -670,12 +670,11 @@ async function endedByUs(payment) {
 
 /** Stripe says that a card is held, and no payment of ours knows of it: one that is still being written is finished by sweep, and any other is let go right now. */
 async function turnedUp(intent) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('dispatch_state').eq('id', intent.metadata.agent_attempt_id).maybeSingle();
-  if (error) throw failed('Hold read failed', error);
+  const data = await require('../../marketplace/holdWatchman').unrecordedItem(intent);
   // One of another place that uses the same account, or one that holdWatchman.js has to look at.
   if (!data || data.dispatch_state === 'claiming') return;
   logger.error('deals.hold_turned_up_late', { attemptId: intent.metadata.agent_attempt_id });
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { afterChange, pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };
+module.exports = { approvedBefore, idlePages, afterChange, pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };

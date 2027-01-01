@@ -43,7 +43,8 @@ struct OrderSteps: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            // Four names side by side: any larger and "Accepted" breaks in the middle of the word.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .animation(.easeInOut(duration: 0.3), value: step)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(step + 1) of 4: \(Self.names[step])")
@@ -95,6 +96,7 @@ struct StorefrontPaymentChip: View {
         case .partiallyRefunded: return "Partly refunded"
         case .refunded: return "Refunded"
         case .released: return "Not charged"
+        case .releasing: return "Card hold being released"
         case .dueAtPickup: return "Pay at pickup"
         case .collectedAtPickup: return "Paid at pickup"
         case .notCollected: return "Not paid"
@@ -107,7 +109,7 @@ struct StorefrontPaymentChip: View {
         return switch order.paymentState {
         case .authorized, .paid, .collectedAtPickup: .success
         case .dueAtPickup, .unpaid: .warning
-        case .partiallyRefunded, .refunded, .released, .notCollected, .other: .neutral
+        case .partiallyRefunded, .refunded, .released, .releasing, .notCollected, .other: .neutral
         }
     }
 }
@@ -193,5 +195,58 @@ struct OrderReceiptCard: View {
         }
         .scaledFont(strong ? 16 : 14, weight: strong ? .bold : .regular)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The four digits the buyer says at the counter, once the order is ready. The shop types them in and never sees them.
+struct OrderPickupCode: View {
+    let code: String
+    let isRenewing: Bool
+    let onRenew: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s3))
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your pickup code")
+                        .scaledFont(16, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Say it when you collect. The shop types it in.")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
+                Text(code)
+                    .scaledFont(36, weight: .heavy)
+                    .monospacedDigit()
+                    .tracking(6)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize()
+                    .accessibilityLabel(code.map(String.init).joined(separator: " "))
+                    .accessibilityIdentifier("orderTracker.pickupCode")
+            }
+            Button(action: onRenew) {
+                Text(isRenewing ? "Getting a new code\u{2026}" : "Did someone else see it? Get a new code")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .disabled(isRenewing)
+            .accessibilityIdentifier("orderTracker.newPickupCode")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
     }
 }

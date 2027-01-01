@@ -54,7 +54,7 @@ public struct GigDetailView: View {
     @State private var pickToHold: GigBidDTO?
     @State private var reviewTarget: LeaveReviewSheetTarget?
     // Phase 5b — lifecycle completers
-    @State private var showRunningLateSheet = false
+    @State private var runningLateTarget: GigDetailViewModel.WorkerAckTarget?
     @State private var showChangeOrderSheet = false
     /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
@@ -122,6 +122,7 @@ public struct GigDetailView: View {
             )
             .leadsWith {
                 if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
+                payoutSetupCard
             }
         }
         // The task is right under it, with its offers and its Edit.
@@ -137,14 +138,32 @@ public struct GigDetailView: View {
                     .accessibilityIdentifier("gigDetail.stopRecovery")
             }
         }
+        .onChange(of: viewModel.assignmentIdentityChanged) { _, changed in
+            if changed { viewModel.retireAssignment() }
+        }
+        .onChange(of: assignmentScene, initial: true) { _, phase in
+            if phase == .active {
+                if viewModel.resumeAssignment() { Task { await viewModel.load() } }
+            } else {
+                viewModel.suspendAssignment()
+            }
+        }
+        .onChange(of: viewModel.proofSession) { _, _ in
+            discardProof = false
+            deliveryTarget = nil
+            runningLateTarget = nil
+        }
         .task {
+            if assignmentScene == .active { _ = viewModel.resumeAssignment() }
             // Back from a page it opened, it stands where it was and only looks for what changed.
             if hasLoaded, viewModel.usesScope { await viewModel.refreshSilently() } else { await viewModel.load() }
             hasLoaded = true
             viewModel.startRealtime()
             await viewModel.prepareRetainedTip()
         }
-        .onDisappear { viewModel.stopRealtime()
+        .onDisappear {
+            viewModel.suspendAssignment()
+            viewModel.stopRealtime()
             viewModel.retireDeliveryProof()
             authorizationLifetime?.retire()
             stopLifetime?.retire()
@@ -190,17 +209,27 @@ public struct GigDetailView: View {
             .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(item: $deliveryTarget, onDismiss: { viewModel.retireDeliveryProof() }, content: { target in
+            let hidden = assignmentScene != .active || target.id != viewModel.proofSession
+                || viewModel.assignmentPending || viewModel.assignmentIdentityChanged
             DeliveryProofSheetView(
                 target: target,
                 onSubmit: { photos, note in
-                    await viewModel.submitDeliveryProof(photos: photos, note: note)
+                    guard target.id == viewModel.proofSession, assignmentScene == .active else { return false }
+                    return await viewModel.submitDeliveryProof(photos: photos, note: note)
                 },
                 onDismiss: { viewModel.retireDeliveryProof()
                     deliveryTarget = nil
                 },
                 failureMessage: { viewModel.deliveryProofFailureMessage }
             )
+            .disabled(hidden)
+            .accessibilityHidden(hidden)
+            .opacity(hidden ? 0 : 1)
+            .overlay {
+                if hidden { assignmentCheck }
+            }
         })
+        .sheet(item: $runningLateTarget) { runningLateSheet($0) }
         .sheet(isPresented: $showTipSheet) { tipSheet }
         .sheet(item: $refundTarget, onDismiss: { Task { await viewModel.refreshAfterRefund() } }, content: { target in
             GigRefundView(model: target)
@@ -256,7 +285,6 @@ public struct GigDetailView: View {
             showReportSheet: $showReportSheet,
             showNoShowSheet: $showNoShowSheet,
             reviewTarget: $reviewTarget,
-            showRunningLateSheet: $showRunningLateSheet,
             showChangeOrderSheet: $showChangeOrderSheet,
             showRescheduleSheet: $showRescheduleSheet,
             toast: $toast
@@ -542,6 +570,7 @@ public struct GigDetailView: View {
             }
             if viewModel.isCompletedOwner {
                 ownerInviteWorkerCard
+                GigRepeatVisitPreview(detail: viewModel)
             }
             if LaunchFeatures.openGigs {
                 GigQuestionsSection(viewModel: viewModel) { message in
@@ -566,15 +595,16 @@ public struct GigDetailView: View {
 
     @ViewBuilder private var activePanel: some View {
         if let phase = viewModel.activePhase, viewModel.showActivePanel {
+            let target = viewModel.workerAckTarget
             GigActiveTaskPanel(
                 phase: phase,
-                showWorkerAck: viewModel.showWorkerAck,
+                showWorkerAck: target != nil && viewModel.showWorkerAck,
                 canStartTask: viewModel.canStartTask,
                 canConfirmCompletion: viewModel.canConfirmCompletion,
                 confirmingCompletion: viewModel.confirmingCompletion,
                 noShowEligible: viewModel.noShowEligible,
                 runningLateLabel: viewModel.runningLateLabel,
-                canReportRunningLate: viewModel.canReportRunningLate,
+                canReportRunningLate: target != nil && viewModel.canReportRunningLate,
                 canReleaseAssignment: viewModel.canReleaseAssignment,
                 canRemindWorker: viewModel.canRemindWorker,
                 reminderCooldownEnds: viewModel.workerReminderCooldownEnds,
@@ -582,12 +612,13 @@ public struct GigDetailView: View {
                 moneyLines: [viewModel.payoutLine, viewModel.helperPayment?.holdNote].compactMap { $0 },
                 problemIsReported: viewModel.problemIsReported,
                 onWorkerAck: {
-                    Task { await runToasting(success: "Told the poster you're on it.") { await viewModel.sendWorkerAck() } }
+                    guard let target, assignmentScene == .active else { return }
+                    Task { await runToasting(success: "Your update was saved.") { await viewModel.sendWorkerAck(target) } }
                 },
                 onStartTask: { startTask() },
                 onConfirmCompletion: { completionPrompt = viewModel.completionConfirmation() },
                 onReportNoShow: { showNoShowSheet = true },
-                onRunningLate: { showRunningLateSheet = true },
+                onRunningLate: { runningLateTarget = target },
                 onCantMakeIt: { presentStop(.workerRelease) },
                 onRemindWorker: { Task { await remindWorker() } },
                 onReportProblem: reportsProblem,
@@ -617,6 +648,19 @@ public struct GigDetailView: View {
                 if case .done = outcome { toast = ToastMessage(text: GigDetailViewModel.newTimeWords(answer), kind: .success) }
                 return outcome
             })
+        }
+    }
+
+    /// Picked for a paid task, and no bank account yet.
+    @ViewBuilder private var payoutSetupCard: some View {
+        if let setup = viewModel.rawGig?.words?.payoutSetup {
+            PayoutSetupCard(setup: setup, gigId: viewModel.gigId) { isReady in
+                if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
+                await viewModel.refreshSilently()
+            }
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s4)
         }
     }
 
@@ -1231,10 +1275,70 @@ public struct GigDetailView: View {
         )
     }
 
+    @Environment(\.scenePhase) private var assignmentScene
+
+    @State private var discardProof = false
+
+    @ViewBuilder private var assignmentStatus: some View {
+        if case .error = viewModel.state {
+            Text("Couldn’t check this assignment.")
+            Button("Try again") { Task { await viewModel.load() } }
+        } else {
+            ProgressView("Checking assignment…")
+        }
+    }
+
+    private var assignmentCheck: some View {
+        VStack(spacing: Spacing.s3) {
+            assignmentStatus
+            Button("Close", role: .cancel) { discardProof = true }
+        }
+        .confirmationDialog("Discard the photos and note for this task?", isPresented: $discardProof, titleVisibility: .visible) {
+            Button("Discard and close", role: .destructive) {
+                viewModel.retireDeliveryProof()
+                deliveryTarget = nil
+            }
+            Button("Keep draft", role: .cancel) {}
+        }
+    }
+
+    private func runningLateSheet(_ target: GigDetailViewModel.WorkerAckTarget) -> some View {
+        let hidden = assignmentScene != .active || target != viewModel.workerAckTarget
+            || viewModel.assignmentPending || viewModel.assignmentIdentityChanged || !viewModel.canReportRunningLate
+        return GigRunningLateSheet(
+            onSubmit: { etaMinutes, note in
+                guard target == runningLateTarget, target == viewModel.workerAckTarget, assignmentScene == .active else {
+                    return "Check this assignment before sending an update."
+                }
+                let error = await viewModel.sendWorkerAck(target, etaMinutes: etaMinutes, note: note)
+                if error == nil {
+                    toast = ToastMessage(text: "Your delay was saved.", kind: .success)
+                }
+                return error
+            },
+            onDismiss: { runningLateTarget = nil }
+        )
+        .disabled(hidden)
+        .accessibilityHidden(hidden)
+        .opacity(hidden ? 0 : 1)
+        .overlay {
+            if hidden {
+                VStack(spacing: Spacing.s3) {
+                    assignmentStatus
+                    Button("Back", role: .cancel) { runningLateTarget = nil }
+                }
+            }
+        }
+        .onChange(of: viewModel.workerAckTarget, initial: true) { _, current in
+            if !viewModel.assignmentPending, current != target { runningLateTarget = nil }
+        }
+    }
+
     private func presentDeliveryProof() {
-        guard let gig = viewModel.rawGig else { return }
+        guard assignmentScene == .active, !viewModel.assignmentPending, viewModel.canMarkDelivered,
+              let gig = viewModel.rawGig else { return }
         deliveryTarget = DeliveryProofTarget(
-            id: "deliver-\(gig.id)",
+            id: viewModel.proofSession,
             gigId: gig.id,
             gigTitle: gig.title,
             paid: (gig.price ?? 0) > 0,
@@ -1275,7 +1379,6 @@ private struct GigLifecycleSheets: ViewModifier {
     @Binding var showReportSheet: Bool
     @Binding var showNoShowSheet: Bool
     @Binding var reviewTarget: LeaveReviewSheetTarget?
-    @Binding var showRunningLateSheet: Bool
     @Binding var showChangeOrderSheet: Bool
     @Binding var showRescheduleSheet: Bool
     @Binding var toast: ToastMessage?
@@ -1359,18 +1462,6 @@ private struct GigLifecycleSheets: ViewModifier {
                         return nil
                     },
                     onDismiss: { showRescheduleSheet = false }
-                )
-            }
-            .sheet(isPresented: $showRunningLateSheet) {
-                GigRunningLateSheet(
-                    onSubmit: { etaMinutes, note in
-                        let error = await viewModel.sendRunningLate(etaMinutes: etaMinutes, note: note)
-                        if error == nil {
-                            toast = ToastMessage(text: "Told the poster you're running late.", kind: .success)
-                        }
-                        return error
-                    },
-                    onDismiss: { showRunningLateSheet = false }
                 )
             }
             .sheet(isPresented: $showChangeOrderSheet) {

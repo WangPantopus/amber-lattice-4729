@@ -8,6 +8,7 @@ import { ArrowRight, ImagePlus, Sparkles, X } from 'lucide-react';
 import { dispatch as dispatchApi } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { dispatchErrorText, dispatchKeys, dispatchPath } from '@/lib/dispatch';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import { usePhotoUploads } from './usePhotoUploads';
 
 const MAX_PROMPT = 1000;
@@ -28,7 +29,7 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [prompt, setPrompt] = useState('');
-  const { photos, add: addPhotos, remove: removePhoto, upload } = usePhotoUploads(MAX_PHOTOS);
+  const { photos, add: addPhotos, remove: removePhoto, upload, clear } = usePhotoUploads(MAX_PHOTOS);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; verify?: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -39,6 +40,12 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
   const submit = async () => {
     const text = prompt.trim();
     if (text.length < 3 || busy) return;
+    const guidance = clinicalDirectoryMessage(text);
+    if (guidance) {
+      clear();
+      setProblem({ text: guidance });
+      return;
+    }
     setBusy(true);
     setProblem(null);
     try {
