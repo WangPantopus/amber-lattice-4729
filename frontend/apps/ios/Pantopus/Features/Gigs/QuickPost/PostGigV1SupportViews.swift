@@ -361,9 +361,7 @@ struct PostGigV1UrgentToggle: View {
     }
 }
 
-/// Optional `deadline` — off by default; enabling reveals the picker.
-/// `Joi.date().iso().min('now')` has no `allow(null)`, so once a
-/// deadline exists the editor can move it but not clear it.
+/// Turning off the deadline in Insights clears a previously saved deadline.
 struct PostGigV1DeadlineField: View {
     let deadline: Date?
     let onChange: (Date?) -> Void
@@ -610,6 +608,7 @@ struct PostGigV1EmptyView: View {
 }
 
 struct PostGigV1FatalErrorView: View {
+    let isEditMode: Bool
     let message: String
     let onRetry: () -> Void
 
@@ -619,7 +618,7 @@ struct PostGigV1FatalErrorView: View {
                 .frame(width: 64, height: 64)
                 .background(Theme.Color.errorBg)
                 .clipShape(Circle())
-            Text("Quick post unavailable")
+            Text(isEditMode ? "Can’t edit this task" : "Quick post unavailable")
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
