@@ -538,7 +538,7 @@ async function crewDay(dayId, userId) {
   const taken = committedIn(rows, day);
   const walk = await walkUp.look(day);
   const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
-  const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at ? require('./sure').confirmWith(day, rows) : null;
+  const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at && Date.parse(day.decide_by) > Date.now() ? require('./sure').confirmWith(day, rows) : null;
   return {
     ...offer(day), ...dayCard(day, rows, reader), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
     // Pantopus called this day off: there is nothing left to share, change or call off.
