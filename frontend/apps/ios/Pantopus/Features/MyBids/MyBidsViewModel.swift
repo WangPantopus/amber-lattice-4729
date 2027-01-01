@@ -565,8 +565,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// Optimistically withdraw the bid. The row immediately disappears
     /// from the Active tab and re-appears (with the previous server
     /// state) if the DELETE fails.
-    public func confirmWithdraw(reason: WithdrawBidReason?) async {
-        guard let target = withdrawTarget else { return }
+    /// `presented` is what the sheet asked about: closing the sheet clears `withdrawTarget` before this runs.
+    public func confirmWithdraw(_ presented: WithdrawSheetTarget? = nil, reason: WithdrawBidReason?) async {
+        guard let target = presented ?? withdrawTarget else { return }
         withdrawTarget = nil
         let previous = bids
         guard let index = bids.firstIndex(where: { $0.id == target.id }) else { return }
