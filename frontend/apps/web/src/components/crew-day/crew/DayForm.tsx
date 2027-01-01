@@ -166,10 +166,10 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
-  initialTeam?: crewDays.CrewDayAssignment;
+  initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
@@ -201,7 +201,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     setForm((now) => (now.window_start === was.from && now.window_end === was.to ? { ...now, window_start: opens, window_end: closes } : now));
   }, [opens, closes, saved]);
   const [typed, setTyped] = useState(start.street_label ? `${start.street_label}, ${start.city}` : '');
-  const assigning = !pantopus && (!editable || Boolean(offering));
+  const [askTeam, setAskTeam] = useState(false);
+  const assigning = !pantopus && (!editable || Boolean(offering) || askTeam);
   const crew = useRouteTeam(assigning ? businessId : null, initialTeam, Boolean(offering));
   const selected = JSON.stringify(crew.assignment);
   const query = useMemo<crewDays.CrewJobQuery>(() => ({
@@ -363,8 +364,11 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const onSubmit: typeof save = async (data, open, note) => {
     try { await save({ ...data, ...crew.assignment }, open, note); }
     catch (error) {
+      const { status } = apiError(error);
+      if (status === 401 || status === 403) onDenied?.();
+      crew.refused(error);
       if (concernsTeam(error)) {
-        crew.refused(error);
+        if (apiError(error).code === 'TEAM_NEEDED') setAskTeam(true);
         if (steps && step !== 'work') goTo('work');
         setFolds((now) => ({ ...now, trip: true }));
       }
@@ -571,6 +575,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     return (
       <form ref={box} noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); press(); }}>
         {serviceField && <Card title="The work">{serviceField}</Card>}
+        {assigning && !can('service_date') && <Card title="Who goes"><RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} /></Card>}
         {can('service_date') && <Card title="Where and when"><div className="space-y-4">{tripFields}</div></Card>}
         {commitment}
         {minimum}

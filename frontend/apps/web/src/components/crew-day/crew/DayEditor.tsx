@@ -37,9 +37,21 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
   const [problem, setProblem] = useState('');
+  const denied = () => {
+    setStart(null);
+    setDay(null);
+    setList(null);
+    setProblem('You no longer have access to edit this day.');
+  };
   useEffect(() => {
     const from = dayId ?? repeat;
+    let live = true;
     Promise.all([crewDays.crewList(businessId), from ? crewDays.readDay(from) : null]).then(([found, saved]) => {
+      if (!live) return;
+      if (!found.can_edit || (saved && !saved.can_edit)) {
+        denied();
+        return;
+      }
       setList(found);
       if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return; }
       const asked = found.requests.find((r) => r.id === request);
@@ -47,7 +59,14 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       const service = asked?.service ?? found.services[0].key;
       const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
       setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date, window_start: from0, window_end: to0, ...(fill ? { discoverable: true } : {}) });
-    }).catch((error) => setProblem(apiError(error).message));
+    }).catch((error) => {
+      if (!live) return;
+      setStart(null);
+      setDay(null);
+      setList(null);
+      setProblem(apiError(error).message);
+    });
+    return () => { live = false; };
   }, [businessId, dayId, repeat, request, date, from0, to0, fill]);
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
@@ -63,7 +82,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
+        <DayForm onDenied={denied} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
           onSubmit={async (form, open, said) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;
