@@ -174,7 +174,7 @@ struct CompareBidPage: View {
         return DealBottomBar(
             primary: DealAct(
                 title: bid.isBeingPaid ? bid.review.label : reserved?.pay.label ?? bid.review.label,
-                isEnabled: bid.review.enabled && mayTap,
+                isEnabled: bid.review.enabled && mayTap && model.page?.isAsked(bid) != true,
                 isBusy: isBusy,
                 identifier: "compareBid.review"
             ) { asksToHold = bid },

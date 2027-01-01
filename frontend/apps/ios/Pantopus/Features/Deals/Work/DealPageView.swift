@@ -474,7 +474,7 @@ private extension DealPageView {
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if page.repeats == nil, page.beforeBooking == nil, let promise = page.promise {
+            if page.repeats == nil, page.beforeBooking?.asking != true, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }

@@ -15,13 +15,16 @@ struct SaysBookingSeen: ViewModifier {
     let gigId: String
     let isAsked: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @State private var isInSight = false
     @State private var isShown = false
     @State private var isSaid = false
     @State private var probe = CoverProbe()
 
     private var counts: Bool {
-        isAsked && !isSaid && isInSight && isShown && scenePhase == .active && !AppLockManager.shared.isLocked
+        // The side menu is a layer over the page, not a sheet that `CoverProbe` finds.
+        guard tabs?.showsNavigationMenu != true else { return false }
+        return isAsked && !isSaid && isInSight && isShown && scenePhase == .active && !AppLockManager.shared.isLocked
     }
 
     func body(content: Content) -> some View {

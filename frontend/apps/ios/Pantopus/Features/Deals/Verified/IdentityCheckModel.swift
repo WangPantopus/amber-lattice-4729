@@ -35,7 +35,8 @@ final class IdentityCheckModel {
         defer { isBusy = false }
         do {
             let started: IdentityCheckStarted = try await api.request(IdentityCheckEndpoints.start(back: back))
-            if started.state == "started" {
+            // A photo that was refused is tried again on the same page of Stripe's: "try_again", with its address.
+            if started.state == "started" || started.verificationUrl != nil {
                 guard let url = StripeIdentityPage.url(started.verificationUrl) else {
                     refusal = Self.unavailable
                     return

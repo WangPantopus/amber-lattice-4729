@@ -67,9 +67,8 @@ extension GigDetailViewModel {
         viewerCanEditBid && viewerBid?.isSuggestedPrice == true && viewerReservation == nil
     }
 
-    /// Also while the poster pays: whether it still can be, the server says.
     var canTakeBackOffer: Bool {
-        ["pending", "pending_payment"].contains(viewerBid?.status?.lowercased())
+        viewerBid?.status?.lowercased() == "pending" || mayWithdrawWhilePaidFor
     }
 
     /// "Thu 9:40 PM"

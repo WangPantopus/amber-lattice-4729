@@ -72,6 +72,12 @@ extension GigDetailViewModel {
         !viewerIsOwner && rawGig?.status?.lowercased() == "open" && viewerBid?.status?.lowercased() == "pending_payment"
     }
 
+    /// It can be withdrawn from while Pantopus does the booking. The task has a read key only where that can happen; the server
+    /// refuses it for a payment by hand, and says so.
+    var mayWithdrawWhilePaidFor: Bool {
+        viewerIsBeingPaidFor && rawGig?.readKey != nil
+    }
+
     /// Pantopus reserved them until a moment ago, and their bid stands as before.
     var viewerWasReserved: Bool {
         endedReservation != nil && endedReservation == viewerBid?.id && viewerCanEditBid

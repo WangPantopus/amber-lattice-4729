@@ -234,8 +234,15 @@ final class GigStopViewModel: Identifiable {
                 // Keep the original request until another receipt is verified.
                 retireIfDenied(error)
             }
-            fail("The result is not confirmed. Check status to recover this request before trying another action.")
+            fail(Self.waiting(error) ?? "The result is not confirmed. Check status to recover this request before trying another action.")
         }
+    }
+
+    /// The bank hasn't answered yet: the server says what becomes of the task meanwhile.
+    private static func waiting(_ error: any Error) -> String? {
+        guard case let APIError.server(_, body) = error, APIError.code(in: body) == "STOP_PROVIDER_PENDING",
+              let said = APIError.friendlyClientMessage(body) else { return nil }
+        return "\(said) Check status before trying another action."
     }
 
     func readPreview(action: GigStopAction, reason: GigStopReason?) async throws -> GigStopPreview {
