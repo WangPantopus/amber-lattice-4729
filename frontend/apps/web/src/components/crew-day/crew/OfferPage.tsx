@@ -23,11 +23,11 @@ const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending
 
 type Reading = crewDays.CrewDayOfferCheck & { holds?: crewDays.CrewDayList['hold_texts'] };
 
-// The calendar is keyed by offer alone. First prove the offer belongs to this business.
+// An older calendar needs a match on the business list. Missing and conflicting entries differ.
 // A pooled street may collect several requests under a different street representative.
 function listedRequest(list: crewDays.CrewDayList, offerId: string) {
   if (list.can_edit !== true || !Array.isArray(list.requests)) return null;
-  let requestId: string | null = null;
+  let requestId: string | undefined;
   for (const street of list.requests) {
     if (street.my_offers != null && !Array.isArray(street.my_offers)) return null;
     for (const offer of [street.my_offer, ...(street.my_offers ?? [])]) {
@@ -41,7 +41,7 @@ function listedRequest(list: crewDays.CrewDayList, offerId: string) {
 }
 
 // The version identifies the members. It does not replace checking what the person actually saw.
-const termsOf = (page: Reading) => JSON.stringify([page.offer, page.jobs, page.clash, page.can_confirm, page.text, page.holds]);
+const termsOf = (page: Reading) => JSON.stringify([page.business_user_id, page.offer, page.jobs, page.clash, page.can_confirm, page.text, page.holds]);
 const positive = (n?: number): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
 function canAnswer(page: Reading) {
   const { offer } = page;
@@ -127,12 +127,17 @@ function OfferAnswer({ businessId, offerId }: { businessId: string; offerId: str
   const read = useCallback(async (): Promise<Reading> => {
     const list = await ask(() => crewDays.crewList(businessId));
     const requestId = listedRequest(list, offerId);
-    if (!requestId) {
+    if (requestId === null) {
       revoke();
       throw new Error('Check this offer in the business that sent it.');
     }
     const page = await ask(() => crewDays.checkOffer(offerId));
-    if (page.offer?.id !== offerId || page.offer.request_id !== requestId || !page.offer.can) {
+    // Archived offers and streets outside the list can be read only with an explicit business.
+    // A different or malformed business never falls back to an older list entry.
+    const named = Object.hasOwn(page, 'business_user_id');
+    if ((named ? page.business_user_id !== businessId : !requestId) || page.offer?.id !== offerId ||
+        typeof page.offer.request_id !== 'string' || !page.offer.request_id.trim() ||
+        (requestId && page.offer.request_id !== requestId) || !page.offer.can) {
       revoke();
       throw new Error('Check your access to this offer.');
     }

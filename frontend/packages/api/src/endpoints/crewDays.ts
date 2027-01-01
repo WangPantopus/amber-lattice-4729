@@ -633,7 +633,11 @@ const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 /** What a crew charges and does for one kind of work, kept to start a day or an offer from. Nothing of a street, a date or a home. */
 export type CrewDayTemplateInput = Pick<CrewDayForm, 'price_options' | 'add_ons' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'tax_rate_bp' | 'capacity' | 'radius_m' | 'minutes_per_home'>;
 export type CrewDayTemplate = CrewDayTemplateInput & CrewDayPrivateTrip & { service: string; updated_at?: string };
-export interface CrewDayOfferCheck { offer: CrewDayMyOffer & CrewDayPrivateTrip; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; clash: boolean; hours_left: number | null; can_confirm: boolean; text: string }
+export interface CrewDayOfferCheck {
+  /** Only on the authenticated calendar. Older services omit it. */
+  business_user_id?: string;
+  offer: CrewDayMyOffer & CrewDayPrivateTrip; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; clash: boolean; hours_left: number | null; can_confirm: boolean; text: string;
+}
 export const packagePrices = (businessId: string, service: string) => get<CrewDayPackages>(`${base}/business/${id(businessId)}/packages/${id(service)}`);
 const templates = (businessId: string) => `${base}/business/${id(businessId)}/templates`;
 export const listTemplates = (businessId: string) => get<{ templates: CrewDayTemplate[] }>(templates(businessId));
