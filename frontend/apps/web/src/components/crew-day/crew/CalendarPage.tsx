@@ -10,6 +10,7 @@ import { Card, Fact, Field, Problem, TextInput, crewButton, quietButton, seconda
 import { dayFromNow } from './DayForm';
 import { clock } from './OfferPreview';
 import DayStrip from './DayStrip';
+import ConnectedCalendars from './ConnectedCalendars';
 import { useCrewTeams } from './RouteTeam';
 
 const move = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -67,6 +68,7 @@ function TeamWeek({ businessId, date }: { businessId: string; date: string }) {
 
 /** A day at a time: what a crew has on Pantopus, and the way to offer what is left. */
 export default function CalendarPage({ businessId }: { businessId: string }) {
+  const [revision, setRevision] = useState(0);
   const teams = useCrewTeams(businessId);
   const [date, setDate] = useState(() => dayFromNow(0));
   const [found, setFound] = useState<Awaited<ReturnType<typeof crewDays.crewJobs>> | null>(null);
@@ -76,7 +78,7 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
     crewDays.crewJobs(businessId, date).then((r) => { if (live) { setFound({ ...r, date }); setProblem(''); } }).catch((error) => { if (live) setProblem(apiError(error).message); });
     return () => { live = false; };
-  }, [businessId, date]);
+  }, [businessId, date, revision]);
   const past = date < dayFromNow(0);
   const free = found?.date === date && !past ? longest(found.jobs) : null;
   return (
@@ -89,11 +91,12 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
       </div>
       <Problem>{problem}</Problem>
       {found?.date === date ? <DayStrip date={date} jobs={found.jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
-      {teams.page?.teams.length ? <TeamWeek key={businessId + date} businessId={businessId} date={date} /> : null}
+      {teams.page?.teams.length ? <TeamWeek key={businessId + date + revision} businessId={businessId} date={date} /> : null}
       {!teams.loading && !teams.page?.teams.length && found?.date === date && !past && (free ? (
         <div className="space-y-2.5"><p className="text-sm leading-5 text-app-text-strong">Longest free stretch: {clock(free[0])} to {clock(free[1])}.</p>
           <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1&date=${date}&from=${free[0]}&to=${free[1]}`} className={crewButton}>Fill this gap</Link></div>
       ) : <p className="text-sm leading-5 text-app-text-strong">No free hour is left between 8 AM and 5 PM.</p>)}
+      <ConnectedCalendars key={businessId} businessId={businessId} updated={() => { setFound(null); setRevision((n) => n + 1); }} />
       <ul className="space-y-2.5"><Fact icon={Info}>Only work booked through Pantopus is here. Phone jobs aren&apos;t.</Fact><Fact icon={Info}>A home fits only in one unbroken stretch. Two short gaps don&apos;t add up.</Fact></ul>
     </div>
   );

@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
+import ConnectedCalendars from './ConnectedCalendars';
 import { useCrewTeams } from './RouteTeam';
 import { onlyPayouts } from './pilot';
 
@@ -117,6 +118,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           </div>
         )}
       </div>
+      {!list.can_edit && <ConnectedCalendars key={businessId} businessId={businessId} />}
       {(list.can_edit || filling) && (
         <div className="-mx-3 !mt-2 flex flex-wrap">
           {filling && <Link href={`/app/businesses/${businessId}/crew-days/grow`} className={quietButton}><TrendingUp className="h-4 w-4" aria-hidden />Fill your coming days</Link>}

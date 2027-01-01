@@ -929,3 +929,27 @@ export interface CrewDayBeside {
   /** That the crews' lists are in their own words. */ words_text: string | null;
 }
 export interface CrewDayRequest { beside?: CrewDayBeside | null }
+
+// A business calendar contains busy times only. Its connections are separate from the personal calendar.
+export type CrewCalendarProvider = 'google' | 'outlook';
+export interface CrewCalendar {
+  id: string; provider: CrewCalendarProvider; label: string;
+  for: { kind: 'team' | 'person'; id: string; name: string }; mine: boolean;
+  state: 'current' | 'stale' | 'expired'; title: string; text: string;
+  read_at: string | null; read_text: string;
+  can: { refresh: boolean; connect_again: boolean; disconnect: boolean };
+}
+export interface CrewCalendars {
+  on: true; can_edit: boolean; business_id: string;
+  providers: { key: CrewCalendarProvider; label: string; open: boolean; text: string }[];
+  calendars: CrewCalendar[];
+  may_connect: { myself: boolean; teams: CrewNamedResource[] };
+  privacy_text: string;
+}
+export type CrewCalendarRequest = { provider: CrewCalendarProvider; for: { kind: 'person' } | { kind: 'team'; id: string } } | { calendar_id: string };
+const calendarsOf = (businessId: string) => `${base}/business/${id(businessId)}/calendars`;
+export const crewCalendars = (businessId: string) => get<CrewCalendars | { on: false }>(calendarsOf(businessId));
+export const connectCrewCalendar = (businessId: string, data: CrewCalendarRequest) => post<{ authorize_url: string; expires_at: string }>(calendarsOf(businessId), { ...data, return_to: 'web' });
+export const finishCrewCalendar = (data: { state: string; code: string }) => post<CrewCalendars & { return_to: 'web' | 'app' }>(`${base}/calendars/finish`, data);
+export const refreshCrewCalendar = (businessId: string, calendarId: string) => post<CrewCalendars>(`${calendarsOf(businessId)}/${id(calendarId)}/refresh`, {});
+export const disconnectCrewCalendar = (businessId: string, calendarId: string) => del<CrewCalendars>(`${calendarsOf(businessId)}/${id(calendarId)}`);
