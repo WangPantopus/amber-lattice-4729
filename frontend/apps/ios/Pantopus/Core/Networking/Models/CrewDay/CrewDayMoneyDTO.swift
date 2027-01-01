@@ -61,9 +61,9 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
 /// Going ahead before the minimum: what the button and its sheet say of the homes that are sure, and the number
 /// that goes back with the tap. The day's `committed` also counts a spot whose card was refused.
 struct CrewDayConfirmWithDTO: Decodable, Hashable {
-    @Kept var homes: Int
-    @Kept var button: String
-    @Kept var title: String
+    let homes: Int
+    let button: String
+    let title: String
     /// Homes still fixing a card, in words; nil with none.
     @KeptPart var fixingText: String?
 

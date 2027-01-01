@@ -66,7 +66,7 @@ struct CrewDayPageView: View {
                     },
                     placeholder: {
                         BesideListNote(icon: .home, title: "Homes", line: "Pick a home to see it here.", counts: [
-                            .init(label: "Reserved", value: day.card.committed),
+                            .init(label: "Spots taken", value: day.card.committed),
                             .init(label: "Waiting for you", value: day.card.needsReply)
                         ])
                     }
@@ -259,11 +259,11 @@ struct CrewDayPageView: View {
                 }
                 CrewDayOpening(day: day, model: model)
             }
-            if day.can.confirmEarly {
-                let fromSpots = "Confirm with \(CrewDayCount.homes(day.card.committed))"
-                PrimaryButton(title: day.confirmWith?.button ?? fromSpots) { model.open(.confirm) }
+            if let homes = day.confirmHomes, model.canAskToConfirm {
+                let title = "Confirm with \(CrewDayCount.homes(homes))"
+                PrimaryButton(title: day.confirmWith?.button ?? title) { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
-                if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing, isQuiet: true) }
+                if let fixing = day.confirmWith?.fixingText, !state.body.contains(fixing) { CrewDayWords(text: fixing, isQuiet: true) }
             }
             // Homes that moved again by themselves count for none of the three.
             if let rain = day.rain, rain.accepted + rain.waiting + rain.declined > 0 {
@@ -339,7 +339,7 @@ struct CrewDayPageView: View {
             rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))
         }
         if day.canEdit, day.status != "cancelled", let names = model.workers(of: day) {
-            rows.append(.init(label: "Who works it", value: names))
+            rows.append(.init(label: "Works the route", value: names))
         }
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))

@@ -107,9 +107,8 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/open", body: notTaxed ? ["not_taxed": true] : [:])
     }
 
-    static func confirm(day id: String, homes: Int?) -> Endpoint {
-        // `homes` is what the page said; nil to a server that gave no number.
-        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: homes.map { ["homes": $0] } ?? [:], timeout: 45)
+    static func confirm(day id: String, homes: Int) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: ["homes": homes], timeout: 45)
     }
 
     /// `POST /:id/cancel`. Route `backend/routes/crewDays.js:145`.

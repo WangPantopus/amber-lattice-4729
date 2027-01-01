@@ -423,6 +423,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var money: CrewDayMoneyDTO?
     /// Nil where no home is sure, and from a server that doesn't say.
     @KeptPart var confirmWith: CrewDayConfirmWithDTO?
+    let usesLegacyCount: Bool
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
     @KeptPart var runningLate: CrewDayRunningLateDTO?
@@ -480,6 +481,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
         _team = try container.decode(KeptPart<CrewDayDayTeamDTO>.self, forKey: .team)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
+        usesLegacyCount = !container.contains(.confirmWith)
         _confirmWith = try container.decode(KeptPart<CrewDayConfirmWithDTO>.self, forKey: .confirmWith)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)

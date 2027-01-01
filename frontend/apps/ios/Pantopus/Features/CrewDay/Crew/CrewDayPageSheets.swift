@@ -52,18 +52,10 @@ struct CrewDayPageSheet: View {
         open(.crewDay(route))
     }
 
-    /// The server's words; from a server that gives none, the spots taken.
-    private var confirmTitle: String {
-        if let title = day.confirmWith?.title { return title }
-        return day.can.confirmEarly ? "Go ahead with \(CrewDayCount.homes(day.card.committed))?" : "Go ahead early?"
-    }
-
     private var confirm: some View {
-        page(confirmTitle) {
-            CrewDayWords(
-                text: "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. "
-                    + "New homes can still join."
-            )
+        let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
+        return page(day.confirmWith?.title ?? title) {
+            CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
             if let money = day.money {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
@@ -72,11 +64,11 @@ struct CrewDayPageSheet: View {
             }
             if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing) }
             CrewDayProblemNote(text: model.problem)
-            // Read again after a refusal, the day may have no sure home left.
-            if day.can.confirmEarly {
+            if let homes = day.confirmHomes, model.canAskToConfirm {
                 main("Confirm the day", "confirm") {
-                    let step = CrewDayCrewEndpoints.confirm(day: day.id, homes: day.confirmWith?.homes)
-                    await model.run("confirm", step) { _ in "Confirmed. We told every home." }
+                    guard model.day?.confirmHomes == homes, model.canAskToConfirm else { return }
+                    let step = CrewDayCrewEndpoints.confirm(day: day.id, homes: homes)
+                    await model.run("confirm", step) { _ in "The day is confirmed." }
                 }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }

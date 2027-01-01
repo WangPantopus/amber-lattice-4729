@@ -23,6 +23,14 @@ final class CrewDayPageModel {
     let dayId: String
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
+    private var readNumber = 0
+    private var needsConfirmationRead = false
+    private var confirmationClosed = false
+
+    var canAskToConfirm: Bool {
+        !confirmationClosed && !needsConfirmationRead
+    }
+
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -60,16 +68,21 @@ final class CrewDayPageModel {
 
     func load() async {
         guard busy == nil else { return }
+        readNumber += 1
+        let read = readNumber
         do {
             let day: CrewDayDetailDTO = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             }
-            if busy == nil { phase = .loaded(day) }
+            guard read == readNumber, busy == nil else { return }
+            needsConfirmationRead = false
+            phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             comeUp(on: day)
         } catch is CancellationError {
             return
         } catch {
+            guard read == readNumber, busy == nil else { return }
             switch error as? APIError {
             case .forbidden, .notFound: CrewDayReports.shared.forgetRoute(of: dayId)
             default: break
@@ -101,6 +114,7 @@ final class CrewDayPageModel {
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
         guard busy == nil else { return }
+        readNumber += 1
         busy = key
         problem = nil
         problemAt = nil
@@ -115,8 +129,14 @@ final class CrewDayPageModel {
         } catch {
             problem = CrewDayErrors.message(error)
             problemKey = key
-            // The page's numbers or times aren't so any more: it reads again, and the sheet stays open under the reason.
-            isOutdated = ["HOMES_CHANGED", "TIME_TAKEN"].contains(CrewDayErrors.code(error))
+            let code = CrewDayErrors.code(error)
+            // A lost reply could mean success. A fresh read and a new tap are needed before asking again.
+            if key == "confirm" {
+                sheet = nil
+                needsConfirmationRead = true
+                confirmationClosed = code == "DAY_NOT_OPEN"
+            }
+            isOutdated = key == "confirm" || code == "TIME_TAKEN"
         }
         busy = nil
         if isOutdated { await load() }
