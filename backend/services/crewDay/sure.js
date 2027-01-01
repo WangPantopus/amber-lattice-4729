@@ -11,7 +11,7 @@ const store = require('./store');
 const { count } = require('./words');
 
 /** The homes a crew can count on, and those whose card was refused: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
-function sureHomes(day, rows) {
+function sureHomes(day, rows, { noCount = false } = {}) {
   const homes = rows.filter((b) => !rules.asking(b) && rules.sure(b)).length;
   const refused = rows.filter(rules.cardRefused);
   const times = [...new Set(refused.map((b) => b.hold_fix_by).filter(Boolean))].sort();
@@ -19,7 +19,8 @@ function sureHomes(day, rows) {
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
   const one = refused.length === 1;
   const fixing = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
-  const text = `${homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.'}${fixing ? ` ${fixing}` : ''}${homes ? ' Look again, then confirm if it\'s still right for you.' : ''}`;
+  const next = noCount && fixing ? "You can't confirm early here while a card needs attention." : homes ? "Look again, then confirm if it's still right for you." : null;
+  const text = [homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.', fixing, next].filter(Boolean).join(' ');
   return { homes, fixing: refused.length, fixing_text: fixing, text };
 }
 /** What the crew's button to go ahead early says, its sheet, and what goes back with the tap (`homes`). Null when no home is sure. */
@@ -52,7 +53,7 @@ async function confirm(day, homes) {
   }
   if (answer === 'closed') throw new CrewDayError(409, 'DAY_NOT_OPEN', "This day can't be confirmed now.");
   if (answer === 'fewer') {
-    const now = sureHomes(day, await rowsOf(day));
+    const now = sureHomes(day, await rowsOf(day), { noCount: homes === null });
     throw new CrewDayError(409, 'HOMES_CHANGED', now.text, { homes: now.homes, fixing: now.fixing });
   }
   if (!answer) throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.');
