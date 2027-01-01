@@ -26,6 +26,7 @@ final class InviteeConfirmedViewModel {
     let paymentScreen = BookingPaymentScreen()
     /// The checks found nothing yet: the founder's words, and Check again.
     private(set) var settles = false
+    private var wasUnpaid = false
     private(set) var isChecking = false
 
     private(set) var state: State = .loading
@@ -103,11 +104,17 @@ final class InviteeConfirmedViewModel {
         return response?.asksApproval != true && response?.money != nil ? .paying : .requested
     }
 
+    /// The card was accepted, and Stripe has no payment after all. Not once another card was accepted since.
+    var paymentFailed: Bool {
+        guard wasUnpaid, stage == .paying, let booking else { return false }
+        return !AcceptedBookingPayments.shared.contains(booking.id)
+    }
+
     var heroTitle: String {
         switch stage {
         case .booked: "You're booked"
         case .requested: "Request sent"
-        case .paying: "Almost there"
+        case .paying: paymentFailed ? "Not paid yet" : "Almost there"
         case .off: wasBooked ? "Booking cancelled" : "This isn't booked"
         }
     }
@@ -152,6 +159,7 @@ final class InviteeConfirmedViewModel {
                 ? "Pick a time again if you still want one."
                 : "The time was let go. Pick a time again if you still want one."
         case .paying:
+            if paymentFailed { return "Your payment didn't go through. This time can expire, so pay again to keep it." }
             return settles ? BookingPayment.settlingWords
                 : "We're waiting to hear that your payment went through. This can take a moment."
         case .requested:
@@ -320,6 +328,7 @@ final class InviteeConfirmedViewModel {
             try? await Task.sleep(for: .seconds(pause))
             guard let payment = pendingPayment, payment.current, payment.bookingId == id, session == paymentSession else { return }
             await checkPayment(payment)
+            if paymentFailed { break }
         }
         if !Task.isCancelled, session == paymentSession, booking?.id == id { settles = pendingPayment != nil }
     }
@@ -334,11 +343,12 @@ final class InviteeConfirmedViewModel {
     }
 
     private func checkPayment(_ payment: BookingPayment) async {
-        let closed = await payment.askAgain()
+        let answer = await payment.askAgain()
         guard payment.current else { return }
+        if answer == .unpaid { wasUnpaid = true }
         await readAgain()
         // A failed or stale reread cannot make a released booking look like a payment in progress.
-        if let closed, payment.current { releaseNotice = closed }
+        if case let .closed(message) = answer, payment.current { releaseNotice = message }
     }
 
     private func fetch() async {

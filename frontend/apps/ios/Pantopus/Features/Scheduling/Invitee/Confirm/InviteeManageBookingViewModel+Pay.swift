@@ -74,11 +74,24 @@ extension InviteeManageBookingViewModel {
         await checkPayment(payment)
     }
 
-    private func checkPayment(_ payment: BookingPayment) async {
-        let closed = await payment.askAgain()
-        guard payment.current else { return }
-        if let closed { closePayment(closed) }
+    /// False once there is nothing more to wait for.
+    @discardableResult
+    private func checkPayment(_ payment: BookingPayment) async -> Bool {
+        let answer = await payment.askAgain()
+        guard payment.current else { return false }
+        switch answer {
+        case .heard:
+            break
+        case .unpaid:
+            // Stripe has no payment after all: Pay is offered again.
+            checksAgain = false
+            paysAgain = true
+            payError = "Your payment didn't go through. This time can expire, so pay again to keep it."
+        case let .closed(message):
+            closePayment(message)
+        }
         await reread()
+        return answer == .heard
     }
 
     /// After a read: paid since, or nothing to pay any more, a wait and its words go (any other sentence, such as the
@@ -102,8 +115,7 @@ extension InviteeManageBookingViewModel {
         for pause in [2, 3, 5] {
             guard payment.current else { return }
             try? await Task.sleep(for: .seconds(pause))
-            guard payment.current else { return }
-            await checkPayment(payment)
+            guard payment.current, await checkPayment(payment) else { return }
         }
         if payment.current { settles() }
     }

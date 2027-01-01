@@ -37,7 +37,8 @@ extension View {
 }
 
 /// Bookings whose card was accepted while this app runs. Until the server has heard of it, no screen says they are
-/// unpaid or offers to pay for them again: it only asks the server.
+/// unpaid or offers to pay for them again: it only asks the server. Only a clear answer takes one out: the server let
+/// it go, or asks for a card again after asking Stripe. "Not paid" alone, an error or no answer leaves it in.
 @MainActor
 @Observable
 final class AcceptedBookingPayments {
@@ -46,6 +47,10 @@ final class AcceptedBookingPayments {
 
     func add(_ bookingId: String) {
         bookingIds.insert(bookingId)
+    }
+
+    func remove(_ bookingId: String) {
+        bookingIds.remove(bookingId)
     }
 
     func contains(_ bookingId: String) -> Bool {
@@ -69,6 +74,15 @@ struct BookingPayment {
         case tryAgain(message: String)
         /// The payment is still going through: only asking the server again ("Check again") is offered.
         case settling
+    }
+
+    /// What asking about a payment that was made found.
+    enum Answer: Equatable {
+        /// Paid, or not heard yet, or not known: the booking, read again, says it.
+        case heard
+        /// Stripe has no payment after all, and the booking can still be paid for.
+        case unpaid
+        case closed(message: String)
     }
 
     /// Under Pay while a payment settles (the founder's words, Dec 8).
@@ -100,10 +114,7 @@ struct BookingPayment {
     /// For a booking left unpaid: the server says each time what it is paid with.
     func finish() async -> Outcome {
         do {
-            try checkDispatch()
-            let answer: BookingPayResponse = try await client.request(
-                ServiceBookingEndpoints.pay(manageToken: manageToken) { try checkDispatch() }
-            )
+            let answer = try await wayToPay()
             guard current, answer.booking.id == bookingId else { return .tryAgain(message: Self.notStarted) }
             if answer.paid == true { return .paid }
             guard answer.paid == false, let secret = answer.clientSecret, !secret.isEmpty else {
@@ -131,7 +142,7 @@ struct BookingPayment {
         guard current else { return .settling }
         switch (heard, sheet) {
         case let (.closed(message), .paid):
-            return .closed(message: message ?? "This booking is no longer available.")
+            return .closed(message: message ?? Self.noLongerAvailable)
         case let (.closed(message), _):
             return .closed(message: message ?? "It wasn't paid for in time. Pick a time again.")
         case (.paid, _):
@@ -149,11 +160,50 @@ struct BookingPayment {
     }
 
     /// After the card went through: has the server ask Stripe again. What it then says is read from the booking.
-    @discardableResult
-    func askAgain() async -> String? {
-        guard case let .closed(message) = await confirm(), current else { return nil }
-        return message ?? "This booking is no longer available."
+    /// "Not paid" can mean not heard yet, so for an accepted card the way to pay is asked too. No card form opens here.
+    func askAgain() async -> Answer {
+        switch await confirm() {
+        case let .closed(message):
+            return .closed(message: message ?? Self.noLongerAvailable)
+        case .notPaid where AcceptedBookingPayments.shared.contains(bookingId):
+            return await asksForCard()
+        case .paid, .notPaid, .nothing:
+            return .heard
+        }
     }
+
+    private func asksForCard() async -> Answer {
+        do {
+            _ = try await wayToPay()
+            return AcceptedBookingPayments.shared.contains(bookingId) ? .heard : .unpaid
+        } catch let SchedulingError.conflict("BOOKING_CLOSED", message) {
+            return .closed(message: message ?? Self.noLongerAvailable)
+        } catch {
+            return .heard
+        }
+    }
+
+    /// The server asks Stripe first. It answers with a way to pay only when Stripe needs a card again, which ends what
+    /// this app remembered of the card; a payment still going through is refused instead. The booking's stored payment
+    /// status doesn't say it: a card declined before the accepted one leaves `authorization_failed` there.
+    private func wayToPay() async throws -> BookingPayResponse {
+        let wasAccepted = AcceptedBookingPayments.shared.contains(bookingId)
+        try checkDispatch()
+        do {
+            let answer: BookingPayResponse = try await client.request(
+                ServiceBookingEndpoints.pay(manageToken: manageToken) { try checkDispatch() }
+            )
+            if wasAccepted, answer.booking.id == bookingId, answer.paid == false, answer.clientSecret?.isEmpty == false {
+                AcceptedBookingPayments.shared.remove(bookingId)
+            }
+            return answer
+        } catch let error as SchedulingError {
+            if error.code == "BOOKING_CLOSED" { AcceptedBookingPayments.shared.remove(bookingId) }
+            throw error
+        }
+    }
+
+    private static let noLongerAvailable = "This booking is no longer available."
 
     private static let notStarted = "Couldn't start your payment. Try again."
 
@@ -183,7 +233,9 @@ struct BookingPayment {
         } catch let SchedulingError.conflict(code, message) {
             switch code {
             case "PAYMENT_NOT_COMPLETE": return .notPaid
-            case "BOOKING_CLOSED": return .closed(message: message)
+            case "BOOKING_CLOSED":
+                AcceptedBookingPayments.shared.remove(bookingId)
+                return .closed(message: message)
             default: return .nothing
             }
         } catch {

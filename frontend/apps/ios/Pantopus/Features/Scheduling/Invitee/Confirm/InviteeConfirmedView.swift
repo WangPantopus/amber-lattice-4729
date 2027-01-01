@@ -112,7 +112,12 @@ struct InviteeConfirmedView: View {
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 248)
-                if viewModel.stage == .paying, viewModel.settles {
+                if viewModel.paymentFailed {
+                    GhostButton(title: "Pay again") { viewModel.openManage() }
+                        .frame(maxWidth: 248)
+                        .padding(.top, Spacing.s2)
+                        .accessibilityIdentifier("scheduling.inviteeConfirmed.payAgain")
+                } else if viewModel.stage == .paying, viewModel.settles {
                     GhostButton(title: "Check again", isEnabled: !viewModel.isChecking) { await viewModel.checkAgain() }
                         .frame(maxWidth: 248)
                         .padding(.top, Spacing.s2)
