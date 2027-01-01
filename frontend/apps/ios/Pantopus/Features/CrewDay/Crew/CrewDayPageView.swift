@@ -88,6 +88,7 @@ struct CrewDayPageView: View {
             if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
         }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: CrewDayReports.shared.account) { _, _ in model.clearPage() }
         .onChange(of: model.day == nil) { _, closed in
             if closed {
                 opened = nil
