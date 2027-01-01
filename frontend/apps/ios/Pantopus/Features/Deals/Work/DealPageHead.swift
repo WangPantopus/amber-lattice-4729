@@ -19,8 +19,8 @@ struct DealPageHead: View {
 
     /// About a thing the server's own line says how it stands, "You bought one" as well; what it was asked to do would be wrong by then.
     private var sentence: String? {
-        // It says "You pay to book.", and they allowed that Pantopus books: how it stands says the rest.
-        if page.beforeBooking != nil { return nil }
+        // While the bank is asked it can still say "You pay to book.": how it stands says the rest.
+        if page.beforeBooking?.asking == true { return nil }
         guard let item = page.item, item.best == nil, let line = page.line else { return page.sentence }
         return isDoing || page.state != "on" ? nil : line
     }
