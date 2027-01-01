@@ -298,6 +298,7 @@ async function markDone(bookingId, userId, body = {}) {
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
   const summary = bookings.text(body.summary, 500);
   if (!summary) throw invalid('Write a short summary of the work.', 'summary');
+  const shown = require('./packages').proofFrom(booking, day, body, paths);
   const doneAt = DateTime.now().toUTC();
   const capturedAt = photoTime(body.captured_at, booking, day);
   // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
@@ -307,7 +308,7 @@ async function markDone(bookingId, userId, body = {}) {
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
   (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}), ...shown }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {
     await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
     const told = await notices.workLate(day, updated).catch(() => null);

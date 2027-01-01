@@ -37,6 +37,7 @@ const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
 const results = require('../services/crewDay/results');
 const grow = require('../services/crewDay/grow');
+const packages = require('../services/crewDay/packages');
 const guestRating = require('../services/crewDay/guestRating');
 const worthIt = require('../services/crewDay/worthIt');
 const messages = require('../services/crewDay/messages');
@@ -257,6 +258,7 @@ router.get('/business/:businessId/my-stops', verifyToken, answer('my_stops', asy
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_guest_ratings', (req) => guestRating.forBusiness(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/packages/:service', verifyToken, answer('crew_packages', (req) => packages.setup(req.params.businessId, req.user.id, req.params.service)));
 // Whether the discount is worth it to the crew: for the form as it stands, or a day that exists. Keeps nothing.
 router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
@@ -342,6 +344,8 @@ router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
 router.post('/homes/:id/stop-report', verifyToken, home('stop_report', (id, userId, body) => stops.report(id, userId, body)));
 router.post('/homes/:id/resume', verifyToken, home('resume', (id, userId) => stops.resume(id, userId)));
 router.post('/homes/:id/existing-damage', verifyToken, home('existing_damage', (id, userId, body) => stops.existingDamage(id, userId, body)));
+// Writes nothing: what the crew found, set against the package that was agreed.
+router.post('/homes/:id/scope', verifyToken, answer('home_scope', (req) => packages.found(req.params.id, req.user.id, req.body || {})));
 router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));

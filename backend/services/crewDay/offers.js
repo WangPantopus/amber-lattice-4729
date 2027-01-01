@@ -375,6 +375,7 @@ async function send(requestId, userId, body = {}) {
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
   days.mustSayTax(form, 'offer');
+  await require('./packages').mayBeSeen(form);
   if (require('./places').inPilot(businessUserId)) require('./places').mustSayMinutes(form);
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
   if (pilot.takesPart(businessUserId)) await require('./trials').offerMustFit({ ...form, business_user_id: businessUserId });

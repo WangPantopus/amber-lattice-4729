@@ -25,6 +25,7 @@ const checks = require('./checks');
 const pilot = require('./pilot');
 const compare = require('./compare');
 const lengths = require('./lengths');
+const packages = require('./packages');
 const places = require('./places');
 
 const { CrewDayError } = rules;
@@ -67,6 +68,8 @@ function parseOptions(list, existing = [], service = null) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 6) {
     throw invalid('Add one to six price options.', 'price_options');
   }
+  const packaged = packages.parse(list, existing, service, { newId: () => optionId('opt'), kept: compare.kept, priceOf: (value, field, label) => money(value, { field, label }) });
+  if (packaged) return packaged;
   const known = new Set(existing.map((o) => o.id));
   const seen = new Set();
   return list.map((raw, i) => {
@@ -232,8 +235,9 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const capacity = integer(pick('capacity'), { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY });
   const busy = parseBusy(pick('busy'), windowStart, windowEnd);
   const saidMinutes = pick('minutes_per_home') == null ? null : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', ...MINUTES });
-  const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(parseOptions(pick('price_options'), base.price_options || [], pick('service')),
-    { raw: input.price_options, sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
+  const listed = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
+  const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(listed,
+    { raw: packages.rawMinutes(listed, input.price_options), sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
   if (minutesPerHome) {
     // Where a day may mix lengths, the most homes are all of the shortest kind.
     const kinds = lengths.on() ? lengths.kindsOf({ price_options: priceOptions, minutes_per_home: minutesPerHome }) : null;
@@ -432,6 +436,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // homes still need their time before the reservations are counted.
   parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
+  await packages.mayBeSeen(day);
   await require('./oneRoute').mustBeFree(day);
   const calendar = await places.atOpening(day, { asSent });
   const now = new Date().toISOString();
@@ -497,6 +502,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
     await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
     mustSayTax(form, 'day');
+    await packages.mayBeSeen(form);
   }
   const team = await teamOnly(businessUserId, body.assigned_user_ids);
   // Whether its homes fit beside the crew's other jobs is asked before it is saved: a refusal leaves no draft behind, and nobody is looked for to be on duty.
@@ -694,7 +700,8 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   await editorOf(businessUserId, userId);
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
-  const { options, minutes } = kindMinutes(parseOptions(body.price_options, [], service), { raw: body.price_options, sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
+  const listed = parseOptions(body.price_options, [], service);
+  const { options, minutes } = kindMinutes(listed, { raw: packages.rawMinutes(listed, body.price_options), sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
   const row = {
     business_user_id: businessUserId, service, price_options: await compare.withUsualPrices(businessUserId, options), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
