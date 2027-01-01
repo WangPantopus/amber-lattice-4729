@@ -483,7 +483,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
           </ShopNotice>
         ) : (
           <OptionsSheet key={choosing.id} item={choosing} store={foundPlace ? { ...shop, place: foundPlace } : shop}
-            preview={isTeam} onClose={() => setChoosing(null)}
+            pickupFromSearch={!!foundPlace} preview={isTeam} onClose={() => setChoosing(null)}
             onAdd={(quantity, optionIds, note) => { put(choosing, quantity, optionIds, note, foundPlace?.id); setChoosing(null); }} />
         )
       )}
