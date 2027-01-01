@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Existing callers, roles, tables and trigger order stay the same.
+-- Backwards compatible: yes. Existing callers, roles and tables stay the same.
 -- After paid matching, the guarded move, mixed lengths and moved places. No row changes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -111,6 +111,49 @@ BEGIN
 END;
 $$;
 
+-- Only a confirmed day entering rain or a day off for the first time can tell
+-- which unmarked homes had already left. Keep that distinction on this write.
+-- A day already in rain keeps its old, unmarked participants. Never rewrite homes,
+-- wait for booking locks or refuse a day off to resolve an uncertain history.
+CREATE OR REPLACE FUNCTION public.crew_day_rain_places()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  NEW.pilot := NEW.pilot - 'explicit_rain_places';
+  IF TG_OP = 'UPDATE' AND (OLD.pilot->>'explicit_rain_places' = 'true' OR (
+    OLD.confirmed_at IS NOT NULL AND OLD.proposed_dates IS NULL
+    AND OLD.pilot->'duty'->(OLD.service_date::text)->>'off_at' IS NULL
+    AND (NEW.proposed_dates IS NOT NULL OR NEW.pilot->'duty'->(NEW.service_date::text)->>'off_at' IS NOT NULL))) THEN
+    NEW.pilot := NEW.pilot || '{"explicit_rain_places":true}'::jsonb;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_rain_places() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER crew_day_rain_places
+  BEFORE INSERT OR UPDATE OF pilot, proposed_dates ON public."CrewDay"
+  FOR EACH ROW EXECUTE FUNCTION public.crew_day_rain_places();
+
+CREATE OR REPLACE FUNCTION public.crew_day_places_taken(p_day_id uuid, p_except uuid)
+RETURNS integer
+LANGUAGE sql
+VOLATILE
+SET search_path = public, pg_temp
+AS $$
+  SELECT count(*)::integer FROM public."CrewDayBooking" b JOIN public."CrewDay" d ON d.id = b.crew_day_id
+    WHERE b.crew_day_id = p_day_id AND b.id IS DISTINCT FROM p_except
+      AND b.status = ANY (ARRAY['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'])
+      AND (d.confirmed_at IS NULL OR b.service_date IS NOT DISTINCT FROM d.service_date
+        -- A day that moved as a whole, or was called off, keeps the homes that went with it. Whoever had left before stays away.
+        OR ((d.proposed_dates IS NOT NULL OR d.pilot->'duty'->(d.service_date::text)->>'off_at' IS NOT NULL)
+          AND COALESCE(COALESCE(b.new_date_choice, b.proposal)->>'left_day', d.pilot->>'explicit_rain_places') IS DISTINCT FROM 'true'));
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_places_taken(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crew_day_places_taken(uuid, uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.crew_day_booking_admit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -119,6 +162,9 @@ AS $$
 DECLARE
   committed constant text[] := ARRAY['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'];
   moves constant boolean := TG_OP = 'UPDATE' AND OLD.status = ANY (committed);
+  was_left text := COALESCE(OLD.new_date_choice, OLD.proposal)->>'left_day';
+  now_left text := COALESCE(NEW.new_date_choice, NEW.proposal)->>'left_day';
+  whole boolean;
   comes_back boolean := false;
   day public."CrewDay";
   taken integer;
@@ -132,21 +178,38 @@ BEGIN
   IF NOT (NEW.status = ANY (committed)) THEN
     RETURN NEW;
   END IF;
-  IF moves AND NEW.crew_day_id = OLD.crew_day_id
+  IF moves AND NEW.crew_day_id = OLD.crew_day_id AND was_left IS NOT DISTINCT FROM now_left
     AND (NEW.service_date, NEW.window_start, NEW.window_end) IS NOT DISTINCT FROM (OLD.service_date, OLD.window_start, OLD.window_end) THEN
     RETURN NEW;
   END IF;
-  IF moves AND NEW.crew_day_id = OLD.crew_day_id AND NOT EXISTS (SELECT 1 FROM public."CrewDay" d WHERE d.id = NEW.crew_day_id
-    AND (jsonb_typeof(d.pilot->'places'->'mixes'->'fit') = 'array' OR (NEW.service_date = d.service_date AND OLD.service_date <> d.service_date))) THEN
-    RETURN NEW;
-  END IF;
   SELECT * INTO day FROM public."CrewDay" WHERE id = NEW.crew_day_id FOR NO KEY UPDATE;
-  -- A home changing days takes a new place. On the same day, only a home that
-  -- actually gave up its place needs another. Whole-day rain keeps existing places.
+  whole := day.proposed_dates IS NOT NULL OR day.pilot->'duty'->(day.service_date::text)->>'off_at' IS NOT NULL;
+  -- An older caller can choose a date or replace a proposal without a marker.
+  -- Keep a known departure, and positively identify whoever leaves WITH the day.
+  IF NEW.service_date <> day.service_date AND ((now_left IS NULL AND whole)
+      OR (NOT whole AND day.confirmed_at IS NOT NULL AND now_left = 'false')) THEN
+    IF NOT whole THEN
+      now_left := 'true';
+    ELSIF NOT moves OR NEW.crew_day_id <> OLD.crew_day_id OR OLD.service_date = day.service_date THEN
+      now_left := 'false';
+    ELSE
+      now_left := COALESCE(was_left, day.pilot->>'explicit_rain_places');
+    END IF;
+    IF now_left IS NOT NULL THEN
+      IF NEW.new_date_choice IS NOT NULL THEN
+        NEW.new_date_choice := NEW.new_date_choice || jsonb_build_object('left_day', now_left = 'true');
+      ELSE
+        NEW.proposal := COALESCE(NEW.proposal, '{}'::jsonb) || jsonb_build_object('left_day', now_left = 'true');
+      END IF;
+    END IF;
+  END IF;
+
+  -- A marker alone can restore a place. On older whole days we cannot distinguish
+  -- unmarked arrivals from prior departures, so prove capacity on re-entry too.
   comes_back := moves AND (NEW.crew_day_id <> OLD.crew_day_id OR
-    (day.confirmed_at IS NOT NULL AND NEW.service_date = day.service_date AND OLD.service_date <> day.service_date
-      AND ((day.proposed_dates IS NULL AND day.pilot->'duty'->(day.service_date::text)->>'off_at' IS NULL)
-        OR COALESCE(OLD.new_date_choice, OLD.proposal)->>'left_day' = 'true')));
+    (day.confirmed_at IS NOT NULL AND OLD.service_date <> day.service_date AND
+      ((NEW.service_date = day.service_date AND (NOT whole OR was_left IS DISTINCT FROM 'false'))
+        OR (whole AND was_left IS DISTINCT FROM 'false' AND now_left IS NOT NULL AND now_left <> 'true'))));
   IF NOT moves THEN
     IF day.id IS NULL OR day.kind <> 'offer' OR day.status NOT IN ('open', 'in_progress')
       OR (day.confirmed_at IS NULL AND day.decide_by IS NOT NULL AND day.decide_by <= clock_timestamp()) THEN
@@ -165,6 +228,11 @@ BEGIN
     IF day.pilot->'places'->>'none' = 'true' OR taken + kept >= day.capacity THEN
       RAISE EXCEPTION 'CREW_DAY_FULL' USING ERRCODE = 'P0001';
     END IF;
+  END IF;
+  -- A proposal replacement alone doesn't change how many minutes have to fit.
+  IF moves AND NEW.crew_day_id = OLD.crew_day_id
+    AND (NEW.service_date, NEW.window_start, NEW.window_end) IS NOT DISTINCT FROM (OLD.service_date, OLD.window_start, OLD.window_end) THEN
+    RETURN NEW;
   END IF;
   mixes := day.pilot->'places'->'mixes';
   IF jsonb_typeof(mixes->'fit') = 'array' AND jsonb_typeof(mixes->'kinds') = 'array' THEN
@@ -203,6 +271,10 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE TRIGGER crew_day_booking_admit
+  BEFORE INSERT OR UPDATE OF status, crew_day_id, service_date, window_start, window_end, new_date_choice, proposal ON public."CrewDayBooking"
+  FOR EACH ROW EXECUTE FUNCTION public.crew_day_booking_admit();
+
 -- Keep the four-argument refusal and the five-argument stamp and attempt guards.
 CREATE OR REPLACE FUNCTION public.crew_day_booking_move(p_booking uuid, p_updated_at timestamptz, p_hold_attempts integer, p_to uuid, p_proposal jsonb)
 RETURNS text
@@ -237,6 +309,13 @@ BEGIN
   IF there.id = here.id OR there.kind <> 'offer' OR there.status <> 'open' OR there.business_user_id IS DISTINCT FROM here.business_user_id
     OR there.service IS DISTINCT FROM here.service OR there.booking_closes_at <= clock_timestamp()
     OR (there.confirmed_at IS NULL AND there.decide_by IS NOT NULL AND there.decide_by <= clock_timestamp()) THEN RETURN 'closed'; END IF;
+  -- Even a quote at the same total needs fresh terms for a package or a tax basis.
+  -- Check every line and both locked days, including moves from an older caller.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(here.price_options) AS item WHERE item ? 'package')
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(there.price_options) AS item WHERE item ? 'package')
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(b.line_items) AS item WHERE item ?| ARRAY['scope', 'tax_basis']) THEN
+    RETURN 'closed';
+  END IF;
   taken := public.crew_day_places_taken(p_to, NULL);
   IF there.pilot->'places'->>'none' = 'true' OR taken + public.crew_day_places_kept(p_to) >= there.capacity
     OR EXISTS (SELECT 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_to AND address_key = b.address_key
