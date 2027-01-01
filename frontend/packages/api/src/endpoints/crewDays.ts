@@ -189,7 +189,7 @@ export interface CrewDayVisit {
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
   /** Null while the hold that stands can be taken; left out by an older server. */ pay?: CrewDayPay | null;
   access: { note: string | null; gate_ready_at: string | null };
-  work: { summary: string; photos: CrewDayPhoto[]; done_at: string; /** Null where nothing is charged by itself. */ charge_due_at: string | null; received_text?: string | null } | null;
+  work: CrewDayProof & { summary: string; photos: CrewDayPhoto[]; done_at: string; /** Null where nothing is charged by itself. */ charge_due_at: string | null; received_text?: string | null } | null;
   problem: ({ status: string; kind: string; kind_label: string; note: string | null; photos: CrewDayPhoto[]; due_at: string; resolution: string | null; outcome_text: string | null } & CrewDayCase) | null;
   problem_kinds: { key: string; label: string }[];
   /** A guest's receipt opens with its own token (guestCheckout.receiptPdf); an account's at `path`. */
@@ -403,7 +403,13 @@ export interface CrewDayRouteTime {
   from_text: string; to_text: string; total_minutes: number; spans: { kind: 'stop' | 'busy' | 'free'; home_id: string | null; label: string | null; minutes: number; from_text: string }[];
   /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
 }
-export interface CrewDayHome {
+export interface CrewDayProof {
+  proof?: (CrewDayProofKind & { photos: CrewDayPhoto[] })[];
+  proof_note?: string | null;
+}
+export interface CrewDayHome extends CrewDayProof {
+  package?: (CrewDayPackage & { questions: CrewDayQuestion[] }) | null;
+  proof_needed?: CrewDayProofKind[];
   /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
@@ -461,6 +467,7 @@ export interface CrewDayPilot {
 }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
+  mix?: { text: string } | null;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;
   /** Why the day takes fewer homes than its crew set, for whoever may change it. Null when it doesn't; left out by an older server. */ places?: { wanted: number; now: number; text: string } | null;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
@@ -571,7 +578,16 @@ export const declineRequest = (requestId: string, businessId: string, note: stri
 
 export const readHome = (homeId: string) => get<Home>(home(homeId));
 export const messageHome = (homeId: string, text: string) => post<Home>(`${home(homeId)}/messages`, { text });
-export const quoteHome = (homeId: string, totalCents: number, scope: string) => post<Home>(`${home(homeId)}/quote`, { total_cents: totalCents, scope });
+export interface CrewDayPackageCheck extends CrewDayPackageFit {
+  label: string | null;
+  text: string;
+  same: boolean;
+  more_cents: number | null;
+  more_minutes: number | null;
+}
+export const checkPackage = (homeId: string, answers: CrewDayAnswers) =>
+  post<CrewDayPackageCheck>(`${home(homeId)}/scope`, { answers });
+export const quoteHome = (homeId: string, totalCents: number, scope: string, minutes?: number) => post<Home>(`${home(homeId)}/quote`, { total_cents: totalCents, scope, ...(minutes !== undefined ? { minutes } : {}) });
 /** Asks the household for one more photo or for its address, and takes that back. */
 export const askHome = (homeId: string, data: { kind: 'photo' | 'address'; note?: string }) => post<Home>(`${home(homeId)}/ask`, data);
 export const endAsk = (homeId: string, askId: string) => post<Home>(`${home(homeId)}/ask-end`, { id: askId });
@@ -598,7 +614,7 @@ export const reportStopped = (homeId: string, data: { done: string[]; note?: str
 export const resumeWork = (homeId: string) => post<Home>(`${home(homeId)}/resume`, {});
 export const noteDamage = (homeId: string, data: { note: string; photo_paths?: string[] }) => post<Home>(`${home(homeId)}/existing-damage`, data);
 export const cantGetIn = (homeId: string, note: string) => post<Home>(`${home(homeId)}/cant-get-in`, { note });
-export const reportDone = (homeId: string, photoPaths: string[], summary: string) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary });
+export const reportDone = (homeId: string, photoPaths: string[], summary: string, shown?: { proof: Record<string, string[]>; proof_note?: string }) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary, ...shown });
 export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'extra' | 'answer' = 'done') => upload(`${home(homeId)}/uploads`, file, { purpose }, {});
 /** The same for a photo of the crew's. */
 export const leaveOutWorkPhoto = (homeId: string, path: string) => post<{ deleting: boolean; in_use: boolean }>(`${home(homeId)}/uploads/left-out`, { path });

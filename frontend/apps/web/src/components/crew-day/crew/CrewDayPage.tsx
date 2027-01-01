@@ -279,7 +279,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const enoughIn = Boolean(day.decided_by_cards && day.min_homes && day.committed >= day.min_homes);
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} prices={day.price_options} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
@@ -309,6 +309,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
         <div className="space-y-5">
           {!calm && <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && (state.progress ? <Progress committed={state.progress.done} needed={state.progress.of} label={state.title} /> : <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />)}</StateCard>}
           {!sheet && <Problem>{problem}</Problem>}
+          {day.mix?.text && ['open', 'in_progress'].includes(day.status) && <p className="text-sm leading-5 text-app-text-secondary">{day.mix.text}</p>}
           {day.places && ['open', 'in_progress'].includes(day.status) && <StateCard tone="warn" title="Fewer homes fit now" body={day.places.text} />}
           {lateSaid && <div role="status"><StateCard tone={lateSaid.cannot.length ? 'warn' : 'info'} title="You're running late" body={lateSaid.text}><div className="mt-3 flex flex-wrap gap-2">{day.groups.flatMap((group) => group.homes).filter((home) => lateSaid.cannot.includes(home.id)).map((home) => <button key={home.id} type="button" className={`${secondaryButton} !w-auto`} onClick={() => openHome(home.id, 'new_time')}>{home.address ? `${home.label}, ${home.address.line}` : home.label}</button>)}<button type="button" className={quietButton} onClick={() => setLateSaid(null)}>Hide this</button></div></StateCard></div>}
           {heard && !['open', 'in_progress'].includes(day.status) && <div role="status"><StateCard tone="info" title="Pantopus looks for somebody on duty" body={heard} /></div>}

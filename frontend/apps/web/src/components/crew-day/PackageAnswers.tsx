@@ -32,3 +32,17 @@ export default function PackageAnswers({ questions, answers, onChange, next, cre
     </fieldset>
   );
 }
+
+/** Only reference pictures that are still on this report. The server may have taken one out since. */
+export function ProofLabels({ report }: { report: crewDays.CrewDayProof & { photos: crewDays.CrewDayPhoto[] } }) {
+  if (!report.proof?.length && !report.proof_note) return null;
+  return (
+    <div className="space-y-1 text-sm leading-5 text-app-text-strong">
+      {report.photos.map(({ path }, index) => {
+        const shown = report.proof?.find((row) => row.photos.some((photo) => photo.path === path));
+        return shown ? <p key={path}>Photo {index + 1} · {shown.label}</p> : null;
+      })}
+      {report.proof_note && <p className="whitespace-pre-wrap break-words">Why a photo is missing: {report.proof_note}</p>}
+    </div>
+  );
+}
