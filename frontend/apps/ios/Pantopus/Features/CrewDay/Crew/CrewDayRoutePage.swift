@@ -198,7 +198,7 @@ struct CrewDayCantNow: View {
             // The next home is often next door: nobody has to say first that they are on the way.
             if let start = action("start"), start.style != "primary" {
                 CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
-                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id) }
+                    Task { await model.startWork(home) }
                 }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.next.alreadyHere")

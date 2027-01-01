@@ -79,6 +79,9 @@ struct CrewDayPageView: View {
                 } retry: { await model.load() }
             }
         }
+        .onAppear { model.workStart.show() }
+        .onDisappear { model.workStart.leave() }
+        .onChange(of: opened) { _, _ in model.workStart.moved() }
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
@@ -153,6 +156,10 @@ struct CrewDayPageView: View {
     }
 
     private func openHome(_ home: CrewDayHomeDTO, beside: Bool, opens: CrewDayHomeOpening? = nil) {
+        guard let day = model.day else { return }
+        let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
+        guard homes.contains(home) else { return }
+        model.workStart.moved()
         if opens == .report {
             let asked = model.day?.offer.included ?? []
             model.writing = CrewDayWriting(

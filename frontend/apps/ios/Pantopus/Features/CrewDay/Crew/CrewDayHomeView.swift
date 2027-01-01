@@ -64,7 +64,11 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.sheet == nil { await model.load() } }
-        .onDisappear { if model.sheet == nil { model.forgetPhotoReview() } }
+        .onAppear { model.workStart.show() }
+        .onDisappear {
+            model.workStart.leave()
+            if model.sheet == nil { model.forgetPhotoReview() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.forgetPhotoReview() }
         }

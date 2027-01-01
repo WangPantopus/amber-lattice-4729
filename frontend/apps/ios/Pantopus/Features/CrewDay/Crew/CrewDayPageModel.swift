@@ -20,6 +20,7 @@ final class CrewDayPageModel {
     }
 
     let businessId: String
+    let workStart = CrewDayWorkStart()
     let dayId: String
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
@@ -202,6 +203,13 @@ final class CrewDayPageModel {
         }
         busy = nil
         await load()
+    }
+
+    func startWork(_ home: CrewDayHomeDTO) async {
+        guard let endpoint = workStart.request(home, while: {
+            self.nextStop == home && self.sheet == nil && self.problemHome == nil && self.writing == nil
+        }) else { return }
+        await atStop("start", endpoint, home: home.id)
     }
 
     func tap(_ key: String, home id: String) async {

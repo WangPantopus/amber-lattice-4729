@@ -47,6 +47,7 @@ final class CrewDayHomeModel {
     }
 
     let homeId: String
+    let workStart = CrewDayWorkStart()
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
     let calendarReview = CrewDayCalendarReview()
@@ -228,7 +229,12 @@ final class CrewDayHomeModel {
         switch key {
         case "done": return { self.sheet = .finish }
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
-        case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
+        case "start":
+            return {
+                guard let home = self.page?.home,
+                      let endpoint = self.workStart.request(home, while: { self.page?.home == home && self.sheet == nil }) else { return }
+                Task { await self.run(key, endpoint) }
+            }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
         case "ask_address":
             return {
@@ -376,6 +382,35 @@ enum CrewDayTap: String {
         case .skip: CrewDayStopEndpoints.skip(home: id)
         case .accessRestored: CrewDayStopEndpoints.accessRestored(home: id)
         case .resume: CrewDayStopEndpoints.resume(home: id)
+        }
+    }
+}
+
+/// Starting a visit still belongs to the same tap if the session or calendar check took time.
+@MainActor
+final class CrewDayWorkStart {
+    private var appearance: UUID?
+
+    func show() {
+        appearance = UUID()
+    }
+
+    func leave() {
+        appearance = nil
+    }
+
+    func moved() {
+        if appearance != nil { show() }
+    }
+
+    func request(_ home: CrewDayHomeDTO, while matches: @escaping @MainActor @Sendable () -> Bool) -> Endpoint? {
+        let reader = CrewDayReports.shared.asked
+        let away = CrewDayAway.count()
+        guard let appearance, reader.account != nil, home.offers("start"), matches() else { return nil }
+        return CrewDayCrewEndpoints.start(home: home.id) {
+            guard !Task.isCancelled, appearance == self.appearance, away == CrewDayAway.count(),
+                  reader == CrewDayReports.shared.asked, !CrewDayReports.shared.stops.waits(home.id),
+                  matches() else { throw CancellationError() }
         }
     }
 }
