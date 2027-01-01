@@ -80,7 +80,7 @@ private struct CrewDayInsteadDay: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayWhen(text: name)
             CrewDayWords(text: Self.words(day))
-            if let card = day.cardText, !card.isEmpty { CrewDayQuietLine(icon: .creditCard, text: card) }
+            CrewDayQuietLine(icon: .creditCard, text: day.cardText)
             CrewDayBeside(spacing: Spacing.s3) {
                 GhostButton(title: "Move to this day", isLoading: model.moving.to == day.code, isEnabled: model.mayMove) {
                     (asked, asks) = (day, true)
@@ -96,7 +96,7 @@ private struct CrewDayInsteadDay: View {
                     Button("Yes, move it") { Task { await model.move(to: asked) } }
                     Button(keeps ? "Keep my day" : "Not now", role: .cancel) {}
                 } message: { asked in
-                    Text([Self.words(asked), asked.cardText].compactMap { $0 }.joined(separator: " "))
+                    Text([Self.words(asked), asked.cardText].joined(separator: " "))
                 }
                 CrewDayQuietButton(title: "Not this one") { model.putAway(day) }
                     .disabled(!model.isFree)

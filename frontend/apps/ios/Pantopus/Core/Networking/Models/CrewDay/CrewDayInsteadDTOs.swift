@@ -9,21 +9,9 @@
 import Foundation
 
 struct CrewDayInsteadDTO: Decodable, Hashable, Identifiable {
-    struct CardYes: Codable, Hashable {
-        let totalCents: Int
-        let cardLast4: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case totalCents = "total_cents"
-            case cardLast4 = "card_last4"
-        }
-    }
-
     /// The other day's own code.
     let code: String
     let date: String
-    let windowStart: String
-    let windowEnd: String
     let totalCents: Int
     @Kept var dateText: String
     @Kept var windowText: String
@@ -31,69 +19,38 @@ struct CrewDayInsteadDTO: Decodable, Hashable, Identifiable {
     @KeptPart var priceText: String?
     /// "This day goes ahead. Same work, same total."
     @KeptPart var text: String?
-    /// `kept`, `again`, `now` or `later`.
-    @KeptPart var hold: String?
     /// What becomes of the hold; it stands beside the yes.
-    @KeptPart var cardText: String?
-    /// There where the yes is also one to a new hold: it goes back as it came.
-    @KeptPart var cardOk: CardYes?
+    let cardText: String
+    /// What a yes to this day agrees to. A day that comes without one can't be taken, and isn't read.
+    let yes: CrewDayYesTerms
 
     var id: String {
         code
     }
 
+    /// Its yes is to the very sum and words that stand here. Any other day isn't shown.
+    var isAsShown: Bool {
+        !yes.shown.isEmpty && !cardText.isEmpty && yes.totalCents == totalCents && yes.text == cardText
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case code, date, text, hold
-        case windowStart = "window_start"
-        case windowEnd = "window_end"
+        case code, date, text, yes
         case totalCents = "total_cents"
         case dateText = "date_text"
         case windowText = "window_text"
         case priceText = "price_text"
         case cardText = "card_text"
-        case cardOk = "card_ok"
     }
 }
 
-/// The home's yes to exactly the day, the hours, the total and the card it was shown.
+/// `POST /visits/:id/instead`: the day, and the yes that stood beside it.
 struct CrewDayInsteadBody: Encodable {
-    private struct Consent: Encodable {
-        let date: String
-        let windowStart: String
-        let windowEnd: String
-        let totalCents: Int
-        let hold: String?
-        let cardText: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case date, hold
-            case windowStart = "window_start"
-            case windowEnd = "window_end"
-            case totalCents = "total_cents"
-            case cardText = "card_text"
-        }
-    }
-
     private let code: String
-    private let consent: Consent
-    private let cardOk: CrewDayInsteadDTO.CardYes?
+    private let yes: CrewDayYes?
 
     init(_ day: CrewDayInsteadDTO) {
         code = day.code
-        consent = Consent(
-            date: day.date,
-            windowStart: day.windowStart,
-            windowEnd: day.windowEnd,
-            totalCents: day.totalCents,
-            hold: day.hold,
-            cardText: day.cardText
-        )
-        cardOk = day.cardOk
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case code, consent
-        case cardOk = "card_ok"
+        yes = CrewDayYes(day.yes)
     }
 }
 

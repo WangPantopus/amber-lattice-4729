@@ -175,8 +175,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var asks: [CrewDayAskDTO]
     /// Nil where another day can't be asked for now.
     @KeptPart var canAskDate: CrewDayCanAskDateDTO?
-    /// Other open days of this crew that it may take in place of its own.
-    @KeptList var instead: [CrewDayInsteadDTO]
+    @KeptList private var insteadAsSent: [CrewDayInsteadDTO]
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
@@ -218,13 +217,18 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"
         case canAskDate = "can_ask_date"
-        case instead
+        case insteadAsSent = "instead"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
         case walkUp = "walk_up"
         case byItself = "by_itself"
         case canMessage = "can_message"
+    }
+
+    /// Other open days of this crew that it may take in place of its own, each with its own yes.
+    var instead: [CrewDayInsteadDTO] {
+        insteadAsSent.filter(\.isAsShown)
     }
 }
 
