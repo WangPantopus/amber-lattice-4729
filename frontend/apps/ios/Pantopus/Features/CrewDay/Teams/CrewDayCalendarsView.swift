@@ -179,7 +179,7 @@ extension CrewDayCalendarsView {
                 return
             }
             let callback = ASWebAuthenticationSession.Callback.https(host: host, path: CalendarPermission.path)
-            let result = try await browser.authenticate(using: start.url, callback: callback)
+            let result = try await browser.authenticate(using: start.url, callback: callback, additionalHeaderFields: [:])
             guard token == request, !Task.isCancelled else { return }
             guard let code = start.code(result) else {
                 problem = "Nothing was connected."
