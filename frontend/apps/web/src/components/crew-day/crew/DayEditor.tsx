@@ -1,5 +1,6 @@
 'use client';
 
+import { useCalendarCheck } from './CalendarCheck';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -33,6 +34,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') as string : '';
   const hour = (name: string, usual: string) => (date && /^\d{2}:\d{2}$/.test(params.get(name) ?? '') ? params.get(name) as string : usual);
   const [from0, to0] = [hour('from', '08:00'), hour('to', '14:00')];
+  const calendar = useCalendarCheck([businessId, dayId, repeat, request, offerTo, date, from0, to0].join('|'));
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
@@ -74,15 +76,17 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
             }
             if (dayId && day) {
               const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];
-              await crewDays.editDay(dayId, Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]])));
+              const changes = Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]]));
+              await calendar.check((checked) => crewDays.editDay(dayId, { ...changes, ...checked }));
               router.replace(back);
               return;
             }
-            const made = await crewDays.createDay({ ...form, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) });
+            const made = await calendar.check((checked) => crewDays.createDay({ ...form, ...checked, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) }));
             if (keepAs) dropKept(keepAs);
             router.replace(`/app/businesses/${businessId}/crew-days/d/${made.id}`);
           }} />
       )}
+      {calendar.prompt}
     </div>
   );
 }

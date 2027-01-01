@@ -473,7 +473,8 @@ export interface CrewDayForm extends CrewDayAssignment {
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[];
   rain_date?: { date: string; window_start?: string; window_end?: string } | null;
 }
-export interface CrewDayDatesInput { dates: { date: string; window_start?: string; window_end?: string }[]; note?: string }
+export interface CrewCalendarCheck { calendar_checked?: true }
+export interface CrewDayDatesInput extends CrewCalendarCheck { dates: { date: string; window_start?: string; window_end?: string }[]; note?: string }
 type Day = { crew_day: CrewDayDetail };
 type Home = { home: CrewDayHomePage };
 const day = (dayId: string) => `${base}/${id(dayId)}`;
@@ -573,14 +574,14 @@ interface CrewTeamResources {
 }
 export type CrewResource = keyof CrewTeamResources;
 const teamPath = (businessId: string, kind: CrewResource) => `${base}/business/${id(businessId)}/${kind}`;
-export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId: string) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, team_id: teamId });
+export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId?: string, check: CrewCalendarCheck = {}) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...(teamId ? { team_id: teamId } : {}), ...check });
 export const readTeams = (businessId: string) => get<CrewTeams | { on: false }>(teamPath(businessId, 'teams'));
 export const teamSchedule = (businessId: string, from: string, days = 7) => get<CrewSchedule>(`${base}/business/${id(businessId)}/schedule`, { from, days });
 export const addTeamResource = <K extends CrewResource>(businessId: string, kind: K, data: CrewTeamResources[K] & { id: string }) => post<CrewTeams>(teamPath(businessId, kind), data);
 export const editTeamResource = <K extends CrewResource>(businessId: string, kind: K, resourceId: string, data: Partial<CrewTeamResources[K]> & { updated_at?: string }) => patch<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`, data);
 export const removeTeamResource = (businessId: string, kind: CrewResource, resourceId: string) => del<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`);
 
-export interface CrewJob { id: string; what: string; start: string; end: string; time_text: string; team_name?: string | null; other_team?: boolean }
+export interface CrewJob { calendar?: boolean; id: string; what: string; start: string; end: string; time_text: string; team_name?: string | null; other_team?: boolean }
 export interface CrewJobQuery extends CrewDayAssignment {
   day?: string | null; rainFor?: string | null; start?: string; end?: string;
   service?: string; latitude?: number; longitude?: number; radius_m?: number;
@@ -599,10 +600,10 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
     ...(people ? { team: people.join(',') } : {}), ...(equipment ? { equipment_ids: equipment.join(',') } : {}),
   });
 };
-export const createDay = (data: CrewDayForm & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
+export const createDay = (data: CrewDayForm & CrewCalendarCheck & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
-export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
-export const openDay = (dayId: string, data: { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
+export const editDay = (dayId: string, data: Partial<CrewDayForm> & CrewCalendarCheck & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
+export const openDay = (dayId: string, data: CrewCalendarCheck & { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
 export const setWalkUps = (dayId: string, data: { on: boolean; spare_minutes?: number }) => put<Day>(`${day(dayId)}/walk-ups`, data);
 export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, {});
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
@@ -628,7 +629,7 @@ export const quoteHome = (homeId: string, totalCents: number, scope: string) => 
 /** Asks the household for one more photo or for its address, and takes that back. */
 export const askHome = (homeId: string, data: { kind: 'photo' | 'address'; note?: string }) => post<Home>(`${home(homeId)}/ask`, data);
 export const endAsk = (homeId: string, askId: string) => post<Home>(`${home(homeId)}/ask-end`, { id: askId });
-export const answerDateAsk = (homeId: string, data: { id: string; date: string; window_start: string; window_end: string; note?: string } | { id: string; no: true; note?: string }) => post<Home>(`${home(homeId)}/ask-date-answer`, data);
+export const answerDateAsk = (homeId: string, data: CrewCalendarCheck & { id: string; date: string; window_start: string; window_end: string; note?: string } | { id: string; no: true; note?: string }) => post<Home>(`${home(homeId)}/ask-date-answer`, data);
 export const declineHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/decline`, { note });
 export const releaseHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/release`, { note });
 export const proposeExtra = (homeId: string, data: { description: string; amount_cents: number; minutes?: number; photo_paths?: string[] }) => post<Home>(`${home(homeId)}/extra`, data);
