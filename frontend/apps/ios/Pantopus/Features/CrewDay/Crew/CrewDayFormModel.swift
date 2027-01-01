@@ -91,6 +91,7 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    let teamRead = CrewDayTeamRead()
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var packageChoices: CrewDayPackagesDTO?
     var otherPrices: [CrewDayPriceInput]?
@@ -156,7 +157,7 @@ final class CrewDayFormModel {
     // MARK: Starting
 
     func load() async {
-        guard list == nil else { return }
+        guard list == nil, teamRead.current else { return }
         do {
             let list: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             var from = editing
@@ -171,6 +172,7 @@ final class CrewDayFormModel {
                 begin(list)
             }
             await readTeams(list)
+            guard teamRead.current else { return denyTeamAccess() }
             phase = .loaded(list)
             fillPlaces()
             original = draft
@@ -280,13 +282,8 @@ final class CrewDayFormModel {
         return Int((percent * 100).rounded())
     }
 
-    func keeps(_ cents: Int) -> Int? {
-        list.map { CrewDayOfferPreview.keeps(cents, taxBp: taxRateBp ?? 0, feePct: $0.feePct) }
-    }
-
     // MARK: Sending
 
-    /// What is missing in the first step.
     private func missingWork() -> String? {
         if draft.streetLabel.isEmpty || draft.center == nil {
             return "Pick an address on the street from the list, so homes nearby can find their price."
@@ -329,7 +326,7 @@ final class CrewDayFormModel {
 
     /// Makes the day, or changes the saved one; answers its id.
     func send(opens: Bool) async -> String? {
-        guard busy == nil else { return nil }
+        guard busy == nil, teamRead.current, list?.canEdit == true else { return nil }
         problem = missing(goesOut: opens && goesOut)
         guard problem == nil else {
             // A draft saved from the first step can miss a price: the page goes to where that is.
@@ -363,6 +360,7 @@ final class CrewDayFormModel {
         } catch {
             problem = CrewDayErrors.message(error)
             await askTeamAgain(after: error)
+            if teamRead.replacing { asked += 1 }
             return nil
         }
     }
@@ -376,7 +374,7 @@ final class CrewDayFormModel {
 extension CrewDayFormModel {
     /// Saves the prices and terms on the form for the next day of this kind of work. Its own action, never a side effect.
     func saveUsual() async {
-        guard busy == nil else { return }
+        guard busy == nil, teamRead.current, !teamRead.replacing || team != nil else { return }
         usualSaid = nil
         guard taxRateBp != nil else {
             problem = "Enter the sales tax as a percent, like 8.7."
@@ -420,11 +418,15 @@ extension CrewDayFormModel {
         if let step = earlier ?? Step(rawValue: step.rawValue - 1) { self.step = step }
     }
 
-    /// The first field that still needs an answer, by the name its place on the page has.
+    func denyTeamAccess() {
+        phase = .gone
+    }
+
     var missingPart: String? {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
+        if missingTeam != nil { return "crewDay.form.team" }
         if missingMinutes != nil { return CrewDayFormMinutes.place }
         if packageProblem != nil { return "crewDay.form.prices" }
         return taxRateBp == nil || (hasPrice && unpriced == nil && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"

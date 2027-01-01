@@ -213,6 +213,14 @@ struct CrewDayPageView: View {
         }
         .crewDaySection(.trailing, 21)
         }
+        if !day.credits.isEmpty {
+            CrewDayPanel(title: "Credits for homes") {
+                ForEach(Array(day.credits.enumerated()), id: \.offset) { _, credit in
+                    CrewDayCreditNotice(credit: credit, showsBonus: day.money != nil)
+                }
+            }
+            .crewDaySection(.trailing, 21)
+        }
         facts(day).crewDaySection(.trailing, 22)
         if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {

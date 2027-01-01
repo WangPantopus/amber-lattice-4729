@@ -91,17 +91,18 @@ export function useKnownQuoteCard(quoteId: string) {
   return useQuery({ ...quoteCardQuery(quoteId), enabled: false }).data;
 }
 
+export const businessQuoteDetail = (queryClient: QueryClient, quoteId: string) => ({
+  queryKey: quoteDetailKey(quoteId),
+  queryFn: async () => {
+    const detail = await api.businessQuotes.getQuote(quoteId);
+    setQuoteCard(queryClient, detail.card);
+    return detail;
+  },
+  staleTime: 0,
+});
+
 /** The quote with its lines, for the full view and for changing it. Its card also refreshes the one in the chat. */
 export function useBusinessQuoteDetail(quoteId: string, enabled = true) {
   const queryClient = useQueryClient();
-  return useQuery({
-    queryKey: quoteDetailKey(quoteId),
-    queryFn: async () => {
-      const detail = await api.businessQuotes.getQuote(quoteId);
-      setQuoteCard(queryClient, detail.card);
-      return detail;
-    },
-    enabled,
-    staleTime: 0,
-  });
+  return useQuery({ ...businessQuoteDetail(queryClient, quoteId), enabled });
 }
