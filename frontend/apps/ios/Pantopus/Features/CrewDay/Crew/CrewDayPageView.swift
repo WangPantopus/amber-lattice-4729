@@ -9,20 +9,9 @@
 import SwiftUI
 
 struct CrewDayPageView: View {
-    /// A home open beside the day, and what it was opened for.
-    private struct Opened: Hashable {
-        let homeId: String
-        var opens: CrewDayHomeOpening?
-        /// Asked again for the same home, after its report was closed: it opens again.
-        var turn = 0
-    }
-
     static let top = "crewDay.day.top"
 
     @State private var model: CrewDayPageModel
-    @State private var opened: Opened?
-    /// Stop, where the route can't be read.
-    @State private var isStopping = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -34,8 +23,7 @@ struct CrewDayPageView: View {
         onBack: @escaping @MainActor () -> Void,
         open: @escaping CrewDayOpen
     ) {
-        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId, opens: opens))
-        _opened = State(initialValue: homeId.map { Opened(homeId: $0) })
+        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId, opens: opens, homeId: homeId))
         self.onBack = onBack
         self.open = open
     }
@@ -45,7 +33,7 @@ struct CrewDayPageView: View {
             ContentDetailTopBar(title: works ? "My route" : "Crew Day", onBack: onBack, action: edit, scalesType: true)
             if let day = model.day {
                 ListBesideDetail(
-                    opened: $opened,
+                    opened: $model.opened,
                     hasRows: day.groups.contains { !$0.homes.isEmpty },
                     isNew: !day.groups.contains { !$0.homes.isEmpty },
                     onItemChanged: reload,
@@ -62,7 +50,7 @@ struct CrewDayPageView: View {
                         }
                     },
                     detail: { home in
-                        CrewDayHomeView(homeId: home.homeId, opens: home.opens, hidesMoney: works) { opened = nil }
+                        CrewDayHomeView(homeId: home.homeId, opens: home.opens, hidesMoney: works) { model.opened = nil }
                     },
                     placeholder: {
                         BesideListNote(icon: .home, title: "Homes", line: "Pick a home to see it here.", counts: [
@@ -73,9 +61,10 @@ struct CrewDayPageView: View {
                 )
             } else {
                 CrewDayUnreadPage(dayId: model.dayId, phase: model.phase, gone: "This Crew Day isn't available") {
+                    guard model.canReadKeptWork else { return }
                     model.writing = CrewDayWriting(work: $0)
                 } onStop: {
-                    isStopping = true
+                    if model.canReadKeptWork { model.isStopping = true }
                 } retry: { await model.load() }
             }
         }
@@ -86,12 +75,6 @@ struct CrewDayPageView: View {
         }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
         .onChange(of: CrewDayReports.shared.account) { _, _ in model.clearPage() }
-        .onChange(of: model.day == nil) { _, closed in
-            if closed {
-                opened = nil
-                isStopping = false
-            }
-        }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let day = model.day {
@@ -102,7 +85,7 @@ struct CrewDayPageView: View {
         .sheet(item: $model.problemHome) { home in
             CrewDayProblemSheet(home: home, dayId: model.dayId, onClose: { model.problemHome = nil }, onPick: { picked in
                 model.problemHome = nil
-                openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: picked)
+                openHome(home, beside: model.opened != nil || WideLayout.isBigScreen, opens: picked)
             })
         }
         // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
@@ -115,7 +98,7 @@ struct CrewDayPageView: View {
                 model.writing = nil
             }
         }
-        .crewDayStopping($isStopping, dayId: model.dayId)
+        .crewDayStopping($model.isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
         .opensCrewDayAsk()
@@ -138,7 +121,7 @@ struct CrewDayPageView: View {
         guard let home else { return nil }
         return {
             model.writing = nil
-            openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: .messages)
+            openHome(home, beside: model.opened != nil || WideLayout.isBigScreen, opens: .messages)
         }
     }
 
@@ -152,7 +135,7 @@ struct CrewDayPageView: View {
     }
 
     private func openHome(_ home: CrewDayHomeDTO, beside: Bool, opens: CrewDayHomeOpening? = nil) {
-        guard let day = model.day else { return }
+        guard let day = model.day, day.hasRouteAccess else { return }
         let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
         guard homes.contains(home) else { return }
         if opens == .report {
@@ -162,7 +145,8 @@ struct CrewDayPageView: View {
                 home: home
             )
         } else if beside {
-            opened = Opened(homeId: home.id, opens: opens, turn: (opened?.turn ?? 0) + (opens == nil ? 0 : 1))
+            let turn = (model.opened?.turn ?? 0) + (opens == nil ? 0 : 1)
+            model.opened = .init(homeId: home.id, opens: opens, turn: turn)
         } else {
             open(.crewDay(.crewHome(homeId: home.id, opens: opens, hidesMoney: works)))
         }
@@ -173,7 +157,7 @@ struct CrewDayPageView: View {
     @ViewBuilder
     private func sections(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
         if works {
-            CrewDayRouteSections(day: day, model: model, chosen: opened?.homeId) { openHome($0, beside: beside, opens: $1) }
+            CrewDayRouteSections(day: day, model: model, chosen: model.opened?.homeId) { openHome($0, beside: beside, opens: $1) }
         } else {
             runs(day, beside: beside)
         }
@@ -205,11 +189,11 @@ struct CrewDayPageView: View {
         }
         state(day).crewDaySection(.leading, 2)
         if model.isOnDay, let route = model.route, route.total + route.offRoute.count > 0 {
-            CrewDayRouteSection(day: day, route: route, model: model, chosen: opened?.homeId) { openHome($0, beside: beside) }
+            CrewDayRouteSection(day: day, route: route, model: model, chosen: model.opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 3)
         }
         ForEach(Array(model.groups.enumerated()), id: \.element.id) { index, group in
-            CrewDayGroupSection(group: group, date: day.offer.serviceDate, chosen: opened?.homeId) { openHome($0, beside: beside) }
+            CrewDayGroupSection(group: group, date: day.offer.serviceDate, chosen: model.opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
         if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }

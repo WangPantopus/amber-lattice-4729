@@ -46,6 +46,7 @@ struct CrewDayProblemSheet: View {
     private let onClose: @MainActor () -> Void
     private let onPick: @MainActor (CrewDayHomeOpening) -> Void
     private let reports = CrewDayReports.shared
+    @State private var reader = CrewDayReports.shared.asked
     private let dayId: String?
     @State private var place: CrewDayStopPlace?
     @State private var reason: CrewDayStopReason?
@@ -142,6 +143,10 @@ struct CrewDayProblemSheet: View {
             }
         }
         .environment(\.mainButtonKind, .business)
+        .onChange(of: reports.asked) { _, _ in
+            if let dayId, !reports.mayWork(on: dayId, since: reader) { return onClose() }
+            if places.contains(where: { !reports.mayWork(on: $0.dayId, since: reader) }) { onClose() }
+        }
         // With signal the page behind can say who was told, so this waits for it, a few seconds at most: without an answer
         // that page says that nobody is known to have been told.
         .onChange(of: isSent && reports.stops.sending != place?.homeId) { _, isOver in if isOver { onClose() } }
@@ -250,7 +255,8 @@ struct CrewDayProblemSheet: View {
     private func stop(_ reason: CrewDayStopReason) {
         // Typed for another reason first, it isn't sent with one that asks for no words.
         let words = [.hurt, .wrongHome].contains(reason) ? "" : note
-        guard let place, reports.stop(place, reason: reason, note: words) else {
+        guard let place, reports.mayWork(on: place.dayId, since: reader) else { return onClose() }
+        guard reports.stop(place, reason: reason, note: words) else {
             problem = "Not sent. Call your manager. You're signed out on this device."
             return
         }

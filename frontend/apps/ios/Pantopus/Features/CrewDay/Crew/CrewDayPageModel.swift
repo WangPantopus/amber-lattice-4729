@@ -11,6 +11,14 @@ import Observation
 @Observable
 @MainActor
 final class CrewDayPageModel {
+    /// A home open beside the day, and what it was opened for.
+    struct Opened: Hashable {
+        let homeId: String
+        var opens: CrewDayHomeOpening?
+        /// Asked again for the same home, after its report was closed: it opens again.
+        var turn = 0
+    }
+
     enum Sheet: String, Identifiable {
         case share, confirm, move, message, late, team, past, cancel
 
@@ -38,6 +46,8 @@ final class CrewDayPageModel {
         !confirmationClosed && !needsConfirmationRead && day?.confirmHomes != nil
     }
 
+    var opened: Opened?
+    var isStopping = false
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -67,14 +77,19 @@ final class CrewDayPageModel {
     /// What the page was opened for comes up by itself, once.
     private var opening: CrewDayDayOpening?
 
-    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil) {
+    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil, homeId: String? = nil) {
         self.businessId = businessId
         self.dayId = dayId
         opening = opens
+        opened = homeId.map { Opened(homeId: $0) }
     }
 
     var day: CrewDayDetailDTO? {
         currentReader ? phase.value : nil
+    }
+
+    var canReadKeptWork: Bool {
+        currentReader && day == nil && CrewDayReports.shared.mayWork(on: dayId)
     }
 
     func load() async {
@@ -88,6 +103,7 @@ final class CrewDayPageModel {
             }
             guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
             guard !dayId.isEmpty, !businessId.isEmpty, day.id == dayId, day.businessUserId == businessId else { throw APIError.notFound }
+            if !day.hasRouteAccess { return showSummary(day) }
             needsConfirmationRead = false
             if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
                 day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
@@ -142,7 +158,7 @@ final class CrewDayPageModel {
         _ endpoint: Endpoint,
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
-        guard busy == nil, day != nil, currentReader else { return }
+        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
         readNumber += 1
         let number = readNumber
         busy = key
@@ -153,6 +169,10 @@ final class CrewDayPageModel {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
             guard number == readNumber, currentReader else { throw CancellationError() }
             guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
+            if !answer.crewDay.hasRouteAccess {
+                busy = nil
+                return showSummary(answer.crewDay)
+            }
             if !answer.crewDay.canEdit || day?.team != answer.crewDay.team { team = nil }
             phase = .loaded(answer.crewDay)
             sheet = nil
@@ -182,7 +202,7 @@ final class CrewDayPageModel {
 
     /// A step at the next stop, straight from the route.
     func atStop(_ key: String, _ endpoint: Endpoint, home id: String) async {
-        guard busy == nil, day != nil, currentReader else { return }
+        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
         readNumber += 1
         let number = readNumber
         busy = key
@@ -282,7 +302,7 @@ final class CrewDayPageModel {
 
     /// The day is here: its route shows, with the addresses the server opened.
     var isOnDay: Bool {
-        guard let day else { return false }
+        guard let day, day.hasRouteAccess else { return false }
         return day.status == "in_progress" || day.routes.contains { $0.stops.contains { $0.address != nil } }
     }
 
@@ -346,6 +366,13 @@ extension CrewDayPageModel {
         }
     }
 
+    /// The business day is still readable, but no home, pending action or previously selected detail is.
+    private func showSummary(_ summary: CrewDayDetailDTO) {
+        clearPage()
+        phase = .loaded(summary)
+        CrewDayReports.shared.keepRoute(of: summary, businessId: businessId)
+    }
+
     private func deny(_ error: any Error) {
         clearPage()
         if currentReader { CrewDayReports.shared.forgetRoute(of: dayId) }
@@ -355,6 +382,7 @@ extension CrewDayPageModel {
     func closeIfAffected(_ refusal: CrewDayAccessLoss) {
         switch refusal {
         case let .day(id): guard id == dayId else { return }
+        case let .route(id): guard id == dayId, day?.hasRouteAccess != false else { return }
         case let .home(id):
             guard let day else { return }
             let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
@@ -366,6 +394,14 @@ extension CrewDayPageModel {
     func clearPage() {
         readNumber += 1
         phase = .gone
+        opened = nil
+        isStopping = false
+        routeDate = nil
+        problemAt = nil
+        problemCode = nil
+        problemNext = nil
+        problemKey = nil
+        toast = nil
         opening = nil
         sheet = nil
         problemHome = nil

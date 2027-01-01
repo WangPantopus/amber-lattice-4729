@@ -63,6 +63,11 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.sheet == nil { await model.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.page == nil) { _, closed in if closed { isStopping = false } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .crewDayStopping($isStopping, homeId: model.homeId)
@@ -198,7 +203,9 @@ struct CrewDayHomeView: View {
         }
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
     }
+}
 
+extension CrewDayHomeView {
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
     @ViewBuilder
     private func extra(_ home: CrewDayHomeDTO) -> some View {

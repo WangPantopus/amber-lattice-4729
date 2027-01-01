@@ -44,6 +44,7 @@ final class CrewDayHomeModel {
     }
 
     let homeId: String
+    private let openedFor = CrewDayReports.shared.asked
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
     var problem: String?
@@ -62,7 +63,28 @@ final class CrewDayHomeModel {
     }
 
     var page: CrewDayHomePageDTO? {
-        phase.value
+        guard let home = phase.value, canShow(home) else { return nil }
+        return home
+    }
+
+    private func canShow(_ home: CrewDayHomePageDTO) -> Bool {
+        home.id == homeId && CrewDayReports.shared.mayWork(on: home.day.id, since: openedFor)
+    }
+
+    func closeIfAffected(_ refusal: CrewDayAccessLoss) {
+        switch refusal {
+        case let .day(id), let .route(id): guard phase.value?.day.id == id else { return }
+        case let .home(id): guard homeId == id else { return }
+        }
+        clearPage()
+    }
+
+    func clearPage() {
+        phase = .gone
+        sheet = nil
+        problem = nil
+        opening = nil
+        toast = nil
     }
 
     func load() async {
@@ -71,7 +93,8 @@ final class CrewDayHomeModel {
             let answer: CrewDayHomeAnswer = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
             }
-            guard busy == nil else { return }
+            guard busy == nil, !Task.isCancelled else { return }
+            guard canShow(answer.home) else { return clearPage() }
             CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
@@ -138,13 +161,14 @@ final class CrewDayHomeModel {
         done: String? = nil,
         said: (@MainActor (CrewDayHomePageDTO) -> String)? = nil
     ) async {
-        guard busy == nil else { return }
+        guard busy == nil, page != nil else { return }
         busy = key
         problem = nil
         problemCode = nil
         defer { busy = nil }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: openedFor.session)
+            guard canShow(answer.home), page != nil else { return }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
@@ -163,7 +187,7 @@ final class CrewDayHomeModel {
             }
             if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE", "TIME_TAKEN"].contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
-                if let now { phase = .loaded(now.home) }
+                if let now, canShow(now.home), page != nil { phase = .loaded(now.home) }
             }
         }
     }
@@ -171,7 +195,11 @@ final class CrewDayHomeModel {
     /// Answers what went wrong, or nil.
     func send(_ text: String) async -> String? {
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.message(home: homeId, text: text))
+            guard page != nil else { return "Check the home again." }
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.message(home: homeId, text: text), expectedSessionGeneration: openedFor.session
+            )
+            guard canShow(answer.home), page != nil else { return "Check the home again." }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
