@@ -396,7 +396,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
   const fixing = count?.fixing_text;
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel onDenied={onDenied} key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
