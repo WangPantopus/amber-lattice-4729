@@ -276,7 +276,7 @@ final class CrewDayStops {
         } catch {
             guard Self.isFinal(error) else { return false }
             switch error as? APIError {
-            case .forbidden, .notFound: onLost?(stop)
+            case .forbidden, .notFound, .clientError(status: 410, _): onLost?(stop)
             default: break
             }
             if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {

@@ -58,6 +58,7 @@ final class CrewDayHomeModel {
     var toast: ToastMessage?
     var sheet: Sheet?
     private var readNumber = 0
+    private let session = AuthManager.shared.requestSessionGeneration
     private(set) var photoReader: CrewDayAsked?
     private(set) var needsReplacement: [CrewDayPhotoReport: Set<String>] = [:]
     /// What the page was opened for comes up by itself, once.
@@ -78,16 +79,17 @@ final class CrewDayHomeModel {
 
     /// A cached page can stay visible through a bad connection, but can't authorize an irreversible photo change.
     private func readHome(forPhoto: Bool = false) async -> Bool {
-        guard busy == nil else { return false }
+        guard busy == nil, session == CrewDayReports.shared.asked.session else { return false }
         readNumber += 1
         let number = readNumber
-        let session = CrewDayReports.shared.asked.session
+        let session = session
         do {
             let answer: CrewDayHomeAnswer = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId), expectedSessionGeneration: session)
             }
             guard number == readNumber, busy == nil, session == CrewDayReports.shared.asked.session else { return false }
-            guard !Task.isCancelled, answer.home.id == homeId, !homeId.isEmpty else { throw CancellationError() }
+            guard !Task.isCancelled else { throw CancellationError() }
+            guard answer.home.id == homeId, !homeId.isEmpty else { throw APIError.notFound }
             CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
@@ -104,15 +106,11 @@ final class CrewDayHomeModel {
                 NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             }
         } catch {
-            guard number == readNumber, busy == nil, session == CrewDayReports.shared.asked.session else { return false }
+            guard !denied(error), number == readNumber, busy == nil, session == CrewDayReports.shared.asked.session else { return false }
             let wasReviewing = isReviewingPhoto
             forgetPhotoReview()
             if error is CancellationError { return false }
             if forPhoto || wasReviewing { toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error) }
-            switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.lost(home: homeId)
-            default: break
-            }
             phase = .after(error, showing: phase)
             return false
         }
@@ -166,19 +164,24 @@ final class CrewDayHomeModel {
         done: String? = nil,
         said: (@MainActor (CrewDayHomePageDTO) -> String)? = nil
     ) async {
-        guard busy == nil else { return }
+        guard busy == nil, page != nil, session == CrewDayReports.shared.asked.session else { return }
+        readNumber += 1
+        let number = readNumber
         busy = key
         problem = nil
         problemCode = nil
         defer { busy = nil }
         do {
             let answer: CrewDayHomeAnswer = try await calendarReview.request(endpoint)
+            guard number == readNumber, session == CrewDayReports.shared.asked.session else { return }
+            guard answer.home.id == homeId else { throw APIError.notFound }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
             if let words = said?(answer.home) ?? done { toast = ToastMessage(text: words, kind: .success) }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            guard !denied(error), number == readNumber else { return }
             problemCode = CrewDayErrors.code(error)
             problemNext = CrewDayErrors.next(error)
             // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
@@ -191,21 +194,30 @@ final class CrewDayHomeModel {
             }
             if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE", "TIME_TAKEN"]
                 .contains(problemCode) {
-                let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
-                if let now { phase = .loaded(now.home) }
+                Task { await self.load() }
             }
         }
     }
 
     /// Answers what went wrong, or nil.
     func send(_ text: String) async -> String? {
+        guard busy == nil, page != nil, session == CrewDayReports.shared.asked.session else { return "Check the home again." }
+        readNumber += 1
+        let number = readNumber
+        busy = "message"
+        defer { busy = nil }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.message(home: homeId, text: text))
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.message(home: homeId, text: text), expectedSessionGeneration: session
+            )
+            guard number == readNumber, session == CrewDayReports.shared.asked.session else { throw CancellationError() }
+            guard answer.home.id == homeId else { throw APIError.notFound }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return nil
         } catch {
+            _ = denied(error)
             return CrewDayErrors.message(error)
         }
     }
@@ -238,6 +250,32 @@ final class CrewDayHomeModel {
 }
 
 extension CrewDayHomeModel {
+    private func denied(_ error: any Error) -> Bool {
+        guard CrewDayErrors.deniesAccess(error) else { return false }
+        clearPage()
+        if session == CrewDayReports.shared.asked.session { CrewDayReports.shared.lost(home: homeId) }
+        phase = .after(error, showing: .loading)
+        return true
+    }
+
+    func closeIfAffected(_ refusal: CrewDayAccessLoss) {
+        switch refusal {
+        case let .day(id): guard page?.day.id == id else { return }
+        case let .home(id): guard homeId == id else { return }
+        }
+        clearPage()
+    }
+
+    func clearPage() {
+        forgetPhotoReview()
+        phase = .gone
+        needsReplacement.removeAll()
+        sheet = nil
+        problem = nil
+        opening = nil
+        calendarReview.answer(false)
+    }
+
     private var isReviewingPhoto: Bool {
         if case .takeOut = sheet { return true }
         return false
@@ -295,7 +333,7 @@ extension CrewDayHomeModel {
             toast = ToastMessage(text: "Photo taken out.", kind: .success)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
-            guard stillHere() else { return }
+            guard !denied(error), stillHere() else { return }
             // A listed survivor might no longer be readable. A new review must then include a replacement.
             if CrewDayErrors.code(error) == "LAST_PHOTO" {
                 needsReplacement[review.report, default: []].insert(review.photo.path)

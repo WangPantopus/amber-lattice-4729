@@ -68,6 +68,11 @@ struct CrewDayHomeView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.forgetPhotoReview() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.page == nil) { _, closed in if closed { isStopping = false } }
         .onChange(of: reports.asked) { _, _ in model.checkPhotoReader() }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)

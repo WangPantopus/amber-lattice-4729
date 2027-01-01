@@ -81,6 +81,15 @@ struct CrewDayPageView: View {
         }
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.day == nil) { _, closed in
+            if closed { opened = nil
+                isStopping = false
+            }
+        }
         .crewDayToast($model.toast)
         .calendarReview(model.calendarReview, enabled: model.sheet == nil)
         .sheet(item: $model.sheet) { sheet in
