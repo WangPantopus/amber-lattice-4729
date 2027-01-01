@@ -49,6 +49,7 @@ final class CrewDayHomeModel {
     let homeId: String
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The code of the last refusal, where more than its words helps.
     private(set) var problemCode: String?
@@ -147,7 +148,7 @@ final class CrewDayHomeModel {
         problemCode = nil
         defer { busy = nil }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayHomeAnswer = try await calendarReview.request(endpoint)
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil

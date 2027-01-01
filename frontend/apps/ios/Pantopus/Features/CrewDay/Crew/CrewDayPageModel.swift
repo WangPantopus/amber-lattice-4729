@@ -31,6 +31,7 @@ final class CrewDayPageModel {
         !confirmationClosed && !needsConfirmationRead
     }
 
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -120,7 +121,11 @@ final class CrewDayPageModel {
         problemAt = nil
         var isOutdated = false
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayDetailAnswer = if key == "confirm" {
+                try await APIClient.shared.request(endpoint)
+            } else {
+                try await calendarReview.request(endpoint)
+            }
             phase = .loaded(answer.crewDay)
             sheet = nil
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }

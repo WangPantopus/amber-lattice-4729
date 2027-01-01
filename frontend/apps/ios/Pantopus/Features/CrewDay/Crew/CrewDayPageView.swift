@@ -82,9 +82,11 @@ struct CrewDayPageView: View {
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .calendarReview(model.calendarReview, enabled: model.sheet == nil)
         .sheet(item: $model.sheet) { sheet in
             if let day = model.day {
                 CrewDayPageSheet(sheet: sheet, day: day, model: model, open: open)
+                    .calendarReview(model.calendarReview)
                     .environment(\.mainButtonKind, .business)
             }
         }
@@ -302,7 +304,9 @@ struct CrewDayPageView: View {
             PrimaryButton(title: "Share or print") { model.open(.share) }
         }
     }
+}
 
+extension CrewDayPageView {
     /// Only a day that waits for enough homes says how many; a guaranteed one goes ahead even before it opens.
     private func goesAhead(_ offer: CrewDayOfferDTO) -> String {
         guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
