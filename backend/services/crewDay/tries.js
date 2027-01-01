@@ -89,7 +89,10 @@ async function insert(booking, who, data) {
 }
 /** From one state to the next, once: the line as it is then, or null when it was in another. */
 async function turn(bookingId, line, state, more = {}) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...line, ...more, state } }).eq('id', lineOf(bookingId, line.try_id)).eq('data->>state', line.state).select('data').maybeSingle();
+  let query = supabaseAdmin.from('CrewDayEvent').update({ data: { ...line, ...more, state } }).eq('id', lineOf(bookingId, line.try_id)).eq('data->>state', line.state);
+  // tell() records a real turn without changing the state from asked.
+  if (more.error?.code === 'CARD_STATUS_ONLY') query = query.is('data->>turn', null);
+  const { data, error } = await query.select('data').maybeSingle();
   if (error) throw store.unavailable('try_turn', error);
   return data?.data || null;
 }
@@ -114,7 +117,12 @@ const TEXT = {
   needs_bank: 'Your bank wants you to approve this first.',
 };
 const ENDED = ['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'];
+const CARD_STATUS = { status: 409, code: 'CARD_STATUS_ONLY', message: "We can't confirm this card change. Check the visit before doing anything else." };
 const statusOnly = line => line.error?.code === 'CARD_STATUS_ONLY';
+// Before paymentYes.take records a turn, a lost reply may have been a
+// duplicate setup. Older lines kept the consent but no setup indicator.
+const unturnedSetup = line => line.state === 'asked' && line.way === 'card' && line.turn == null &&
+  (line.checking_setup ?? Boolean(line.yes));
 const currentVisit = async (id, who) => (await require('./bookings').householdBooking(id, who, { readOnly: true })).booking;
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
@@ -169,6 +177,9 @@ const allPaid = (b) => ['paid', 'refunded'].includes(b.status) && b.problem_stat
  * same answer, may offer payments again. Until then the app keeps its note of the tap, and no button.
  */
 function view(line, booking) {
+  if (unturnedSetup(line)) {
+    return { id: line.try_id, outcome: 'asked', known: false, again: false, text: CARD_STATUS.message };
+  }
   // The duplicate request ended. Its earlier wallet attempt remains
   // unproven, even if a later visit read shows a hold or payment.
   if (statusOnly(line)) {
@@ -263,6 +274,17 @@ async function look(bookingId, line, patient = 0) {
   // Written down, and the visit doesn't note it yet: closed here, that request never gets to it.
   if (line.state === 'new') return await turn(bookingId, line, 'void') || look(bookingId, await read(bookingId, line.try_id), patient);
   if (justBegan(line, patient)) return line;
+  // An unrelated hold or payment cannot settle this form. Keep the
+  // unanswered number fenced if its neutral result cannot be recorded.
+  if (unturnedSetup(line)) {
+    try {
+      // If a real turn won, leave this read pending. The next read will
+      // follow that turn instead of guessing at its result here.
+      return await turn(bookingId, line, 'refused', { ended_at: nowIso(), error: CARD_STATUS }) || line;
+    } catch {
+      return line;
+    }
+  }
   const end = await ending(bookingId, line).catch((err) => { logger.warn('crewDay.try_unsettled', { bookingId, error: err.message }); return null; });
   if (!end) return line;
   return await turn(bookingId, await read(bookingId, line.try_id), end, { ended_at: nowIso() }) || await read(bookingId, line.try_id);
@@ -280,6 +302,7 @@ async function settle(bookingId, who, raw) {
     line = await insert(booking, who, never) ? never : await read(booking.id, id);
   }
   line = await look(booking.id, line, LEFT_ALONE_MS.own);
+  if (unturnedSetup(line)) return { booking: await currentVisit(booking.id, who), try: view(line, booking) };
   const now = ENDED.includes(line.state) ? await unnoted(booking.id, id) : await money().readBooking(booking.id);
   if (statusOnly(line)) return { booking: await currentVisit(booking.id, who), try: view(line, now) };
   return { booking: now, try: await inWords(line, now) };
@@ -294,7 +317,8 @@ const NOT_NOW = 'Another payment tap of this visit is still under way, so nothin
 async function repeated(booking, line, asked, who) {
   if (line.state === 'void') throw refuse('TRY_CLOSED', 'This tap was closed before it reached us. Nothing was asked of your card. Look at the terms and tap again.', line, booking);
   const other = UNSAID.includes(line.way) && (line.price_cents !== booking.price_cents || line.payment_method_id !== booking.payment_method_id);
-  if (line.asked !== asked || other) throw refuse('TRY_CHANGED', 'This isn\'t the request it was before, so nothing was asked. Look at the terms and tap again.', line, booking);
+  if (line.asked !== asked || other) throw refuse('TRY_CHANGED', statusOnly(line) || unturnedSetup(line) ? CARD_STATUS.message : 'This isn\'t the request it was before, so nothing was asked. Look at the terms and tap again.', line, booking);
+  if (unturnedSetup(line)) throw Object.assign(refuse('TRY_ASKED', CARD_STATUS.message, line, booking), { now: await currentVisit(booking.id, who) });
   if (!ENDED.includes(line.state)) throw refuse('TRY_ASKED', 'This is still under way. Nothing is asked twice.', line, booking);
   if (line.error) throw Object.assign(new CrewDayError(line.error.status, line.error.code, line.error.message), {
     try: await inWords(line, booking), ...(statusOnly(line) ? { now: await currentVisit(booking.id, who) } : {}),
@@ -347,7 +371,7 @@ async function run(way, { bookingId, who, body }, act) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
     throw refuse('TRY_ASKED', NOT_NOW, ended, await money().readBooking(booking.id));
   }
-  const open = await turn(booking.id, line, 'asked');
+  const open = await turn(booking.id, line, 'asked', way === 'card' ? { checking_setup: Boolean(said.setup_intent_id && said.yes) } : {});
   if (!open) {
     const now = await unnoted(booking.id, id);
     return repeated(now, await read(booking.id, id), asked, who);
@@ -379,7 +403,7 @@ async function run(way, { bookingId, who, body }, act) {
     // What it did stands. Only its end isn't written down, and whoever asks finds it.
     logger.warn('crewDay.try_end_unwritten', { bookingId: booking.id, error: err.message });
     const unknown = { id, outcome: 'asked', known: false, again: false, text: TEXT.asked };
-    if (failure) failure.try = unknown;
+    if (failure) failure.try = unturnedSetup(ctx.line) ? view(ctx.line, booking) : unknown;
     else result = { ...(result?.booking ? result : { booking: result }), try: unknown };
   }
   if (failure) throw failure;
