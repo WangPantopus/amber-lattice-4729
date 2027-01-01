@@ -123,21 +123,37 @@ async function stopFund(cycle, reason) {
 
 // ── Credits for a day ──────────────────────────────────────────
 
-/** The month's fund, made when the crew first gives a credit: never more than the month's price that is really paid. */
-async function openFund(cycle, terms, actor, verify) {
-  const cap = Math.min(terms.cap_cents, cycle.price_cents - cycle.refunded_cents);
-  if (cap < terms.home_cents) throw refuse(409, 'FUND_EMPTY', 'This month\'s plan doesn\'t have enough for a credit.');
-  let fund = await fundOf(cycle.id);
-  if (!fund) {
-    await verify();
-    const { data, error } = await supabaseAdmin.from('CrewDayFund').insert({ kind: 'season', business_user_id: cycle.business_user_id, cycle_id: cycle.id, payer_name: 'Pantopus', terms, home_cents: terms.home_cents, places: Math.min(500, Math.floor(cap / terms.home_cents)), created_by: actor }).select('*').maybeSingle();
-    if (error && error.code !== '23505') throw store.unavailable('season_fund', error);
-    fund = data || await fundOf(cycle.id);
+// The billing owner must hold its exact plan, payer authority and day binding
+// until post finishes. The database checks the local facts under its own locks.
+// No retry on an uncertain result and no fallback to separate fund writes.
+const hasSpend = source => typeof source?.spendIfCurrent === 'function' && typeof source.bill === 'function';
+async function postCredits(source, plan, day, cycle, terms, homes) {
+  const { expected, plan_revision: revisionId } = plan;
+  const { businessId, actor } = expected;
+  let open = true;
+  let used = false;
+  let posted;
+  const post = async receipt => {
+    if (!open || used || receipt?.actorId !== actor || receipt.dayId !== day.id || receipt.planRevision !== revisionId) throw stale();
+    used = true;
+    const bill = verifiedCycle(cycle, receipt);
+    if (!await canBill(businessId, actor) || !open || source !== RULES.source || !on() ||
+        Date.now() >= expected.paidThrough || (homes > 0 && !funds.mayPromise())) throw stale();
+    posted = await funds.call('crew_day_season_places', {
+      p_actor: actor, p_business: businessId, p_day: day.id, p_day_updated_at: day.updated_at,
+      p_cycle: cycle.id, p_bill: bill, p_terms: terms, p_places: homes,
+    });
+    return posted;
+  };
+  try {
+    const result = await source.spendIfCurrent(Object.freeze(expected), revisionId, day.id, post);
+    if (!Number.isInteger(posted) || posted < 0 || posted > 500 || result !== posted) throw notReady();
+  } catch (err) {
+    if (err instanceof CrewDayError) throw err;
+    throw notReady();
+  } finally {
+    open = false;
   }
-  if (!fund || fund.kind !== 'season' || fund.business_user_id !== cycle.business_user_id || fund.home_cents !== terms.home_cents ||
-      fund.crew_cents !== 0 || fund.places * fund.home_cents > cap) throw stale();
-  if (fund.state === 'draft') await verify();
-  return fund.state === 'draft' ? funds.move(fund.id, 'funded', fund.places * fund.home_cents, `cycle:${cycle.id}`, { actor }) : fund;
 }
 
 const openForCredits = day => ['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status);
@@ -189,33 +205,26 @@ async function setDay(businessId, dayId, userId, body = {}) {
   if (!cycle || cycle.id !== body.cycle_id) {
     throw refuse(409, 'NO_PAID_MONTH', 'Check the paid month and the location of this Crew Day.');
   }
-  const verify = async () => {
-    await readBill(cycle);
-    const [latest, cycles] = await Promise.all([store.getDay(day.id, { kind: 'offer' }), cyclesOf(businessId)]);
-    if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId || (homes > 0 && !openForCredits(latest))) throw stale();
-    // Keep the provider binding, profile.edit and finance.manage as the last
-    // reads before each write, even when listing paid cycles took a while.
-    const current = await forWrite(businessId, userId, body, day.id);
-    const paid = creditCycle(latest, current, cycles, Date.now());
-    if (!paid || paid.id !== cycle.id || !sameBill(paid, cycle)) throw stale();
-  };
+  const source = RULES.source;
+  if (!hasSpend(source)) throw notReady();
+  if (homes > 0 && !openForCredits(day)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
+  let terms;
   if (homes === 0) {
     const existing = await fundOf(cycle.id);
-    if (existing) {
-      if (existing.kind !== 'season' || existing.business_user_id !== businessId) throw stale();
-      await verify();
-      await funds.places(existing.id, day.id, 0, userId);
-    }
-    return page(businessId, userId);
+    if (existing && (existing.kind !== 'season' || existing.business_user_id !== businessId)) throw stale();
+    terms = existing?.terms ?? null;
+  } else {
+    terms = settings();
+    if (!terms || !funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', "Credits can't be given yet.");
   }
-  if (!openForCredits(day)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
-  const terms = settings();
-  if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
-  if (!funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
-  const fund = await openFund(cycle, terms, userId, verify);
-  if (fund.state !== 'funded' || fund.funded_cents - fund.returned_cents < fund.home_cents * homes) throw stale();
-  await verify();
-  await funds.places(fund.id, day.id, homes, userId);
+  await readBill(cycle);
+  const [latest, cycles] = await Promise.all([store.getDay(day.id, { kind: 'offer' }), cyclesOf(businessId)]);
+  if (!latest || !latest.updated_at || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId ||
+      (homes > 0 && !openForCredits(latest))) throw stale();
+  const current = await forWrite(businessId, userId, body, day.id);
+  const paid = creditCycle(latest, current, cycles, Date.now());
+  if (source !== RULES.source || !paid || paid.id !== cycle.id || !sameBill(paid, cycle)) throw stale();
+  await postCredits(source, current, latest, paid, terms, homes);
   return page(businessId, userId);
 }
 
@@ -327,7 +336,7 @@ async function page(businessId, userId, now = Date.now(), dayId = undefined) {
     const one = planView(plan);
     const writable = may && Boolean(plan.plan_revision) && typeof RULES.source?.changeIfCurrent === 'function';
     return { ...one, revision, plan_revision: writable ? plan.plan_revision : null,
-      can: { pause: writable && one.status === 'active', resume: writable && Boolean(one.resume_text), credits: writable && one.status === 'active' && Boolean(plan.expected.billRef) && Number.isSafeInteger(plan.expected.billVersion) && Boolean(settings()) && funds.mayPromise() } };
+      can: { pause: writable && one.status === 'active', resume: writable && Boolean(one.resume_text), credits: writable && hasSpend(RULES.source) && one.status === 'active' && Boolean(plan.expected.billRef) && Number.isSafeInteger(plan.expected.billVersion) && Boolean(settings()) && funds.mayPromise() } };
   });
   const eligible = cycles.filter(c => views.some(one => one.can.credits && one.location_id === c.location_id));
   return {
