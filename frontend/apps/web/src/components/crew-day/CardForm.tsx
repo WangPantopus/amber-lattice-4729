@@ -39,8 +39,24 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return then();
 }
 
-function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: {
-  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
+// A capability check never opens the wallet or authorizes a later charge.
+async function walletsHere(): Promise<crewDays.CrewDayWalletDevice> {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!key || !window.isSecureContext || !window.PaymentRequest) return {};
+  try {
+    const stripe = await loadStripe(key);
+    const ready = await stripe?.paymentRequest({
+      country: 'US', currency: 'usd', total: { label: 'Crew Day', amount: 0 },
+    }).canMakePayment();
+    return {
+      ...(ready?.applePay === true ? { apple_pay: 'now' as const } : {}),
+      ...(ready?.googlePay === true ? { google_pay: 'now' as const } : {}),
+    };
+  } catch { return {}; }
+}
+
+function Form({ onBusy, onClose, setupId, payWith, consent, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: {
+  setupId: string; payWith?: crewDays.CrewDayCardSetup['pay_with']; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onClose?: () => void;
 }) {
   const stripe = useStripe();
@@ -123,10 +139,13 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
   if (bank) return <BankAsks note={bankNote} busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
   const missing = !untouched || !unticked ? '' : permission && !mayArrange ? 'Tick the box that says you may arrange this work.' : 'Tick the box so we may use your card this way.';
   /* The consent below is ours and says exactly what this card is saved for; Stripe's own line speaks of future payments. */
-  const card = <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
+  const wallets = payWith?.use === 'now' && Array.isArray(payWith.wallets) ? payWith.wallets : [];
+  const card = <PaymentElement options={{ wallets: { applePay: wallets.includes('apple_pay') ? 'auto' : 'never',
+    googlePay: wallets.includes('google_pay') ? 'auto' : 'never', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
   return (
     <form className={page ? 'contents lg:block lg:space-y-4' : 'space-y-4'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       {page ? <Card title="Your card">{card}</Card> : card}
+      {payWith?.text && <p className="text-sm leading-5 text-app-text-secondary">{payWith.text}</p>}
       {(consent || permission) && <div ref={tick} className="space-y-2.5">
         {permission && <Choice type="checkbox" checked={mayArrange} onChange={() => setMayArrange((v) => !v)} title={<span className="text-sm font-normal leading-5">{permission}</span>} />}
         {consent && <Choice type="checkbox" checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
@@ -158,25 +177,42 @@ export default function CardForm({ bookingId, who, read, consent = null, permiss
   const [setup, setSetup] = useState<crewDays.CrewDayCardSetup | null>(null);
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
+  const [cardOnly, setCardOnly] = useState('');
   useEffect(() => {
     let live = true;
     setSetup(null);
     setProblem('');
-    crewDays.cardSetup(bookingId, who).then((made) => { if (live) setSetup(made); }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    const person = personOf(who);
+    const open = async () => {
+      const device: crewDays.CrewDayWalletDevice = cardOnly ? {} : await Promise.race([
+        walletsHere(), new Promise<crewDays.CrewDayWalletDevice>((resolve) => setTimeout(() => resolve({}), 1200)),
+      ]);
+      const made = await askingAs(() => live && isPerson(who, person))(() =>
+        crewDays.cardSetup(bookingId, who, Object.keys(device).length ? device : undefined));
+      const pay = made.pay_with;
+      const allowed = pay?.use === 'now' && Array.isArray(pay.wallets) && made.publishable_key === process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+        ? pay.wallets.filter((name) => device[name] === 'now') : [];
+      if (live) setSetup({ ...made, pay_with: pay && { ...pay, wallets: allowed } });
+    };
+    void open().catch((error) => { if (live) setProblem(apiError(error).message); });
     return () => { live = false; };
-  }, [bookingId, who, round]);
+  }, [bookingId, who, round, cardOnly]);
   if (problem) {
     return <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={primaryButton} onClick={() => setRound((n) => n + 1)}>Try again</button></div>;
   }
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      {cardOnly && <Problem>{cardOnly}</Problem>}
+      <Form setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
           } catch (error) {
-            if (REFUSED.includes(String(apiError(error).code))) {
+            if (apiError(error).code === 'WALLET_NOT_HERE') {
+              setCardOnly(apiError(error).message);
+              setRound((value) => value + 1);
+            } else if (REFUSED.includes(String(apiError(error).code))) {
               setProblem(apiError(error).message);
             }
             throw error;

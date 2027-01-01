@@ -235,7 +235,12 @@ export interface CrewDayStart {
   home_id?: string; address?: CrewDayAddress; /** The crew may read the address while it works out this home's price. Left out: it may not. */ share_address?: boolean; /** What led here: the link's own mark, or the place in Pantopus. Left out when nobody can tell. */ via?: CrewDayVia;
 }
 export type CrewDayStarted = { code_sent: { booking_id: string; email: string; resend_seconds: number }; booking?: undefined } | { booking: CrewDayVisit; code_sent?: undefined };
-export interface CrewDayCardSetup { setup_intent_id: string; client_secret: string; publishable_key: string | null }
+export type CrewDayWallet = 'apple_pay' | 'google_pay';
+export type CrewDayWalletDevice = Partial<Record<CrewDayWallet, 'now' | 'later' | 'both'>>;
+export interface CrewDayCardSetup {
+  setup_intent_id: string; client_secret: string; publishable_key: string | null;
+  pay_with?: { use: 'now' | 'later'; wallets: CrewDayWallet[]; text: string | null } | null;
+}
 /** The bank wants the household to approve this payment itself. */
 export interface CrewDayApprove { client_secret: string; payment_method_id: string; publishable_key: string | null }
 
@@ -277,7 +282,8 @@ export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => ge
 export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
 export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
-export const cardSetup = (bookingId: string, who: CrewDayHousehold = null) => post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, {}, as(who));
+export const cardSetup = (bookingId: string, who: CrewDayHousehold = null, device?: CrewDayWalletDevice) =>
+  post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, device ? { device } : {}, as(who));
 export interface CrewDayBankSetup extends CrewDayYes {
   setup_intent_id: string; client_secret: string; publishable_key: string | null; text: string;
 }
