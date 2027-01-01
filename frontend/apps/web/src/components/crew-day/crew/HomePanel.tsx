@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useCrewAccess } from './useCrewAccess';
+import { useCrewAccess, type CrewScope } from './useCrewAccess';
 import { useCalendarCheck } from './CalendarCheck';
 import { KeyRound, Lock, MapPin, Navigation, OctagonX } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
@@ -102,8 +102,8 @@ const MINUTES = [10, 15, 30, 45, 60];
 const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZone: zone });
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
-export default function HomePanel({ homeId, onDenied, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; onDenied: () => void; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
-  const { ask, current, revoke } = useCrewAccess(onDenied);
+export default function HomePanel({ homeId, board, dayId, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; board: CrewScope; dayId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
+  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current);
   const prices = useContext(DayPrices);
   const calendar = useCalendarCheck(homeId);
   const [home, setHome, begin] = useShown<Home | null>(null);
@@ -145,11 +145,11 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
       }
       throw error;
     });
-    if (fresh.id !== homeId) { revoke(); return; }
+    if (fresh?.id !== homeId || fresh.day?.id !== dayId) { revoke(); return; }
     if (!turn.show(fresh)) return;
     if (unread.current) { unread.current = false; setProblem(''); }
     return fresh;
-  }, [homeId, begin, ask, revoke, current]);
+  }, [homeId, dayId, begin, ask, revoke, current]);
   const load = useCallback(async () => {
     try { await read(); } catch { /* The newest read already explained the refusal. */ }
   }, [read]);
@@ -172,7 +172,7 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
     setNews('');
     try {
       const { home: next } = await ask(call);
-      if (next.id !== homeId) { revoke(); return; }
+      if (next?.id !== homeId || next.day?.id !== dayId) { revoke(); return; }
       setHome(next);
       if (step) drafts.current.delete(step);
       typed.current = {};
@@ -181,6 +181,7 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
       top.current?.scrollIntoView({ block: 'nearest' });
       if (done) toast.success(done); else setNews([next.state.label, next.state.line].filter(Boolean).join('. '));
       onChanged();
+      if (key === 'done' && current()) onReported();
       then?.();
     } catch (error) {
       if (!current()) return;
@@ -245,13 +246,13 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
   const doing: Record<string, () => void> = {
     ask_photo: () => open('ask_photo'), ask_address: () => void run('ask_address', () => crewDays.askHome(home.id, { kind: 'address' }), 'Asked. They decide.'),
     quote: () => open('quote'), decline: () => open('decline'), release: () => open('release'), extra: () => open('extra'), extra_note: () => open('extra_note'), new_time: () => open('new_time'), on_the_way: () => open('on_the_way'), cant_get_in: () => open('cant_get_in'), done: () => open('done'),
-    start: () => void sureToStart(home).then((yes) => { if (yes) void run('start', () => crewDays.startWork(home.id)); }),
+    start: () => void prompt(() => sureToStart(home)).then((yes) => { if (yes) void run('start', () => crewDays.startWork(home.id)); }),
     here: () => void run('here', () => crewDays.weAreHere(home.id), 'They know you are outside.'),
     skip: () => void run('skip', () => crewDays.skipHome(home.id), "Skipped for now. It waits at the end of today's route.", onClose),
     access_restored: () => void run('access_restored', () => crewDays.accessRestored(home.id), 'Good. Send a new arrival time before you go back.'),
     stop: () => open('stop'), stop_report: () => open('stop_report'),
-    resume: () => void confirmStore.open({ title: 'Go on with the work here?', description: 'The household hears that work goes on, and the price is as agreed again.', confirmLabel: 'Go on', variant: 'primary' }).then((yes) => { if (yes) void run('resume', () => crewDays.resumeWork(home.id), 'Work goes on here.'); }),
-    withdraw_extra: () => void confirmStore.open({ title: 'Take back the extra work?', description: 'The household sees that you took it back. You can ask again later.', confirmLabel: 'Take it back' }).then((yes) => { if (yes) void run('withdraw_extra', () => crewDays.withdrawExtra(home.id)); }),
+    resume: () => void prompt(() => confirmStore.open({ title: 'Go on with the work here?', description: 'The household hears that work goes on, and the price is as agreed again.', confirmLabel: 'Go on', variant: 'primary' })).then((yes) => { if (yes) void run('resume', () => crewDays.resumeWork(home.id), 'Work goes on here.'); }),
+    withdraw_extra: () => void prompt(() => confirmStore.open({ title: 'Take back the extra work?', description: 'The household sees that you took it back. You can ask again later.', confirmLabel: 'Take it back' })).then((yes) => { if (yes) void run('withdraw_extra', () => crewDays.withdrawExtra(home.id)); }),
   };
   // Support cleared an urgent stop: going on is the next step, before anything about what was done.
   const cleared = Boolean(home.stop?.urgent && home.stop.cleared);
@@ -296,7 +297,7 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
         if (!current()) return;
         if (!result) { setHome(null); void load(); return; }
         const next = result.home;
-        if (next.id !== homeId) { revoke(); return; }
+        if (next?.id !== homeId || next.day?.id !== dayId) { revoke(); return; }
         setHome(next); onChanged(); toast.success('Photo taken out of the report.');
       };
     },
@@ -379,7 +380,7 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
         ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><SentPhotos photos={home.photos} label="Photo of the finished work" takeOut={takeOut} /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
-      <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { const next = await ask(() => crewDays.messageHome(home.id, words2)); if (next.home.id !== homeId) { revoke(); return; } setHome(next.home); onChanged(); }} /></Card>
+      <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { const next = await ask(() => crewDays.messageHome(home.id, words2)); if (next.home?.id !== homeId || next.home.day?.id !== dayId) { revoke(); return; } setHome(next.home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
       <button type="button" className={`${quietButton} w-full lg:hidden`} onClick={onClose}>Close</button>
 
@@ -429,8 +430,8 @@ export default function HomePanel({ homeId, onDenied, first = null, known = null
             {step === 'done' && <><Field label="Photos of the finished work">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setProofPhotos} onBusy={setUploading} disabled={Boolean(busy)} send={(file) => ask(() => crewDays.uploadWorkPhoto(home.id, file))} forget={(path) => ask(() => crewDays.leaveOutWorkPhoto(home.id, path))} />}</Field>
               {needed.length > 0 && <NameProof needed={needed} photos={photos} labels={labels} onLabel={(path, key) => setLabels((previous) => ({ ...previous, [path]: key }))} note={proofNote} onNote={setProofNote} disabled={Boolean(busy) || uploading} />}
               {words('What you did here', home.report_late ? "They see this and the photos. It came late, so nothing is charged until they say it looks good or Pantopus accepts it." : 'They see this and the photos, and have 24 hours to look before the charge.', 'Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.')}
-              <fieldset disabled={uploading}>{submit('Report done', 'done', async () => { const answer = await crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim(),
-                needed.length ? { proof, ...(missingProof && proofNote.trim() ? { proof_note: proofNote.trim() } : {}) } : undefined); onReported(); return answer; }, !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', home.report_late ? 'Sent. Pantopus looks at it before anyone is charged.' : 'Reported. The household has 24 hours to look.')}</fieldset></>}
+              <fieldset disabled={uploading}>{submit('Report done', 'done', () => crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim(),
+                needed.length ? { proof, ...(missingProof && proofNote.trim() ? { proof_note: proofNote.trim() } : {}) } : undefined), !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', home.report_late ? 'Sent. Pantopus looks at it before anyone is charged.' : 'Reported. The household has 24 hours to look.')}</fieldset></>}
           </div>
         )}
       </BottomSheet>
