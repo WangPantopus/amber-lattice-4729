@@ -7,6 +7,7 @@
  */
 
 const storefrontItems = require('../storefrontItems');
+const { optionsNow } = require('../businessCommerce/stockSplit');
 const { askedWords, mentionsAll, choicesSaid } = require('../ideas/asked');
 const { askedOf, saysSo } = require('./saysSo');
 
@@ -50,12 +51,14 @@ function inChoice(item, thing) {
 }
 
 /** These matches and the ones found by a choice, each in the choice that was said, and within the price that was. */
-async function withChoices(matches, { look, text }) {
+async function withChoices(matches, { look: read, text }) {
+  // A size of which none is left is sold out, as one that the shop marked.
+  const look = async (...asked) => (await read(...asked)).map((item) => ({ ...item, modifiers: optionsNow(item) }));
   const thing = storefrontItems.soughtIn(text);
   const { mostCents } = storefrontItems.priceLimit(text);
   const have = new Set(matches.map((item) => item.id));
   const more = (await found(look, thing, text)).filter((item) => !have.has(item.id));
-  return [...matches, ...more].map((item) => inChoice(item, thing)).filter((item) => mostCents == null || (item.price_cents != null && item.price_cents <= mostCents));
+  return [...matches.map((item) => ({ ...item, modifiers: optionsNow(item) })), ...more].map((item) => inChoice(item, thing)).filter((item) => mostCents == null || (item.price_cents != null && item.price_cents <= mostCents));
 }
 
 module.exports = { wordsFor, answers, withChoices };
