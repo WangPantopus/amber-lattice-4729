@@ -424,8 +424,8 @@ export interface CrewDayPilot {
   on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null; /** What the pilot's next paid day has to be, or null when nothing is asked of it. `open: false`: a day can be saved and not opened. */ next_route?: { open: boolean; text: string | null; commitment: 'guaranteed' | 'conditional' | null; capacity: number | null; min_homes: number | null } | null; /** Which hours count from when on: to begin with, never to refuse. */ hours?: { first: string | null; last: string | null; from: string; to: string }[];
 }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
-  team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
+  team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;
   /** Why the day takes fewer homes than its crew set, for whoever may change it. Null when it doesn't; left out by an older server. */ places?: { wanted: number; now: number; text: string } | null;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
@@ -508,7 +508,7 @@ export const removeTemplate = (businessId: string, service: string) => del<unkno
 /** A day and its prices, sent to a street that asked. Good for a day at most; it blocks nothing. */
 export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' | 'street_label' | 'city' | 'state' | 'center' | 'discoverable'> & { business_id: string; note?: string; hours?: number; /** In a pool, in place of hours. */ days?: number }) => post<{ offer: CrewDayMyOffer }>(`${request(requestId)}/offers`, data);
 export const checkOffer = (offerId: string) => get<CrewDayOfferCheck>(`${offer(offerId)}/calendar`);
-export const confirmOffer = (offerId: string, discoverable: boolean, teamId?: string) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...(teamId ? { team_id: teamId } : {}) });
+export const confirmOffer = (offerId: string, discoverable: boolean) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable });
 export const declineOffer = (offerId: string, note: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/decline`, note ? { note } : {});
 export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/withdraw`, {});
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
@@ -573,6 +573,7 @@ interface CrewTeamResources {
 }
 export type CrewResource = keyof CrewTeamResources;
 const teamPath = (businessId: string, kind: CrewResource) => `${base}/business/${id(businessId)}/${kind}`;
+export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId: string) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, team_id: teamId });
 export const readTeams = (businessId: string) => get<CrewTeams | { on: false }>(teamPath(businessId, 'teams'));
 export const teamSchedule = (businessId: string, from: string, days = 7) => get<CrewSchedule>(`${base}/business/${id(businessId)}/schedule`, { from, days });
 export const addTeamResource = <K extends CrewResource>(businessId: string, kind: K, data: CrewTeamResources[K] & { id: string }) => post<CrewTeams>(teamPath(businessId, kind), data);
