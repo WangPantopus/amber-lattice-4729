@@ -38,7 +38,6 @@ final class DiscoverySlotPickerViewModel {
     private(set) var host: BookingHostDTO?
 
     /// Set when a race condition takes a previously selected slot (Frame 6).
-    /// The slot-picker toast "That time was just taken" is shown while this is non-nil.
     /// Cleared whenever the user selects a new slot or changes the date.
     private(set) var takenSlotStart: String?
 
@@ -49,6 +48,7 @@ final class DiscoverySlotPickerViewModel {
     private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
+    private var linkedHostID: String?
     private(set) var openingMinutes: Int?
     private var preferredDate: Date?
 
@@ -100,6 +100,7 @@ final class DiscoverySlotPickerViewModel {
             phase = .expiredOpening
             return
         }
+        linkedHostID = asked?.hostID
         openingMinutes = asked?.minutes
         let day = oneOffToken == nil && asked == nil ? BookingSlotAsk.takeDay(slug: slug, eventTypeSlug: eventTypeSlug) : nil
         await loadHostInfo(day: day)
@@ -210,21 +211,25 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
-                guard let slots = BookingSlotAsk.offered(
+                // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
+                let chosen = eventType == nil ? linkedHostID : host?.id
+                let listed = matchesListing(response)
+                guard linkedHostID == nil || listed, let choice = BookingSlotAsk.offered(
                     response,
                     minutes: openingMinutes,
                     slug: eventTypeSlug,
                     eventID: eventType?.id,
-                    host: host
+                    hostID: chosen
                 )
                 else {
                     phase = .error(message: "This opening changed. Go back to check the service again.")
                     return
                 }
                 eventType = response.eventType
-                activeService = matchesListing(response)
+                activeService = listed
+                host = choice.host ?? host
                 InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = slots
+                rangeSlots = choice.slots
                 offer(response.hosts)
                 switch response.status {
                 case .paused:
