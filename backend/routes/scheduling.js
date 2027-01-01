@@ -2075,6 +2075,84 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   res.json({ waitlist });
 }));
 
+// A forwarded public opening is never consent to another waitlist request.
+// Only the recipient can see their own original deadline or ask to stay.
+const offerReceipt = Joi.object({
+  expected_actor_id: Joi.string().uuid().required(),
+  event_type_id: Joi.string().uuid().required(),
+  requested_host_id: Joi.string().uuid().required(),
+  start_at: Joi.string().isoDate().required(),
+  duration_min: Joi.number().integer().min(5).max(1440).required(),
+  terms_revision: Joi.string().hex().length(64).required(),
+}).strict();
+
+const answerWaitlistOffer = stay => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'NOT_FOUND' });
+  const changed = () => res.status(409).json({ error: 'WAITLIST_CHANGED', message: 'Check your current waitlists in My bookings.' });
+  if (offerReceipt.validate(req.body || {}).error) return res.status(400).json({ error: 'BAD_OPENING' });
+  const terms = req.body;
+  const customer = req.user.id;
+  if (terms.expected_actor_id !== customer) return missing();
+
+  const { data: entry, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .select('id,owner_id,desired_from,desired_to,reviewed_terms_revision')
+    .eq('invitee_user_id', customer).eq('event_type_id', terms.event_type_id).eq('owner_type', 'business')
+    .eq('requested_public_host_id', terms.requested_host_id).eq('requested_duration_min', terms.duration_min)
+    .eq('offered_start_at', terms.start_at).eq('status', 'promoted').not('notified_at', 'is', null).maybeSingle();
+  if (error) throw error;
+  if (!entry) return missing();
+  if (entry.reviewed_terms_revision !== terms.terms_revision
+    || Date.now() + terms.duration_min * 60000 > Date.parse(entry.desired_to)) return changed();
+
+  const { data: et, error: serviceError } = await readEventType(terms.event_type_id);
+  if (serviceError) throw serviceError;
+  if (!et?.is_active || et.owner_type !== 'business' || et.owner_id !== entry.owner_id || isVisitType(et)
+    || et.visibility !== 'public' || await isUnpublishedBusiness(et.owner_id)
+    || (await publicEventType(et, true)).terms_revision !== terms.terms_revision) return changed();
+  const { data: live, error: pageError } = await supabaseAdmin.from('BookingPage').select('id')
+    .eq('id', et.page_id).eq('owner_type', 'business').eq('owner_id', et.owner_id)
+    .eq('is_live', true).eq('is_paused', false).maybeSingle();
+  if (pageError) throw pageError;
+  if (!live) return changed();
+
+  let provider;
+  try {
+    provider = await chosenHost(et, terms.requested_host_id);
+    await bookingService.assertMayBook(et, req.user, provider.userId);
+    await bookingService.assertWaitlistInvitee(et, { user_id: customer });
+  } catch (err) {
+    if (['HOST_NOT_OFFERED', 'UNABLE_TO_BOOK', 'PER_BOOKER_CAP_REACHED', 'TOO_MANY_BOOKINGS_FOR_EMAIL'].includes(err.code)) {
+      return changed();
+    }
+    throw err;
+  }
+
+  if (!stay) {
+    const { data: booked, error: bookingError } = await supabaseAdmin.from('Booking').select('id')
+      .eq('event_type_id', et.id).eq('invitee_user_id', customer).eq('start_at', terms.start_at)
+      .in('status', ['pending', 'confirmed']).is('cohost_of_booking_id', null).limit(1).maybeSingle();
+    if (bookingError) throw bookingError;
+    if (booked) return changed();
+    const { data: prior, error: priorError } = await supabaseAdmin.from('SchedulingWaitlist')
+      .select('status').eq('continued_from_id', entry.id).eq('invitee_user_id', customer).maybeSingle();
+    if (priorError) throw priorError;
+    if (prior && prior.status !== 'waiting') return changed();
+    return res.json({ waiting: Boolean(prior), desired_from: entry.desired_from, desired_to: entry.desired_to });
+  }
+
+  const result = await supabaseAdmin.rpc('continue_provider_waitlist', {
+    p_entry_id: entry.id, p_customer: customer, p_public_host: terms.requested_host_id,
+    p_provider: provider.userId, p_start_at: terms.start_at, p_terms_revision: terms.terms_revision, p_service: et,
+  });
+  if (result.error) return res.status(503).json({ error: 'WAITLIST_UNCONFIRMED', message: 'Check your waitlists in My bookings.' });
+  if (!result.data) return changed();
+  res.json({ waiting: true, desired_from: entry.desired_from, desired_to: entry.desired_to });
+});
+
+router.post('/my-waitlist/opening', requireSchedulingOn, answerWaitlistOffer(false));
+router.post('/my-waitlist/opening/stay', requireSchedulingOn, answerWaitlistOffer(true));
+
 router.post('/my-waitlist/:id/leave', requireSchedulingOn, asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const missing = () => res.status(404).json({ error: 'NOT_FOUND', message: 'We couldn’t find that waitlist request.' });
@@ -2385,6 +2463,17 @@ async function checkWaitlistOpening(req, res, next) {
     || (exact && minutes !== entry.requested_duration_min))) return unavailable();
   const durations = named ? [entry.requested_duration_min] : exact ? [minutes]
     : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
+  // A declined time can still be free. Skip every start already offered
+  // to this account, including claims with an uncertain delivery result.
+  const offered = new Set();
+  if (named) {
+    const previous = await readAllRows((lo, hi) => supabaseAdmin.from('SchedulingWaitlist')
+      .select('offered_start_at', { count: 'exact' }).eq('event_type_id', et.id)
+      .eq('invitee_user_id', entry.invitee_user_id).eq('status', 'promoted')
+      .gte('offered_start_at', new Date(start).toISOString()).lt('offered_start_at', new Date(end).toISOString())
+      .order('id').range(lo, hi));
+    for (const prior of previous) offered.add(Date.parse(prior.offered_start_at));
+  }
   let opening;
   for (const durationMin of durations) {
     const slots = await availabilityService.computeSlots({
@@ -2392,7 +2481,8 @@ async function checkWaitlistOpening(req, res, next) {
       from: new Date(start).toISOString(),
       to: new Date(end).toISOString(),
     });
-    const match = slots.find(slot => (!provider || slot.eligibleHosts?.includes(provider.userId))
+    const match = slots.find(slot => (!provider || (slot.eligibleHosts?.includes(provider.userId)
+      && !offered.has(Date.parse(slot.start))))
       && (!exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end)));
     if (match) {
       opening = { ...terms, assignment_mode: et.assignment_mode, start_at: match.start, end_at: match.end };
