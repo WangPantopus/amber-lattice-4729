@@ -1434,7 +1434,7 @@ private object ChildRoutes {
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
                 opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
                 opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
-                opening.suggested?.placeId?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
+                (opening.suggested?.placeId ?: opening.searchPlaceId)?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
                 opening.suggested?.seenCents?.let { "$BUSINESS_PROFILE_SEEN_KEY=$it" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -6682,6 +6682,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                             optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
                             optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_HOST),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_EVENT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -8125,6 +8127,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             StorefrontOpening(
                                 itemId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_ITEM_KEY),
                                 marksItem = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_MARK_KEY) == true,
+                                searchPlaceId =
+                                    backStackEntry.arguments?.getString(BUSINESS_PROFILE_PLACE_KEY)?.takeIf {
+                                        val source = backStackEntry.arguments?.getString(BUSINESS_PROFILE_SOURCE_KEY)
+                                        source == BusinessBeaconSource.GlobalSearch.key
+                                    },
                                 bag = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_BAG_KEY) == true,
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
                                 prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
@@ -9299,9 +9306,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.businessProfile(id, source = BusinessBeaconSource.Search.key))
                                 },
                                 // As Search's Items open it.
-                                onItem = { businessId, itemId, orderable ->
+                                onItem = { businessId, itemId, orderable, placeId ->
                                     navController.navigate(
-                                        routeForUniversalSearch(UniversalSearchDestination.Item(businessId, itemId, orderable)),
+                                        routeForUniversalSearch(UniversalSearchDestination.Item(businessId, itemId, orderable, placeId)),
                                     )
                                 },
                                 onMap =
@@ -12462,7 +12469,12 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
             ChildRoutes.businessProfile(
                 destination.businessId,
                 source = BusinessBeaconSource.GlobalSearch.key,
-                opening = StorefrontOpening(itemId = destination.itemId, bag = destination.orderable),
+                opening =
+                    StorefrontOpening(
+                        itemId = destination.itemId,
+                        bag = destination.orderable,
+                        searchPlaceId = destination.placeId.takeIf { destination.orderable },
+                    ),
             )
     }
 

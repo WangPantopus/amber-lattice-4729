@@ -12,7 +12,7 @@ const OFF_LINE = 'This isn’t available right now.';
 const LINES = {
   helper: {
     assist: ['Find work for me', 'You choose which jobs to apply for.'], negotiate: ['Negotiate for me', 'I find work and negotiate. You confirm.'],
-    handle: ['Handle everything', 'I say yes to matching jobs within your rules. The poster still picks and pays.'],
+    handle: ['Handle everything', 'I say yes within your rules only when you and the poster each have a verified home and identity. The poster still picks and pays.'],
   },
   poster: {
     assist: ['Assist me', 'I compare bids and draft replies.'], negotiate: ['Negotiate for me', 'I ask and send proposals. You approve the hire.'],
@@ -39,13 +39,14 @@ const read = (first, auto) => (value) => (value.level === HANDLE ? { ...value, l
  * `levels` for a sheet: [{ id, title, line, also, chosen, offered, why }]. `why`: for each one that isn't offered, by its id. `also`: what it does besides, for
  * this person. A gray one says what somebody can do about it (17-founder-review.md, 2.1), so one whose switch is off isn't there at all, unless it is the one
  * that is chosen: then the sheet has to say why it stopped.
+ * `blocked`: what somebody lacks for "Handle everything", with the way to it (verified.js); `why` has its sentence, for an app that doesn't know it.
  * `then`: what has to be allowed on a page of its own after this sheet, for a level that isn't given by the sheet alone.
  */
-function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, then = null, without = [] } = {}) {
+function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, then = null, blocked = null, without = [] } = {}) {
   const chosen = chosenOf(terms);
   const why = { assist, negotiate, handle };
   return Object.entries(LINES[role]).filter(([id]) => !without.includes(id) && (why[id] !== OFF_LINE || id === chosen)).map(([id, [title, line]]) => ({
-    id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null, ...(then && id === HANDLE ? { then } : {}),
+    id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null, ...(then && id === HANDLE ? { then } : {}), ...(blocked && id === HANDLE ? { blocked } : {}),
   }));
 }
 

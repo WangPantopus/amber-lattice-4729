@@ -253,7 +253,7 @@ final class DispatchDetailModel {
     // MARK: - After it's booked
 
     func confirm() async {
-        await perform("confirm", success: "Thanks. It's recorded on your home.") {
+        await perform("confirm", success: "Work confirmed.") {
             try await self.api.request(DispatchEndpoints.confirm(id: self.dispatchId))
         }
     }

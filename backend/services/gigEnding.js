@@ -25,7 +25,14 @@ const REASONS = {
   worker: [['cant_finish', 'I can’t finish it'], ['not_as_described', 'The job isn’t as described'], ['cant_reach', 'I can’t get in or reach them'], ['other', 'Something else']],
 };
 /** Why support looks at it. */
-const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back', last_day: 'The hold on the card ends within a day' };
+const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back', last_day: 'The hold on the card ends within a day', not_opened: 'Nobody has opened this booking', no_time: 'Nobody has confirmed this work, and no time counts for it' };
+// Work of a booking that Pantopus made by itself, which goes to support without anybody having suggested to end it (21-hiring-hold-contract.md, section 7.4): neither of the two ends it alone from there.
+const NOBODY_ASKED = new Set(['not_opened', 'no_time']);
+function bookingLine(gig, { side, other }) {
+  const price = priceOf(gig);
+  if (side === 'owner') return `${other} reported ${titleOf(gig)} done. Support looks at it and decides whether ${price || 'it'} ${price ? 'is charged' : 'counts'}. You can confirm it yourself, or report a problem.`;
+  return `${other} ${gig.ending.why === 'not_opened' ? 'hasn’t opened this booking' : 'hasn’t confirmed your work'}, so support looks at your work and decides. Nothing is charged meanwhile.`;
+}
 const reasonWords = (side, key) => (key === 'other' ? null : REASONS[side]?.find(([k]) => k === key)?.[1] || null);
 const isOpen = (gig) => OPEN.includes(gig?.ending?.state);
 const hasStarted = (gig) => gig?.status === 'in_progress' || isWaiting(gig);
@@ -75,6 +82,7 @@ function viewFor(gig, { side, other, quiet = false }) {
       line: ending?.state === 'goes_on' ? `Support looked at it: the task goes on.${supportSays(ending)}` : null,
       rule: `Suggest ending this task to ${other}. If ${other} agrees, ${priceOf(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
   }
+  if (ending.state === 'with_support' && NOBODY_ASKED.has(ending.why)) return { state: ending.state, mine: false, line: bookingLine(gig, { side, other }), answer_by: null, can: [] };
   const mine = ending.side === side;
   const words = said(ending, quiet);
   const line = ending.state === 'agreed' ? `This task is being ended${priceOf(gig) ? ', and the held money goes back' : ''}.`
@@ -303,6 +311,13 @@ async function sweep(now = Date.now()) {
     }
     // The email about a hold on its last day goes out below.
     if (!lastDay) await quietly(gig.id, tellSupport(gig, 'Nobody answered the suggestion to end it within a day.'));
+  }
+  // Finished work of a booking that Pantopus made by itself, which no time counts for.
+  const { data: unopened, error: unopenedError } = await db.rpc('pass_bookings_to_support', { p_limit: 100 });
+  if (unopenedError) throw new Error(`Bookings could not be passed on: ${unopenedError.message}`);
+  for (const gig of unopened || []) {
+    for (const side of ['owner', 'worker']) await quietly(gig.id, tell(gig, side, gig.ending.why, (other) => ({ title: `Support looks at ${titleOf(gig)}`, body: bookingLine(gig, { side, other }) })));
+    await quietly(gig.id, tellSupport(gig, `${WHY[gig.ending.why]}.`));
   }
   const { data: agreed, error: agreedError } = await db.from('Gig').select('*').eq('ending->>state', 'agreed').in('status', ['in_progress', 'completed'])
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);

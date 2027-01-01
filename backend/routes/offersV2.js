@@ -16,6 +16,7 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { scoreOffers } = require('../services/offerScoringService');
 const { forPicking, lapseOffers } = require('../services/gigPriceRules');
+const { asListed } = require('../services/deals/spend/taskBooking');
 const { hasPermission } = require('../utils/businessPermissions');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 
@@ -54,7 +55,7 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     // 1. Fetch gig — only owner can view offers
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, engagement_mode, exact_location')
+      .select('id, user_id, status, engagement_mode, requirements')
       .eq('id', gigId)
       .single();
 
@@ -82,7 +83,8 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     }
 
     if (!offers || offers.length === 0) {
-      return res.json({ gig, offers: [] });
+      const { requirements: _list, ...task } = gig;
+      return res.json({ gig: task, offers: [] });
     }
 
     // 3. Fetch each bidder's track record (batch query), and name each by their Local Profile, as the task's bid
@@ -177,7 +179,8 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
       },
     }));
 
-    return res.json({ gig, offers: responseOffers });
+    const { requirements, ...task } = gig;
+    return res.json({ gig: task, offers: await asListed(responseOffers, { client: req.get('x-client-platform'), listed: Boolean(requirements?.length), badge: false }) });
   } catch (err) {
     logger.error('V2 offers error', { error: err.message, stack: err.stack });
     return res.status(500).json({ error: 'Failed to fetch offers' });

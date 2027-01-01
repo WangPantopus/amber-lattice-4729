@@ -95,7 +95,7 @@ struct StorefrontElsewhere: View {
     private func read() async {
         // From the place this order would be picked up at, else the first that sells it.
         let place = StorefrontBags.shared.bag(shop.businessId)?.locationId
-            ?? shop.storefront.places.first { item.soldAt?.contains($0.id) ?? true }?.id
+            ?? shop.place(for: item)?.id
         let answer: ItemElsewhereResponse? = try? await StorefrontAPI.send(
             StorefrontEndpoints.itemElsewhere(businessId: shop.businessId, itemId: item.id, locationId: place), api: .shared
         )

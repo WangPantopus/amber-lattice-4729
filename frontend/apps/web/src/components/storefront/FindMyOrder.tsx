@@ -4,6 +4,17 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { storefrontOrders } from '@pantopus/api';
 import { orderProblem } from './storeWords';
 
+/** The same way to get help for every address. Never include receipt details in the link. */
+export function OrderEmailHelp() {
+  return (
+    <p className="mt-3 text-sm leading-5 text-app-text-secondary">
+      Wrong email or can’t open that inbox? Email{' '}
+      <a href="mailto:support@pantopus.com" className="break-words font-semibold text-violet-700 underline underline-offset-2">support@pantopus.com</a>
+      . Leave out your order link, codes and card details.
+    </p>
+  );
+}
+
 /** For someone who ordered without an account and lost the email: their links once more. The answer never says whether that address has an order. */
 export default function FindMyOrder() {
   const field = useId();
@@ -37,6 +48,7 @@ export default function FindMyOrder() {
         <p className="mt-1 text-sm text-app-text-secondary">{sent.text}</p>
         <p className="mt-2 text-sm text-app-text-secondary">Nothing there? Look in your spam folder, or try another address you may have used.</p>
         <button type="button" onClick={() => setSent(null)} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-violet-700 hover:underline">Use another address</button>
+        <OrderEmailHelp />
       </div>
     );
   }
@@ -52,6 +64,7 @@ export default function FindMyOrder() {
       <button type="submit" disabled={busy} className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-violet-600 font-semibold text-white hover:bg-violet-700 disabled:opacity-50">
         {busy ? 'Sending…' : 'Email me the links'}
       </button>
+      <OrderEmailHelp />
     </form>
   );
 }
