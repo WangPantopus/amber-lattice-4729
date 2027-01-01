@@ -16,6 +16,7 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
+const itemDelivery = require('./itemDelivery');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
@@ -136,13 +137,18 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
-    const soldAt = await soldAtOf(businessUserId, rows);
+    const [soldAt, brought] = await Promise.all([
+      soldAtOf(businessUserId, rows),
+      // The page loads without it.
+      itemDelivery.forItems({ businessUserId, read, rows, asksFirst: looksFirst }).catch((err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return () => null; }),
+    ]);
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
         prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, last_synced_at: _y, details: _d, ...row } = item;
       const at = soldAt(item);
       const batch = batches.publicView(item);
+      const delivery = inStock(item) ? brought(item, at) : null;
       return {
         ...row,
         category_id: item.category_id || null,
@@ -162,6 +168,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
         modifiers: publicModifiers(item.modifiers),
         ...(batch ? { batch } : {}),
+        ...(delivery ? { delivery } : {}),
       };
     });
     // Open or closed is said of the place an order without a place of its own goes to.

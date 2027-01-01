@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackageCheck, Settings2, Store, Tags, X } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { CommerceSettings, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
@@ -12,6 +12,7 @@ import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
 import DayCount from '../orders/DayCount';
+import type { OpenAddresses } from '../orders/DeliverySteps';
 import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
@@ -20,19 +21,25 @@ import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
-import { mayNotSee, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { mayNotSee, queueKey, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
-type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'completed';
+type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'out' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
   { key: 'refunds', label: 'Refunds asked for', empty: ['Nobody is waiting for a refund', 'When a customer asks for their money back, it shows here.'] },
   { key: 'new', label: 'New', empty: ['No new orders', 'New ones show up here by themselves.'] },
   { key: 'scheduled', label: 'Scheduled', empty: ['No orders for later', 'Orders with a pickup time still to come wait here, the next one first.'] },
   { key: 'progress', label: 'In progress', empty: ['Nothing being made', 'Orders you accept move here.'] },
   { key: 'ready', label: 'Ready', empty: ['Nothing waiting for pickup', 'Orders you mark ready wait here for their customer.'] },
+  { key: 'out', label: 'On its way', empty: ['Nothing is on its way', 'Orders you deliver show here from when they leave until they arrive.'] },
   { key: 'completed', label: 'Completed', empty: ['No finished orders yet', 'Orders that were picked up, declined or cancelled are kept here.'] },
 ];
+// One that left the shop, or came back, isn't waiting at the counter for its customer.
+const isOut = (order: QueueOrder) => order.status === 'ready' && ['out', 'back'].includes(order.delivery?.state ?? '');
 // An order for later that was accepted waits under Scheduled until it is nearly time to make it.
-const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
+const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : isOut(order) ? 'out' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
+
+/** Of those that left: one that came back or is late waits for somebody to decide. */
+const needs = (order: QueueOrder) => Number(order.delivery?.state === 'back' || order.delivery?.is_late || order.delivery?.is_called_off);
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
 export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, openSettings = false, onOrderClosed }: {
@@ -77,9 +84,15 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     url.searchParams.delete('panel');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   }, [openSettings]);
+  /** A ticket where a photo was just taken stays, in the list it is in, whatever comes in meanwhile. */
+  const [hold, setHold] = useState<{ id: string; view: View } | null>(null);
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<{ order: QueueOrder; askId?: string } | null>(null);
   const [offerCards, setOfferCards] = useState(false);
+  const queryClient = useQueryClient();
+  // The chosen list's name is on the screen, also where they don't all fit.
+  const tabs = useRef<HTMLDivElement>(null);
+  const addresses = useRef<OpenAddresses>(new Map());
   const now = useNow(10_000) + (queue.data?.clockAhead ?? 0);
 
   const orders = queue.data?.orders ?? [];
@@ -87,6 +100,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     new: orders.filter((order) => viewOf(order) === 'new').length,
     progress: orders.filter((order) => viewOf(order) === 'progress').length,
     ready: orders.filter((order) => viewOf(order) === 'ready').length,
+    out: orders.filter((order) => viewOf(order) === 'out').length,
     scheduled: laterCount ?? null,
     completed: null,
     refunds: queue.data?.counts.refund_asks ?? null,
@@ -95,21 +109,40 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const views = VIEWS.filter((row) => (row.key === 'refunds'
     // It stays while it is looked at, also when the last one was just answered.
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
+    : row.key === 'out' ? !!counts.out || view === 'out' || hold?.view === 'out'
     : row.key !== 'scheduled' || (laterCount !== undefined && (laterCount > 0 || settings?.scheduled_pickup_enabled === true))));
   // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting, then what is for later.
-  const opening: View = (view && views.some((row) => row.key === view) ? view : null) ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.scheduled ? 'scheduled' : 'new');
+  const opening: View = hold?.view ?? (view && views.some((row) => row.key === view) ? view : null) ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.out ? 'out' : counts.scheduled ? 'scheduled' : 'new');
   const shownView: View = views.some((row) => row.key === opening) ? opening : 'new';
   const scheduled = useScheduledQueue(businessId, shownView === 'scheduled');
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
   const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
   const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
-  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView)
-    // Whoever waits in a car comes first, the longest waiting at the top.
-    .sort((a, b) => (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => (hold?.view === shownView && hold.id === order.id) || viewOf(order) === shownView)
+    // Of those on their way, what waits for a decision; at the counter, whoever waits in a car, the longest waiting at the top.
+    .sort((a, b) => (shownView === 'out' ? needs(b) - needs(a) : 0) || (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
+
+  useEffect(() => {
+    const row = tabs.current;
+    const chosen = row?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (row && chosen) row.scrollTo?.({ left: chosen.offsetLeft - row.offsetLeft - 16 });
+  }, [shownView]);
+
+  const barred = mayNotSee(queue.error);
+  // The orders went from this screen, with a role that ended: an address that was open goes in the same moment, before any answer.
+  const nothingRead = barred || !queue.data;
+  useEffect(() => { if (nothingRead) addresses.current.clear(); }, [nothingRead]);
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
     if (offer && isOwner) setOfferCards(true);
+    if (['completed', 'cancelled'].includes(order.status)) addresses.current.delete(order.id);
+    // It left from here, or never did after all: its ticket is followed to the list it is in now, and is there before that is read again.
+    if (order.delivery) {
+      queryClient.setQueryData([...queueKey(businessId), 'active'], (was: typeof queue.data) => was && { ...was, orders: was.orders.map((row) => (row.id === order.id ? order : row)) });
+      const next = viewOf(order);
+      if (shownView !== 'refunds' && (next === 'out' || (next === 'ready' && shownView === 'out'))) setView(next);
+    }
     // The count in the tab bar follows at once; the lists are read again for everyone's sake.
     if (order.status !== 'placed') live.setPending(Math.max(0, orders.filter((row) => row.status === 'placed' && row.id !== order.id).length));
     refresh();
@@ -121,15 +154,17 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     queryFn: async () => (await storefrontOrders.getQueueOrder(businessId, openOrderId!)).order,
     enabled: Boolean(openOrderId),
     staleTime: 0,
+    // One that is being brought moves on without this screen; with an address open on it, that has to be seen here as on the lists.
+    refetchInterval: (query) => (query.state.data?.delivery ? (live.live ? 60_000 : 10_000) : false),
     retry: false,
   });
 
   const ticket = (order: QueueOrder) => (
-    <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15}
-      onChanged={onChanged} onStale={refresh} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
+    <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15} addresses={addresses.current}
+      onChanged={onChanged} onStale={refresh} onHold={(held) => setHold(held ? { id: order.id, view: shownView } : null)} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
   );
   // They handled orders until a moment ago: nothing of a customer stays, on the lists or on a sheet over them.
-  if (mayNotSee(queue.error)) {
+  if (barred) {
     return (
       <div className="rounded-2xl border border-app-border bg-app-surface p-8 text-center" role="alert" data-testid="orders-gone">
         <p className="text-sm text-app-text-secondary">{apiError(queue.error).message}</p>
@@ -195,7 +230,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         </section>
       )}
 
-      <div role="tablist" aria-label="Orders by where they are" className="flex gap-2 overflow-x-auto">
+      <div ref={tabs} role="tablist" aria-label="Orders by where they are" className="flex gap-2 overflow-x-auto">
         {views.map((row) => (
           <button key={row.key} type="button" role="tab" aria-selected={shownView === row.key} onClick={() => setView(row.key)} data-testid={`orders-view-${row.key}`}
             className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${shownView === row.key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
@@ -231,7 +266,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
       )}
 
       {openOrderId && (
-        <Drawer title={linked.data ? `Order ${linked.data.order_number}` : 'Order'} onClose={() => onOrderClosed?.()}>
+        <Drawer title={linked.data ? `Order ${linked.data.order_number}` : 'Order'} onClose={() => { addresses.current.delete(openOrderId); onOrderClosed?.(); }}>
           {linked.data ? ticket(linked.data)
             : linked.isError ? <p role="alert" className="text-sm text-app-text-secondary">{apiError(linked.error).status === 404 ? 'This order isn’t here any more.' : apiError(linked.error).message}</p>
               : <div className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label="Loading the order" />}

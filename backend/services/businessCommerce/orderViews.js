@@ -490,7 +490,7 @@ function registerLine(order) {
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null, carriers = new Map() }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null, carriers = new Map(), seals = false }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
@@ -500,7 +500,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
     status_text: unconfirmed(order) ? 'Closed' : delivery().statusText(order) || BUSINESS_STATUS_WORDS[order.status] || order.status,
-    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs }),
+    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs, seals }),
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
@@ -772,15 +772,16 @@ async function pickupZones(orders) {
 /** Business views of these orders (all one business's), in order. */
 async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers, zones, gifts, places, carriers] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
-    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders)]);
+  const [items, payments, customers, zones, gifts, places, carriers, seals] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders),
+    orders.some((o) => delivery().isBrought(o)) ? require('./deliverySeal').isOn(businessUserId).catch(() => false) : false]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
   const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers, seals,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 

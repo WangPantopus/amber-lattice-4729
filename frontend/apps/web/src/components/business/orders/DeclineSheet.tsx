@@ -6,6 +6,7 @@ import type { DeclineReason, QueueOrder } from '@pantopus/api/endpoints/storefro
 import { formatCents } from '@/components/money/money';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { orderProblem } from '@/components/storefront/storeWords';
+import { useSheetOrder } from './useSheetOrder';
 
 const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'sold_out', label: 'Sold out' },
@@ -15,29 +16,30 @@ const REASONS: { key: DeclineReason; label: string }[] = [
 ];
 
 /** Where the money of an order paid ahead goes: each part to where it came from. What a card paid is less than the total where a gift card paid all of it or a part. */
-function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state }: QueueOrder, accepted: boolean): string {
+function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state, refunded_cents: back, delivery, gift_card: giftCard }: QueueOrder, accepted: boolean): string {
   if (!total) return 'Nothing was charged.';
-  // What went back already isn't in the total, and which part it was of the server knows.
-  if (accepted && state === 'partially_refunded') return 'The rest of the money goes back to them.';
+  // With a gift card in it, the server knows which part of it went back already.
+  if (accepted && state === 'partially_refunded') return delivery && !giftCard ? `The rest, ${formatCents(total - (back ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.';
   if (byCard === total) return accepted ? `${text} goes back to their card.` : 'The hold on their card is released.';
   if (!byCard) return accepted ? `${text} goes back to their gift card.` : 'Nothing is taken from their gift card.';
   return accepted ? `${formatCents(total - byCard)} goes back to their gift card and ${formatCents(byCard)} to their card.` : 'The hold on their card is released, and nothing is taken from their gift card.';
 }
 
-/** Turning an order down, or calling off one already accepted: why, in a word the customer reads. */
-export default function DeclineSheet({ businessId, order, onClose, onDone, onStale }: {
+/** Turning an order down, or cancelling one already accepted: why, in a word the customer reads. */
+export default function DeclineSheet({ businessId, order: opened, onClose, onDone, onStale }: {
   businessId: string;
   order: QueueOrder;
   onClose: () => void;
   onDone: (order: QueueOrder) => void;
   onStale: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
+  const order = useSheetOrder(businessId, opened, busy, onClose);
   const accepted = order.status !== 'placed';
   const items = [...new Map(order.items.filter((line) => line.catalog_item_id).map((line) => [line.catalog_item_id as string, line.name])).entries()];
   const [reason, setReason] = useState<DeclineReason>(accepted ? 'other' : 'sold_out');
   const [gone, setGone] = useState<string[]>(() => (items.length === 1 ? [items[0][0]] : []));
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : moneyWords(order, accepted);
 
@@ -54,13 +56,15 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
     } catch (error) {
       const refused = orderProblem(error);
       if (refused.code === 'ORDER_ALREADY_CLOSED') { onStale(); onClose(); return; }
-      setProblem(refused.status === 403 && accepted ? 'Calling off a paid order sends a refund: ask someone who handles the business’s money.' : refused.text);
+      setProblem(refused.status === 403 && accepted ? 'Cancelling a paid order sends a refund: ask someone who handles the business’s money.' : refused.text);
       setBusy(false);
     }
   };
 
+  // Somebody is on the way with it: they hear so at once.
+  const onTheWay = order.delivery?.state === 'out' && !order.delivery.is_called_off ? ` ${order.delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : '';
   return (
-    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={accepted ? `Cancel order ${order.order_number}?` : `Can’t take ${order.order_number}?`} subhead={`${order.customer.first_name || 'Your customer'} is told why. ${money}`}
+    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={accepted ? `Cancel order ${order.order_number}?` : `Can’t take ${order.order_number}?`} subhead={`${order.customer.first_name || 'Your customer'} is told why. ${money}${onTheWay}`}
       footer={(
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={onClose} className="h-11 flex-1 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Keep it</button>

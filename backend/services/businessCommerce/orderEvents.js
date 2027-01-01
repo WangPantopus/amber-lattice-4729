@@ -244,12 +244,18 @@ async function placed(order, { autoAccepted = false, asksFirst = false } = {}) {
   }
 }
 
+/** "Sat, Jan 2, 5:30 PM" where the shop is. */
+const momentWords = (at, timeZone) => new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  .format(new Date(at)).replace(' at ', ', ');
+
 /** Two minutes on and nobody has answered: the team is told again, and the business's phone gets one text if it asked. */
 async function reminder(order, { smsPhone = null } = {}) {
   const left = Math.max(1, Math.round((Date.parse(order.accept_deadline_at) - Date.now()) / 60000));
-  await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept within ${left} min` })
+  // A delivery can have hours left: then the time is said.
+  const by = left > 90 ? `by ${momentWords(order.accept_deadline_at, (await businessOf(order)).timezone)}` : `within ${left} min`;
+  await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept ${by}` })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
-  if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept within ${left} min.`, order.id);
+  if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept ${by}.`, order.id);
 }
 
 /**

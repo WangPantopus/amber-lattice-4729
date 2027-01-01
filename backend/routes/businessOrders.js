@@ -43,10 +43,12 @@
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
  *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
  *   GET   /:orderId/address                           where it goes, for its proven buyer, while it is kept
+ *   GET   /:orderId/delivery-photo                    the photo it was left at the door with, when and where, for its proven buyer
+ *   GET   /:orderId/delivery-seal                     the photo of what was packed and its seal, once it is delivered, for its proven buyer
  *   PUT   /:orderId/address                           { recipient, street, unit?, city, state, zip, phone?, way_in? }: put right while it isn't on its way
  *   POST  /:orderId/here                              { word }: at the car, for an order that is brought out
  *   POST  /:orderId/not-here                          tapped too early
- *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
+ *   POST  /:orderId/help                              { reason, words?, items?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
@@ -76,6 +78,8 @@ const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
 const deliverySteps = require('../services/businessCommerce/deliverySteps');
+const deliveryProof = require('../services/businessCommerce/deliveryProof');
+const deliverySeal = require('../services/businessCommerce/deliverySeal');
 const orderAddress = require('../services/businessCommerce/orderAddress');
 const catalogItems = require('../services/businessCatalogItems');
 const batches = require('../services/businessCommerce/batch');
@@ -345,6 +349,55 @@ businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, veri
     }
   } catch (err) {
     sendError(res, err, 'Order delivery error');
+  }
+});
+
+// The photo of a delivery left at the door (services/businessCommerce/deliveryProof.js): kept while it is on its way, then said with the step "done".
+const proofUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 8 } }).single('photo');
+const onePhoto = (req, res, next) => proofUpload(req, res, (err) => (err ? res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'This photo is too large.' : 'Send one photo.', code: 'VALIDATION' }) : next()));
+businessRouter.post('/:businessId/orders/:orderId/delivery-photo', privateAnswer, verifyToken, financialWriteLimiter, onePhoto, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const now = await deliveryProof.keep(order, req.body || {}, req.file?.buffer);
+    res.json({ order: await orders.viewForBusiness(now, await permsOf(req), await giftView(req)) });
+  } catch (err) {
+    sendError(res, err, 'Delivery photo error');
+  }
+});
+businessRouter.get('/:businessId/orders/:orderId/delivery-photo', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    res.json(await deliveryProof.forShop(order));
+  } catch (err) {
+    sendError(res, err, 'Delivery photo error');
+  }
+});
+
+// The photo of the packed order and its seal (services/businessCommerce/deliverySeal.js), for a shop that seals what it brings.
+businessRouter.post('/:businessId/orders/:orderId/delivery-seal', privateAnswer, verifyToken, financialWriteLimiter, onePhoto, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const now = await deliverySeal.keep(order, req.body || {}, req.file?.buffer, { actorId: req.user.id });
+    res.json({ order: await orders.viewForBusiness(now, await permsOf(req), await giftView(req)) });
+  } catch (err) {
+    sendError(res, err, 'Delivery seal error');
+  }
+});
+// With what was reported missing; the counts beside it only for whoever may manage this shop's money, asked anew.
+businessRouter.get('/:businessId/orders/:orderId/delivery-seal', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    res.json(await deliverySeal.forShop(order, { readerId: req.user.id }));
+  } catch (err) {
+    sendError(res, err, 'Delivery seal error');
   }
 });
 
@@ -708,6 +761,8 @@ const ownAddress = (act) => async (req, res) => {
   }
 };
 buyerRouter.get('/:orderId/address', knownViewer, tokenLimiter, ownAddress((order) => orderAddress.forBuyer(order.id, { mine: true })));
+buyerRouter.get('/:orderId/delivery-photo', knownViewer, tokenLimiter, ownAddress((order) => deliveryProof.forBuyer(order)));
+buyerRouter.get('/:orderId/delivery-seal', knownViewer, tokenLimiter, ownAddress((order) => deliverySeal.forBuyer(order)));
 buyerRouter.put('/:orderId/address', knownViewer, tokenLimiter, ownAddress(async (order, req) => {
   await deliverySteps.changeAddress(order, req.body || {});
   return orderAddress.forBuyer(order.id, { mine: true });

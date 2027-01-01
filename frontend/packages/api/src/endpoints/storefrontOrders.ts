@@ -9,7 +9,8 @@
 //  - Shapes the frozen contract leaves open are Wave D's contract addendum, sections O1 to O13.
 // ============================================================
 
-import { del, apiRequest, get, patch, post } from '../client';
+import { del, apiRequest, get, patch, post, put } from '../client';
+import { uploadAdapter } from '../http';
 import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 import type { ResultsRow } from './mailCampaignMoney';
@@ -36,7 +37,7 @@ export interface ModifierGroup {
   options: ModifierOption[];
 }
 
-export type FulfillmentMode = 'pickup' | 'curbside' | 'local_delivery';
+export type FulfillmentMode = 'pickup' | 'curbside' | 'local_delivery' | 'shipping';
 export type OrderPaymentMode = 'prepaid' | 'pay_at_pickup';
 export type OrderStatus =
   | 'pending_payment' | 'placed' | 'accepted' | 'preparing' | 'ready' | 'completed'
@@ -72,8 +73,18 @@ export interface StorefrontCommerce {
   catalog_unread?: boolean;
 }
 
+/** What an item says of its delivery, while its shop really delivers and brings it. `next`: the first time it can come; ordered until `order_by`. */
+export interface ItemDelivery {
+  /** "$5.00", or "Free". */
+  fee_text: string;
+  is_free: boolean;
+  free_from_text: string | null;
+  min_order_text: string | null;
+  next: { text: string; timezone: string; scheduled_for_at: string; order_by: string };
+}
+
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery };
 
 // ---- The business's settings ----
 
@@ -149,6 +160,8 @@ export interface DeliverySettings {
   times: DeliveryTime[] | null;
   /** How long before its time an order has to be in: 60 to 10080. */
   notice_minutes: number | null;
+  /** Nothing leaves without a photo of what was packed and the number of its seal. Absent from an older server. */
+  seal?: boolean;
   /** Of the items people can order, how many the business brings. Absent when they couldn't be counted. */
   items?: { brought: number; orderable: number };
   /** catalog.edit: may choose them (`chooseBroughtItems`). */
@@ -163,7 +176,7 @@ export interface DeliverySettings {
   why_not: string | null;
 }
 
-export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes'>>;
+export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes' | 'seal'>>;
 
 /** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
 export interface DeliveryExample {
@@ -212,11 +225,67 @@ export type OrderWayIn =
   /** Another shop named beside something sold out: the shop's own page, unless `origin_mark` shows the server named it. */
   | 'elsewhere';
 
+/** Where a delivery goes. Typed, sent with the order and forgotten: never kept in the browser, an address bar or a log. */
+export interface DeliveryAddress {
+  recipient: string;
+  street: string;
+  unit?: string;
+  city: string;
+  state: string;
+  zip: string;
+  phone?: string;
+  /** How to find the door. */
+  way_in?: string;
+}
+
+/** Why a bag can't be delivered as it is. */
+export type DeliveryReason = 'closed' | 'below_minimum' | 'item_not_deliverable' | 'too_far' | 'distance_unknown' | 'tax_undecided' | 'time';
+
+/** A time the shop brings orders. `scheduled_for_at` and `pickup_window_end_at` go back unchanged with the order. */
+export interface DeliverySlot { scheduled_for_at: string; pickup_window_end_at: string; timezone: string; text: string; order_by: string; order_by_text: string }
+
+/** Delivery for this bag, in the preview of a bag that is brought. */
+export interface PreviewFulfillment {
+  mode: FulfillmentMode;
+  available: boolean;
+  reason: DeliveryReason | (string & {}) | null;
+  fee_cents: number;
+  fee_text: string;
+  is_free: boolean;
+  /** Null: the shop never brings for free. */
+  free_from_cents: number | null;
+  remaining_cents: number | null;
+  remaining_text: string | null;
+  to_minimum_cents: number;
+  min_order_cents?: number | null;
+  max_miles?: number | null;
+  blocked_item_ids: string[];
+  /** False: the tax is not in the total yet, and `tax_cents` is null. */
+  tax_known: boolean;
+  times: DeliverySlot[];
+}
+
+/** What this same bag costs each way the shop offers. */
+export interface FulfillmentOption {
+  mode: FulfillmentMode;
+  available: boolean;
+  total_cents: number;
+  total_text: string;
+  tax_known: boolean;
+  reason: DeliveryReason | (string & {}) | null;
+  /** Of a delivery, about the bag alone: what is missing up to the shop's smallest one, and what of it isn't brought. */
+  to_minimum_cents?: number;
+  min_order_cents?: number | null;
+  blocked_item_ids?: string[];
+}
+
 export interface OrderInput {
   location_id?: string | null;
   fulfillment_mode: FulfillmentMode;
   payment_mode: OrderPaymentMode;
   items: OrderLineInput[];
+  /** With `local_delivery` alone: needed for the order, left out of a preview until there is one. */
+  address?: DeliveryAddress;
   /** Prepaid only. */
   tip_cents?: number;
   /** One of the two: the code printed on a coupon this person saved, or the coupon's delivery. Prepaid and signed in only. */
@@ -356,8 +425,13 @@ export interface OrderPreview {
   subtotal_text: string;
   discount_cents: number;
   discount_text: string;
-  tax_cents: number;
-  tax_text: string;
+  /** Null while it isn't known (a delivery without an address): then it isn't in the total either. */
+  tax_cents: number | null;
+  tax_text: string | null;
+  /** Only for a bag that is brought. */
+  fulfillment?: PreviewFulfillment;
+  /** Pickup and delivery, each for this bag. Absent where the shop doesn't bring orders. */
+  fulfillment_options?: FulfillmentOption[];
   tip_cents: number;
   tip_text: string;
   platform_buyer_fee_cents: number;
@@ -411,6 +485,111 @@ export type OrderPaymentState =
   | 'unpaid' | 'authorized' | 'paid' | 'partially_refunded' | 'refunded' | 'released'
   | 'due_at_pickup' | 'collected_at_pickup' | 'not_collected';
 
+/** What bringing or sending an order costs, as it was placed. Every amount and word is the server's. Absent for a pickup. */
+export interface OrderFulfillment {
+  mode: FulfillmentMode | (string & {});
+  /** "Delivery" or "Shipping". */
+  label?: string;
+  fee_cents: number;
+  /** "$5.00", or "Free". */
+  fee_text: string;
+  is_free: boolean;
+  free_from_cents: number | null;
+  eligible_cents: number | null;
+  /** `label`: "Big item: Garden bed kit". */
+  big_items: { catalog_item_id: string | null; name: string; label?: string; charge_cents: number; charge_text: string }[];
+}
+
+/** Why it came back. */
+export type DeliveryWhy = 'nobody_there' | 'wrong_address' | 'not_taken' | 'not_left' | 'other';
+/** To a person, at the door, or collected at the shop after all. */
+export type DeliveryHow = 'handed' | 'at_door' | 'collected';
+
+/** Where an order stands that the shop brings itself. */
+interface DeliveryCore {
+  /** `here`: at the shop. `out`: on its way. `back`: it came back. `done`: delivered. */
+  state: 'here' | 'out' | 'back' | 'done' | (string & {});
+  left_at: string | null;
+  back_at: string | null;
+  why: DeliveryWhy | (string & {}) | null;
+  why_text: string | null;
+  how: DeliveryHow | (string & {}) | null;
+  /** "Left at the door" */
+  how_text: string | null;
+  delivered_at: string | null;
+  /** Past the time it was promised for, or a day after it was accepted. */
+  is_late: boolean;
+  /** Its money is on its way back: nobody brings it any more. */
+  is_called_off?: boolean;
+  /** What isn't in it, and its money: "$7.99 back", "$7.99 is on its way back". */
+  left_out: { items: { line_id: string; name: string; quantity: number }[]; cents: number; money: string; text: string | null }[];
+}
+/** A photo of an order at the door, without the photo: when it came, and what is said of the place. */
+export interface DeliveryProof {
+  at: string;
+  /** The phone's own time, for one that waited for a connection. */
+  taken_at: string | null;
+  source: 'camera' | 'upload' | (string & {});
+  near: string | null;
+  /** "At the address", "Place not shared"; null for one from a browser. */
+  near_text: string | null;
+}
+/** What was packed, and the number it was sealed with. */
+export interface DeliverySeal {
+  number: string;
+  at: string;
+  has_photo: boolean;
+  said: 'unbroken' | 'broken' | null;
+  /** "The seal was unbroken" */
+  said_text: string | null;
+}
+export interface BuyerDelivery extends DeliveryCore {
+  /** Once it is delivered. */
+  proof?: DeliveryProof | null;
+  seal?: DeliverySeal | null;
+  /** What to know or do now, in the server's words. */
+  line: string | null;
+  can_change_address: boolean;
+}
+export interface QueueDelivery extends DeliveryCore {
+  proof?: DeliveryProof | null;
+  /** `stands` false: something was left out since. `check`: at the door somebody has to say how it is. */
+  seal?: (DeliverySeal & { stands: boolean; check: boolean }) | null;
+  /** It can't leave yet: this shop seals what it brings. */
+  needs_seal?: boolean;
+  /** Sent back as `seen` with the next step, so that an old screen changes nothing. */
+  rev: number;
+  trips: number;
+  /** Who has it, or had it last. */
+  by: { id: string; first_name: string } | null;
+  has_address: boolean;
+  /** The customer changed where it goes, and nobody has left with it since. */
+  address_changed?: boolean;
+  /** Cancelled while somebody had it with them. */
+  to_bring_back?: boolean;
+  address_removed_at: string | null;
+}
+
+/** Where an order goes. Only in the one answer that was asked for it: never kept, logged or put in an address bar. */
+export interface OrderAddress {
+  recipient: string;
+  street: string;
+  unit?: string;
+  city: string;
+  state: string;
+  zip: string;
+  phone?: string;
+  /** "Gate code", "leave it on the porch". */
+  way_in?: string;
+}
+export interface OrderAddressAnswer {
+  /** Null once it was removed, or while this person may not see it. */
+  address: OrderAddress | null;
+  kept: boolean;
+  state: string | null;
+  removed_at: string | null;
+}
+
 interface OrderCore {
   id: string;
   order_number: string;
@@ -428,6 +607,7 @@ interface OrderCore {
   tip_text: string;
   total_cents: number;
   total_text: string;
+  fulfillment?: OrderFulfillment;
   /** What a row says of the money: what came back, or that nothing was charged; absent on an older server. */
   amount_text?: string;
   prep_minutes: number | null;
@@ -480,7 +660,7 @@ export interface OrderHelp {
   line: string | null;
   facts: string[];
   /** None once nothing is left to send to the shop. `words` is null for their own. */
-  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null }[];
+  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null; /** For a day after a sealed order was delivered: what was missing is chosen from its items. */ choose_items?: boolean }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
@@ -492,6 +672,8 @@ export interface OrderHelp {
 
 /** The buyer's own order. */
 export interface BuyerOrder extends OrderCore {
+  /** Only for one the shop brings. */
+  delivery?: BuyerDelivery;
   /** With `order_help` on: "Paid with Visa ending 4242", "Picked up at 7:42 AM · $6.25", and what can be done when something was wrong. */
   paid_with?: string | null;
   receipt_line?: string | null;
@@ -526,13 +708,17 @@ export interface BuyerOrder extends OrderCore {
 
 export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund'
   /** For an order with a pickup code: the counter's money, and the handover itself. */
-  | 'record_payment' | 'remove_payment' | 'hand_over';
+  | 'record_payment' | 'remove_payment' | 'hand_over'
+  /** For one the shop brings. */
+  | 'delivery_leave' | 'delivery_done' | 'delivery_back' | 'delivery_hand_on' | 'delivery_collected' | 'delivery_leave_out';
 
 /** With 409 REFUND_STATE_CHANGED: what was refunded since the sheet opened ("Ben refunded $2.00 a moment ago."). `by`: null where it isn't known. */
 export interface RefundedSince { cents: number; text: string; by: string | null; line: string }
 
 /** The same order as the business's team sees it: a first name, never more of who it is for. */
 export interface QueueOrder extends OrderCore {
+  /** Only for one the shop brings. */
+  delivery?: QueueDelivery;
   customer: {
     first_name: string | null;
     is_guest: boolean;
@@ -638,6 +824,8 @@ export interface GuestOrderOutline {
   placed_at: string | null;
   accept_deadline_at: string | null;
   business: { id: string; name: string; username: string | null; logo_url: string | null };
+  /** Only for one the shop brings. */
+  delivery?: { state: DeliveryCore['state']; is_called_off: boolean; collected: boolean };
   is_guest: boolean;
 }
 export type GuestOrderAnswer =
@@ -718,8 +906,16 @@ export const newPickupCode = (orderId: string, guestReceiptToken?: string | null
   post<{ order: BuyerOrder }>(`${order(orderId)}/pickup-code`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
+const guestHeaders = (token?: string | null, proof?: string | null) => ({ headers: { ...(token ? { 'X-Guest-Receipt-Token': token } : {}), ...(proof ? { 'X-Guest-Proof': proof } : {}) } });
+/** Where the order goes, for its proven buyer, while it is kept. */
+export const getOrderAddress = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  apiRequest<OrderAddressAnswer>('GET', `${order(orderId)}/address`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+/** Puts it right while it isn't on its way. 422 VALIDATION (with the `field`) or ANOTHER_PLACE (another building can be another tax), 409 ON_ITS_WAY | ORDER_MOVED_ON | CHANGED_MEANWHILE. */
+export const changeOrderAddress = (orderId: string, address: OrderAddress, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
-export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
+export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; /** What was missing, where the reason says `choose_items`. */ items?: { id: string; quantity: number }[]; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
@@ -783,6 +979,57 @@ export const handOverOrder = (businessId: string, orderId: string, code: string)
 /** Money taken at the counter, or taken off again. The same twice is once. */
 export const recordCounterPayment = (businessId: string, orderId: string, paid: boolean) =>
   post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'counter-payment'), { paid });
+
+/**
+ * One step of an order the shop brings: it leaves (`by`: who brings it, else whoever taps), goes to somebody else on the team, comes back, or
+ * was delivered. `seen`: the `rev` this screen shows. 409 DELIVERY_MOVED_ON | ORDER_ALREADY_CLOSED, with the `order` as it stands.
+ */
+export const moveDelivery = (businessId: string, orderId: string, data: { step: 'leave' | 'hand_on' | 'back' | 'done'; seen: number; by?: string; why?: DeliveryWhy; how?: DeliveryHow; /** How the seal is at the door, for one that has one. */ seal?: 'unbroken' | 'broken' }) =>
+  post<{ order: QueueOrder }>(act(businessId, orderId, 'delivery'), data);
+
+const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => {
+  const form = new FormData();
+  Object.entries(fields).forEach(([key, value]) => form.append(key, value));
+  form.append('photo', photo);
+  // At a door the connection is often slow: no limit in total, only on nothing moving.
+  return apiRequest<{ order: QueueOrder }>('POST', url, form, { headers: { 'Content-Type': 'multipart/form-data' }, adapter: uploadAdapter });
+};
+/** The photo of an order at the door, while it is on its way: "left at the door" isn't said without one. From a browser nobody knows when or where it was taken, so it is an upload. The same `client_request_id` keeps the one it kept. */
+export const sendDeliveryPhoto = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number }) =>
+  sendPhoto(act(businessId, orderId, 'delivery-photo'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), source: 'upload' });
+/** Seals an order that is still at the shop. 409 DELIVERY_MOVED_ON where somebody was faster, 400 VALIDATION with the `field`. */
+export const sendDeliverySeal = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number; seen_left_out: number; /** The `at` of the seal this screen showed: another one is somebody's who was faster. */ seen_seal: string | null; number: string }) =>
+  sendPhoto(act(businessId, orderId, 'delivery-seal'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), seen_left_out: String(data.seen_left_out), seen_seal: data.seen_seal ?? '', number: data.number });
+/** The photos themselves: a link that ends after ten minutes, asked for anew each time and never kept. `place`: where it was taken, for the buyer alone. */
+export type DeliveryPhoto = DeliveryProof & { photo_url: string; place?: { latitude: number; longitude: number } | null };
+export type DeliverySealPhoto = DeliverySeal & {
+  photo_url: string | null;
+  sealed_by?: string | null;
+  /** What the customer reported missing. `words`: what they added; without items, all they said. */
+  report?: { items: { line_id: string; name: string; quantity: number }[]; words: string | null; at: string; asks_money: boolean } | null;
+  /** How often, for whoever may manage the shop's money. Shown as it comes. */
+  counts?: { by: { text: string } | null; customer: { text: string } | null; note: string } | null;
+};
+export const getDeliveryPhoto = (businessId: string, orderId: string) => get<DeliveryPhoto>(act(businessId, orderId, 'delivery-photo'));
+export const getDeliverySeal = (businessId: string, orderId: string) => get<DeliverySealPhoto>(act(businessId, orderId, 'delivery-seal'));
+export const getOwnDeliveryPhoto = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  apiRequest<DeliveryPhoto>('GET', `${order(orderId)}/delivery-photo`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+export const getOwnDeliverySeal = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  apiRequest<DeliverySealPhoto>('GET', `${order(orderId)}/delivery-seal`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+/** Who on the team can bring an order. */
+export const listDeliveryPeople = (businessId: string) =>
+  get<{ people: { id: string; first_name: string; is_you: boolean }[] }>(`/api/businesses/${encodeURIComponent(businessId)}/delivery-people`);
+/** Where it goes, while it is being brought. Each look is written down. */
+export const showOrderAddress = (businessId: string, orderId: string) => post<OrderAddressAnswer>(act(businessId, orderId, 'address'), {});
+/** `seen_left_out`: how often something was left out by what the screen showed; refused where somebody did so meanwhile. */
+export interface LeaveOut { items: { id: string; quantity: number }[]; client_request_id: string; seen_left_out: number }
+/** What isn't in it: its money goes back, the rest is still brought (orders.manage and finance.manage). The same `client_request_id` finishes the same one. 409 NOTHING_LEFT. */
+export const leaveOutOfOrder = (businessId: string, orderId: string, data: LeaveOut) =>
+  post<{ order: QueueOrder; refund: { status: 'succeeded' | 'pending' | 'refused'; amount_cents: number; amount_text: string; text?: string } | null }>(act(businessId, orderId, 'left-out'), data);
+
+/** What that would come to; nothing is written and nothing goes back. */
+export const previewLeftOut = (businessId: string, orderId: string, data: LeaveOut) =>
+  post<{ refund: { amount_cents: number; amount_text: string } }>(act(businessId, orderId, 'left-out'), { ...data, preview: true });
 
 /** Also cancels an order already accepted; a paid one is refunded in full, which needs finance.manage. */
 export type DeclineReason = 'sold_out' | 'too_busy' | 'closing_soon' | 'other';

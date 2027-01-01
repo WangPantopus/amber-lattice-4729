@@ -19,6 +19,9 @@ const shared = require('../businessMoney/shared');
 const fulfillment = require('./fulfillmentPrice');
 const orderAddress = require('./orderAddress');
 
+// Read when it is needed: it reads the settings, which this is read with.
+const slots = () => require('./pickupSlots');
+
 const MINUTE = 60 * 1000;
 const DAYS_AHEAD = 14;
 const TERMS_VERSION = 1;
@@ -55,6 +58,7 @@ const REFUSALS = {
   too_far: (way) => ({ ...CLOSED, message: `That address is outside the ${way.miles} miles this shop delivers to. You can pick it up instead.` }),
   distance_unknown: () => ({ ...CLOSED, message: "We couldn't tell whether this shop delivers to that address. Check it, or pick it up instead." }),
   tax_undecided: () => ({ ...CLOSED, message: "We can't work out the sales tax for that address yet, so it can't be delivered. You can pick it up instead." }),
+  later: (words) => ({ ...CLOSED, message: `A delivery can be ordered here again ${words}.` }),
   time: () => ({ status: 409, code: 'SLOT_UNAVAILABLE', message: 'That delivery time is no longer available. Choose another time.' }),
 };
 const refusal = (reason, ...given) => ({ ...REFUSALS[reason](...given), details: { reason } });
@@ -88,27 +92,58 @@ const text = (start, end) => {
   return `${start.toFormat('ccc, LLL d')} · ${start.toFormat(half)}–${end.toFormat('h:mm a')}`;
 };
 
+/** How far ahead the shop's hours are read: what can be chosen now, and as far again for when a delivery can be ordered next. */
+const HOURS_AHEAD = 2 * DAYS_AHEAD + 1;
+
 /**
- * The times somebody can choose now, soonest first: [{ scheduled_for_at, pickup_window_end_at, order_by, text, order_by_text }]. Until its
- * notice, and never so late that the shop couldn't answer and prepare it anymore. Days are the shop's own, where it is.
+ * The shop's hours as times() and nextOrder() need them: null where it accepts by itself, or keeps none. `asksFirst`: such a shop is asked all
+ * the same, as something in the bag was counted too long ago (stockCheck.js), so somebody has to be there to answer.
  */
-function times({ way, settings, location, prepMinutes, nowMs = Date.now() }) {
+const openFor = ({ ctx, location, asksFirst = false }) => (ctx.settings.auto_accept_prepaid && !asksFirst ? null : slots().openAhead(ctx.business.id, location, { days: HOURS_AHEAD }));
+
+/** The windows the shop brings orders in, each with when it can be ordered for: [{ start, end, askable: [{ from, until }] }], times as luxon has them. */
+function windowsAhead({ way, settings, location, open, prepMinutes, nowMs, days }) {
+  // Told by whoever asks, never left out: without the hours a time would be offered that nobody can answer in time.
+  if (open === undefined) throw new Error('orderDelivery: the shop’s hours are missing');
   if (!location?.timezone) return [];
-  const ahead = Math.max(way.noticeMinutes, settings.accept_timeout_minutes + prepMinutes) * MINUTE;
   const today = DateTime.fromMillis(nowMs, { zone: location.timezone, locale: 'en-US' }).startOf('day');
   if (!today.isValid) return [];
   const out = [];
-  for (let i = 0; i <= DAYS_AHEAD; i += 1) {
+  for (let i = 0; i <= days; i += 1) {
     const day = today.plus({ days: i });
     for (const one of way.days.filter((d) => d.day === day.weekday % 7)) {
       const [start, end] = [one.from, one.to].map((clock) => day.set({ hour: Number(clock.slice(0, 2)), minute: Number(clock.slice(3)) }));
-      const by = start.minus({ milliseconds: ahead });
-      if (by.toMillis() <= nowMs || end <= start) continue;
-      out.push({ scheduled_for_at: start.toUTC().toISO(), pickup_window_end_at: end.toUTC().toISO(), timezone: location.timezone, text: text(start, end),
-        order_by: by.toUTC().toISO(), order_by_text: by.toFormat("ccc, LLL d 'at' h:mm a") });
+      if (end <= start) continue;
+      const [notice, earliest] = [start.toMillis() - way.noticeMinutes * MINUTE, day.minus({ days: DAYS_AHEAD }).toMillis()];
+      out.push({ start, end, askable: slots().deliveryAskable({ open, settings, startMs: start.toMillis(), prepMinutes })
+        .map((one) => ({ from: Math.max(one.from, earliest), until: Math.min(one.until, notice) })).filter((one) => one.until > one.from) });
     }
   }
-  return out.sort((a, b) => (a.scheduled_for_at < b.scheduled_for_at ? -1 : 1));
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The times somebody can choose now, soonest first: [{ scheduled_for_at, pickup_window_end_at, order_by, text, order_by_text }]. Until its
+ * notice, and only while the shop can still answer it in time (pickupSlots.deliveryAskable). Days are the shop's own, where it is.
+ * `open`: openFor()'s answer.
+ */
+function times({ nowMs = Date.now(), ...rest }) {
+  return windowsAhead({ ...rest, nowMs, days: DAYS_AHEAD }).flatMap(({ start, end, askable }) => {
+    const now = askable.find((one) => one.from <= nowMs && nowMs < one.until);
+    if (!now) return [];
+    const by = DateTime.fromMillis(now.until, { zone: start.zone, locale: 'en-US' });
+    return [{ scheduled_for_at: start.toUTC().toISO(), pickup_window_end_at: end.toUTC().toISO(), timezone: rest.location.timezone, text: text(start, end),
+      order_by: by.toUTC().toISO(), order_by_text: by.toFormat("ccc, LLL d 'at' h:mm a") }];
+  });
+}
+
+/** Where there is no time now: from when a delivery can be ordered again, in words ("from Sunday, January 3 at 9:15 AM"). Null when that isn't known. */
+function nextOrder({ nowMs = Date.now(), ...rest }) {
+  const next = Math.min(...windowsAhead({ ...rest, nowMs, days: HOURS_AHEAD - 1 }).flatMap(({ askable }) => askable.map((one) => one.from).filter((from) => from > nowMs)));
+  if (!Number.isFinite(next)) return null;
+  const [at, today] = [next, nowMs].map((ms) => DateTime.fromMillis(ms, { zone: rest.location.timezone, locale: 'en-US' }));
+  const days = Math.round(at.startOf('day').diff(today.startOf('day'), 'days').days);
+  return `from ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : at.toFormat('cccc, LLLL d')} at ${at.toFormat('h:mm a')}`;
 }
 
 /** The time a request asks for, if it can be had: { slot } or { refusal }. */
@@ -197,7 +232,7 @@ function options({ ctx, priced, pickupCouponCents = 0 }) {
   const price = bring?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents: broughtSale, taxCents: 0, tipCents });
   return [
     one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', pickupSale + Math.round((pickupSale * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
-    { ...one(MODE, bring ? bring.refusal?.details.reason || null : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
+    { ...one(MODE, bring ? (bring.refusal && bring.refusal.details.reason !== 'later' ? bring.refusal.details.reason : null) : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
       min_order_cents: way.minOrderCents, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids },
   ];
 }
@@ -210,4 +245,4 @@ function view(bring, way, slots) {
     min_order_cents: way.minOrderCents, max_miles: way.miles, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids, tax_known: bring.taxKnown, times: slots };
 }
 
-module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, stillFits, orderKeys, options, view, refusal, refused };
+module.exports = { MODE, sources, asked, wayOf, isOpen, openFor, times, nextOrder, check, pricer, stillFits, orderKeys, options, view, refusal, refused };

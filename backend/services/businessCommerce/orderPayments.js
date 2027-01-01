@@ -185,10 +185,11 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
-/** Whether the order's card is being charged at this moment, or was. */
-async function isCharging(order) {
-  const status = (await readPayment(order.payment_id))?.payment_status;
-  return status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(status);
+/** Whether the order's card is being charged at this moment, or was. `sinceSent`: a charge from before the shop had the order doesn't count. */
+async function isCharging(order, { sinceSent = false } = {}) {
+  const payment = await readPayment(order.payment_id);
+  if (sinceSent && Date.parse(payment?.captured_at) < Date.parse(order.placed_at)) return false;
+  return payment?.payment_status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(payment?.payment_status);
 }
 /** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
 const isKept = (status) => KEPT.has(status);
