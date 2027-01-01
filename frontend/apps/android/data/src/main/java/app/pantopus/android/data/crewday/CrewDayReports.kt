@@ -80,6 +80,18 @@ private fun CrewDayMornings.lookAfterKept(context: Context) {
     CrewDayReportWorker.lookAfterAt(context, times)
 }
 
+private suspend fun CrewDayMornings.keepCurrent(
+    actor: String,
+    homes: List<CrewDayMorningHome>,
+    stops: CrewDayStops,
+    replaced: (CrewDayMorningHome) -> Boolean,
+    current: () -> Boolean,
+) {
+    if (!current()) return
+    stops.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet(), current)
+    keep(actor, homes.filterNot { stops.isLost(it.homeId, it.businessId) }, current, replaced)
+}
+
 /** The end of that home's day, as its page or the kept home says it; null: nobody said. Also for work that has begun. */
 private fun CrewDayMornings.endOf(home: CrewDayHomeDto): String? =
     home.onDay?.until
@@ -224,6 +236,20 @@ private fun MutableStateFlow<Map<String, CrewDayReport>>.strip(theirs: (CrewDayR
     update { reports -> reports.mapValues { if (theirs(it.value)) it.value.offRoute() else it.value } }
 }
 
+private fun MutableStateFlow<Map<String, CrewDayReport>>.linkDays(
+    businessId: String,
+    days: Map<String, String>,
+    asked: CrewDayReadTicket,
+    current: () -> Boolean,
+) = update { reports ->
+    if (!current()) return@update reports
+    reports.mapValues { (id, draft) ->
+        val day = days[id]
+        val matches = draft.accountId == asked.account && draft.businessId == businessId
+        if (matches && !day.isNullOrBlank() && draft.dayId != day) draft.copy(dayId = day) else draft
+    }
+}
+
 private fun MutableStateFlow<Map<String, CrewDayReport>>.move(
     homeId: String,
     stage: String,
@@ -236,10 +262,10 @@ private fun MutableStateFlow<Map<String, CrewDayReport>>.move(
 /** Closing a screen must not cancel the write that keeps its draft private after a restart. */
 private suspend fun CrewDayReports.onDenial(
     error: NetworkError,
+    asked: CrewDayReadTicket = beforeReading(),
     close: suspend () -> Unit,
 ) {
     if (error.code !in GONE) return
-    val asked = beforeReading()
     withContext(NonCancellable) {
         load()
         val now = beforeReading()
@@ -263,6 +289,40 @@ private suspend fun MutableStateFlow<Map<String, CrewDayReport>>.reopen(
 }
 
 private fun CrewDayReport.writableBy(actor: String?): Boolean = !closed && stage == CrewDayReport.WRITING && accountId == actor
+
+private fun Map<String, CrewDayReport>.beginDraft(
+    home: CrewDayHomeDto,
+    actor: String,
+    businessId: String,
+    dayId: String?,
+    work: List<String>,
+    byCodes: Boolean,
+    until: String?,
+): Map<String, CrewDayReport> {
+    val kept = get(home.id)?.takeIf { it.accountId == actor }
+    if (kept != null) {
+        if (kept.businessId != businessId) return this
+        // Learn named photos only while writing. A route link by itself never changes the stage.
+        val learns = kept.stage == CrewDayReport.WRITING && home.proofNeeded.isNotEmpty()
+        val proof = if (learns) home.proofNeeded else kept.proofNeeded
+        return this + (home.id to kept.copy(dayId = kept.dayId ?: dayId, proofNeeded = proof))
+    }
+    val report =
+        CrewDayReport(
+            accountId = actor,
+            homeId = home.id,
+            businessId = businessId,
+            label = home.label,
+            dayId = dayId,
+            details = home.details,
+            agreed = work.filter(String::isNotBlank).distinct(),
+            begunAt = System.currentTimeMillis(),
+            until = until,
+            byCodes = byCodes,
+            proofNeeded = home.proofNeeded,
+        )
+    return this + (home.id to report)
+}
 
 private suspend fun CrewDayReportStore.readPhoto(
     photoId: String,
@@ -294,6 +354,23 @@ class CrewDayRouteAccess internal constructor() {
     }
 
     internal fun homes(day: String): Set<String> = days.filterValues { it == day }.keys
+
+    /** A legacy draft with no known route could belong to this day. Keep known other routes available offline. */
+    internal fun refusedHomes(
+        dayId: String,
+        businessId: String,
+        drafts: Map<String, CrewDayReport>,
+        kept: List<CrewDayMorningHome>,
+    ): Set<String> {
+        val mornings = kept.associate { it.homeId to it.dayId }
+        val affected = homes(dayId).toMutableSet()
+        affected.addAll(mornings.filterValues { it == dayId }.keys)
+        drafts.forEach { (id, draft) ->
+            val day = draft.dayId ?: days[id] ?: mornings[id]
+            if (day == dayId || (day.isNullOrBlank() && draft.businessId == businessId)) affected.add(id)
+        }
+        return affected
+    }
 
     internal fun crewHomes(crew: String?): Set<String> = businesses.filterValues { it == crew }.keys
 
@@ -402,6 +479,19 @@ class CrewDayReports
         /** Nothing was lost since it was asked either: else nothing of the answer is restored or written. */
         private fun stillStands(asked: CrewDayReadTicket): Boolean = isAskers(asked) && asked.losses == losses.get()
 
+        /** A current route can identify an older report even when there is no morning to keep. It cannot reopen it. */
+        suspend fun rememberDays(
+            businessId: String,
+            days: Map<String, String>,
+            asked: CrewDayReadTicket,
+        ) {
+            load()
+            if (!stillStands(asked)) return
+            days.forEach { (id, day) -> routeAccess.remember(day, id, businessId) }
+            all.linkDays(businessId, days, asked) { stillStands(asked) }
+            writeChanged()
+        }
+
         /** A day was just read: its homes as they are now take the place of what was kept for it. */
         suspend fun keepDay(
             dayId: String,
@@ -417,10 +507,12 @@ class CrewDayReports
             homeId: String,
             home: CrewDayMorningHome?,
             asked: CrewDayReadTicket,
-            businessId: String? = home?.businessId,
+            businessId: String,
+            dayId: String?,
         ) {
-            if (home != null && home.homeId != homeId) return
-            load()
+            if (home != null && (home.homeId != homeId || home.businessId != businessId)) return
+            if (dayId.isNullOrBlank()) return
+            rememberDays(businessId, mapOf(homeId to dayId), asked)
             keepMornings(listOfNotNull(home?.let(ahead::withWhatWasKnown)), asked) { it.homeId == homeId }
             val draft = all.value[homeId]?.takeIf { it.closed && it.accountId == asked.account } ?: return
             if (draft.businessId == businessId && all.reopen(draft, halts) { stillStands(asked) }) keep(homeId)
@@ -432,10 +524,11 @@ class CrewDayReports
             list: CrewDayMyStopsDto,
             asked: CrewDayReadTicket,
         ) {
-            load()
+            val days = list.stops.associate { it.id to it.dayId }
+            rememberDays(businessId, days, asked)
             val me = account() ?: return
             if (!stillStands(asked)) return
-            val named = list.stops.map { it.id }.toSet()
+            val named = days.keys
             halts.theirsAgain(named + businessId) { stillStands(asked) }
             val before = ahead.kept.value.filter { it.businessId == businessId }.map { it.homeId }
             var taken = false
@@ -481,14 +574,16 @@ class CrewDayReports
             writeChanged()
         }
 
-        /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
+        /** A legacy report without a known route could belong to this day. Keep it closed until its own home authorizes it. */
         suspend fun dayRefused(
             dayId: String,
+            businessId: String,
             error: NetworkError,
-        ) = onDenial(error) {
-            val known = ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }
-            lost(routeAccess.homes(dayId) + known, day = dayId)
-            forgetMornings { it.dayId == dayId }
+            asked: CrewDayReadTicket,
+        ) = onDenial(error, asked) {
+            val homes = routeAccess.refusedHomes(dayId, businessId, all.value, ahead.kept.value)
+            lost(homes, day = dayId)
+            forgetMornings { it.dayId == dayId || it.homeId in homes }
         }
 
         suspend fun homeRefused(
@@ -513,11 +608,8 @@ class CrewDayReports
             asked: CrewDayReadTicket,
             replaced: (CrewDayMorningHome) -> Boolean,
         ) {
-            load()
             val me = account() ?: return
-            if (!stillStands(asked)) return
-            halts.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet()) { stillStands(asked) }
-            ahead.keep(me, homes.filterNot { halts.isLost(it.homeId, it.businessId) }, { stillStands(asked) }, replaced)
+            ahead.keepCurrent(me, homes, halts, replaced) { stillStands(asked) }
             ahead.lookAfterKept(context)
         }
 
@@ -686,34 +778,19 @@ class CrewDayReports
             agreed: List<String>,
             /** [agreed] is in the app's own words for Pantopus's keys. */
             byCodes: Boolean = false,
+            dayId: String? = home.day?.id,
         ) {
+            val asked = beforeReading()
             load()
-            val me = account() ?: return
-            if (halts.isLost(home.id, businessId)) return
-            routeAccess.remember(home.day?.id, home.id, businessId)
+            val me = asked.account ?: return
+            if (!stillStands(asked) || halts.isLost(home.id, businessId)) return
+            val day = dayId?.takeIf(String::isNotBlank)
+            routeAccess.remember(all.value[home.id]?.dayId ?: day, home.id, businessId)
             _sent.update { it - home.id }
             val until = ahead.endOf(home)
             all.update { reports ->
-                val kept = reports[home.id]?.takeIf { it.accountId == me }
-                if (kept != null) {
-                    // Begun before this phone knew which photos the work wants: it learns them while it is still being written.
-                    val learns = kept.stage == CrewDayReport.WRITING && home.proofNeeded.isNotEmpty()
-                    return@update if (learns) reports + (home.id to kept.copy(proofNeeded = home.proofNeeded)) else reports
-                }
-                val report =
-                    CrewDayReport(
-                        accountId = me,
-                        homeId = home.id,
-                        businessId = businessId,
-                        label = home.label,
-                        details = home.details,
-                        agreed = agreed.filter(String::isNotBlank).distinct(),
-                        begunAt = System.currentTimeMillis(),
-                        until = until,
-                        byCodes = byCodes,
-                        proofNeeded = home.proofNeeded,
-                    )
-                reports + (home.id to report)
+                if (!stillStands(asked)) return@update reports
+                reports.beginDraft(home, me, businessId, day, agreed, byCodes, until)
             }
             keep(home.id)
             CrewDayReportWorker.lookAfter(context)

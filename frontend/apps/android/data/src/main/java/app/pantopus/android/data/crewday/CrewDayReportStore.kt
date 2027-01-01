@@ -61,6 +61,8 @@ data class CrewDayReport(
     val homeId: String,
     val businessId: String,
     val label: String,
+    /** Local route link, retained when the morning expires. Older encrypted reports may have none. */
+    val dayId: String? = null,
     val details: String? = null,
     /** What was agreed, line by line, and which of it is ticked as done. */
     val agreed: List<String> = emptyList(),

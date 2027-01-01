@@ -149,11 +149,17 @@ class CrewDayHomeViewModel
         private fun lookForLengths(home: CrewDayHomeDto?) {
             val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
             viewModelScope.launch {
-                val read = repository.day(day) as? NetworkResult.Success ?: return@launch
-                if (!stillReading() || read.data.id != day) return@launch
+                val asked = reports.beforeReading()
+                val read = repository.day(day)
+                if (!stillReading()) return@launch
+                if (read is NetworkResult.Failure) {
+                    closeHome(read.error)
+                    return@launch reports.dayRefused(day, businessId, read.error, asked)
+                }
+                if (read !is NetworkResult.Success || read.data.id != day) return@launch
                 if (!read.data.canEdit && !read.data.onRoute) {
                     closeHome(NetworkError.Forbidden)
-                    reports.dayRefused(day, NetworkError.Forbidden)
+                    reports.dayRefused(day, businessId, NetworkError.Forbidden, asked)
                     return@launch
                 }
                 _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
@@ -175,7 +181,9 @@ class CrewDayHomeViewModel
             if (asked.account != now.account || asked.session != now.session) return
             if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
-            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)), asked)
+            if (home.id != id) return
+            val morning = home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included))
+            reports.keepHome(id, morning, asked, businessId, home.day?.id)
         }
 
         fun send(text: String) {
