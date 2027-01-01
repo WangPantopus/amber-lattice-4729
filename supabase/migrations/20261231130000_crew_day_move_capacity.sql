@@ -237,6 +237,13 @@ BEGIN
   IF there.id = here.id OR there.kind <> 'offer' OR there.status <> 'open' OR there.business_user_id IS DISTINCT FROM here.business_user_id
     OR there.service IS DISTINCT FROM here.service OR there.booking_closes_at <= clock_timestamp()
     OR (there.confirmed_at IS NULL AND there.decide_by IS NOT NULL AND there.decide_by <= clock_timestamp()) THEN RETURN 'closed'; END IF;
+  -- Even a quote at the same total needs fresh terms for a package or a tax basis.
+  -- Check every line and both locked days, including moves from an older caller.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(here.price_options) AS item WHERE item ? 'package')
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(there.price_options) AS item WHERE item ? 'package')
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(b.line_items) AS item WHERE item ?| ARRAY['scope', 'tax_basis']) THEN
+    RETURN 'closed';
+  END IF;
   taken := public.crew_day_places_taken(p_to, NULL);
   IF there.pilot->'places'->>'none' = 'true' OR taken + public.crew_day_places_kept(p_to) >= there.capacity
     OR EXISTS (SELECT 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_to AND address_key = b.address_key

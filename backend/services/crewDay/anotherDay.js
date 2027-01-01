@@ -50,9 +50,15 @@ const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check wi
 /** 6 PM the evening before the visit: after that its route is made. */
 const lastMoment = (b, day) => DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
 
+// A matching total does not establish the destination's package and tax terms.
+// No cross-day move until it can price those terms and collect a fresh agreement.
+const needsNewTerms = (b, day) => day.price_options?.some((o) => o && Object.hasOwn(o, 'package'))
+  || b.line_items?.some((line) => line && (Object.hasOwn(line, 'scope') || Object.hasOwn(line, 'tax_basis')));
+
 /** Whether this visit may move now: it has to pick a date, couldn't be reached, or its day stands and its route isn't made yet. */
 function mayMove(b, day, now = DateTime.now()) {
   if (!['booked', 'new_dates'].includes(b.status) || b.started_at || !b.address_key || !b.price_cents) return false;
+  if (needsNewTerms(b, day)) return false;
   // Something about it is open or being decided this moment.
   if (b.problem_status === 'open' || b.proposal?.stop || b.proposal?.claim || b.proposal?.walk_up || b.proposal?.walk_unsure || b.proposal?.letting_go || b.proposal?.late_holds || rules.extraOpen(b) || b.extra?.claim || rules.extraHolds(b).length) return false;
   if (b.hold_state === 'failed' || money.claimLive(b.hold_claimed_at) || money.claimLive(b.charge_claimed_at)) return false;
@@ -83,6 +89,7 @@ const placesLeft = (there, rows) => places().leftOf(there, rows.filter((one) => 
 function whyNot(b, here, there, rows, now = Date.now()) {
   if (there.id === here.id || there.kind !== 'offer' || String(there.business_user_id) !== String(here.business_user_id) || there.service !== here.service) return 'other';
   if (there.status !== 'open' || !(Date.parse(there.booking_closes_at) > now) || (!there.confirmed_at && there.decide_by && Date.parse(there.decide_by) <= now)) return 'closed';
+  if (needsNewTerms(b, here) || needsNewTerms(b, there)) return 'price';
   if (!rules.inArea(there, b)) return 'area';
   if ((there.tax_rate_bp || 0) !== (here.tax_rate_bp || 0) || !sameWork(b, there)) return 'price';
   if (rows.some((one) => one.address_key === b.address_key && !['unverified', 'question', 'cancelled', 'declined', 'refunded'].includes(one.status))) return 'there';
