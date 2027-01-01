@@ -24,6 +24,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const batches = require('./batch');
 const stockCheck = require('./stockCheck');
+const stockSplit = require('./stockSplit');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -71,6 +72,9 @@ function bagFrom(items) {
   });
 }
 
+const soldOutOption = (item, optionId, name, optionIds) => invalid('items', `${String(name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
+  { details: { choose_again: { catalog_item_id: item.id, modifier_option_ids: optionIds }, option_sold_out: String(name || ''), sold_out_option_id: optionId } });
+
 /**
  * The options chosen for one item: each id is an option's id (or "group:option" where two groups share an id), every
  * required group has one, no group has more than its max, none is sold out (`soldOutToo`: it may be, for somebody who waits for it).
@@ -95,8 +99,7 @@ function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
     const list = picked.get(String(group.id));
     if (full(group) || list.some((o) => String(o.id) === optionId)) throw bad();
     if (option.sold_out === true && !soldOutToo) {
-      throw invalid('items', `${String(option.name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
-        { details: { ...line.details, option_sold_out: String(option.name || ''), sold_out_option_id: optionId } });
+      throw soldOutOption(item, optionId, option.name, optionIds);
     }
     list.push(option);
   }
@@ -114,6 +117,18 @@ function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
   }
   if (cents < 0) throw bad();
   return { selected, cents };
+}
+
+/**
+ * The database refused these because somebody was faster (`items`, as place_business_order names them). Where all that is wrong is one size, and none of it
+ * is left, this refuses as chosenOptions does for a size that was gone before. Anything else is the caller's to say.
+ */
+function refuseGoneSize(items, bag, lines) {
+  const [gone] = items;
+  if (items.length !== 1 || !gone.option_id || gone.options?.length !== 1 || gone.available > 0) return;
+  const at = lines.findIndex((line) => line.catalog_item_id === gone.catalog_item_id && line.selected_modifiers.some((one) => one.option_id === gone.option_id));
+  if (at < 0) return;
+  throw soldOutOption({ id: gone.catalog_item_id, name: lines[at].name }, gone.option_id, gone.option_name, bag[at]?.modifier_option_ids || []);
 }
 
 /** A tip the buyer may add to a card order: 0 up to max($20, the sale). */
@@ -215,7 +230,8 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     if (locationId && places.length && !places.includes(locationId)) {
       throw invalid('items', `${item.name} isn't sold at this pickup location.`);
     }
-    const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
+    // A size of which none is left here is sold out, as one that the shop marked.
+    const { selected, cents } = chosenOptions({ ...item, modifiers: stockSplit.optionsNow(item, locationId) }, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
     const closed = batches.overWords(item, nowMs);
     if (batches.stateOf(item, nowMs) === 'open' && locationId && batches.batchOf(item).place_id !== locationId) throw invalid('items', `${item.name} isn't sold at this pickup location.`);
@@ -233,6 +249,12 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
       delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item),
       picks: !item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'),
     });
+  }
+  // Counted by size: said of the size that is short, not of the whole item.
+  for (const short of stockSplit.shortLines(lines, itemOf, locationId)) {
+    const at = outOfStock.findIndex((one) => one.catalog_item_id === short.catalog_item_id);
+    if (at < 0) outOfStock.push(short);
+    else if (itemOf.get(short.catalog_item_id).in_stock !== false) outOfStock[at] = short;
   }
   const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
   if (subtotal <= 0) throw invalid('items', "This bag has nothing to pay for, so it can't be ordered here.");
@@ -275,4 +297,4 @@ function feeBasis({ businessUserId, viewer, priced }) {
   return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered });
 }
 
-module.exports = { price, couponFor, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };
+module.exports = { price, couponFor, feeBasis, refuseGoneSize, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };

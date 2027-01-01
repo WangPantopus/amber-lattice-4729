@@ -27,6 +27,7 @@ const placeWords = require('../businessCommerce/placeWords');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
 const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
+const { optionsNow } = require('../businessCommerce/stockSplit');
 const { askedWords, mentionsAll, choicesSaid, shopNamed } = require('./asked');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
@@ -144,6 +145,8 @@ const isFood = (item, shop) => item.kind === 'menu_item' || shop.food;
 /** Something that may be food, also from a grocery or a shop that doesn't say what it is: the line about allergies goes with it. */
 const mayBeFood = (item, shop) => isFood(item, shop) || shop.mayBeFood;
 
+/** A size of which none is left is sold out, whoever reads its choices from here on. */
+const asNow = (item) => ({ ...item, modifiers: optionsNow(item) });
 const priceIsOne = (item) => (item.price_max_cents == null || item.price_max_cents === item.price_cents)
   && (!item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'));
 
@@ -159,7 +162,7 @@ async function matching(shops, words) {
   const ids = shops.map((shop) => shop.id);
   const read = async (text, soldOut) => {
     const found = (await storefrontItems.matchItems(ids, text, { kinds: KINDS, orderableOnly: true, inStockOnly: !soldOut })).map((item) => item.id);
-    return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne);
+    return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne).map(asNow);
   };
   const called = (item) => storefrontItems.textRank(item, words) === 3;
   // "32 oz jam" where just that size is sold out: it's gone, for them.
@@ -202,7 +205,7 @@ async function menuOf(shop, part) {
   const some = shop.food || part === 'all' ? query : part === 'rest' ? query.neq('kind', 'menu_item') : query.eq('kind', 'menu_item');
   const { data, error } = await some.order('sort_order').order('id').limit(MOST_ITEMS);
   if (error) throw new Error(`Things to order read failed: ${error.message}`);
-  return (data || []).filter(priceIsOne);
+  return (data || []).filter(priceIsOne).map(asNow);
 }
 
 /**

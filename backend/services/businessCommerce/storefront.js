@@ -17,6 +17,7 @@ const settingsOf = require('./settings');
 const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
 const itemDelivery = require('./itemDelivery');
+const stockSplit = require('./stockSplit');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
@@ -40,7 +41,7 @@ const nothingToChoose = (modifiers) => (Array.isArray(modifiers) ? modifiers : [
  * Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. (Where an item was read without its
  * options, only its own stock is asked.)
  */
-const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(item.modifiers)
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(stockSplit.optionsNow(item))
   && !batches.isOver(item) && !batches.isUncounted(item);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
@@ -166,7 +167,8 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         // A shop that accepts by itself doesn't here: said with how it can be had.
         ...(looksFirst(item) ? { looks_first: true } : {}),
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
-        modifiers: publicModifiers(item.modifiers),
+        // A size of which none is left is sold out, as one that the shop marked. Never how many there are.
+        modifiers: publicModifiers(stockSplit.optionsNow(item)),
         ...(batch ? { batch } : {}),
         ...(delivery ? { delivery } : {}),
       };
@@ -209,6 +211,15 @@ const itemKeys = {
   stock_quantity: Joi.number().integer().min(0).max(100000).optional().allow(null),
   prep_minutes: Joi.number().integer().min(1).max(240).optional().allow(null),
   modifiers: modifiersSchema.optional(),
+  // A count for each size (stockSplit.js); null goes back to one count. Not a column.
+  option_counts: Joi.object({
+    group_id: ID.required(),
+    counts: Joi.array().max(20).unique('option_id').items(Joi.object({
+      option_id: ID.required(),
+      left: Joi.number().integer().min(0).max(stockSplit.MOST).required(),
+      seen: Joi.number().integer().optional().allow(null),
+    })).required(),
+  }).optional().allow(null),
 };
 
 /**
@@ -231,7 +242,8 @@ function checkItem(body, current = {}) {
       return refuse('is_orderable', 'Give it one fixed price of at least $0.50 before people can order it.');
     }
   }
-  if (next.track_inventory === true && !Number.isSafeInteger(next.stock_quantity)) return refuse('stock_quantity', 'Enter how many you have.');
+  // Counted by size, the total is worked out as it is saved (stockSplit.forSave).
+  if (!body.option_counts && next.track_inventory === true && !Number.isSafeInteger(next.stock_quantity)) return refuse('stock_quantity', 'Enter how many you have.');
   return null;
 }
 
@@ -253,8 +265,9 @@ function teamItem(item) {
   const { search_tsv: _search, ...rest } = item;
   const batch = batches.teamView(rest);
   const old = oldCountNote(rest);
+  const counts = stockSplit.teamView(rest);
   // `by_hand`: the shop can say itself that it is still right; a register's count is the register's.
-  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}),
+  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(counts ? { option_counts: counts } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}),
     ...(countIsUndated(rest) && inStock(rest) ? { count_undated: true } : {}) };
 }
 

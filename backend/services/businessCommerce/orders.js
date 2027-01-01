@@ -50,6 +50,7 @@ const endNotice = require('./endNotice');
 const slots = require('./pickupSlots');
 const batches = require('./batch');
 const storefront = require('./storefront');
+const stockSplit = require('./stockSplit');
 const stockCheck = require('./stockCheck');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
@@ -241,6 +242,8 @@ const CANNOT_RECEIVE = { status: 409, code: 'BUSINESS_CANNOT_RECEIVE', message: 
 const isBrought = (body) => delivery.asked(body) !== 'pickup';
 
 const refusalError = (r) => fail(r.status, r.code, r.message, { ...(r.details ? { details: r.details } : {}), ...(r.field ? { field: r.field } : {}) });
+
+const refusalOf = ({ status, code, error, ...more }) => fail(status, code, error, more);
 
 function modeOf(body) {
   if (!['prepaid', 'pay_at_pickup'].includes(body?.payment_mode)) throw invalid('payment_mode', 'Choose how to pay.');
@@ -772,8 +775,11 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   }
   if (!placed.ok) {
     if (placed.error === 'OUT_OF_STOCK') {
+      // Somebody else had the last one of this size a moment ago: said as it is once it is known, so that an app offers to choose again.
+      pricing.refuseGoneSize(placed.items || [], body.items, priced.lines);
       throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.',
-        { details: { items: (placed.items || []).map((i) => ({ catalog_item_id: i.catalog_item_id, name: i.name, available: i.available })) } });
+        { details: { items: (placed.items || []).map((i) => ({ catalog_item_id: i.catalog_item_id, name: i.name, available: i.available,
+          ...(i.option_id ? { option_id: i.option_id, option_name: i.option_name, options: i.options.map(({ requested: _r, ...one }) => one) } : {}) })) } });
     }
     if (placed.error === 'PRICE_CHANGED') throw fail(409, 'PRICE_CHANGED', 'A price just changed. Check your bag and order again.', { details: {} });
     if (placed.error === 'SLOT_FULL') throw refusalError(slots.SLOT_FULL);
@@ -1721,16 +1727,25 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
 
 // ── Stock ────────────────────────────────────────────────────
 
-const STOCK_COLUMNS = 'id, name, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, updated_at';
+const STOCK_COLUMNS = 'id, name, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, updated_at, details, external_provider';
+/** What the stock switch answers: the item as the team sees it, with a count for each size where there is one. */
+function stockAnswer({ details, external_provider: provider, ...item }) {
+  const counts = stockSplit.teamView({ ...item, details, external_provider: provider });
+  return { ...item, updated_at: views.iso(item.updated_at), low_stock: lowStock(item), ...(counts ? { option_counts: counts } : {}) };
+}
 const lowStock = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity) && item.stock_quantity > 0 && item.stock_quantity <= 3;
 
 /**
  * One option of an item, sold out or back ("Large"): the rest of it stays on sale. With the last size the item itself is sold out, and with the first one
  * back it is too, so that lists and searches, which don't read the options, say the same. Two sizes changed at the same moment are both kept.
  */
-async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here }, actorId) {
+async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here, stock_quantity: count, seen_quantity: seen }, actorId) {
   const { group_id: groupId, option_id: optionId } = option || {};
   if (typeof groupId !== 'string' || typeof optionId !== 'string') throw invalid('option', 'Choose which one is sold out.');
+  // How many of this one there are, where each size has its own count (stockSplit.js).
+  const counts = here && count !== undefined && count !== null;
+  if (counts && !(Number.isSafeInteger(count) && count >= 0 && count <= 100000)) throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
+  if (counts && seen !== undefined && !Number.isSafeInteger(seen)) throw invalid('seen_quantity', 'Say which number you saw.');
   for (let tries = 0; tries < 8; tries += 1) {
     // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
     const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(STOCK_COLUMNS)
@@ -1740,24 +1755,34 @@ async function quickOptionToggle(businessUserId, itemId, { option, in_stock: her
     const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
     const found = groups.find((group) => String(group.id) === groupId)?.options?.find((one) => String(one.id) === optionId);
     if (!found) throw invalid('option', "That isn't one of its options any more.");
-    if ((found.sold_out !== true) === here) return { ...item, updated_at: views.iso(item.updated_at), low_stock: lowStock(item) };
     const modifiers = groups.map((group) => (String(group.id) !== groupId ? group : { ...group, options: group.options.map((one) => {
       if (String(one.id) !== optionId) return one;
       const { sold_out: _was, ...rest } = one;
       return here ? rest : { ...rest, sold_out: true };
     }) }));
-    const none = nothingToChoose(modifiers);
-    const ranOut = item.track_inventory === true && !(item.stock_quantity > 0);
-    const whole = none ? { in_stock: false } : nothingToChoose(groups) && !ranOut ? { in_stock: true } : {};
+    const counted = counts ? stockSplit.withCount(item, groupId, found, count, seen) : null;
+    if (counted?.refused) throw refusalOf(counted.refused);
+    if (here && !counts && stockSplit.ranOut(item, groupId, optionId)) throw invalid('stock_quantity', `None of ${found.name} is left. Enter how many you have.`);
+    if (!counted && (found.sold_out !== true) === here) return stockAnswer(item);
+    const next = { modifiers };
+    if (counted) {
+      next.stock_quantity = counted.total;
+      const time = storefront.countTime(item, next, { counted: true });
+      next.details = { ...item.details, ...time, stock_split: counted.split };
+    }
+    // A size of which none is left can't be chosen either.
+    const none = nothingToChoose(stockSplit.optionsNow({ ...item, ...next }));
+    const ranOut = item.track_inventory === true && !((next.stock_quantity ?? item.stock_quantity) > 0);
+    const whole = none ? { in_stock: false } : (nothingToChoose(stockSplit.optionsNow(item)) || (counted && item.stock_quantity === 0)) && !ranOut ? { in_stock: true } : {};
     // eslint-disable-next-line no-await-in-loop
-    const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update({ modifiers, ...whole, updated_at: new Date().toISOString() })
+    const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, ...whole, updated_at: new Date().toISOString() })
       .eq('id', itemId).eq('business_user_id', businessUserId).eq('updated_at', item.updated_at).select(STOCK_COLUMNS).maybeSingle();
     if (saveError) throw unavailable("We couldn't save that. Please try again.");
     if (saved) {
       // eslint-disable-next-line no-await-in-loop
       await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: here ? 'catalog.back_in_stock' : 'catalog.sold_out',
         targetType: 'BusinessCatalogItem', targetId: itemId, metadata: { option: String(found.name || '').slice(0, 60) } }).catch(() => null);
-      return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
+      return stockAnswer(saved);
     }
   }
   throw unavailable("We couldn't save that. Please try again.");
@@ -1788,30 +1813,47 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
       ? `It changed while you were looking: ${item.stock_quantity} now. Please look again.` : 'It changed while you were looking. Please look again.',
     { details: { stock_quantity: item.track_inventory === true ? item.stock_quantity : null } });
   }
+  // Counted by size, one number for all of them says nothing: only "still right", the number it has.
+  const split = stockSplit.splitOf(item);
+  if (split && Number.isSafeInteger(count) && count !== item.stock_quantity) throw refusalOf(stockSplit.wholeCountRefusal(item));
   // A batch is so many: back in stock, somebody has to say how many.
   if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
     throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
+  }
+  // Back in stock at 0 without a number stops counting an item with one count. Its sizes are never let go like that: each would sell without a limit.
+  if (body.in_stock && !hasCount && item.track_inventory && !(item.stock_quantity > 0)) {
+    if (split) throw refusalOf(stockSplit.noneLeftRefusal(item));
+    // An older server can have made a batch of an item with sizes. The batch over, its count is still the one that says how many.
+    if (item.details?.batch && item.details.stock_split) throw invalid('stock_quantity', 'This was offered as a batch. Enter how many are left.');
   }
   const next = { in_stock: body.in_stock, updated_at: new Date().toISOString() };
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
   else if (body.in_stock && item.track_inventory && !(item.stock_quantity > 0)) Object.assign(next, { track_inventory: false, stock_quantity: null });
   // Back on sale with every size marked sold out, nobody could order it: then the sizes are back too.
-  if (body.in_stock && nothingToChoose(item.modifiers)) {
-    next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
+  // Counted by size, one of which none is left can't be chosen either, whether or not it is marked.
+  const asOrdered = split && next.track_inventory !== false ? stockSplit.optionsNow(item) : item.modifiers;
+  if (body.in_stock && nothingToChoose(asOrdered)) {
+    next.modifiers = item.modifiers.map((group, at) => (nothingToChoose([asOrdered[at]]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
   }
   const time = storefront.countTime(item, next, { counted: hasCount, at: next.updated_at });
   if (time) next.details = { ...item.details, ...time };
+  // Not counted any more, its sizes aren't either.
+  if (item.details?.stock_split && next.track_inventory === false) {
+    const { stock_split: _split, ...details } = next.details || item.details;
+    next.details = details;
+  }
   let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
-  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again.
-  const asRead = Boolean(next.modifiers || next.details || seen !== undefined);
+  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again. So is an item that
+  // isn't counted any more by this: somebody can have given its sizes their counts.
+  const asRead = Boolean(next.modifiers || next.details || seen !== undefined || next.track_inventory === false);
   if (asRead) write = write.eq('updated_at', item.updated_at);
   const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
   if (!saveError && !saved && asRead && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
-  return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
+  return stockAnswer(saved);
 }
 
 // ── Lists ────────────────────────────────────────────────────
@@ -1985,7 +2027,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
   const location = await pickupLocation(ctx, locationId);
   let [window, none, prep] = [null, false, prepMinutes];
   if (itemIds.length) {
-    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details')
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details, external_provider')
       .eq('business_user_id', businessUserId).in('id', itemIds);
     if (error) throw unavailable();
     const nowMs = Date.now();
