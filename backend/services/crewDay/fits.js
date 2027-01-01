@@ -58,6 +58,8 @@ function priced(fit, options, service) {
     return !takes || Object.entries(takes).every(([key, values]) => values.includes(said[key]));
   });
 }
+/** Whether a home's own answers speak against this price, "not sure" too. What it never said is its own to know. */
+const against = (fit, option, service) => Object.entries(takesOf(option, service) || {}).some(([key, values]) => fit?.[key] !== undefined && !values.includes(fit[key]));
 /** Whether the date is a kind of day this home named. */
 const dayFits = (days, date) => !days || days === 'any' || (DateTime.fromISO(date).weekday > 5 ? days === 'weekend' : days === 'weekday');
 
@@ -94,4 +96,4 @@ async function count(place, { requests, rows, keys, room = null }) {
 /** How many more homes places and minutes leave. `free`: minutes nobody has booked; null when the crew never said how long a home takes. */
 const roomFor = (places, free, minutes) => (minutes && free !== null ? Math.min(places, Math.floor(free / minutes)) : places);
 
-module.exports = { takesFrom, takesOf, priced, fits, count, roomFor };
+module.exports = { takesFrom, takesOf, against, priced, fits, count, roomFor };

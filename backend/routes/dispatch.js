@@ -18,6 +18,7 @@
  *     POST /:id/approve                        pick a quote (with a deposit: the invoice to pay comes back)
  *     POST /:id/access                         give, change or take back how to get in
  *     POST /:id/confirm                        the work is done
+ *     GET and POST /:id/home-save              requester reviews, then saves a Home entry
  *   Either side
  *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
  *     POST /:id/cancel
@@ -27,6 +28,8 @@
  *   "Ways I Can Help" (a person's own, private choice to be asked)
  *     GET  /helper-preferences
  *     PUT  /helper-preferences
+ *     GET  /urgent-window                     my separate, short-lived Task availability
+ *     PUT  /urgent-window                     start or stop it at the revision I read
  *   A business, or a person who was asked
  *     GET  /invites/mine?business_id=          its open quote requests
  *     POST /invites/:inviteId/preview          what it would get for a price, before sending (priced for the requester, who is not named)
@@ -43,6 +46,7 @@ const { contentCreationLimiter, financialWriteLimiter } = require('../middleware
 const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const dispatch = require('../services/dispatch');
+const urgent = require('../services/urgentFanoutService');
 const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
 const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
 
@@ -175,6 +179,43 @@ router.put('/helper-preferences', member, contentCreationLimiter, async (req, re
     res.json(await v1.setHelperPreferences({ user: req.user, body: bodyOf(req) }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't save this");
+  }
+});
+
+// A person can stop this even after losing eligibility. Never take an actor
+// from the request body. Only an active window with verified access can
+// identify the Home. The underlying membership grant stays private.
+// Older servers that cannot read the current revision must not take a write.
+function urgentWindowAvailable(_req, res, next) {
+  if (typeof urgent.getUrgentWindow !== 'function' || typeof urgent.setUrgentWindow !== 'function') {
+    return res.status(404).json(NOT_FOUND);
+  }
+  return next();
+}
+
+router.get('/urgent-window', member, urgentWindowAvailable, async (req, res) => {
+  try {
+    const { revision, configured, paused, enabled, active, eligibility_unknown, home_id, until, radius_miles, categories, channels } =
+      await urgent.getUrgentWindow({ user: req.user });
+    const state = { revision, configured, paused, enabled, active };
+    if (enabled === true && eligibility_unknown === true) {
+      return res.json({ ...state, active: false, eligibility_unknown: true });
+    }
+    if (enabled === true && active === true && home_id) {
+      return res.json({ ...state, home_id, until, radius_miles, categories, channels });
+    }
+    res.json({ ...state, active: false });
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't check your availability");
+  }
+});
+
+router.put('/urgent-window', member, urgentWindowAvailable, contentCreationLimiter, async (req, res) => {
+  try {
+    const { revision } = await urgent.setUrgentWindow({ user: req.user, body: bodyOf(req) });
+    res.json({ revision });
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't save your availability");
   }
 });
 
@@ -379,6 +420,24 @@ router.post('/:id/confirm', member, itemsElsewhere, financialWriteLimiter, async
     await sendError(req, res, err, "Couldn't confirm this");
   }
 });
+
+async function homeRecord(req, res) {
+  try {
+    if (businessIdOf(req)) return res.status(404).json(NOT_FOUND);
+    const body = bodyOf(req);
+    const saving = req.method === 'POST';
+    if (saving && (body.save !== true || typeof body.review !== 'string' || !/^[0-9a-f]{64}$/.test(body.review)
+      || Object.keys(body).some((key) => key !== 'save' && key !== 'review'))) {
+      throw refuse('review', 'Review the Home entry and confirm before saving.');
+    }
+    res.json(await v1.homeRecord({ user: req.user, dispatchId: req.params.id, review: saving ? body.review : null }));
+  } catch (err) {
+    await sendError(req, res, err, 'Couldn’t check this Home entry');
+  }
+}
+
+router.get('/:id/home-save', member, itemsElsewhere, homeRecord);
+router.post('/:id/home-save', member, itemsElsewhere, contentCreationLimiter, homeRecord);
 
 router.post('/:id/attention', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {

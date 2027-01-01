@@ -427,7 +427,7 @@ struct CrewDayDayRow: View {
 
     private var count: String {
         guard day.state.key == "open", let capacity = day.capacity else { return day.state.title }
-        return "\(day.committed) of \(CrewDayCount.homes(capacity)) reserved"
+        return "\(day.state.title) · \(day.committed) of \(capacity) spots taken"
     }
 
     @ViewBuilder private var chips: some View {

@@ -14,17 +14,17 @@ function Line({ icon: Icon, caution, text }: { icon: LucideIcon; caution: boolea
  * Daylight and the day's people for this date and these hours, in the server's words. It only tells: nothing is held or refused.
  * An answer shows only while the form still says what was asked about.
  */
-export default function DateLook({ businessId, date, from, to, day = null }: { businessId: string; date: string; from: string; to: string; /** The saved day being edited: its street, and who is on it. */ day?: string | null }) {
+export default function DateLook({ businessId, date, from, to, day = null, query }: { query?: crewDays.CrewJobQuery; businessId: string; date: string; from: string; to: string; /** The saved day being edited: its street, and who is on it. */ day?: string | null }) {
   const [start, end] = [from.slice(0, 5), to.slice(0, 5)];
-  const key = [businessId, date, start, end, day].join('|');
+  const key = JSON.stringify([businessId, date, start, end, day, query]);
   const [said, setSaid] = useState<(Said & { key: string }) | null>(null);
   useEffect(() => {
     if (!businessId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !start || !end || start >= end) return undefined;
     let live = true;
     // Without an answer nothing is said here.
-    crewDays.crewJobs(businessId, date, { day, start, end }).then((r) => { if (live) setSaid({ key, daylight: r.daylight, team: r.team }); }).catch(() => {});
+    crewDays.crewJobs(businessId, date, { ...query, day, start, end }).then((r) => { if (live) setSaid({ key, daylight: r.daylight, team: r.team }); }).catch(() => {});
     return () => { live = false; };
-  }, [businessId, date, start, end, day, key]);
+  }, [businessId, date, start, end, day, query, key]);
   if (said?.key !== key) return null;
   return (
     <>

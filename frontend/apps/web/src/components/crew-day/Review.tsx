@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
+import { PackageSummary } from './PackageAnswers';
 import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
 import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
 
@@ -16,6 +17,10 @@ type Visit = crewDays.CrewDayVisit;
  */
 export default function Review({ visit, who, read, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; /** The visit as it stands now, read by the page behind this one. */ read: () => Promise<{ booking: Visit }>; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
   const { id, day, quote } = visit;
+  const packaged = Boolean(visit.package || day.price_options.some((option) => option.package) || quote.package_revision != null);
+  // This opaque value ties the displayed option, price and destination together. An older package server cannot confirm that set.
+  const revision = quote.package_revision;
+  const unverified = packaged && (!visit.package || typeof revision !== 'string' || !revision.trim() || !visit.address || !visit.request?.option_id);
   const crewName = day.crew?.name ?? 'the crew';
   // Joining on the day itself: the crew's next arrival, held right now, in the server's own words.
   const walk = visit.walk_up?.state === 'price' ? visit.walk_up : null;
@@ -36,7 +41,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
     }, 15_000);
     return () => clearInterval(timer);
   }, [id, who, onVisit]);
-  const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
+  const address = visit.address ? [visit.address.line, visit.address.unit, visit.address.city, visit.address.state, visit.address.zip].filter(Boolean).join(', ') : null;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { window.scrollTo({ top: 0 }); title.current?.focus({ preventScroll: true }); }, []);
   // The answer never came: whether it is reserved has to be read before anything is pressed again.
@@ -45,7 +50,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
   const readAgain = async () => {
     setUnknown('asking');
     try {
-      const { booking } = await crewDays.readVisit(id, who);
+      const { booking } = await read();
       setUnknown('');
       onVisit(booking);
       sent.current = false;
@@ -55,18 +60,20 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
 
   /** Refused, it reads the visit again: a new price is reviewed and ticked anew. Answered by nobody, the visit itself says what happened. */
   const reserve = async (setupId: string) => {
+    if (unverified) throw new Error('Check your price and address again before you reserve.');
     sent.current = true;
     try {
-      return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
+      return await crewDays.reserve(id, { quote_no: quote.no, ...(revision ? { package_revision: revision } : {}), total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
     } catch (error) {
       const { status, message: said, code } = apiError(error);
       const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : said;
-      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      const changed = code === 'QUOTE_CHANGED' || code === 'NOT_POSSIBLE';
+      const now = await read().then((r) => r.booking).catch(() => null);
       if (now?.agreement) return { booking: now };
-      if (!now && !status) { setUnknown('waiting'); throw error; }
+      if (!now && (!status || changed)) { setUnknown('waiting'); throw error; }
       if (now) onVisit(now);
       // Nothing is left to reserve: no price, or no time today.
-      if (now && !canReserve(now)) onClose(message);
+      if (now && (!canReserve(now) || changed)) onClose(message);
       sent.current = false;
       throw error;
     }
@@ -102,6 +109,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
           </section>
         </div>
         <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
+          {visit.package && <Card title="Your answers"><PackageSummary scope={visit.package} /></Card>}
           <Card title="When your card is used">
             <div className="space-y-2.5">
               {quote.card_steps?.length ? <Steps steps={quote.card_steps} /> : <p className="text-sm leading-5 text-app-text-strong">{quote.pay_text}</p>}
@@ -113,8 +121,12 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
             <StateCard tone="warn" title="We didn't hear back" body="Your reservation may have gone through. Check before you try again: you can't be reserved twice, and nothing was charged.">
               <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
             </StateCard>
+          ) : unverified ? (
+            <StateCard tone="warn" title="Check your price and address again" body="We couldn’t confirm that this price still applies to this home. No card has been requested.">
+              <button type="button" className={primaryButton} onClick={() => onClose()}>Back to my visit</button>
+            </StateCard>
           ) : (
-            <CardForm page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm key={packaged ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>

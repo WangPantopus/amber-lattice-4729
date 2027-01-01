@@ -60,6 +60,10 @@ const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'on_the_way'];
 // The work is still to do on the home's day.
 const ON_ROUTE = ['booked', 'on_the_way'];
+/** Its card was refused and isn't fixed yet: off the route until it is, and nobody counts on it. */
+const cardRefused = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'failed';
+/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. The same as in crew_day_confirm_early. */
+const sure = (b) => COMMITTED.includes(b.status) && !cardRefused(b);
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
@@ -303,7 +307,7 @@ function inArea(day, point) {
   if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
   return distanceMeters(center, { latitude: Number(point.latitude), longitude: Number(point.longitude) })
-    <= Number(day.radius_m);
+    <= Number(day.radius_m) && !(day.pilot?.barriers || []).some((line) => require('./travel').crosses(line, center, point));
 }
 
 function timezoneFor(latitude, longitude) {
@@ -321,7 +325,12 @@ function webUrl(pathname) {
   return `${base}${pathname}`;
 }
 
-module.exports = {
+/** Pure: whether a bank account paid the visit, also where its bank took it back later. One taken back before the visit was paid never did (./debits.js, decide). */
+const bankPaid = (debit) => ['settled', 'returned'].includes(debit?.state) && !/^taken_back_/.test(debit.reason || '');
+/** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
+const backTo = (b) => (!bankPaid(b.bank_debit) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
+
+module.exports = { backTo, bankPaid,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,
@@ -333,6 +342,8 @@ module.exports = {
   LIVE,
   LEAVABLE,
   ON_ROUTE,
+  cardRefused,
+  sure,
   WORK_DONE,
   doneFree,
   workDone,

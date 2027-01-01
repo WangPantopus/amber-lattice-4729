@@ -1,0 +1,177 @@
+'use strict';
+
+/**
+ * Where an order goes: the address of a delivery, kept with the order and nowhere else (M43, P35; the founder, December 30, 2026).
+ *
+ *  - It is sealed for its one order before it is stored (dispatch/sealing.js, purpose `order_address`), and never in the clear in the
+ *    database, a log, an error, a notice, an email, an address bar, a receipt, a search, an export or anything a model reads.
+ *  - The buyer sees it while it is kept. The shop sees it only while it is bringing the order, on a tap, and each look is written down
+ *    first: without that line nothing is shown. Before it accepts, it hears the state only. Support sees it for an open dispute alone.
+ *  - It goes by itself: at once when the order ends before the shop accepted it, 7 days after it was called off, 30 days after it was
+ *    completed. An open return or dispute stops that clock (hold). What was cleared never comes back; the database sees to all of this.
+ *  - It is never sent to Square or Shopify.
+ *
+ * Nothing takes an address yet: no order for delivery can be placed, and without its key nothing is stored.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { checkBusinessPermission } = require('../../utils/businessPermissions');
+
+const sealed = () => require('../dispatch/sealing').forPurpose('order_address');
+const fail = (status, code, message, extra = {}) => Object.assign(new Error(message), { statusCode: status, code, ...extra });
+const unavailable = () => fail(503, 'UNAVAILABLE', "We couldn't open the address right now. Please try again in a moment.");
+const COLUMNS = ['address_sealed', 'address_state', 'address_clear_after', 'address_cleared_at', 'address_holds'];
+// While the shop has something to bring. A delivered, called-off or refused order shows it no address.
+const BRINGING = new Set(['accepted', 'preparing', 'ready']);
+const STATES = new Set(('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR VI GU AS MP').split(' '));
+
+/** An order without anything of its address, for whatever passes orders on. */
+function without(order) {
+  if (!order) return order;
+  const rest = { ...order };
+  for (const column of COLUMNS) delete rest[column];
+  return rest;
+}
+
+// ── Taking one ───────────────────────────────────────────────
+
+/** Whether an address can be kept here at all. Without its key nothing is, and only pickup is offered. */
+const configured = () => { try { return sealed().configured(); } catch { return false; } };
+
+/** What somebody typed, checked and cut to what is needed. Throws 422 with the field, never with what was typed. */
+function checked(body) {
+  // eslint-disable-next-line no-control-regex
+  const text = (value, most) => String(value ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
+  const wrong = (field, message) => fail(422, 'VALIDATION', message, { field });
+  if (!body || typeof body !== 'object') throw wrong('address', 'Enter the address.');
+  const out = { recipient: text(body.recipient, 80), street: text(body.street, 120), unit: text(body.unit, 40), city: text(body.city, 80),
+    state: text(body.state, 2).toUpperCase(), zip: text(body.zip, 10), phone: String(body.phone ?? '').replace(/[^\d+]/g, '').slice(0, 16), way_in: text(body.way_in, 300) };
+  if (!out.recipient) throw wrong('recipient', 'Enter who it is for.');
+  if (!out.street) throw wrong('street', 'Enter the street and number.');
+  if (!out.city) throw wrong('city', 'Enter the city.');
+  if (!STATES.has(out.state)) throw wrong('state', 'Choose the state.');
+  if (!/^\d{5}(-\d{4})?$/.test(out.zip)) throw wrong('zip', 'Enter the ZIP code.');
+  if (out.phone && !/^\+?\d{10,15}$/.test(out.phone)) throw wrong('phone', 'Check the phone number, or leave it out.');
+  return Object.fromEntries(Object.entries(out).filter(([, value]) => value));
+}
+
+/** Keeps this address with an order that is still on its way to the shop. The order's own one is replaced; a cleared one never is. */
+async function keep(order, body) {
+  const address = checked(body);
+  const text = configured() ? sealed().seal(JSON.stringify(address), order.id) : null;
+  if (!text) throw fail(503, 'ADDRESS_UNAVAILABLE', "We can't keep an address safely right now. Choose pickup, or try again later.");
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: text, address_state: address.state })
+    .eq('id', order.id).in('status', ['pending_payment', 'placed']).is('address_cleared_at', null).select('id').maybeSingle();
+  if (error) {
+    logger.warn('orderAddress.not_kept', { orderId: order.id, code: error.code });
+    throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
+  }
+  if (!data) throw fail(409, 'ORDER_MOVED_ON', 'This order has already moved on.');
+}
+
+// ── Who sees it ──────────────────────────────────────────────
+
+/** The order's address row, read now: never from a list or an earlier answer. */
+async function fresh(orderId) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder')
+    .select(`id, business_user_id, customer_user_id, status, payment_id, ${COLUMNS.join(', ')}`).eq('id', orderId).maybeSingle();
+  if (error) throw unavailable();
+  return data;
+}
+
+function opened(row) {
+  const text = sealed().open(row.address_sealed, row.id);
+  if (!text) {
+    // No key, or another one: nothing is guessed and nothing is cleared for it.
+    logger.error('orderAddress.unopened', { orderId: row.id });
+    throw unavailable();
+  }
+  return JSON.parse(text);
+}
+
+/** The line that somebody looked: who, which order, why. Never what. Throws when it can't be written, and then nothing is shown. */
+async function noteLook(row, { userId, as, reason = null }) {
+  const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({ business_user_id: row.business_user_id, actor_user_id: userId,
+    action: 'order.address_shown', target_type: 'BusinessOrder', target_id: row.id, metadata: { as, ...(reason ? { reason } : {}) } });
+  if (error) {
+    logger.error('orderAddress.look_not_noted', { orderId: row.id, code: error.code });
+    throw unavailable();
+  }
+}
+
+/** What anybody on the order may know without the address: { kept, state, removed_at }. */
+const outline = (row) => ({ kept: Boolean(row?.address_sealed), state: row?.address_state || null, removed_at: row?.address_cleared_at || null });
+
+/**
+ * The buyer's own. `mine`: the route has established now that this is the order's buyer: its account, or a guest whose email is proven
+ * (guestProof.proven) for this very order. Anything else passes no `mine` and gets the outline.
+ */
+async function forBuyer(orderId, { mine = false } = {}) {
+  const row = await fresh(orderId);
+  if (!row) throw fail(404, 'NOT_FOUND', 'Not found');
+  return { ...outline(row), address: mine === true && row.address_sealed ? opened(row) : null };
+}
+
+/** The shop's, on its tap: only somebody who may run its orders at this moment, and only while it is bringing this one. */
+async function forShop(orderId, { businessUserId, userId }) {
+  const row = await fresh(orderId);
+  if (!row || row.business_user_id !== businessUserId) throw fail(404, 'NOT_FOUND', 'Not found');
+  const may = await checkBusinessPermission(businessUserId, userId, 'orders.manage', { throwOnError: true }).catch(() => { throw unavailable(); });
+  if (!may?.hasAccess) throw fail(403, 'NOT_ALLOWED', "You can't see this order's address.");
+  if (!row.address_sealed || !BRINGING.has(row.status)) return { ...outline(row), address: null };
+  const address = opened(row);
+  await noteLook(row, { userId, as: 'shop' });
+  return { ...outline(row), address };
+}
+
+/** Support's: for an open dispute only, with a reason. `role` is read by the route at this request, never from a session. */
+async function forSupport(orderId, { userId, role, reason }) {
+  const why = String(reason || '').trim().slice(0, 300);
+  if (role !== 'admin') throw fail(403, 'NOT_ALLOWED', 'Not allowed');
+  if (why.length < 8) throw fail(422, 'VALIDATION', 'Say why you need it.', { field: 'reason' });
+  const row = await fresh(orderId);
+  if (!row) throw fail(404, 'NOT_FOUND', 'Not found');
+  if (!row.address_sealed || !row.address_holds.includes('dispute')) return { ...outline(row), address: null };
+  const address = opened(row);
+  await noteLook(row, { userId, as: 'support', reason: why });
+  return { ...outline(row), address };
+}
+
+// ── Holding and clearing ─────────────────────────────────────
+
+/**
+ * An open return (`return`, set by orderHelp.js) or card dispute (`dispute`, set by the dispute's own code) keeps the address past its
+ * time; lifted, 30 days start again. Safe to repeat. Throws when it couldn't be set, so that the caller tries again.
+ */
+async function hold(orderId, kind, on) {
+  const { data, error } = await supabaseAdmin.rpc('hold_order_address', { p_order_id: orderId, p_kind: kind, p_on: on });
+  if (error || !data?.ok) throw fail(503, 'UNAVAILABLE', `The address hold wasn't ${on ? 'set' : 'lifted'}.`, { cause: error?.message || data?.error });
+  return data.changed;
+}
+
+/** Clears what is due, in small steps, for the hourly worker: { cleared, kept, late }. `late` above 0 wants an alert, with the number only. */
+async function sweep({ steps = 20, size = 200 } = {}) {
+  const sum = { cleared: 0, kept: 0, late: 0 };
+  for (let i = 0; i < steps; i += 1) {
+    const { data, error } = await supabaseAdmin.rpc('clear_order_addresses', { p_limit: size }); // eslint-disable-line no-await-in-loop -- one after another
+    if (error) throw new Error(`clear_order_addresses: ${error.message}`);
+    sum.cleared += data.cleared; sum.kept += data.kept; sum.late = data.late;
+    if (data.cleared + data.kept < size) break;
+  }
+  if (sum.late) logger.error('orderAddress.overdue', { late: sum.late });
+  return sum;
+}
+
+/**
+ * Somebody deletes their account: theirs go now, but for an order that is being paid or on its way, or one held; those go by the rule above
+ * (one never paid goes when its checkout runs out).
+ */
+async function forget(userId) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: null }).eq('customer_user_id', userId)
+    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', '(pending_payment,placed,accepted,preparing,ready)').select('id');
+  if (error) throw new Error(error.message);
+  return (data || []).length;
+}
+
+module.exports = { COLUMNS, configured, checked, keep, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
