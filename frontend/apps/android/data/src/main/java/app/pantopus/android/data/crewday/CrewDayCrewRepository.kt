@@ -54,6 +54,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonActionBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonCreditBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
@@ -163,9 +167,10 @@ open class CrewDayCrewRepository
             offerId: String,
             discoverable: Boolean,
             teamId: String? = null,
+            calendarChecked: Boolean? = null,
         ): NetworkResult<String> =
             crewDayCall {
-                val body = CrewDayConfirmOfferBody(discoverable, teamId)
+                val body = CrewDayConfirmOfferBody(discoverable, teamId, calendarChecked)
                 requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
             }
 
@@ -229,6 +234,41 @@ open class CrewDayCrewRepository
                 withContext(Dispatchers.IO) { body.use { it.string() } }
             }
 
+        open suspend fun seasonPlan(
+            businessId: String,
+            dayId: String? = null,
+        ): NetworkResult<CrewSeasonPlanDto> = crewDayCall { api.seasonPlan(businessId, dayId) }
+
+        open suspend fun changeSeason(
+            businessId: String,
+            body: CrewSeasonActionBody,
+            pause: Boolean,
+        ): NetworkResult<CrewSeasonPlanDto> =
+            crewDayCall { if (pause) api.pauseSeason(businessId, body) else api.resumeSeason(businessId, body) }
+
+        open suspend fun seasonCredits(
+            businessId: String,
+            dayId: String,
+            body: CrewSeasonCreditBody,
+        ): NetworkResult<CrewSeasonPlanDto> = crewDayCall { api.seasonCredits(businessId, dayId, body) }
+
+        open suspend fun seasonStatement(
+            businessId: String,
+            cycleId: String,
+        ): NetworkResult<CrewSeasonStatementDto> =
+            crewDayCall {
+                requireNotNull(api.seasonStatement(businessId, cycleId).statement?.takeIf { it.id == cycleId })
+            }
+
+        open suspend fun seasonCsv(
+            businessId: String,
+            cycleId: String,
+        ): NetworkResult<String> =
+            crewDayCall {
+                val body = api.seasonCsv(businessId, cycleId)
+                withContext(Dispatchers.IO) { body.use { it.string() } }
+            }
+
         // ── One day ──
 
         open suspend fun day(dayId: String): NetworkResult<CrewDayDetailDto> = crewDayCall { api.day(dayId) }
@@ -238,18 +278,25 @@ open class CrewDayCrewRepository
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
-        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).also(form::teamInto).body()) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> =
+            stepOf {
+                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked)
+                api.edit(dayId, body.body())
+            }
 
         open suspend fun setTeam(
             dayId: String,
             userIds: List<String>,
-        ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds)) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds, calendarChecked)) }
 
         /** [notTaxed]: the crew's word that this work isn't taxed, where it wasn't said before. */
         open suspend fun open(
             dayId: String,
             notTaxed: Boolean = false,
-        ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed })) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed }, calendarChecked)) }
 
         /** [homes]: how many the page said are sure; null where the server didn't say. */
         open suspend fun confirm(

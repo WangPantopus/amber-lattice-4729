@@ -56,7 +56,7 @@ const saturdayOf = (terms) => DateTime.fromISO(terms.plan.weekend_of, { zone: te
 /** When a plan's weekend begins, in ms; 0 for any other search. */
 const beginsAt = (terms) => (terms.plan ? hoursOf(saturdayOf(terms), terms.windows)[0]?.from.toMillis() || 0 : 0);
 /** Between two jobs: the time they asked for, and the way there and back. */
-const gapMs = (terms) => (terms.buffer_minutes + (terms.plan ? terms.trip_minutes : 0)) * 60000;
+const gapMs = ({ buffer_minutes = 0, trip_minutes = 0, plan }) => (buffer_minutes + (plan ? trip_minutes : 0)) * 60000;
 
 /** "Jan 2–3", "Jan 31–Feb 1" */
 const weekendText = (saturday) => `${saturday.toFormat('LLL d')}–${saturday.plus({ days: 1 }).toFormat(saturday.day < saturday.daysInMonth ? 'd' : 'LLL d')}`;
@@ -137,8 +137,8 @@ async function ownJobs(row, terms, { home, feePct, now }) {
  * booking, but nothing else is planned into them. `except`: tasks that stand in the schedule already.
  */
 async function heldHours(userId, except, terms, now) {
-  const held = await places.heldSlots(userId);
-  return held.filter((row) => !except.has(row.subject_id) && (row.bid_id || !(Date.parse(row.expires_at) <= now))).map((row) => {
+  const held = await places.heldSlots(userId, { now });
+  return held.filter((row) => !except.has(row.subject_id)).map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
     // What Pantopus holds has the time between jobs in it already.
     return { from, to: row.by_hand ? to : to - terms.buffer_minutes * 60000 };

@@ -29,7 +29,6 @@ import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
-import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -59,6 +58,8 @@ class CrewDayHomeViewModel
         private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
+        internal val calendarReview = CrewCalendarReview(::mayStep)
+
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
@@ -122,6 +123,13 @@ class CrewDayHomeViewModel
 
         fun mayOpenReport(): Boolean = stillReading()
 
+        init {
+            // An open question can name a teammate, and the page isn't read while it waits: a loss found elsewhere closes both.
+            viewModelScope.launch {
+                reports.routeAccess.changes.collect { if (calendarReview.question.value != null) stillReading() }
+            }
+        }
+
         private fun canUpload(): Boolean = state.value.loaded != null && stillReading()
 
         private fun stillReading(): Boolean {
@@ -140,6 +148,7 @@ class CrewDayHomeViewModel
             replacements.clear()
             _writing.value = CrewDayWritingState()
             _outOfReach.value = false
+            calendarReview.leave()
         }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
@@ -166,6 +175,8 @@ class CrewDayHomeViewModel
                 val read = repository.day(day)
                 if (!stillReading()) return@launch
                 if (read is NetworkResult.Failure) {
+                    // Any other no is about the minutes alone: the price can be sent without them.
+                    if (!read.error.takesAway) return@launch
                     closeHome(read.error)
                     return@launch reports.dayRefused(day, businessId, read.error, asked)
                 }
@@ -372,7 +383,7 @@ class CrewDayHomeViewModel
                     }
                 val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead), guard)
                 // A denied home closes even after dismissal. A missing photo alone says nothing about home access.
-                if (answer is NetworkResult.Failure && answer.error.deniesHome()) {
+                if (answer is NetworkResult.Failure && answer.error.takesAway) {
                     closeHome(answer.error)
                     keptAhead(answer, review.report.reader)
                     return@launch
@@ -443,7 +454,10 @@ class CrewDayHomeViewModel
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
-        fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
+        fun offerTime(dates: CrewDayDatesBody) =
+            step("new_time", "Sent. They pick one or cancel free.") {
+                calendarReview.submit { repository.offerTime(id, dates.copy(calendarChecked = it)) }
+            }
 
         /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
         fun askHome(
@@ -462,7 +476,8 @@ class CrewDayHomeViewModel
             note: String,
         ) = step(AGREE_DATE) {
             val words = note.trim().ifEmpty { null }
-            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+            val body = CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words)
+            calendarReview.submit { repository.answerAskedDate(id, body.copy(calendarChecked = it)) }
         }
 
         fun refuseDate(
@@ -592,9 +607,6 @@ internal class CrewDayPhotoReview(
 
     fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
 }
-
-private fun NetworkError.deniesHome() =
-    CrewDayUiState.Error(this).closed && !(code == NetworkError.NotFound.code && crewDayCode == "PHOTO_NOT_IN_REPORT")
 
 private fun String.validPhotoPath() = isNotBlank() && this == trim()
 

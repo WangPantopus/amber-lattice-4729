@@ -193,6 +193,7 @@ data class CrewDayConfirmOfferBody(
     val discoverable: Boolean,
     /** Only when another team than the offer named goes. */
     @Json(name = "team_id") val teamId: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -611,6 +612,7 @@ private val absentText = ArrayList<String>()
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
+    val credits: List<CrewDayCreditLineDto> = emptyList(),
     val id: String = "",
     val code: String = "",
     val title: String = "",
@@ -797,6 +799,7 @@ data class CrewDayAskedDateAnswerBody(
     @Json(name = "window_end") val windowEnd: String? = null,
     val no: Boolean? = null,
     val note: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 /** A sent report's photos, for whoever may take one out again. [only]: those that go only with another in their place. */
@@ -839,6 +842,7 @@ data class CrewDayDateBody(
 data class CrewDayDatesBody(
     val dates: List<CrewDayDateBody>,
     val note: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -934,6 +938,7 @@ data class CrewDayConfirmBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayOpenBody(
     @Json(name = "not_taxed") val notTaxed: Boolean? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -963,6 +968,7 @@ data class CrewDayDoneBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayTeamBody(
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

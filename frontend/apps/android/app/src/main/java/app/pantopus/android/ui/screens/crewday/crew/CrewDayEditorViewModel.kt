@@ -295,6 +295,12 @@ data class CrewDaySaved(
     val preview: Boolean,
 )
 
+private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+    val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
+    val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
+    return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
+}
+
 /** A worker can still report a home after losing permission to edit the day. Only the day read decides route access. */
 private suspend fun CrewDayReports.observeEditorDay(
     dayId: String,
@@ -324,6 +330,8 @@ class CrewDayEditorViewModel
         private val reports: CrewDayReports,
         private val kept: SavedStateHandle,
     ) : ViewModel() {
+        internal val calendarReview = CrewCalendarReview(::stillTheirs)
+
         private val businessId: String = arg(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         private val repeatOf: String? = arg(REPEAT_KEY)
 
@@ -400,13 +408,31 @@ class CrewDayEditorViewModel
             if (at != null) kept[STEP_KEY] = WORK
         }
 
+        /** As of the last time the editor was read. */
+        private var reader = reports.beforeReading()
+
+        private fun stillTheirs(): Boolean = _state.value.loaded != null && stands(reader, dayId)
+
+        /** Nothing any page heard since [asked] took [day] or its crew from this person; else the editor closes. */
+        private fun stands(
+            asked: CrewDayReadTicket,
+            day: String?,
+        ): Boolean {
+            if (reports.routeAccess.current(asked, reports.beforeReading(), businessId, "", day)) return true
+            closeEditor(NetworkError.Forbidden)
+            return false
+        }
+
         private fun closeEditor(error: NetworkError) {
             dayRead++
+            calendarReview.drop()
             kept[STEP_KEY] = WORK
             _state.value = CrewDayUiState.Error(error)
         }
 
         private suspend fun refused(error: NetworkError) {
+            // It closed while this was on its way: what it says may name a teammate.
+            if (_state.value.loaded == null) return
             if (error.code in ACCESS_LOST) return closeEditor(error)
             if (error.crewDayCode != "TEAM_NEEDED") return say(error.crewDayMessage, error.crewDayField)
             kept[STEP_KEY] = WORK
@@ -472,6 +498,7 @@ class CrewDayEditorViewModel
 
         init {
             load()
+            viewModelScope.launch { calendarReview.watch(reports.routeAccess.changes) }
         }
 
         private fun arg(key: String): String? = kept.get<String>(key)?.takeIf { it.isNotBlank() }
@@ -485,14 +512,7 @@ class CrewDayEditorViewModel
         private fun stillLoading(
             turn: Int,
             asked: CrewDayReadTicket,
-        ): Boolean {
-            if (turn != dayRead) return false
-            val now = reports.beforeReading()
-            val signedIn = now.account != null && now.account == asked.account && now.session == asked.session
-            if (signedIn && reports.routeAccess.latest(businessId, "", dayId ?: repeatOf) <= asked.losses) return true
-            closeEditor(NetworkError.Forbidden)
-            return false
-        }
+        ): Boolean = turn == dayRead && stands(asked, dayId ?: repeatOf)
 
         private suspend fun readDay(
             id: String,
@@ -510,6 +530,7 @@ class CrewDayEditorViewModel
         fun load() {
             val turn = ++dayRead
             val asked = reports.beforeReading()
+            reader = asked
             _state.value = CrewDayUiState.Loading
             viewModelScope.launch {
                 val list = repository.list(businessId)
@@ -880,12 +901,6 @@ class CrewDayEditorViewModel
             return copy(pilotDay = picked, form = form.at(from, to))
         }
 
-        private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
-            val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
-            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
-            return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
-        }
-
         // ── Saving ──
 
         /** Saves the day; [preview]: then shows it as homes will see it. The server checks the whole form as one. */
@@ -904,7 +919,11 @@ class CrewDayEditorViewModel
                     if (id == null) {
                         repository.create(businessId, form, open = false, repeatOf = repeatOf, requestId = requestId)
                     } else {
-                        when (val edited = repository.edit(id, form, now.editable)) {
+                        val edited =
+                            calendarReview.submit(
+                                stillCurrent = { _state.value.loaded?.typedForm()?.withoutUnchangedTeam(now) == form },
+                            ) { repository.edit(id, form, now.editable, it) }
+                        when (edited) {
                             is NetworkResult.Success -> NetworkResult.Success(edited.data.day)
                             is NetworkResult.Failure -> edited
                         }
