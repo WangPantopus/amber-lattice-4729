@@ -363,9 +363,10 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
+        // A batch says in its own sheet why it can't be ordered: sold out, too late or stopped.
+        if (item?.inStock == false && !item.opensByLink) viewModel.showToast("${item.name} is sold out right now.")
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (item?.canAdd == true) {
+        if (item?.opensByLink == true) {
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -406,9 +407,9 @@ fun BusinessProfileScreen(
                     if (choosing == wanted) choosing = null
                 }
                 opening.marksItem -> Unit
-                found?.inStock == false -> viewModel.showToast("${found.name} is sold out right now.")
+                found?.inStock == false && found.batch == null -> viewModel.showToast("${found.name} is sold out right now.")
                 // Never over something they opened meanwhile.
-                found?.canAdd == true && !showsBag && choosing == null -> choosing = found.id
+                found?.opensByLink == true && !showsBag && choosing == null -> choosing = found.id
             }
             if (wanted == toMark) marked = wanted
             val wasLinked = wanted == opening.itemId && !opening.marksItem
@@ -909,6 +910,7 @@ internal fun BusinessProfileLoadedFrame(
                 // No shield on the chip for an unverified business.
                 chipIcon = if (content.header.isVerified) PantopusIcon.ShieldCheck else null,
                 status = bannerStatus(content.status),
+                isShop = content.storefront != null,
             )
             StatStrip(stats = content.stats)
             Column(
@@ -1097,6 +1099,17 @@ private fun Sections(
     /** Asks again for the item they came for, where that couldn't be read. */
     onFindAgain: (() -> Unit)? = null,
 ) {
+    // Lead with the catalog on ordering profiles. It includes services as well.
+    content.storefront?.let { storefront ->
+        SectionHeader(title = "Order for pickup")
+        StorefrontMenu(
+            storefront,
+            storefrontActions,
+            markedId = markedId,
+            note = onFindAgain?.let { again -> { ItemUnread(onTryAgain = again) } },
+        )
+    }
+
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
     }
@@ -1112,21 +1125,9 @@ private fun Sections(
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
 
-    // Wave 1: its punch card, above the menu that fills it.
     content.punchCard?.let { program ->
         SectionHeader(title = "Punch card")
         PunchCard(program, program.viewerCard)
-    }
-
-    // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
-    content.storefront?.let { storefront ->
-        SectionHeader(title = "Order for pickup")
-        StorefrontMenu(
-            storefront,
-            storefrontActions,
-            markedId = markedId,
-            note = onFindAgain?.let { again -> { ItemUnread(onTryAgain = again) } },
-        )
     }
 
     // Only while gift cards are on for the person, and the business takes cards.

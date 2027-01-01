@@ -140,10 +140,11 @@ function rate(part, whole) {
 /** The budget, from the ledger and the shards: exact cents, and the conservation identity's drift (0). */
 async function budgetOf(campaign) {
   const price = Number(campaign.price_per_read_cents) || 0;
-  const [shards, fundedRows, refundRows, reserved, settled, released] = await Promise.all([
+  const [shards, fundedRows, refundRows, disputeRows, reserved, settled, released] = await Promise.all([
     shared.shardTotals(campaign.id),
     shared.ledgerRows(campaign.id, ['funded']),
     shared.ledgerRows(campaign.id, ['unspent_refund_pending', 'unspent_refunded', 'refund_returned', 'refund_repaid']),
+    shared.ledgerRows(campaign.id, ['dispute_hold', 'dispute_reversed']),
     shared.ledgerCount(campaign.id, 'read_reserved'),
     shared.ledgerCount(campaign.id, 'read_settled'),
     shared.ledgerCount(campaign.id, 'read_released_fraud'),
@@ -176,6 +177,8 @@ async function budgetOf(campaign) {
     /** What reached the card. */
     refunded_cents: Math.max(0, refundSent - back),
     refund_pending_cents: Math.max(0, refundOwed - refundSent - fee) + back,
+    /** What the business's bank holds or took back in a dispute, less what it gave Pantopus again. In no other number here. */
+    disputed_cents: Math.max(0, disputeRows.reduce((sum, row) => sum + Number(row.amount_cents) * (row.entry_type === 'dispute_hold' ? 1 : -1), 0)),
     /** Shown in place of the line about the refund: "Your bank sent $12.00 back, and Pantopus has to look at it." */
     refund_note: back > 0 ? customerLines({ owed: back, again: 0, settled: 0 }, 0).note : null,
     /** Kept from the refund of a campaign ended within an hour of funding with nothing spent ($1.00; one free per 30 days). */

@@ -50,11 +50,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         /// When the card is used, before anything is.
         @KeptList var cardSteps: [CrewDayStepDTO]
         @KeptList var whoSees: [CrewDayLineOfWordsDTO]
+        @KeptPart var compare: CrewDayCompareDTO?
         /// The words beside "may I arrange this work"; nil from a server that doesn't ask.
         @KeptPart var permissionText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case no, items, scope
+            case no, items, scope, compare
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case consentText = "consent_text"
@@ -174,6 +175,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// Nil while the hold that stands can be taken.
     @KeptPart var pay: CrewDayPayDTO?
+    /// What a card may be asked now, for each way that is offered.
+    @KeptPart var yes: CrewDayYesDTO?
+    /// The taps that take a number, each by the last part of its address. Nil from a server that knows of none.
+    @KeptPart var tries: [String]?
     @KeptList var problemKinds: [ProblemKind]
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]
@@ -184,6 +189,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    /// The same work without the street, while this home has no visit yet or none any more.
+    @KeptPart var byItself: CrewDayByItselfDTO?
     /// Joining on the day itself; nil anywhere else.
     @KeptPart var walkUp: CrewDayWalkUpDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
@@ -193,7 +200,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay, asks, reminder
+        case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
@@ -205,6 +212,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
         case walkUp = "walk_up"
+        case byItself = "by_itself"
         case canMessage = "can_message"
     }
 }
@@ -213,6 +221,13 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 struct CrewDayVisitAnswer: Decodable {
     let booking: CrewDayVisitDTO
     @KeptPart var approve: CrewDayApproveDTO?
+    /// What became of the tap, where it had a number.
+    @KeptPart var attempt: CrewDayTryDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case booking, approve
+        case attempt = "try"
+    }
 }
 
 struct CrewDayApproveDTO: Decodable, Hashable {

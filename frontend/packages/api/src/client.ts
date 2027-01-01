@@ -6,6 +6,7 @@
 
 import { API_BASE_URL } from '@pantopus/utils';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from './endpoints/profileParts';
+import { noteMarks } from './endpoints/shownMarks';
 import {
   HttpError,
   buildFullPath,
@@ -304,8 +305,9 @@ function isPrivateRequest(url?: string): boolean {
   // Regular and one-off bookings include private appointment details. The
   // management link itself is private, even when there is no request body.
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  // Mail: what is written in it, and whom and where it is for.
   // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
-  try { return /^\/api\/(?:(?:homes|ideas|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -844,6 +846,7 @@ export async function refreshAuthSession(options?: { trigger?: string }): Promis
 
 function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   if (requestSessionChanged(response.config)) throw sessionChangedError();
+  noteMarks(response.config.url || '', response.data, currentRequestSession());
   if (isDev && !isPrivateRequest(response.config.url)) {
     console.info('[API response]', {
       status: response.status,

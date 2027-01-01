@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Search } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { CatalogCategory, CatalogItem } from '@pantopus/api';
+import type { TeamBatch } from '@pantopus/api/endpoints/storefrontOrders';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { matchesTyped } from '@/lib/searchText';
@@ -11,12 +12,18 @@ import { kindLabel } from '../shared/catalogItemForm';
 import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
+import OptionStock from './OptionStock';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
+import { canBeBatch } from './batchTimes';
 
 /** An item as the catalog lists it, with how it is booked online (serviceBooking.attachOwnerBooking). */
-export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null };
+export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null; batch?: TeamBatch;
+  /** Its count is too old to go by; `by_hand`: the shop can say itself that it is still right (OldCounts). */
+  old_count?: { note: string; by_hand: boolean };
+  /** Counted by hand, and nobody has said when. */
+  count_undated?: boolean };
 
 // A catalog this long gets a search box and filters; a shorter one is read at a glance.
 const LONG = 8;
@@ -39,7 +46,7 @@ function keptPlace(businessId: string): Place | null {
   try { return JSON.parse(sessionStorage.getItem(placeKey(businessId)) || 'null') as Place | null; } catch { return null; }
 }
 
-export default function ItemList({ businessId, items, categories, canEdit, canManage, archived, onChanged, onDuplicate, stock, booking, pageHref = null, ordering = false }: {
+export default function ItemList({ businessId, items, categories, canEdit, canManage, archived, onChanged, onDuplicate, onBatch = null, stock, booking, pageHref = null, ordering = false }: {
   businessId: string;
   items: ItemRow[];
   categories: CatalogCategory[];
@@ -49,6 +56,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   archived: { shown: boolean; items: ItemRow[]; loading: boolean; failed: boolean; show: (on: boolean) => void; retry: () => void };
   onChanged: () => void;
   onDuplicate: (item: ItemRow) => void;
+  /** Opens an item's batch; null where nobody orders, or for someone who may not change items. */
+  onBatch?: ((item: ItemRow) => void) | null;
   /** Null where nobody orders, or for someone who may not change it. */
   stock: { saving: string | null; toggle: (item: ItemRow, inStock: boolean) => void } | null;
   booking: { offered: (item: ItemRow) => boolean; open: (item: ItemRow) => void } | null;
@@ -206,14 +215,24 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                       {nowhere && <span className="font-medium text-amber-700"> · Its location was removed. Edit it to choose where it’s sold.</span>}
                       {booking && item.booking?.on && <span className="text-emerald-700"> · Booked online{item.booking.pay_text && <span className="hidden sm:inline">, {item.booking.pay_text}</span>}</span>}
                     </div>
+                    {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
+                      <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}
-                    {!picking && !archived.shown && stock && item.is_orderable && (
-                      <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => stock.toggle(item, inStock)} />
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && (
+                      <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
+                        // A batch is so many: back in stock, it asks how many.
+                        if (inStock && onBatch && item.batch?.state === 'open' && !((item.stock_quantity ?? 0) > 0)) onBatch(item);
+                        else stock.toggle(item, inStock);
+                      }} />
                     )}
                     {!picking && !archived.shown && booking?.offered(item) && (
                       <button type="button" onClick={() => booking.open(item)} data-testid={`service-booking-${item.id}`} className={LINK} aria-label={`Online booking for ${item.name}`}>Booking</button>
+                    )}
+                    {!picking && !archived.shown && onBatch && (item.batch || canBeBatch(item)) && (
+                      <button type="button" onClick={() => onBatch(item)} data-testid={`batch-${item.id}`} className={LINK} aria-label={item.batch ? `The batch of ${item.name}` : `Offer a batch of ${item.name}`}>Batch</button>
                     )}
                     {!picking && !archived.shown && (
                       <button type="button" onClick={() => setSharing(item)} className={LINK} aria-label={`Link and code for ${item.name}`}>Link</button>

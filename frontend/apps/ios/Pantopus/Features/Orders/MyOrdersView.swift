@@ -297,7 +297,7 @@ struct MyOrdersView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .lineLimit(2)
                         HStack(spacing: Spacing.s2) {
-                            StatusChip(Self.words(order), variant: Self.variant(order.status))
+                            StatusChip(Self.words(order), variant: order.isUnconfirmed ? .neutral : Self.variant(order.status))
                             Text("\(order.orderNumber) \u{00B7} \(order.amountText)")
                                 .scaledFont(12.5)
                                 .monospacedDigit()
@@ -360,7 +360,8 @@ struct MyOrdersView: View {
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
     static func words(_ order: StorefrontOrderDTO) -> String {
-        switch order.status {
+        if order.isUnconfirmed { return "Closed" }
+        return switch order.status {
         case .pendingPayment: "Checking your card"
         case .placed: "Sent"
         case .accepted, .preparing:

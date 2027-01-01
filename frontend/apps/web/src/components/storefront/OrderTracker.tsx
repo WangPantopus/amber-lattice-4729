@@ -22,6 +22,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
+import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
 import { reorder } from './bag';
 import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
@@ -193,11 +194,12 @@ export default function OrderTracker({ id }: { id: string }) {
       <div className="py-16 text-center" role="alert" data-testid="order-missing">
         <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
-          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your receipt email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
+          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
         </p>
         {!missing ? <button type="button" onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Try again</button>
           : getAuthToken() === null ? <Link href={authPageHref('/login', isToken(id) ? '/app/orders' : `/order/${id}`)} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
             : <Link href={activityHref('orders')} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Orders, bookings &amp; rewards</Link>}
+        {missing && getAuthToken() === null && <div className="mx-auto mt-8 max-w-md"><FindMyOrder /></div>}
       </div>
     );
   }

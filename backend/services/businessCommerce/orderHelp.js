@@ -404,6 +404,12 @@ async function standing(order, now = Date.now()) {
   return { m, request, state: stateOf(m, request, now) };
 }
 
+/** Whether something about an order's money is still open: a refund on its way or sent back, one asked for, or the bank looking at it. */
+async function moneyIsOpen(order, now = Date.now()) {
+  const { m, state } = await standing(order, now);
+  return Boolean(m.pending) || m.owed > 0 || inDispute(m) || state === 'asked' || m.payment?.payment_status === 'refund_pending';
+}
+
 /** What the customer sent, checked: { reason, words }. */
 function reasonFrom(body) {
   const reason = REASONS.find((one) => one.key === body?.reason);
@@ -729,4 +735,4 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   return { open: rows.length, failed };
 }
 
-module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingOf, answersFor, waitingAt, countWords, runOrderHelp };
+module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen };

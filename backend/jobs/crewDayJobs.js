@@ -21,6 +21,9 @@ const logged = (name, run) => async () => {
   return result;
 };
 
+/** What was taken out of a report first: until its file has its other name, nothing may count it as left out. */
+const photosOf = async () => ({ ...await require('../services/crewDay/photoOut').run().catch((err) => { logger.error('crewDay.photos_out_not_run', { error: err.message }); return {}; }), ...await require('../services/crewDay/photoGone').run() });
+
 module.exports = {
   // The alarms beside the rest: nothing that takes long or fails keeps somebody from being woken.
   crewDayExtras: logged('crewDayExtras', async () => {
@@ -35,12 +38,19 @@ module.exports = {
     return { ...moves, ...await money.runHolds() };
   }),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
-  crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
+  crewDayReminders: logged('crewDayReminders', async () => {
+    const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
+    return { ...ratings, ...await schedule.runReminders() };
+  }),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
   // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
   crewDayDeadlines: logged('crewDayDeadlines', async () => {
-    const result = await schedule.runDeadlines();
-    return { ...result, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+    // Whatever the deadlines do: somebody was told that a photo goes.
+    const [deadlines, photos] = await Promise.all([schedule.runDeadlines().then((done) => ({ done }), (err) => ({ err })), photosOf().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; })]);
+    if (deadlines.err) throw deadlines.err;
+    const result = deadlines.done;
+    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }),
+      ...await require('../services/crewDay/photoList').daily().catch((err) => { logger.error('crewDay.photo_list_not_run', { error: err.message }); return {}; }) };
   }),
 };

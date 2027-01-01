@@ -19,6 +19,7 @@ const blockService = require('../blockService');
 const { searchWords, watchEnds, watchIsOver } = require('../marketplace/savedSearchWords');
 const { itemLink } = require('../marketplace/exactWatches');
 const { readByIds } = require('../businessMoney/shared');
+const { isPaused } = require('../ai/pauses');
 const { setListingSaved } = require('./listingSaves');
 const { directoryOnlyTaskSearch } = require('../../utils/clinicalDirectory');
 const { undoToken } = require('./savedUndo');
@@ -422,16 +423,25 @@ const searchLink = (path, words) => {
   return params ? `${path}?${params}` : path;
 };
 
-const watchLine = (row, ends, off) => (watchIsOver(row) ? 'Not watching any more' : row.notify_new_matches
-  ? `Watching until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}` : off);
+/** `resting`: whether "Pause all" is on, null when that couldn't be read: then the date alone, and no word that it is watching. */
+function watchLine(row, ends, off, resting) {
+  if (watchIsOver(row)) return 'Not watching any more';
+  if (!row.notify_new_matches) return off;
+  if (resting) return 'Paused with everything else';
+  return `${resting === null ? 'Set' : 'Watching'} until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}`;
+}
 
 const searchRows = async (keys) => {
   const watched = keys.filter((key) => key.kind === 'item_watch').map((key) => key.row.filters.exact.shop);
   const names = new Map((await readByIds(watched, (ids) => supabaseAdmin.from('User').select('id, username').in('id', ids))).map((shop) => [shop.id, shop.username]));
-  return (key) => searchRow(key, names);
+  // "Pause all" rests every shop watch; ordinary searches don't know it (marketplace/watchDesk.js).
+  const owner = keys.find((key) => watchEnds(key.row))?.row.user_id;
+  // Only words: when it can't be read, the list still opens, and says neither.
+  const resting = owner ? await isPaused(owner).catch(() => null) : false;
+  return (key) => searchRow(key, names, resting);
 };
 
-function searchRow(key, names) {
+function searchRow(key, names, resting) {
   const { row } = key;
   if (key.kind === 'task_search') {
     if (directoryOnlyTaskSearch(row)) return null;
@@ -454,7 +464,7 @@ function searchRow(key, names) {
   if (key.kind === 'item_watch') {
     const { shop, item } = filters.exact;
     return {
-      title: clip(name, 140), subtitle: joined(...details.map((detail) => clip(detail, 60)), watchLine(row, ends, 'Paused')),
+      title: clip(name, 140), subtitle: joined(...details.map((detail) => clip(detail, 60)), watchLine(row, ends, 'Paused', resting)),
       image_url: null, business_id: shop, item_id: item, link: itemLink(names.get(shop), item),
     };
   }
@@ -462,7 +472,7 @@ function searchRow(key, names) {
     return {
       title: clip(name, 140) || 'Items for sale',
       subtitle: joined(...details.map((detail) => clip(detail, 60)), within ? `Within ${within} mi` : null,
-        watchLine(row, ends, 'Alerts off')),
+        watchLine(row, ends, 'Alerts off', resting)),
       image_url: null, query: row.query || '', filters: within ? { radius_miles: within } : {},
       link: searchLink('/app/discover', { scope: 'items', q: row.query }),
     };

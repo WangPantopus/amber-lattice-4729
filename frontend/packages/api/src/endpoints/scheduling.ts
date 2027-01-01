@@ -538,11 +538,12 @@ export function createBooking(
   );
 }
 
-export function approveBooking(id: string, owner?: SchedulingOwnerRef) {
+export function approveBooking(id: string, owner?: SchedulingOwnerRef, reviewed?: ReviewedBooking) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/approve`,
     {
       ...ownerParams(owner),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -551,12 +552,14 @@ export function declineBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  reviewed?: ReviewedBooking,
 ) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/decline`,
     {
       ...ownerParams(owner),
       reason,
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -567,6 +570,7 @@ export function cancelBooking(
   owner?: SchedulingOwnerRef,
   /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
   intent?: QuoteVisitCancelIntent,
+  reviewed?: ReviewedBooking,
 ) {
   // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
   return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
@@ -575,13 +579,17 @@ export function cancelBooking(
       ...ownerParams(owner),
       reason,
       ...(intent ? { intent } : {}),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
 
+/** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
+export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
 export function rescheduleBooking(
   id: string,
-  data: { start_at: string; host_user_id?: string; reason?: string },
+  data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -621,7 +629,7 @@ export function collectBookingBalance(
 
 export function reassignBooking(
   id: string,
-  data: { host_user_id: string; reason?: string },
+  data: { host_user_id: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -645,6 +653,7 @@ export function rsvpBooking(
 export function createRecurringBookings(
   data: {
     event_type_id: string;
+    client_request_id?: string;
     sessions: string[];
     invitee_name?: string;
     invitee_email?: string;
@@ -681,7 +690,7 @@ export function nudgeBooking(
 
 export function proposeReschedule(
   id: string,
-  data: { start_at: string; host_user_id?: string },
+  data: { start_at: string; host_user_id?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(

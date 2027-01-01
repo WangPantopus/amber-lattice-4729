@@ -33,6 +33,7 @@ const scope = require('./scope');
 const sealing = require('./sealing');
 const candidates = require('./candidates');
 const afterDone = require('./afterDone');
+const homesOf = require('./homes');
 const { unavailable, same } = require('./errors');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
@@ -53,7 +54,35 @@ function windowOf(startAt, endAt, label = null, zone = undefined) {
 /** The time zone of a dispatch's home (kept in its packet), for the days written about it. */
 const zoneFor = (dispatch) => scope.zoneOf(dispatch?.scope_packet);
 
-// ── What is loaded once for a page of dispatches ─────────────
+// Two jobs at one address can have different requesters. Never share one
+// resident's grant with another job just because the home ids match.
+async function homeDisclosures(rows, requester) {
+  const groups = new Map();
+  for (const row of rows) {
+    const pair = `${key(row.home_id)}:${key(row.origin_user_id)}`;
+    if (!groups.has(pair)) groups.set(pair, []);
+    groups.get(pair).push(row);
+  }
+  const visible = new Set();
+  const records = new Set();
+  const batches = [...groups.values()];
+  for (let i = 0; i < batches.length; i += 4) {
+    await Promise.all(batches.slice(i, i + 4).map(async (group) => {
+      const { home_id: homeId, origin_user_id: userId } = group[0];
+      const logs = requester ? group.filter((row) => row.home_log_id) : [];
+      const grant = await homesOf.disclosure(homeId, userId, logs.length > 0).catch(() => null);
+      if (!grant) return;
+      for (const row of group) visible.add(row.id);
+      if (!grant.record) return;
+      const { data, error } = await supabaseAdmin.from('HomeMaintenanceLog').select('id')
+        .eq('home_id', homeId).eq('created_by', userId).in('id', logs.map((row) => row.home_log_id));
+      if (error) return;
+      const matched = new Set((data || []).map((log) => log.id));
+      for (const row of logs) if (matched.has(row.home_log_id)) records.add(row.id);
+    }));
+  }
+  return { visible, records };
+}
 
 /**
  * Everything the serializers read beside the rows themselves, for these dispatches and this viewer. Only what the
@@ -68,7 +97,7 @@ async function load(dispatches, viewer, invites) {
   const userIds = new Set();
   const quoteIds = new Set();
   const photoIds = new Set();
-  const homeIds = new Set();
+  const homeRows = [];
   const customerIds = new Set();
   for (const invite of invites) {
     // Of people who were asked, nothing is read for the requester at all: not even their rows.
@@ -80,13 +109,15 @@ async function load(dispatches, viewer, invites) {
     for (const id of dispatch.completion_proof?.media_file_ids || []) photoIds.add(key(id));
     if (requester) {
       if (dispatch.accepted_fulfiller_id) userIds.add(key(dispatch.accepted_fulfiller_id));
-      if (dispatch.home_id) homeIds.add(key(dispatch.home_id));
+      if (dispatch.home_id && same(dispatch.origin_user_id, viewer.userId)) homeRows.push(dispatch);
     } else if (same(dispatch.accepted_fulfiller_id, viewer.businessId)) {
       // Who the customer is: only for a job that was really booked (never one chosen and then called off before it).
       if (BOOKED.includes(dispatch.status)) customerIds.add(String(dispatch.origin_user_id));
-      if (addressOpenFor(dispatch)) homeIds.add(key(dispatch.home_id));
+      if (dispatch.home_id && addressOpenFor(dispatch)) homeRows.push(dispatch);
     }
   }
+  const { visible, records } = await homeDisclosures(homeRows, requester);
+  const homeIds = new Set(homeRows.filter((row) => visible.has(row.id)).map((row) => key(row.home_id)));
   const read = async (query) => {
     const { data, error } = await query;
     if (error) throw unavailable();
@@ -110,6 +141,8 @@ async function load(dispatches, viewer, invites) {
     users: new Map(users.map((row) => [key(row.id), row])),
     files: new Map(files.filter((row) => !row.is_deleted && row.file_url).map((row) => [key(row.id), { id: row.id, url: row.file_url }])),
     homes: new Map(homes.map((row) => [key(row.id), row])),
+    visible,
+    records,
     cards,
     licences: new Map(),
     distances: new Map(),
@@ -345,6 +378,8 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
   const accepted = dispatch.accepted_fulfiller_id ? context.users.get(key(dispatch.accepted_fulfiller_id)) : null;
   const person = dispatch.accepted_fulfiller_type === 'person';
   const fulfiller = accepted && !person ? businessRef(accepted) : null;
+  const home = context.visible.has(dispatch.id) ? context.homes.get(key(dispatch.home_id)) : null;
+  const packet = home ? dispatch.scope_packet : { ...dispatch.scope_packet, home_facts: null };
   const closed = ['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled'].includes(status);
   // A deposit is the business's to give back: how to call the job off while it is paid, and that it comes back once it was.
   const job = approved?.quote_id ? context.cards.get(key(approved.quote_id)) : null;
@@ -353,7 +388,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     ? `To cancel, message ${fulfiller?.name || 'the business'}. They call it off, and your ${money(deposit.deposit_cents)} deposit comes back.`
     : status === 'cancelled' && deposit?.deposit_state === 'refunded' ? `Your ${money(deposit.deposit_cents)} deposit goes back to your card.` : null;
   return {
-    ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
+    ...base(dispatch, 'requester', scope.forViewer(packet, 'requester', photosIn(context, packet?.photo_file_ids))),
     status,
     status_text: requesterText(dispatch, quotes, !approved ? null : pending?.pay ? 'deposit' : 'booking'),
     scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at, null, zoneFor(dispatch)),
@@ -374,7 +409,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
     // The person who said yes to a favor or paid help: a first name and an initial, once they have accepted.
     ...(person && accepted ? { fulfiller_person: { id: accepted.id, name: personName(accepted), avatar_url: accepted.profile_picture_url || null } } : {}),
-    home_id: dispatch.home_id || null,
+    home_id: home ? dispatch.home_id : null,
     routing_expires_at: iso(dispatch.routing_expires_at),
     // Who they chose to ask, exactly as they chose: every invite, whatever became of it, in the order sent, no status.
     invited_businesses: invites.filter((invite) => invite.candidate_type === 'business')
@@ -382,17 +417,18 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     // eslint-disable-next-line no-unused-vars
     quotes: quotes.map(({ _deposit_state, _deposit_invoice_id, ...quote }) => quote),
     fulfiller,
-    pending_approval: pending,
-    home_log_id: dispatch.home_log_id || null,
+    pending_approval: home ? pending : null,
+    home_log_id: home && context.records.has(dispatch.id) ? dispatch.home_log_id : null,
     terms_digest: dispatch.terms_digest || null,
-    address: addressOf(context.homes.get(key(dispatch.home_id))) || undefined,
+    address: addressOf(home) || undefined,
     // The note's words only where one dispatch is read by itself (`withNote`); a list says there is one.
-    access: closed && !dispatch.access_kind ? undefined : accessOf(dispatch, withNote),
+    access: !home || (closed && !dispatch.access_kind) ? undefined : accessOf(dispatch, withNote),
     actions: {
       ...NO_ACTIONS,
-      route: status === 'drafting',
+      route: Boolean(home) && status === 'drafting',
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
-      approve: (status === 'offers_ready' && quotes.length > 0) || (status === 'changed' && dispatch.route_mode === 'crew_day'),
+      approve: Boolean(home) && ((status === 'offers_ready' && quotes.length > 0)
+        || (status === 'changed' && dispatch.route_mode === 'crew_day')),
       // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
       cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid && !billed),
       // A hold of the requester's own that still wants its card (paid help not sent yet; a Crew Day quote chosen).
@@ -450,7 +486,8 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
   const status = dispatch.status;
   const customer = BOOKED.includes(status) ? context.customers?.get(key(dispatch.origin_user_id)) : null;
   // A paid dispatch's address and note open only while its card hold stands or its money is taken (D2-INV-2).
-  const addressOpen = addressOpenFor(dispatch) && !moneyGone;
+  const home = context.visible.has(dispatch.id) && addressOpenFor(dispatch) && !moneyGone
+    ? context.homes.get(key(dispatch.home_id)) : null;
   return {
     ...base(dispatch, 'fulfiller', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
@@ -472,8 +509,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     // What any business sees of a customer, once the job is theirs for certain.
     ...(customer ? { customer: { id: dispatch.origin_user_id, name: customer.short || customer.first, avatar_url: null } } : {}),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
-    ...(addressOpen && context.homes.get(key(dispatch.home_id)) ? { address: addressOf(context.homes.get(key(dispatch.home_id))) } : {}),
-    ...(UNLOCKED.includes(status) ? { access: accessOf(dispatch, noteOpenFor(dispatch) && !moneyGone) } : {}),
+    ...(home ? { address: addressOf(home), access: accessOf(dispatch, noteOpenFor(dispatch)) } : {}),
     actions: {
       ...NO_ACTIONS,
       cancel: ['scheduled', 'changed', 'in_motion'].includes(status),

@@ -6,6 +6,7 @@
  * guest's card lives on a Stripe customer made for that one booking; an account's, on its own.
  */
 
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const store = require('./store');
 const guests = require('./guests');
 const rules = require('./rules');
@@ -68,26 +69,122 @@ function label(booking) {
   return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
 }
 
+/**
+ * What a paid visit was charged and to which card, the visit's own payment first: [{ card, label, what, cents }], joined where it was the very same card. Extra work is paid by itself, and after a
+ * charge that was refused another card may have paid either: only the payment itself knows its card. `label` is null where that isn't on record; nobody guesses one.
+ */
+async function paidParts(booking) {
+  const extras = rules.extraHolds(booking);
+  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
+  if (error) throw store.unavailable('paid_cards', error);
+  const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
+  // A card that paid and is no longer the visit's: the home said yes with it, or has it among its saved cards. Found by its own number at Stripe, never by what it looks like.
+  const others = data.map((one) => one.payment).filter((one) => one?.stripe_payment_method_id && !one.payment_method_last4 && !known.some((card) => card.payment_method_id === one.stripe_payment_method_id)).map((one) => one.stripe_payment_method_id);
+  if (others.length) {
+    const [yeses, saved] = await Promise.all([supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'card_yes').in('data->>payment_method_id', others).limit(50),
+      booking.household_user_id ? supabaseAdmin.from('PaymentMethod').select('payment_method_id:stripe_payment_method_id, card_brand, card_last4').eq('user_id', booking.household_user_id).in('stripe_payment_method_id', others) : { data: [] }]);
+    if (yeses.error || saved.error) throw store.unavailable('paid_cards_said', yeses.error || saved.error);
+    known.push(...[...yeses.data.map((one) => one.data), ...saved.data].filter((one) => one.card_last4));
+  }
+  return all.reduce((list, { id, what, cents }) => {
+    const payment = data.find((one) => String(one.id) === String(id))?.payment;
+    const card = payment?.stripe_payment_method_id || null;
+    const named = (card && known.find((one) => one.payment_method_id === card)) || (payment?.payment_method_last4 ? { card_brand: payment.payment_method_brand, card_last4: payment.payment_method_last4 } : null);
+    const same = card && list.find((one) => one.card === card);
+    if (!same) return [...list, { card, label: named && label(named), what, cents }];
+    return list.map((one) => (one === same ? { ...one, cents: one.cents + cents, what: one.what.includes(what) ? one.what : `${one.what} and ${what}` } : one));
+  }, []);
+}
+/** Beside "Paid with": the card, or each card with its sum, and what it paid for where the card alone doesn't tell them apart. */
+async function paidWith(booking) {
+  const parts = await paidParts(booking);
+  if (parts.length === 1 && parts[0].label) return parts[0].label;
+  const alike = new Set(parts.map((one) => one.label)).size < parts.length;
+  return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
+}
+/** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
+async function chargedText(booking) {
+  const parts = await paidParts(booking).catch(() => []);
+  const sums = parts.map((one) => `${rules.formatReceipt(one.cents)} ${one.label ? `to ${one.label}` : `for ${one.what}`}`);
+  const last = sums.pop();
+  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.`;
+}
+/** Where a refund goes: to the card, or, of a visit that two cards paid, each part to its own. */
+async function refundedText(booking, cents) {
+  const parts = await paidParts(booking).catch(() => []);
+  return `We refunded ${rules.formatReceipt(cents)}${parts.length === 1 && parts[0].label ? ` to ${parts[0].label}` : ', each part to the card that paid it'}.`;
+}
+
+// What a yes to another date does to the card, in the words of the owner of payments (December 30). A visit whose own words lack it is asked anew for every date
+// (./paymentYes.js, stillCovers). Change it only together with TERMS there.
+const MOVES = 'If I agree to a new date, Pantopus will cancel this hold before requesting the same amount on this card for that date. My bank may still show the old hold for a while.';
+/**
+ * When a card that isn't asked yet will be held, for the end of "Hold $217.60 ...". Of a trip that needs enough homes every moment it can come: from its hours before the visit on, but not
+ * before enough homes are in, however late the last one joins.
+ */
+const holdFrom = (day) => (rules.byHeldCards(day) && !day.confirmed_at ? `from ${rules.holdWords(day)} before the visit, once enough homes are in,` : `${rules.holdWords(day)} before the visit`);
+
 /** The words the household agrees to when it reserves; kept on the booking as they were shown. */
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
-  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.HOLD_WITHIN_HOURS;
-  return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
-    + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
+  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.holdHours(day);
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  const when = near ? `${forming ? 'as soon as enough homes are in, which can be now' : 'now'},` : `${holdFrom(day)}${forming ? '' : ','}`;
+  return `Save this card for this visit only. Hold ${total} ${when} and charge it `
+    + `when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem. ${MOVES}`;
 }
 
+// When a hold is charged, in the words every yes uses.
+const WHEN = 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
 function extraConsent(booking, extra, card = null) {
   const m = rules.formatMoney;
   return `We'll hold ${m(extra.amount_cents)} more on ${label(card || booking)}. Your ${m(booking.price_cents)} hold stays as it is, and the new total is ${m(extra.total_cents)}. Both are charged after the work, `
-    + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+    + WHEN;
 }
+
+/**
+ * When cards are held on this day, for an invitation and for the crew's form. Only by how the day was opened: whether a trip is decided is told in public at fixed times (./publicly.js),
+ * and this has to be true before and after.
+ */
+function heldWhen(day) {
+  // One that hasn't opened yet gets its rule when it does.
+  const carries = ['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status) ? { ...day, pilot: rules.holdRule(day.commitment) } : day;
+  const hours = carries.pilot?.hold_hours;
+  if (rules.byHeldCards(carries)) return `Your card is held ${hours} hours before the visit at the earliest, and not before the trip can go ahead.`;
+  return `Your card is held ${hours ? `${hours} hours` : '24 to 48 hours'} before the visit, or right away if you book later.`;
+}
+
+/** The same for a crew that sets up a day, by how it lets it go ahead. */
+const heldWhenTexts = () => ({ guaranteed: `Homes' cards are held ${rules.holdRule('guaranteed').hold_hours} hours before the visit, or right away if they book later.`,
+  conditional: `Homes' cards are held ${rules.holdRule('conditional').hold_hours} hours before the visit at the earliest, and not before enough homes are in. ${rules.DECIDE_HELD_HOURS} hours before, the trip is decided by cards that hold.` });
 
 /** How paying works, said beside the total before a household reserves. */
 function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
-  const near = day.confirmed_at && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
-  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
+  const near = rules.holdsCards(day) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day);
+  if (near && !day.confirmed_at) return `We hold ${total} on your card as soon as enough homes are in, which can be now, and charge it after the work.`;
+  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${holdFrom(day)} and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+/**
+ * Whether a card that is on file already works, asked of its bank without holding anything: before a hold that is good is given up for it. One that was
+ * just saved through the card form has been asked there. Nothing is changed by a no.
+ */
+async function check(booking, card) {
+  let intent;
+  try {
+    intent = await stripe().setupIntents.create({ customer: await customerOf(booking), payment_method: card.payment_method_id, payment_method_types: ['card'], usage: 'off_session', confirm: true,
+      metadata: { type: 'crew_day_card_check', crew_day_booking_id: booking.id } });
+  } catch (err) {
+    if (err.type === 'StripeCardError' && err.code !== 'authentication_required') throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
+    if (err.code !== 'authentication_required') {
+      require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });
+      throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your card just now, so nothing changed. Please try again.');
+    }
+  }
+  if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
+}
+
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, chosen, label, paidWith, chargedText, refundedText, consentText, extraConsent, payText, heldWhen, heldWhenTexts };

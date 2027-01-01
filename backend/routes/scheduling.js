@@ -1101,10 +1101,17 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
   }
 }));
 
+// The time and the person the booking showed when its change was decided. Another one by now: 409 BOOKING_CHANGED, and nothing is
+// changed. Optional: an app that doesn't send it is served as before.
+const reviewedSchema = Joi.object({
+  start_at: Joi.string().isoDate().required(),
+  host_user_id: Joi.string().uuid().allow(null),
+});
 const actionSchema = Joi.object({
   reason: Joi.string().max(500).allow('', null),
   start_at: Joi.string().isoDate(),
   host_user_id: Joi.string().uuid(),
+  reviewed: reviewedSchema,
 }).unknown(true);
 
 async function lifecycleHandler(req, res, fn) {
@@ -1135,8 +1142,8 @@ router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().v
   }
 }));
 
-router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
@@ -1159,10 +1166,10 @@ function paymentForBusiness(booking, outcome, canChange = true) {
 // Asked again on a booking already cancelled or declined, it answers how its refund stands now and tries what is still owed
 // once more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
-  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
+  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host', { reviewed: req.body.reviewed });
   return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
-router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
 const collectSchema = Joi.object({
   extra_lines: Joi.array().max(20).items(Joi.object({
@@ -1187,7 +1194,7 @@ router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(colle
 }));
 router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
-router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
+router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 
 // RSVP — attendee self-service (not owner-gated): the signed-in user updates their own response.
 const rsvpSchema = Joi.object({ status: Joi.string().valid('going', 'maybe', 'declined', 'pending').required() });
@@ -1656,9 +1663,14 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 // INVOICES (reuse BusinessInvoice — business owner only). A business's team reads them with finance.view and sends
 // them with finance.manage, as on its Money screens.
 // ============================================================
-// What nobody reads from these routes: the pay-link's secret (the Money screens hand out its URL instead) and who is at
-// its checkout.
-function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkout_hold_until: _hold, ...invoice }) {
+// Keep pay-link secrets, checkout state and the visit's internal pricing record out of both invoice views.
+function invoiceRow({
+  pay_link_token: _token,
+  checkout_payer_id: _payer,
+  checkout_hold_until: _hold,
+  crew_visit_terms: _terms,
+  ...invoice
+}) {
   return invoice;
 }
 // A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
@@ -2121,7 +2133,7 @@ router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ me
   }
   res.json({ ok: true });
 }));
-router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid() })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id))));
+router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // Customer applies a package credit to their own booking (not owner-gated).
 router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.string().uuid().required() })), asyncHandler(async (req, res) => {
   const { data: booking } = await supabaseAdmin
@@ -2151,6 +2163,7 @@ const recurringSchema = Joi.object({
   owner_id: Joi.string(),
   event_type_id: Joi.string().uuid().required(),
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
+  client_request_id: Joi.string().uuid(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
@@ -2168,6 +2181,7 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
+      clientRequestId: req.body.client_request_id,
       invitee: {
         user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,

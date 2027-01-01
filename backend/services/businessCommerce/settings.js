@@ -10,11 +10,14 @@
  *    finance.manage; pausing the queue needs only orders.manage.
  *  - The alert phone is never logged.
  *  - Pickup at a chosen later time (Phase C1) is the business's own choice: five keys, off until it turns it on.
+ *  - Its own delivery is one key, `delivery`, read and checked in delivery.js. Only the team's settings screen gets it.
  */
 
+const { isDeepStrictEqual } = require('util');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
+const delivery = require('./delivery');
 const { validTimezone } = require('../../utils/timezone');
 
 const DEFAULTS = Object.freeze({
@@ -196,6 +199,7 @@ const CHECKS = {
   min_schedule_lead_minutes: (v) => wholeIn(v, 15, NOTICE_MAX) || 'The notice you need can be 15 minutes to 4 days.',
   slot_interval_minutes: (v) => SLOT_INTERVALS.includes(v) || 'Pickup times can be 15, 30 or 60 minutes apart.',
   max_orders_per_slot: (v) => v === null || wholeIn(v, 1, 100) || 'Orders for one pickup time can be 1 to 100, or no limit.',
+  delivery: (v) => delivery.check(v),
   pause_minutes: (v) => [0, 30, 60, 'rest_of_day'].includes(v) || 'Pause for 30 minutes, an hour or the rest of the day.',
 };
 
@@ -210,8 +214,28 @@ function pauseEnd(pauseMinutes, timeZone, nowMs = Date.now()) {
 }
 
 /**
+ * Writes only the keys a change touched, those within `delivery` too, and only over what was just read: of two changes at once both stand.
+ * Answers the whole object as it is stored now.
+ */
+async function merge(businessUserId, deliveryChange, values) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const { data: now, error: readError } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings, updated_at')
+      .eq('business_user_id', businessUserId).maybeSingle();
+    if (readError || !now) break;
+    const stored = now.commerce_settings && typeof now.commerce_settings === 'object' ? now.commerce_settings : {};
+    if (attempt && deliveryChange) await delivery.mayStand(businessUserId, stored, deliveryChange);
+    const after = { ...stored, ...values, ...(deliveryChange ? { delivery: delivery.merged(stored, deliveryChange) } : {}) };
+    const { data: written, error } = await supabaseAdmin.from('BusinessProfile').update({ commerce_settings: after })
+      .eq('business_user_id', businessUserId).eq('updated_at', now.updated_at).select('business_user_id');
+    if (error) break;
+    if (written.length) return after;
+  }
+  throw fail(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
+}
+
+/**
  * Changes the settings. `body` is the partial object (plus `pause_minutes`); `perms` is { manage, money, pause }.
- * Throws 400 VALIDATION (with `field`) or 403 not_allowed (with `field`). Answers { settings, changed: string[] }.
+ * Throws 400 VALIDATION (with `field`) or 403 not_allowed (with `field`). Answers { settings, changed: string[], stored }.
  */
 async function patch(businessUserId, body, perms) {
   const keys = Object.keys(body && typeof body === 'object' && !Array.isArray(body) ? body : {});
@@ -226,19 +250,21 @@ async function patch(businessUserId, body, perms) {
   if (pauseOnly ? !(perms.pause || perms.manage) : !perms.manage) throw notAllowed(keys[0]);
   const moneyKey = keys.find((key) => MONEY_KEYS.includes(key));
   if (moneyKey && !perms.money) throw notAllowed(moneyKey);
+  const deliveryMoney = keys.includes('delivery') ? delivery.moneyKey(body.delivery) : null;
+  if (deliveryMoney && !perms.money) throw notAllowed(`delivery.${deliveryMoney}`);
 
   const { settings: before, profile, payoutReady } = await read(businessUserId);
   if (!profile) throw fail(404, 'NOT_FOUND', 'Not found');
   const next = { ...before };
   for (const key of keys) {
-    if (key === 'pause_minutes') continue;
+    if (key === 'pause_minutes' || key === 'delivery') continue;
     next[key] = key === 'pickup_instructions' && typeof body[key] === 'string' ? (body[key].trim() || null) : body[key];
   }
   if (keys.includes('pause_minutes')) {
     next.pause_orders_until = pauseEnd(body.pause_minutes, await shared.businessTimeZone(businessUserId));
   }
   // Turning requests for tables off has nothing to do with how orders are paid or announced.
-  const orders = keys.some((key) => key !== 'table_requests_off');
+  const orders = keys.some((key) => !['table_requests_off', 'delivery'].includes(key));
   if (orders && next.sms_alert_enabled && !next.sms_alert_phone_e164) {
     throw invalid(keys.includes('sms_alert_phone_e164') ? 'sms_alert_phone_e164' : 'sms_alert_enabled', 'Add the phone number to text first.');
   }
@@ -256,19 +282,12 @@ async function patch(businessUserId, body, perms) {
     throw invalid(keys.includes('max_schedule_days') ? 'max_schedule_days' : 'min_schedule_lead_minutes',
       'Let people order more days ahead than the notice you need, or no pickup time is left to choose.');
   }
+  if (keys.includes('delivery')) await delivery.mayStand(businessUserId, profile.commerce_settings, body.delivery);
   const changed = Object.keys(next).filter((key) => next[key] !== before[key]);
-  if (changed.length) {
-    // Only the keys this change touched are merged in, in the database, so two changes at once both stand.
-    const merge = Object.fromEntries(changed.map((key) => [key, next[key]]));
-    const { data: now, error: readError } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings')
-      .eq('business_user_id', businessUserId).maybeSingle();
-    if (readError) throw fail(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
-    const stored = now?.commerce_settings && typeof now.commerce_settings === 'object' ? now.commerce_settings : {};
-    const { error } = await supabaseAdmin.from('BusinessProfile').update({ commerce_settings: { ...stored, ...merge } })
-      .eq('business_user_id', businessUserId);
-    if (error) throw fail(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
-  }
-  return { settings: next, payoutReady, changed };
+  if (keys.includes('delivery') && !isDeepStrictEqual(delivery.merged(profile.commerce_settings, body.delivery), profile.commerce_settings?.delivery)) changed.push('delivery');
+  let after = profile.commerce_settings;
+  if (changed.length) after = await merge(businessUserId, body.delivery, Object.fromEntries(changed.filter((key) => key !== 'delivery').map((key) => [key, next[key]])));
+  return { settings: next, payoutReady, changed, stored: after };
 }
 
 module.exports = {

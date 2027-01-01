@@ -82,6 +82,10 @@ export default function RescheduleFlow({ token }: { token: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [done, setDone] = useState<BookingSlot | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [calendar, setCalendar] = useState<{ revision: number; day: string | null }>({
+    revision: 0,
+    day: null,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -197,7 +201,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
   const currentBookedFor = formatRange(booking.start_at, booking.end_at, tz);
 
   const submit = async () => {
-    if (!picked) return;
+    if (!picked || submitting) return;
     setSubmitting(true);
     setActionError(null);
     setConflict(null);
@@ -208,8 +212,18 @@ export default function RescheduleFlow({ token }: { token: string }) {
       const decoded = decodeError(err);
       const c = asSlotConflict(decoded);
       if (c) {
-        setConflict(c);
+        // The month was loaded before someone else took this time. Reopen
+        // the same local day with fresh availability, even on a second conflict.
+        const start = Date.parse(picked.start);
         setPicked(null);
+        setConflict({
+          ...c,
+          alternatives: c.alternatives.filter((slot) => Date.parse(slot.start) !== start),
+        });
+        setCalendar((previous) => ({
+          revision: previous.revision + 1,
+          day: (picked.startLocal || picked.start).slice(0, 10),
+        }));
       } else {
         setActionError(decoded.message);
       }
@@ -312,10 +326,17 @@ export default function RescheduleFlow({ token }: { token: string }) {
 
       {!isCutoff && (
         <SlotPicker
+          key={calendar.revision}
           manageToken={token}
+          initialDay={calendar.day}
+          disabled={submitting}
           pillar={pillar}
           tz={tz}
-          onTzChange={setTz}
+          onNavigate={() => setPicked(null)}
+          onTzChange={(zone) => {
+            setPicked(null);
+            setTz(zone);
+          }}
           onPick={(slot) => {
             setConflict(null);
             setPicked(slot);

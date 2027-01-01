@@ -24,8 +24,11 @@ export function offerWord(item: Offered): string | null {
 }
 
 /** The business's page at this item; where it can be ordered, with the item open to put in the bag. */
-export const itemHref = (username: string, item: Offered, source: BusinessPageSource) =>
-  businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1' } : {}) });
+export const itemHref = (username: string, item: Offered, source: BusinessPageSource, location?: string) =>
+  businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1', ...(location ? { location } : {}) } : {}) });
+
+/** The same for a shop named beside something sold out elsewhere: the link is worth nothing by itself (backend saleOrigin.js, shownElsewhere). */
+export const elsewhereHref = (username: string, itemId: string) => `/b/${encodeURIComponent(username)}?${new URLSearchParams({ item: itemId, order: '1', source: 'elsewhere' }).toString()}`;
 
 /** "Country Sourdough Loaf · $9.00 · Order" under a business the search found by what it sells. */
 export function MatchedItems({ username, items, className = '' }: { username: string; items: MatchedItem[] | undefined; className?: string }) {
@@ -48,7 +51,7 @@ export function MatchedItems({ username, items, className = '' }: { username: st
 }
 
 /** One thing to buy or book: its picture, price, whose it is, how near, and what can be done with it. */
-export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { stock_unsure?: boolean; low_stock?: boolean; ready_text?: string; order_by_text?: string }; source?: BusinessPageSource }) {
+export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { stock_unsure?: boolean; low_stock?: boolean; ready_text?: string; order_by_text?: string; says_so_text?: string }; source?: BusinessPageSource }) {
   const shop: ItemSearchResult['business'] & { origin_mark?: string | null } = item.business;
   const word = offerWord(item);
   const facts = [
@@ -58,7 +61,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, source)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source, shop.location?.id)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element
@@ -74,6 +77,8 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
           {item.ready_text && <span className="block text-xs font-medium text-app-text" data-testid="item-result-ready">{item.ready_text}</span>}
           {item.order_by_text && <span className="block text-xs text-app-text-secondary" data-testid="item-result-order-by">{item.order_by_text}</span>}
           {item.low_stock && <span className="block text-xs font-medium text-app-text" data-testid="item-result-few">Few left</span>}
+          {/* Asked for "gluten free" or "vegan": it is the shop that says so. */}
+          {item.says_so_text && <span className="block text-xs text-app-text-secondary" data-testid="item-result-says-so">{item.says_so_text}</span>}
           {/* The shop counted it a while ago; its page says so too. */}
           {item.stock_unsure && <span className="block text-xs text-app-text-secondary" data-testid="item-result-unsure">May have run out</span>}
         </span>

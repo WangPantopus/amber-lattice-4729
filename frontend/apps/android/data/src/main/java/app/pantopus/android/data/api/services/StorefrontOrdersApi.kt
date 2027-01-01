@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
@@ -11,6 +12,8 @@ import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.HandOverRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchResponse
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.ItemStockResponse
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -20,6 +23,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
@@ -53,6 +57,8 @@ interface StorefrontOrdersApi {
         @Query("location_id") locationId: String? = null,
         /** What the bag takes to prepare, so no time is listed that it couldn't have. */
         @Query("prep_minutes") prepMinutes: Int? = null,
+        /** What is in the bag, by comma, where one of it is a batch with a pickup window of its own. */
+        @Query("items") items: String? = null,
     ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")
@@ -118,6 +124,13 @@ interface StorefrontOrdersApi {
         @Query("cursor") cursor: String?,
         @Query("limit") limit: Int?,
     ): BusinessOrdersResponse
+
+    /** One pickup day counted; without a day, the latest with pickups. Route `backend/routes/businessOrders.js`. */
+    @GET("api/businesses/{businessId}/pickup-day")
+    suspend fun pickupDay(
+        @Path("businessId") businessId: String,
+        @Query("day") day: String?,
+    ): PickupDayCountDto
 
     @GET("api/businesses/{businessId}/orders/{orderId}")
     suspend fun businessOrder(
@@ -186,12 +199,43 @@ interface StorefrontOrdersApi {
         @Body body: ItemStockRequest,
     ): ItemStockResponse
 
+    /** `catalog.edit`: how an item's batch stands. */
+    @GET("api/businesses/{businessId}/catalog/items/{itemId}/batch")
+    suspend fun batch(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+    ): ItemBatchResponse
+
+    /** `catalog.edit`: offers a batch of an item, changes the one that is open, offers it again, or only looks at one. */
+    @POST("api/businesses/{businessId}/catalog/items/{itemId}/batch")
+    suspend fun offerBatch(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Body body: ItemBatchRequest,
+    ): ItemBatchResponse
+
+    /** `catalog.edit`: stops a batch's orders; with [ordinary] (`1`) the item is sold without a batch again. */
+    @DELETE("api/businesses/{businessId}/catalog/items/{itemId}/batch")
+    suspend fun stopBatch(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Query("ordinary") ordinary: String? = null,
+    ): ItemBatchResponse
+
     /** `catalog.edit`: let people order these items. */
     @POST("api/businesses/{businessId}/catalog/items/orderable")
     suspend fun makeOrderable(
         @Path("businessId") businessId: String,
         @Body body: MakeOrderableRequest,
     ): MakeOrderableResponse
+
+    /** Something like a thing that can't be ordered now, at one other shop near it (`backend/routes/businessItemSearch.js`). */
+    @GET("api/businesses/{businessId}/items/{itemId}/elsewhere")
+    suspend fun itemElsewhere(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Query("location_id") locationId: String? = null,
+    ): ItemElsewhereResponse
 
     /** `orders.manage` or `catalog.edit`. */
     @GET("api/businesses/{businessId}/commerce-settings")

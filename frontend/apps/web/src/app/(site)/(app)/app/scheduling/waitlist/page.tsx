@@ -236,6 +236,7 @@ export default function WaitlistPage() {
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         eventTypeName={selected?.name}
+        service={selected ?? undefined}
         pillar={pillar}
         preview
       />

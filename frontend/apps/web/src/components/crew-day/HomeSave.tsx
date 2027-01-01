@@ -43,7 +43,7 @@ function SaveCard({ bookingId }: { bookingId: string }) {
   };
   return (
     <Card title={<span className="flex items-center gap-2"><House className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />Save to my home</span>}>
-      <div ref={body} tabIndex={-1} className="outline-none">{now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record.</p> : !now.can_save ? <><p className="text-sm leading-5 text-app-text-secondary">{now.why}</p>{now.why_key === 'age' && <Link href="/app/profile/edit#profile-date-of-birth" className={`${secondaryButton} mt-3`}>Add my date of birth</Link>}</> : !open ? (
+      <div ref={body} tabIndex={-1} className="outline-none">{now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record. {now.home_id ? <Link href={`/app/homes/${now.home_id}/dashboard?tab=issues&view=history`} className="font-semibold text-app-link hover:underline">See it there</Link> : 'In your home, open Maintenance, then History.'}</p> : !now.can_save ? <><p className="text-sm leading-5 text-app-text-secondary">{now.why}</p>{now.why_key === 'age' && <Link href="/app/profile/edit#profile-date-of-birth" className={`${secondaryButton} mt-3`}>Add my date of birth</Link>}</> : !open ? (
         <><p className="mb-3 text-sm leading-5 text-app-text-secondary">Off until you say so. You see who can read it first.</p><button type="button" className={secondaryButton} onClick={() => { setOpen(true); follow(); }}>See what would be saved</button></>
       ) : (
         <div className="space-y-3">

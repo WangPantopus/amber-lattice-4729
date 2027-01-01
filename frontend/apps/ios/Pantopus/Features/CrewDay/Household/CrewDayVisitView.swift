@@ -79,6 +79,7 @@ struct CrewDayVisitView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
+        .opensCrewDayAsk()
     }
 
     /// Work that stopped is never called finished, also once there is a price for the part that was done.
@@ -103,7 +104,8 @@ struct CrewDayVisitView: View {
         guard let visit = model.visit, !typeSize.isAccessibilitySize else { return [] }
         for pair in [["looks_good", "report"], ["approve_extra", "decline_extra"]]
             where visit.actions.contains(where: { $0.key == pair[0] }) {
-            return visit.actions.filter { pair.contains($0.key) }
+            // One that can't be pressed now leaves no empty bar behind.
+            return visit.actions.filter { pair.contains($0.key) && model.step(for: $0.key) != nil }
         }
         return []
     }
@@ -111,8 +113,8 @@ struct CrewDayVisitView: View {
     private func dock(_ actions: [CrewDayActionDTO]) -> some View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            anotherCard
-            if let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
+            CrewDayExtraCardButton(model: model)
+            if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
                 CrewDayPayWords(pay: pay)
             }
             // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
@@ -137,16 +139,6 @@ struct CrewDayVisitView: View {
         }
     }
 
-    @ViewBuilder private var anotherCard: some View {
-        if model.extraNeedsCard, let extra = model.visit?.extra {
-            GhostButton(
-                title: "Try another card for \(CrewDayMoney.text(extra.additionalCents ?? extra.amountCents))",
-                isLoading: model.card.isWorking
-            ) { await model.approveExtraWithAnotherCard() }
-                .accessibilityIdentifier("crewDay.extra.card")
-        }
-    }
-
     // MARK: The sections
 
     @ViewBuilder
@@ -162,6 +154,7 @@ struct CrewDayVisitView: View {
     private func before(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
+        CrewDayUnsurePanel(model: model).crewDaySection(.leading, 0)
         // What waits for an answer comes first; what the household asked itself, after where the visit stands.
         asks(visit, waiting: true).crewDaySection(.leading, 0)
         // For apps that show no questions the server says the crew's as the visit's own state: once is enough.
@@ -195,6 +188,7 @@ struct CrewDayVisitView: View {
             8
         ) }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 10)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
 
@@ -204,27 +198,16 @@ struct CrewDayVisitView: View {
         }
     }
 
-    /// While the price is worked out, or waits for a yes.
-    @ViewBuilder
-    private func asked(_ visit: CrewDayVisitDTO) -> some View {
-        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
-            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
-        }
-        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
-        // While one more is asked for, they stand with that question.
-        if let photos, Self.takesPhotos(visit),
-           !visit.asks.contains(where: { $0.offers("send_photo") }) {
-            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
-                .leading,
-                4
-            )
-        }
-    }
-
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
-        state(visit).id(Self.top).crewDaySection(.leading, 0)
-        if let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
+        VStack(spacing: Spacing.s4) {
+            CrewDayUnsurePanel(model: model)
+            // The server's card still asks for the very payment that nobody knows of.
+            if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+            if model.sheet == nil, saysProblemAtTop(visit) { CrewDayProblemNote(text: model.problem) }
+        }
+        .id(Self.top).crewDaySection(.leading, 0)
+        if model.unsure == nil, let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
         if let another = anotherCardFirst(visit) {
             VStack(spacing: Spacing.s3) {
                 if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
@@ -241,6 +224,7 @@ struct CrewDayVisitView: View {
         CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
             .crewDaySection(.trailing, 5)
         messages(visit).crewDaySection(.trailing, 6)
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 7)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 7) }
     }
 
@@ -390,7 +374,8 @@ extension CrewDayVisitView {
         var elsewhere: [String] = (docked + Self.foot(visit)).map(\.key)
         if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
         // A payment that waits has both its buttons in a panel of its own.
-        if visit.payBeside("pay") != nil || anotherCardFirst(visit) != nil { elsewhere.append("fix_card") }
+        if visit.payBeside("pay") != nil || visit.status == "payment_failed" { elsewhere.append("fix_card") }
+        if model.unsure != nil { elsewhere += CrewDayUnsure.buttons }
         let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
@@ -403,13 +388,18 @@ extension CrewDayVisitView {
 
     /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
     private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
-        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil
+        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil && !saysProblemAtTop(visit)
             && !visit.asks.contains { $0.id == model.failedAsk && $0.isLive }
+    }
+
+    /// Finished work whose payment is being looked at has no button to stand beside.
+    private func saysProblemAtTop(_ visit: CrewDayVisitDTO) -> Bool {
+        visit.status == "payment_failed" && (model.unsure != nil || (visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil))
     }
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.
     private func anotherCardFirst(_ visit: CrewDayVisitDTO) -> CrewDayActionDTO? {
-        guard visit.status == "payment_failed", visit.payBeside("pay") == nil else { return nil }
+        guard visit.status == "payment_failed", model.unsure == nil, visit.payBeside("pay") == nil, visit.mayChangeCard else { return nil }
         return visit.actions.first { $0.key == "fix_card" }
     }
 
@@ -417,8 +407,8 @@ extension CrewDayVisitView {
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
             if model.sheet == nil, saysProblemInSteps(visit) {
-                CrewDayProblemNote(text: model.problem)
-                anotherCard
+                CrewDayProblemNote(text: model.problem, isNews: model.isNews)
+                CrewDayExtraCardButton(model: model)
             }
             if visit.day.card != nil, visit.day.canShare {
                 VStack(spacing: 6) {
@@ -429,7 +419,7 @@ extension CrewDayVisitView {
             ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
                     if action.key == "looks_good", let pay = visit.payBeside("looks_good") { CrewDayPayWords(pay: pay) }
-                    CrewDayActionButton(action: action, busy: model.busy, perform: perform)
+                    CrewDayActionButton(action: action, busy: model.busy, mayBeMain: !visit.asksFirst, perform: perform)
                 }
             }
         }
@@ -458,6 +448,21 @@ extension CrewDayVisitView {
 // MARK: - The parts of a visit to come
 
 private extension CrewDayVisitView {
+    /// While the price is worked out, or waits for a yes.
+    @ViewBuilder
+    func asked(_ visit: CrewDayVisitDTO) -> some View {
+        if visit.canGoByItself { CrewDayVisitByItself(visit: visit).crewDaySection(.leading, 3) }
+        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
+            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        }
+        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
+        // While one more is asked for, they stand with that question.
+        if let photos, Self.takesPhotos(visit),
+           !visit.asks.contains(where: { $0.offers("send_photo") }) {
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(.leading, 4)
+        }
+    }
+
     /// Before reserving, the price; after it, the agreement and its card.
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {

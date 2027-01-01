@@ -138,7 +138,8 @@ struct OrderTrackerView: View {
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     pass(order)
-                    OrderSteps(status: order.status)
+                    // Nobody said that it was picked up: there is no last step to light.
+                    if !order.isUnconfirmed { OrderSteps(status: order.status) }
                     standing(order)
                     if let code = order.pickupCode {
                         OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }
@@ -424,7 +425,7 @@ private extension OrderTrackerView {
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         if order.isUnconfirmed {
-            return "Nobody typed your pickup code, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
+            return "Nobody marked it as picked up, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
         }
         switch order.status {
         case .pendingPayment:
