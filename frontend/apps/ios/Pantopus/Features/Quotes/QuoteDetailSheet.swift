@@ -134,6 +134,13 @@ struct QuoteDetailSheet: View {
         }
     }
 
+    /// The card is drawn before the note is: Accept waits for it, and one that has only now appeared is there to read.
+    private func termsAreRead() async -> Bool {
+        if detail != nil { return true }
+        await load()
+        return detail.map { ($0.note ?? "").isEmpty } ?? false
+    }
+
     // MARK: - What it costs
 
     private func lines(_ detail: BusinessQuoteDetailResponse) -> some View {
@@ -198,14 +205,20 @@ struct QuoteDetailSheet: View {
     @ViewBuilder private var actions: some View {
         let problem = book.problem(for: quoteId)
         if let card, QuoteButtons.hasAny(card, problem: problem) {
-            QuoteButtons(card: card, isBusy: book.busyQuoteId == card.id, problem: problem) { onAction($0, card) }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(alignment: .top) {
-                    Theme.Color.appSurface
-                        .overlay(alignment: .top) { Divider() }
-                        .ignoresSafeArea(edges: .bottom)
-                }
+            QuoteButtons(
+                card: card,
+                isBusy: book.busyQuoteId == card.id,
+                problem: problem,
+                termsAreRead: { await termsAreRead() },
+                onAction: { onAction($0, card) }
+            )
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s2)
+            .background(alignment: .top) {
+                Theme.Color.appSurface
+                    .overlay(alignment: .top) { Divider() }
+                    .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 }
