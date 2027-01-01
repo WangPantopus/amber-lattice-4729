@@ -74,17 +74,13 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
   // to spansOf on an older database could offer a time the worker already owes.
   try {
     const args = { p_business_id: businessId, p_from: new Date(fromMs).toISOString(), p_to: new Date(toMs).toISOString() };
-    let total;
-    const rows = await readAllRows(async (from, to) => {
-      const page = await supabaseAdmin.rpc('crew_day_staff_time', args, { count: 'exact' })
-        .order('starts_at').order('ends_at').range(from, to);
-      if (page.error || !Array.isArray(page.data) || !Number.isSafeInteger(page.count) || (total !== undefined && total !== page.count)) throw new Error('Staff times unavailable');
-      total = page.count;
-      return page;
-    });
-    if (rows.length !== total) throw new Error('Incomplete staff times');
+    // An appointment or assignment can change between pages without changing
+    // the count. Only a complete result from one statement can show free time.
+    const { data: rows, count, error } = await supabaseAdmin.rpc('crew_day_staff_time', args, { count: 'exact' })
+      .order('starts_at').order('ends_at');
+    if (error || !Array.isArray(rows) || rows.length !== count) throw new Error('Incomplete staff times');
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    // Each pair of bounds is unique. Reject pages that repeat or go backwards.
+    // Each pair of bounds is unique and in order.
     let previous;
     return rows.map(({ starts_at, ends_at, user_ids: userIds }) => {
       const startMs = Date.parse(starts_at);
