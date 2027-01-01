@@ -120,10 +120,11 @@ function BatchTimes({ item }: { item: PublicCatalogItem }) {
  * say so, by name, with the way to the rest of the shop. `preview`:
  * the business's own team sees what a customer does, and can't order. `before`: over the bag it is in, for its options to be chosen again.
  */
-export default function OptionsSheet({ item, store, before, preview = false, onClose, onAdd }: {
+export default function OptionsSheet({ item, store, before, pickupFromSearch, preview = false, onClose, onAdd }: {
   item: PublicCatalogItem;
   store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place' | 'catalog' | 'signedIn'>;
   before?: Before;
+  pickupFromSearch?: boolean;
   preview?: boolean;
   onClose: () => void;
   onAdd: Add;
@@ -160,7 +161,7 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
           {unsure && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-unsure">{store.businessName} counted this a while ago, so it may have run out since.</p>}
           {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
           {/* The bag says where and when. */}
-          {!before && <HowToGetIt item={item} store={store} />}
+          {!before && <HowToGetIt item={item} store={store} pickupFromSearch={pickupFromSearch} />}
           {!before && !preview && <WatchItem item={item} store={store} soldOut={false} optionIds={chosen} ready={ready} onMissing={showMissing} />}
         </div>
       )}

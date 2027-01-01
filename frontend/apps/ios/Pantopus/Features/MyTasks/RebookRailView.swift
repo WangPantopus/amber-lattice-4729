@@ -159,6 +159,7 @@ public final class RebookRailViewModel {
 /// Horizontal rail of rebookable tasks. Collapses to nothing while
 /// loading, on failure, and when the list is empty.
 public struct RebookRailView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: RebookRailViewModel
     /// A big screen's rows: all of them, not the first few.
     @State private var showsAll = false
@@ -180,7 +181,7 @@ public struct RebookRailView: View {
         VStack(spacing: Spacing.s0) {
             // Launch cut #4 (Open gigs): "Rebook" opens the open-task composer,
             // the rail's only action, so the rail is hidden for the first launch.
-            if LaunchFeatures.openGigs, viewModel.isVisible {
+            if scenePhase == .active, LaunchFeatures.openGigs, viewModel.isVisible {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                         header
@@ -199,9 +200,13 @@ public struct RebookRailView: View {
                 .accessibilityIdentifier("rebookRail")
             }
         }
-        .task {
-            guard LaunchFeatures.openGigs else { return }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, LaunchFeatures.openGigs else { return }
             await viewModel.load()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A block or profile change on another device can hide a past helper.
+            if phase != .active { viewModel.retire() }
         }
         .onDisappear { viewModel.retire() }
         .onChange(of: viewModel.isCurrentAccount) { _, current in

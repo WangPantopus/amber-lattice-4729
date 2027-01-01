@@ -184,9 +184,10 @@ struct BusinessOrdersView: View {
             .refreshable { await viewModel.refresh() }
             .task(id: viewModel.focusedAt) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
-                // Stopped where it moved or another list opened: that one goes to it, and it isn't forgotten before.
                 guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
-                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) } // then lit for a moment
+                if !board || viewModel.tab.isApart {
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
+                }
                 guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
             }
@@ -445,6 +446,8 @@ private extension BusinessOrdersView {
             FoldClearGrid(phone: 1, minimum: BusinessOrdersBoardLayout.minimumOfTwo, spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)
             }
+        } else if showsBoard {
+            BusinessOrderColumnTickets(orders: orders, focused: viewModel.focused) { ticketRows($0, tab: tab) }
         } else {
             LazyVStack(spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)

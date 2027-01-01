@@ -397,6 +397,7 @@ const LINES = {
   problem_offer_accepted: () => 'Accepted the return visit.',
   return_off: (d) => `The return visit on ${rules.formatDay(d.date)} can't take place.`,
   problem_offer_declined: () => 'Declined the offer.',
+  photo_out: (d) => `Took a photo out of the report.${d.replaced ? ' Another one is in its place.' : ''}`,
   problem_return_done: (d) => `Came back and finished. ${d.note}`,
   problem_return_declined: () => 'Said it still isn\'t right.',
   problem_agreed: (d) => (d.total_cents === undefined ? 'Said it\'s right now. The report is closed.' : `Accepted ${rules.formatReceipt(d.total_cents)}. The report is closed.`),
