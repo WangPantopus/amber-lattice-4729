@@ -1110,8 +1110,6 @@ data class CrewDayApproveDto(
     @Json(name = "publishable_key") val publishableKey: String? = null,
 )
 
-/** `POST /api/crew-days/visits/:id/card-setup`: what the card sheet opens with. */
-
 /** An existing choice can still be serviced when new bank choices are unavailable. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDebitDto(
@@ -1145,6 +1143,7 @@ class CrewDayDebitBody(
     }
 }
 
+/** `POST /api/crew-days/visits/:id/card-setup`: what the card sheet opens with. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCardSetupDto(
     @Json(name = "setup_intent_id") val setupIntentId: String = "",

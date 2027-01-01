@@ -106,7 +106,7 @@ private fun CrewDayVisitSheet.fits(
 ): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
+        CrewDayVisitSheet.Card -> !visit.bankWaiting && (card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" }))
         // While nobody knows whether a date was taken, the page says so, and not a sheet over it.
         CrewDayVisitSheet.Dates -> visit.proposal != null && !open
         CrewDayVisitSheet.NoDate -> visit.proposal != null
@@ -134,7 +134,7 @@ fun CrewDayVisitScreen(
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val payNote by viewModel.payNote.collectAsStateWithLifecycle()
     val unknown = payNote != null
-    val visit = state.loaded?.let { if (unknown) it.withoutPaying() else it }
+    val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
 
     fun open(next: CrewDayVisitSheet?) {
@@ -158,6 +158,7 @@ fun CrewDayVisitScreen(
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
+    CrewDayDebitHost(viewModel.debit)
     // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
     LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
@@ -183,9 +184,9 @@ fun CrewDayVisitScreen(
         tag = "crewDay.visit",
         toast = toast,
     ) { read ->
-        val page = if (unknown) read.withoutPaying() else read
+        val page = read.householdPage(unknown)
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
-        val doubt = payNote?.known == false && read.offersPaying
+        val doubt = !read.bankWaiting && payNote?.known == false && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->
@@ -228,6 +229,7 @@ fun CrewDayVisitScreen(
                 }
                 val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
+                if (!unknown) CrewDayDebitPanel(page, viewModel.debit, busy == null)
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
                         FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)

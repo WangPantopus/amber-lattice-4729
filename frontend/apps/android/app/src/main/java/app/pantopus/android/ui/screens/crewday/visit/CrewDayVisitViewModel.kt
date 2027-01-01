@@ -110,6 +110,22 @@ class CrewDayVisitViewModel
         val cardTerms = CrewDayCardTerms(kept)
 
         private val bank = CrewDayBankPage(kept, notes, id)
+        internal val debit = CrewDayDebit(this, repository, notes, id)
+
+        internal val mayStartDebit: Boolean get() = front && mayRefresh && payNote.value == null && !unread.value
+
+        internal fun doingDebit(on: Boolean) {
+            if (on) clearProblem()
+            working(if (on) "debit" else null)
+        }
+
+        internal fun showDebit(fresh: CrewDayVisitDto) = show(fresh)
+
+        internal fun checkDebitAgain(message: String?) {
+            lostAccess = true
+            say(message)
+            load()
+        }
 
         private val visit: CrewDayVisitDto? get() = state.value.loaded
 
@@ -133,6 +149,7 @@ class CrewDayVisitViewModel
         override val leavesWhenClosed: Boolean get() = lostAccess
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
+            val payer = notes.person()
             val began = cardTerms.reading()
             val refusals = datesRefused
             val note = notes.of(id)
@@ -144,6 +161,7 @@ class CrewDayVisitViewModel
             }
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: quietly(note, repository.visit(id))
             if (result is NetworkResult.Success) {
+                if (mayRefresh) debit.read(payer, result.data)
                 paidMeanwhile(result.data, note)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
@@ -636,10 +654,16 @@ class CrewDayVisitViewModel
         }
 
         /** [shown]: the sum and the card that stood beside the button, or null where nothing did. */
-        fun looksGood(shown: CrewDayPayDto?) = paying(LOOKS_GOOD, CrewDayPayTap.LooksGood) { repository.looksGood(id, shown?.yes(), it) }
+        fun looksGood(shown: CrewDayPayDto?) {
+            if (visit?.bankWaiting == true) return
+            paying(LOOKS_GOOD, CrewDayPayTap.LooksGood) { repository.looksGood(id, shown?.yes(), it) }
+        }
 
         /** Pays what waits, for exactly the sum and the card in [shown]. */
-        fun pay(shown: CrewDayPayDto) = paying(PAY, CrewDayPayTap.Pay) { repository.pay(id, shown.yes(), it) }
+        fun pay(shown: CrewDayPayDto) {
+            if (visit?.bankWaiting == true) return
+            paying(PAY, CrewDayPayTap.Pay) { repository.pay(id, shown.yes(), it) }
+        }
 
         /** The bank's own page. Where the word after it takes a number, that is on the disk first; else the page doesn't open. */
         private suspend fun askBank(approve: CrewDayApproveDto?) {
@@ -648,7 +672,7 @@ class CrewDayVisitViewModel
             // Another person than the one whose step went out: this approval is none of theirs, and nothing is noted for them.
             val who = sentBy?.takeIf { it == notes.person() }
             // Something else of the visit is still open: no approval beside it.
-            if (who == null || _payNote.value != null) return
+            if (who == null || _payNote.value != null || visit?.bankWaiting == true) return
             val came = visit
             val about = came?.cardTerms?.shown
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
@@ -716,7 +740,7 @@ class CrewDayVisitViewModel
                         hold(ask)
                         openLateBankPage()
                     }
-                    ask.terms != null && now.approvalTerms() == ask.terms -> {
+                    !now.bankWaiting && ask.terms != null && now.approvalTerms() == ask.terms -> {
                         show(now)
                         clearProblem()
                         openBank(ask)
@@ -814,7 +838,7 @@ class CrewDayVisitViewModel
 
         /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
         fun takeCard() {
-            if (busy.value != null) return
+            if (busy.value != null || visit?.bankWaiting == true) return
             clearProblem()
             working(CARD)
             wantsForm = true
@@ -910,7 +934,7 @@ class CrewDayVisitViewModel
             /** They ticked that they may arrange this work; null where it wasn't asked. */
             mayArrange: Boolean? = null,
         ) {
-            if (busy.value != null) return
+            if (busy.value != null || visit?.bankWaiting == true) return
             kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
