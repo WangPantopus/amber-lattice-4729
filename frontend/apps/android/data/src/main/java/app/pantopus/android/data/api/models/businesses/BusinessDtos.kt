@@ -512,12 +512,20 @@ data class BusinessDashboardResponse(
     @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto? = null,
     /** Orders waiting to be accepted; only for a person with `orders.manage`. */
     @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
+    /** Pickups due today or late, in the shop's time zone. */
+    @Json(name = "pickup_waiting") val pickupWaiting: BusinessPickupWaitingDto? = null,
     /** Customers who asked for their money back and wait; only for a person who may refund. */
     @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
     /** People who asked for a table and wait; only for a person who may answer. */
     @Json(name = "table_requests") val tableRequests: BusinessTableRequestsDto? = null,
     /** Streets that want a Crew Day this business could run; only for a person who may set one up. */
     @Json(name = "crew_day_requests") val crewDayRequests: BusinessCrewDayRequestsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessPickupWaitingDto(
+    val count: Int = 0,
+    val line: String = "",
 )
 
 @JsonClass(generateAdapter = true)
