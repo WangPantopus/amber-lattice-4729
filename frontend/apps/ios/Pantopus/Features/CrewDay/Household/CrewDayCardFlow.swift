@@ -109,6 +109,11 @@ final class CrewDayCardFlow {
             let words = CrewDayErrors.message(error)
             problem = words.isEmpty ? nil : words
             (refusal, lastError) = (CrewDayErrors.code(error), error)
+            if refusal == "CARD_STATUS_ONLY" {
+                // Status can be read, but this setup can never be sent again.
+                (saved, walletNote, bankSaidYes) = (nil, nil, false)
+                return nil
+            }
             // Another card is needed: the sheet is for a new one again.
             if refusal == "WALLET_NOT_HERE" {
                 (saved, cardOnly, walletNote) = (nil, true, nil)

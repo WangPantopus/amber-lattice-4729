@@ -123,6 +123,19 @@ final class CrewDayVisitModel {
         }
     }
 
+    /// Discard the old card and terms. A paid or held visit is no proof about this particular setup.
+    func readCardStatus() async {
+        clearVisit()
+        toast = nil
+        phase = .loading
+        guard await read(opening: true) else { return }
+        let requested = turn
+        await settleQuietly()
+        guard requested == turn, identity.isCurrent, visit?.id == id else { return }
+        if unsure == nil { problem = CrewDayUnsure.cardStatus }
+        stepped += 1
+    }
+
     func refreshBank() async {
         _ = await read()
     }
