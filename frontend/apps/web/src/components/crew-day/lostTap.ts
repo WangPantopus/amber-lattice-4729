@@ -103,8 +103,13 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
 export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
 /** Only a decision about this request can settle a card change. A visit read cannot resolve a lost unnumbered reply. */
-export const pendingCard = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
-  tap.way === 'card' && (tap.numbered ? became?.id !== tap.id || became.known !== true : !tap.ended);
+export function pendingCard(tap: SentTap, became: crewDays.CrewDayTry | null) {
+  if (tap.way !== 'card') return false;
+  if (!tap.numbered) return !tap.ended;
+  // A partial or unrecognized decision must not fall through to the visit's independent paid status.
+  return became?.id !== tap.id || became.known !== true || typeof became.again !== 'boolean'
+    || !['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'].includes(became.outcome);
+}
 
 /** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
 export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
