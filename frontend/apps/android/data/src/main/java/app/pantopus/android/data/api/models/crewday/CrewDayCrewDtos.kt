@@ -586,6 +586,22 @@ data class CrewDayWalkUpsBody(
     @Json(name = "spare_minutes") val spareMinutes: Int,
 )
 
+/** The crew's own conditions. A saved preference never confirms a trip. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTripTermsDto(
+    @Json(name = "min_proceeds_cents") val minProceedsCents: Int? = null,
+    @Json(name = "max_stops") val maxStops: Int? = null,
+    val minutes: Int? = null,
+    @Json(name = "travel_minutes") val travelMinutes: Int? = null,
+    val stories: List<Int>? = null,
+    val packages: List<String>? = null,
+    @Json(name = "accepts_itself") val acceptsItself: Boolean? = null,
+)
+
+// Moshi uses these defaults only for an omitted field. A present null also hides the second minimum.
+private val absentTerms = CrewDayTripTermsDto()
+private val absentText = ArrayList<String>()
+
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
@@ -615,6 +631,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    val worth: CrewDayTripTermsDto? = absentTerms,
+    @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */
     @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
@@ -669,6 +687,13 @@ data class CrewDayDetailDto(
     /** The team that goes, with what it brings; null without teams. */
     val team: CrewDayDayTeamDto? = null,
 ) {
+    val hasTripConditions: Boolean get() = worth !== absentTerms || worthText !== absentText
+
+    val publicMinimum: Int? get() = minHomes?.takeIf { !hasTripConditions && commitment == "conditional" && it >= 2 }
+
+    val publicCondition: String
+        get() = publicStanding?.text?.takeIf(String::isNotBlank) ?: "Goes ahead once enough work is booked on this street."
+
     /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
     val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
 }
