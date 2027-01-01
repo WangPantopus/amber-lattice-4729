@@ -51,6 +51,9 @@ private const val RATE_LIMITED = 429
 
 // Only the direct reply to a new, numbered consent can offer a typed replacement. Never a later lookup.
 private val CARD_STATUS_CODES = setOf("CARD_STATUS_ONLY", "TRY_ASKED", "WALLET_NOT_HERE")
+private val CARD_OUTCOMES = setOf("paid", "held", "done", "declined", "refused", "needs_bank", "void")
+
+private val CrewDayTryDto.completeCardResult: Boolean get() = known && again != null && outcome in CARD_OUTCOMES
 
 private val NetworkError.missingCardReply: Boolean
     get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
@@ -62,12 +65,13 @@ internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitRes
     if (error?.crewDayCode in CARD_STATUS_CODES || error?.missingCardReply == true) return true
     if (tryId == null) return false
     val mine = ofMine(answer)
-    return mine?.known != true || (mine.outcome == "refused" && !mine.again)
+    return mine?.completeCardResult != true || (mine.outcome == "refused" && mine.again == false)
 }
 
 /** A status-only response cannot settle an unnumbered card change. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
     when {
+        tryId != null && cardChange -> ofMine(answer)?.completeCardResult == true
         tryId != null -> ofMine(answer)?.known == true
         answer !is NetworkResult.Failure -> true
         cardChange -> !onlyCardStatus(answer)

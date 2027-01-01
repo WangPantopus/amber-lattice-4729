@@ -400,7 +400,7 @@ class CrewDayVisitViewModel
             tried: CrewDayTryDto?,
             text: String?,
         ) {
-            saidOfTap = text?.let { it to (tried?.known == true && !tried.again) }
+            saidOfTap = text?.let { it to (tried?.known == true && tried.again != true) }
             say(text)
         }
 

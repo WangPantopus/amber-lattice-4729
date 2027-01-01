@@ -1133,15 +1133,15 @@ data class CrewDayVisitResponse(
     @Json(name = "try") val tried: CrewDayTryDto? = null,
 )
 
-/** One tap that takes money, by its number. The app goes by [known] and [again]; [outcome] is only for words, and a new one is no error. */
+/** One tap by its number. A card change needs a recognized final outcome and both flags. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTryDto(
     val id: String = "",
     val outcome: String = "",
     /** That tap is over. Else nobody can say yet what became of it. */
     val known: Boolean = false,
-    /** A new tap may be offered, with a number of its own. */
-    val again: Boolean = false,
+    /** Whether a new tap may be offered. Null means the answer omitted this decision. */
+    val again: Boolean? = null,
     val text: String? = null,
 )
 
