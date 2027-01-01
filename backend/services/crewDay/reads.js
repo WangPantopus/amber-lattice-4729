@@ -224,13 +224,15 @@ async function receiptsOf(booking) {
   return list;
 }
 
-/** What each hold is for, where it stands and on which card: the first agreement's, untouched by any extra, then each extra's own. One that was charged names none: after a refused charge another card may have paid it. */
-function holdsOf(booking) {
+/** What each hold is for, where it stands and on which card: the first agreement's, untouched by any extra, then each extra's own. After a charge only the payment knows its card. A combined label cannot identify separate charges. */
+function holdLines(booking, paidWith) {
+  const extras = rules.extraHolds(booking);
+  const card = SETTLED.includes(booking.status) ? (extras.length ? null : paidWith) : cards.label(booking);
   const state = (placed) => (SETTLED.includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : placed ? 'On hold, not charged' : again.asking(booking) ? 'Being checked' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged');
   // Its time is over, or nobody can read when it is, and only the bank knows whether anything of it stands.
   const unsure = (end) => words.ranOut(end) && [...rules.ON_ROUTE, 'done'].includes(booking.status) && !again.asksBank(booking);
-  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: cards.label(booking) },
-    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold.expires_at) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
+  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: card },
+    ...extras.map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold.expires_at) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
       card_text: hold.paid || (booking.status !== 'done' && !rules.ON_ROUTE.includes(booking.status)) ? null : words.extraCardText(booking, hold) }))];
 }
 
@@ -261,6 +263,7 @@ async function householdPage(booking, given = null) {
   const both = await compare.forVisit(booking, day, { facts, taking });
   // Two cards can hold one visit, and pay it: its own and an extra's. Both are named.
   const line = words.hasHolds(booking) ? words.cardLine(booking) : { card_text: paidWith || cards.label(booking) };
+  const holdsOf = (visit) => holdLines(visit, paidWith);
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {

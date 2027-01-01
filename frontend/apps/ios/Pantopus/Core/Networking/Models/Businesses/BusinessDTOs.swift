@@ -792,6 +792,13 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let tableRequests: TableRequests?
     /// Streets that want a Crew Day it could run (`crew_day_requests`); nil while there are none.
     public let crewDayRequests: CrewDayRequests?
+    /// Pickups due today or late, in the shop's time zone.
+    public let pickupWaiting: PickupWaiting?
+
+    public struct PickupWaiting: Decodable, Sendable, Hashable {
+        public let count: Int
+        public let line: String
+    }
 
     public struct CrewDayRequests: Decodable, Sendable, Hashable {
         /// "Maple Lane wants a Crew Day", or "3 homes near you want a Crew Day".
@@ -827,6 +834,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         case refundAsks = "refund_asks"
         case tableRequests = "table_requests"
         case crewDayRequests = "crew_day_requests"
+        case pickupWaiting = "pickup_waiting"
         case commerceSettings = "commerce_settings"
         case pendingOrders = "pending_orders_count"
     }
@@ -842,6 +850,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
         tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
         crewDayRequests = container.lenient(CrewDayRequests.self, forKey: .crewDayRequests)
+        pickupWaiting = container.lenient(PickupWaiting.self, forKey: .pickupWaiting)
     }
 }
 

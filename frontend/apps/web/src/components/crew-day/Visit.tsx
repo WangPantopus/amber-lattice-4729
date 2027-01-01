@@ -32,7 +32,7 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, beforeAgain, cardOn, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
@@ -247,6 +247,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return false; }
+      if (key === 'dates') setChoice('');
       if (pays) {
         await notPaid(error, pays.about === 'date');
         // Its end is known and nothing new may be tapped yet, or the visit couldn't be read: the page says so where the sheet was.
@@ -255,8 +256,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         return false;
       }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
-      // The terms of a date are others by now, or the dates were settled elsewhere: nothing is agreed to before that was read.
-      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'NO_PROPOSAL'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT', error); return false; }
+      // A return may have lost the last place, even if its hours and price stayed the same.
+      if (['date_ask', 'date_yes', 'dates'].includes(key)) {
+        const review = apiError(error).code === 'REVIEW_PAYMENT';
+        await reread(review, review ? error : null);
+        return false;
+      }
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) ours(() => crewDays.readVisit(id, who)).then((r) => setVisit(r.booking)).catch(() => {});
       return false;
     } finally { setBusy(''); }
@@ -431,6 +436,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     if (error instanceof NotStarted) { setProblem(error.message); return; }
     const now = await asItStands(error);
     if (now) setVisit(now);
+    else if (always) { setVisit((current) => current); setUnread('read'); }
     if (now?.status === 'paid') { showStanding(); return; }
     // Refused: the page says so itself, with what is still due.
     if (!always && apiError(error).code === 'CARD_DECLINED' && now) { showStanding(); return; }
@@ -518,7 +524,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     if (next === 'report') { setNote(''); setPhotos([]); setChoice(visit.problem?.status === 'open' && visit.problem.note ? visit.problem.kind : ''); }
     if (next === 'appeal') setNote('');
     if (next === 'reserve') window.history.pushState(window.history.state, '', `${window.location.pathname}#reserve`);
-    if (next === 'dates') setChoice(visit.proposal?.dates[0]?.date ?? '');
+    if (next === 'dates') setChoice('');
     setSheet(next);
   };
   const receipt = async (one = visit.receipt) => {
@@ -710,7 +716,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
-            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={dateAsk.card ? dateTerms?.text ?? dateAsk.card.text : null} waits={!unsure || !dateAsk.card ? null : unsure.tap.about === 'date' ? 'all' : 'yes'} readAgain={dateAsk.card ? mustRead : undefined} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
+            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={dateAsk.card ? dateTerms?.text ?? dateAsk.card.text : null} waits={!unsure || !dateAsk.card ? null : unsure.tap.about === 'date' ? 'all' : 'yes'} readAgain={mustRead} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
             {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths, covered) => { setAnsweredAsk(ask.id); return run('photos', () => ours(() => crewDays.setPhotos(id, paths, who, covered)), covered ? 'Covered, for the crew too.' : 'Removed, for the crew too.'); }} upload={(file) => ours(() => crewDays.uploadVisitPhoto(id, file, 'request', who))} forget={(path) => ours(() => crewDays.leaveOutVisitPhoto(id, path, who))} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             <VisitByItself visit={visit} />
@@ -754,8 +760,10 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               {work && <div className="mb-3"><Checks items={day.included} /></div>}
               <Rows rows={[...rows, { label: totalLabel(tax), value: dollars(total), strong: true }, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: hold.card_text ? `${hold.label}, ${hold.card_text}` : hold.label, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
               {scope && <p className="mt-3 text-sm leading-5 text-app-text-strong">{scope}</p>}
+              {visit.credit && <div className="mt-3"><CreditLine credit={visit.credit} /></div>}
             </Card>
           )}
+          {visit.credit && (total === null || settled) && <div className="order-4"><CreditLine credit={visit.credit} /></div>}
           {visit.reminder && <div className="order-4"><SeasonReminder reminder={visit.reminder} onChange={async (on, months) => setVisit((await ours(() => crewDays.setReminder(id, { on, months }, who))).booking)} /></div>}
           {/* From a server that doesn't say when yet. */}
           {settled && visit.status === 'paid' && !visit.is_guest && visit.reminder === undefined && (
@@ -830,7 +838,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       <BottomSheet open={sheet === 'dates' && Boolean(visit.proposal)} onClose={() => setSheet(null)} title="Pick a date" subhead={visit.proposal ? `Same ${dollars(agreement?.total_cents ?? 0)}. Answer by ${visit.proposal.deadline_text}.` : undefined}>
         {visit.proposal && (
           <div className="space-y-3 pb-4">
-            {visit.proposal.dates.map((d) => <Choice key={d.date} name="crew-day-date" checked={choice === d.date} onChange={() => { setChoice(d.date); setProblem(''); }} title={d.date_text} detail={d.window_text} />)}
+            {visit.proposal.dates.map((d) => <Choice key={d.date} name="crew-day-date" disabled={Boolean(busy) || Boolean(mustRead)} checked={choice === d.date} onChange={() => { setChoice(d.date); setProblem(''); }} title={d.date_text} detail={d.window_text} />)}
             <Problem>{problem}</Problem>
             {!mustRead && (pickTerms || visit.proposal.card_text) && <p aria-live="polite" className="text-sm font-medium leading-5 text-app-text">{pickTerms?.text ?? visit.proposal.card_text}</p>}
             {mustRead ?? <button type="button" className={primaryButton} disabled={Boolean(busy) || !picked} onClick={() => void run('dates', (tryId) => ours(() => crewDays.pickDate(id, visit.proposal!.id, picked, who, pickTerms ? yesTo(pickTerms) : undefined, tryId)), 'New date saved at the same price.', visit.tries?.includes('new-date') ? { way: 'new-date', about: 'date' } : undefined)}><Busy on={busy === 'dates'}>Book this date</Busy></button>}
