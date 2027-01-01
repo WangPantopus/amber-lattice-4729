@@ -66,12 +66,19 @@ const goneBy = (b, day, at) => gone(b, day) && Date.parse(movedAt(b)) <= at;
 /** Expected from another date: in no sum of this day until its work is done. From then on it is real money, and stands with the rest. */
 const later = (b, day) => away(b, day) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at;
 
+/** Places that wait for a group's homes: nobody else is shown them. */
+async function kept(dayId) {
+  const { data, error } = await supabaseAdmin.rpc('crew_day_places_kept', { p_day: dayId });
+  if (error) throw store.unavailable('other_days_kept', error);
+  return Number(data) || 0;
+}
+
 /** Whether this home can come (back) to this date. */
 async function hasPlace(day, booking, date) {
   if (date !== day.service_date || !await ready() || !away(booking, day)) return true;
   const now = await require('./places').keep(await store.getDay(day.id));
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id);
-  return require('./places').leftOf(now, rows.filter((b) => holds(b, now)).length) > 0;
+  return require('./places').leftOf(now, rows.filter((b) => holds(b, now)).length) > await kept(now.id);
 }
 
 /** A home has just moved: whoever waits for a place gets its price. */
@@ -96,4 +103,4 @@ function moneyOf(day, rows, shares) {
     text: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} moved to another day and ${theirs.length === 1 ? 'isn\'t' : 'aren\'t'} counted here: ${rules.formatMoney(sum('pays_cents'))}.` };
 }
 
-module.exports = { ready, left, leaves, away, gone, goneBy, holds, later, hasPlace, placeOpened, text, named, moneyOf };
+module.exports = { ready, left, leaves, away, gone, goneBy, holds, later, kept, hasPlace, placeOpened, text, named, moneyOf };

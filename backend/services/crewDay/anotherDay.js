@@ -77,7 +77,7 @@ function sameWork(b, there) {
 }
 
 /** Places for somebody new there, as the crew's calendar leaves them (./places.js). */
-const placesLeft = (there, rows) => places().leftOf(there, rows.filter((one) => rules.COMMITTED.includes(one.status)).length);
+const placesLeft = (there, rows) => places().leftOf(there, rows.filter((one) => require('./moved').holds(one, there)).length);
 
 /** Why this home can't go to that day, or null. `rows`: the visits that day has. What only the database can say, the last place, it says when the visit moves. */
 function whyNot(b, here, there, rows, now = Date.now()) {
@@ -132,14 +132,8 @@ async function hiddenFrom(ids) {
   if (error) throw store.unavailable('other_days_hidden', error);
   return new Set(data.map((e) => `${e.booking_id} ${e.day}`));
 }
-/** Places that wait for a group's homes: nobody else is shown them. */
-async function kept(dayId) {
-  const { data, error } = await supabaseAdmin.rpc('crew_day_places_kept', { p_day: dayId });
-  if (error) throw store.unavailable('other_days_kept', error);
-  return Number(data) || 0;
-}
 /** Whether that day has a place that isn't kept for a group. */
-const hasRoom = async (there, rows) => placesLeft(there, rows) > await kept(there.id);
+const hasRoom = async (there, rows) => placesLeft(there, rows) > await require('./moved').kept(there.id);
 
 /** Whether that day goes ahead, and what it means for this home if it doesn't: it would give up a visit for it. */
 function certainText(there) {
@@ -196,7 +190,7 @@ async function couldGo({ day, rows }) {
   const found = await Promise.all(days.map(async (one) => {
     const homes = there.get(String(one.id)) || [];
     const fit = waiting.filter((b) => !hidden.has(`${b.id} ${one.id}`) && !whyNot(b, day, one, homes)).length;
-    const free = fit ? placesLeft(one, homes) - await kept(one.id) : 0;
+    const free = fit ? placesLeft(one, homes) - await require('./moved').kept(one.id) : 0;
     return { day: one, homes: Math.max(0, Math.min(fit, free)) };
   }));
   const best = found.sort((a, b) => b.homes - a.homes || (a.day.service_date < b.day.service_date ? -1 : 1))[0];
