@@ -850,9 +850,12 @@ export interface CrewDaySeasonCredit {
   cycle_id: string; location_id: string; home_cents: number; cap_cents: number; homes_left: number; ends_on: string; text: string | null;
   days: { crew_day_id: string; title: string | null; date_text: string | null; homes: number; taken: number; used: number }[];
 }
+export interface CrewDaySeasonCreditReview {
+  credit_revision: string; home_cents: number; cap_cents: number;
+}
 export interface CrewDaySeasonPage {
   /** A positive match for one requested day only. Missing and null both leave it read-only. */
-  credit_target?: { crew_day_id: string; location_id: string; cycle_id: string } | null;
+  credit_target?: (CrewDaySeasonCreditReview & { crew_day_id: string; location_id: string; cycle_id: string }) | null;
   plans: CrewDaySeasonPlanRow[]; /** When there is no plan. */ text: string | null; never_sold: string; cycles: CrewDaySeasonCycle[]; cycles_text: string | null;
   credits: { available: boolean; text: string | null; can_edit: boolean; cycles: CrewDaySeasonCredit[] };
   compare: {
@@ -872,7 +875,7 @@ export interface CrewDaySeasonChange { location_id: string; price_cents: number;
 export const pauseSeasonPlan = (businessId: string, data: CrewDaySeasonChange) => post<CrewDaySeasonPage>(`${season(businessId)}/pause`, data);
 export const resumeSeasonPlan = (businessId: string, data: CrewDaySeasonChange) => post<CrewDaySeasonPage>(`${season(businessId)}/resume`, data);
 /** Including zero, for this paid cycle and location only. */
-export const setSeasonCredit = (businessId: string, dayId: string, data: CrewDaySeasonChange & { cycle_id: string; homes: number }) =>
+export const setSeasonCredit = (businessId: string, dayId: string, data: CrewDaySeasonChange & CrewDaySeasonCreditReview & { cycle_id: string; homes: number }) =>
   put<CrewDaySeasonPage>(`${season(businessId)}/days/${id(dayId)}`, data);
 export const readSeasonStatement = (businessId: string, cycleId: string) => get<{ statement: CrewDaySeasonStatement }>(`${season(businessId)}/cycles/${id(cycleId)}`);
 export const seasonStatementCsvPath = (businessId: string, cycleId: string) => `${season(businessId)}/cycles/${id(cycleId)}/statement.csv`;
