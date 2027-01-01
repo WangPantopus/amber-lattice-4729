@@ -89,6 +89,11 @@ struct CrewDayListDTO: Decodable, Hashable {
     }
 
     @Kept var canEdit: Bool
+    @KeptPart private var controls: CrewDayTripControls?
+    var worthControls: CrewDayTripControls? {
+        canEdit ? controls : nil
+    }
+
     let readiness: Readiness
     @Kept var feePct: Double
     @KeptList var needsYou: [CrewDayCardDTO]
@@ -112,6 +117,7 @@ struct CrewDayListDTO: Decodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case readiness, active, drafts, past, requests, services, limits, templates, pilot
         case canEdit = "can_edit"
+        case controls = "worth_controls"
         case feePct = "fee_pct"
         case needsYou = "needs_you"
         case usualPrices = "usual_prices"
@@ -376,6 +382,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     let offer: CrewDayOfferDTO
     let card: CrewDayCardDTO
     let form: Form
+    let hasTripConditions: Bool
     @Kept var status: String
     @Kept var businessUserId: String
     @Kept var capacity: Int
@@ -415,7 +422,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, capacity, discoverable, team, money, groups, routes, rain, can, pilot
+        case status, capacity, discoverable, team, money, groups, routes, rain, can, pilot, worth
+        case worthText = "worth_text"
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
@@ -440,6 +448,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         card = try CrewDayCardDTO(from: decoder)
         form = try Form(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        hasTripConditions = container.contains(.worth) || container.contains(.worthText)
         _status = try container.decode(Kept<String>.self, forKey: .status)
         _businessUserId = try container.decode(Kept<String>.self, forKey: .businessUserId)
         _capacity = try container.decode(Kept<Int>.self, forKey: .capacity)
