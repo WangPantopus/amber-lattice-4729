@@ -1717,6 +1717,12 @@ function emitGigChanged(gigId, eventType) {
   if (_io) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
 }
 
+/** The same for one person alone, on every screen they have open: for what the others of the task may not know of. */
+function emitGigChangedTo(userId, gigId, eventType) {
+  if (!_io || !_connectedUsers) return;
+  for (const socketId of getUserSocketIds(userId)) _io.to(socketId).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
+}
+
 /** Deliver an existing exact assignment notice; never insert a second one. */
 async function deliverStoredHomeTaskNotification(notification, { pushAllowedAtAssignment, delivery } = {}) {
   if (!notification?.id || !notification.user_id || notification.type !== 'task_assigned'
@@ -1766,6 +1772,7 @@ module.exports = {
   isPushEnabled,
   deliverStoredGigNotification,
   emitGigChanged,
+  emitGigChangedTo,
   deliverStoredHomeTaskNotification,
   createBulkNotifications,
   notifyHomeInvite,

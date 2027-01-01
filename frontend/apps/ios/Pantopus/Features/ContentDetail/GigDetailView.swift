@@ -570,6 +570,7 @@ public struct GigDetailView: View {
             }
             if viewModel.isCompletedOwner {
                 ownerInviteWorkerCard
+                GigRepeatVisitPreview(detail: viewModel)
             }
             if LaunchFeatures.openGigs {
                 GigQuestionsSection(viewModel: viewModel) { message in
