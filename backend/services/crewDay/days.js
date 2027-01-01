@@ -777,7 +777,7 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
   // Without its date: a busy time of exactly these hours is theirs too.
   const mine = its && new Set((await teams.only({ ...asDay, service_date: null }, jobs)).map((job) => job.id));
   const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team }, ofTeam: its && asDay });
-  return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
+  return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
 }
 
 /** A job without what only the server counts with. */

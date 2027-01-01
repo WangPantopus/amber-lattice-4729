@@ -8,6 +8,15 @@
 import Foundation
 
 extension CrewDayFormModel {
+    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
+    var isGap: Bool {
+        start == .remaining
+    }
+
+    static let reach: [(value: Int, words: String)] = [
+        (200, "Just this street"), (400, "A few blocks"), (800, "About half a mile")
+    ]
+
     /// Homes see the street and the city, never the address that was picked.
     func pick(_ address: NormalizedAddress) {
         guard let latitude = address.latitude, let longitude = address.longitude else { return }

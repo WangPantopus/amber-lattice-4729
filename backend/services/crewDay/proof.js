@@ -76,7 +76,8 @@ function steps(b, day, events) {
   const end = rules.localInstant(b.service_date, b.window_end, day.timezone).toUTC().toISO();
   const taken = events.filter((e) => e.kind === 'work_reported').map((e) => e.data?.captured_at).filter(Boolean).pop() || null;
   const failed = events.filter((e) => e.kind === 'review_not_told');
-  const told = b.proposal?.told || null;
+  // A late report tells its household by itself the moment it comes in, and only what failed is written down.
+  const told = b.proposal?.told || (b.proposal?.case?.late && b.done_at && !failed.length ? { at: b.done_at } : null);
   const untold = review.waits(b) && failed.length > 0;
   const row = (key, label, at, text = when(at)) => ({ key, label, at, text });
   return [row('hours_over', 'Hours over', end),

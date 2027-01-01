@@ -19,9 +19,10 @@ extension CrewDayFormModel {
         limits.map { "For now, Crew Days run \($0.daysText), \($0.hoursText), up to \($0.maxRadiusM) meters from the street." }
     }
 
-    /// In the pilot a day and an offer need the minutes one home takes: no more homes are taken than fit.
+    /// In the pilot, and for a crew with teams, a day and an offer need the minutes one home takes: no more homes are
+    /// taken than fit.
     var asksMinutes: Bool {
-        limits != nil && can("minutes_per_home")
+        (limits != nil || teams != nil) && can("minutes_per_home")
     }
 
     /// The minutes stand in the form and are sent. Outside the pilot only beside other work.

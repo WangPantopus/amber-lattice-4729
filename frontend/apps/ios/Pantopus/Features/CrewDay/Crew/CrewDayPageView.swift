@@ -209,6 +209,7 @@ struct CrewDayPageView: View {
         .crewDaySection(.trailing, 21)
         }
         facts(day).crewDaySection(.trailing, 22)
+        if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }
