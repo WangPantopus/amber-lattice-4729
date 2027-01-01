@@ -9,14 +9,14 @@
  * Matching dimensions (NULL = unconstrained): category (case-insensitive;
  * a native key such as "petcare" matches its label), price window, schedule_type, pay_type, words across the task text, and haversine distance within radius_miles of
  * the saved center. Per-search alerts are throttled to one per
- * `THROTTLE_MINUTES` via `last_notified_at`. Nobody is told of a task from
+ * 30 minutes via `last_notified_at`. Nobody is told of a task from
  * somebody across a block from them, as the task list leaves it out.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { randomUUID } = require('node:crypto');
+const { SYSTEM_ACCOUNT_ID } = require('./penName/owner');
 const { setTimeout: delay } = require('node:timers/promises');
-const { createNotification, pushStoredNotification } = require('./notificationService');
+const { publishStoredNotification, pushStoredNotification } = require('./notificationService');
 const { pushWindow } = require('./heldPushes');
 const { savedSearchAudience } = require('./gig/publication');
 const { isLaunchNotificationHidden } = require('../utils/featureFlags');
@@ -24,7 +24,6 @@ const logger = require('../utils/logger');
 const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
 
-const THROTTLE_MINUTES = 30;
 const EARTH_RADIUS_MILES = 3958.8;
 
 function haversineMiles(lat1, lon1, lat2, lon2) {
@@ -60,13 +59,13 @@ function matches(search, gig, gigLat, gigLon) {
 
 // The insert result is a hint, never permission to notify. Preserve the actor
 // and published revision even when an edit did not advance the scope version.
-async function samePost(post) {
+async function postRevision(post) {
   const { data, error } = await supabaseAdmin.from('Gig')
     .select('user_id,created_by,title,updated_at')
     .eq('id', post.id).eq('status', 'open').eq('scope_version', post.scope_version).maybeSingle();
   if (error) throw error;
   return data && data.user_id === post.user_id && data.created_by === post.created_by
-    && data.title === post.title && (!post.updated_at || data.updated_at === post.updated_at);
+    && data.title === post.title && (!post.updated_at || data.updated_at === post.updated_at) && data.updated_at;
 }
 
 const TYPE = 'gig_saved_search_match';
@@ -76,7 +75,7 @@ const TYPE = 'gig_saved_search_match';
 async function stillClaimed(key, post, userId, ids, stamp) {
   for await (const { searchIds } of savedSearchAudience({ ...key, recipientId: userId }, matches)) {
     const current = ids.filter(id => searchIds.includes(id));
-    if (!current.length || !(await samePost(post))) return [];
+    if (!current.length || !(await postRevision(post))) return [];
     const { data, error } = await supabaseAdmin.from('GigSavedSearch').select('id')
       .eq('user_id', userId).eq('notify', true).eq('last_notified_at', stamp).in('id', current);
     if (error) throw error;
@@ -85,70 +84,52 @@ async function stillClaimed(key, post, userId, ids, stamp) {
   return [];
 }
 
-// Claim all matching searches together. The unique notification key prevents
-// another effect even after a restart or a later replay outside the throttle.
+// Take a snapshot before rechecking the audience. The server will only store a
+// notice for choices unchanged since that check, even if the write had to wait.
 async function notifyMatches(key, post, { recipientId: userId, searchIds }) {
-  const cutoff = new Date(Date.now() - THROTTLE_MINUTES * 60000).toISOString();
-  const available = query => query.eq('user_id', userId).eq('notify', true)
-    .or(`last_notified_at.is.null,last_notified_at.lt.${cutoff}`);
-  const { data: hits, error: readError } = await available(supabaseAdmin.from('GigSavedSearch')
-    .select('id,last_notified_at').in('id', searchIds));
-  if (readError) throw readError;
-  if (!hits.length || !(await samePost(post))) return false;
-  const claimedAt = new Date().toISOString();
-  const { data: claimed, error } = await available(supabaseAdmin.from('GigSavedSearch')
-    .update({ last_notified_at: claimedAt }).in('id', hits.map(s => s.id))).select('id');
+  if (userId === SYSTEM_ACCOUNT_ID) return false;
+  const { data: choices, error } = await supabaseAdmin.from('GigSavedSearch')
+    .select('id,latitude,longitude,radius_miles,category,search,min_price,max_price,schedule_type,pay_type')
+    .eq('user_id', userId).eq('notify', true).in('id', searchIds);
   if (error) throw error;
-  if (!claimed.length) return false;
-  const keep = new Set();
-  try {
-    const matching = await stillClaimed(key, post, userId, claimed.map(row => row.id), claimedAt);
-    if (!matching.length || isLaunchNotificationHidden(TYPE, 'personal')) return false;
-    const id = randomUUID();
-    const notice = await createNotification({
-      id, userId, type: TYPE, sendPush: false,
-      title: 'New task matches your saved search',
-      body: 'Open the task to see the details.',
-      icon: 'search',
-      link: `/gigs/${key.gigId}`,
-      metadata: { gig_id: key.gigId, saved_search_id: matching[0] },
-      idempotencyKey: `gig-search:${key.gigId}:${key.scopeVersion}:${userId}`,
-    });
-    // A socket error can follow a successful insert. Only this attempt's
-    // own stored row counts. Never repeat transport on an ambiguous answer.
-    if (!notice) {
-      const saved = await supabaseAdmin.from('Notification').select('id').eq('id', id).eq('user_id', userId).maybeSingle();
-      if (!saved.data) return false;
-    }
-    matching.forEach(searchId => keep.add(searchId));
-    if (notice) {
-      try {
-        // A suggestion skipped during quiet hours has no catch-up push.
-        const { until } = await pushWindow(userId);
-        if (!until) {
-          await pushStoredNotification(notice, {
-            // A person can pause or move their search while transport preferences are read.
-            async canSend() {
-              if (!(await stillClaimed(key, post, userId, matching, claimedAt)).length) return false;
-              return !(await pushWindow(userId)).until && !isLaunchNotificationHidden(TYPE, 'personal');
-            },
-          });
-        }
-      } catch (err) {
-        logger.warn('Saved search push unconfirmed', { code: err.code });
+  if (!choices.length) return false;
+
+  for await (const current of savedSearchAudience({ ...key, recipientId: userId }, matches)) {
+    const matching = choices.filter(row => current.searchIds.includes(row.id));
+    if (!matching.length) return false;
+    const revision = await postRevision(post);
+    if (!revision || isLaunchNotificationHidden(TYPE, 'personal')) return false;
+
+    // The insert and all matching throttles commit together. On an unknown
+    // outcome never undo a claim, replay transport or fall back to two writes.
+    const { data: notice, error: writeError } = await supabaseAdmin.rpc('store_gig_search_alert', {
+      p_user_id: userId, p_gig_id: key.gigId, p_scope_version: key.scopeVersion,
+      p_updated_at: revision, p_undo_expires_at: key.expectedCutoff, p_matches: matching,
+    }).maybeSingle();
+    if (writeError) throw writeError;
+    if (!notice) return false;
+    if (notice.user_id !== userId || notice.type !== TYPE || !notice.created_at
+      || notice.metadata?.gig_id !== key.gigId || isLaunchNotificationHidden(TYPE, 'personal')) return false;
+    const ids = matching.map(row => row.id);
+    // The magic-post insert omits updated_at. Keep the exact revision used for storage.
+    const published = { ...post, updated_at: revision };
+    const eligible = async () => (await stillClaimed(key, published, userId, ids, notice.created_at)).length > 0;
+    if (!(await eligible()) || !(await publishStoredNotification(notice))) return true;
+    try {
+      // A suggestion skipped during quiet hours has no catch-up push.
+      if (!(await pushWindow(userId)).until) {
+        await pushStoredNotification(notice, {
+          async canSend() {
+            return await eligible() && !(await pushWindow(userId)).until && !isLaunchNotificationHidden(TYPE, 'personal');
+          },
+        });
       }
+    } catch (err) {
+      logger.warn('Saved search push unconfirmed', { code: err.code });
     }
     return true;
-  } finally {
-    for (const row of claimed) {
-      if (keep.has(row.id)) continue;
-      const old = hits.find(s => s.id === row.id);
-      const { error: reset } = await supabaseAdmin.from('GigSavedSearch')
-        .update({ last_notified_at: old.last_notified_at }).eq('id', row.id)
-        .eq('user_id', userId).eq('last_notified_at', claimedAt);
-      if (reset) logger.warn('Could not restore saved search throttle', { code: reset.code });
-    }
   }
+  return false;
 }
 
 /** Fire and forget from the two existing post routes. No worker or replay queue. */
