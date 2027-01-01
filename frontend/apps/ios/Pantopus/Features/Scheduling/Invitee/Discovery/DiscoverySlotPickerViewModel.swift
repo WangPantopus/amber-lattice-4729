@@ -397,7 +397,7 @@ extension DiscoverySlotPickerViewModel {
             current.termsRevision == revision
     }
 
-    /// A service waitlist has no staff field. Never turn a preference into permission to notify for anyone.
+    /// A linked time is a booking option, never an invitation to join another list.
     var waitlistAvailable: Bool {
         LaunchFeatures.publicScheduling && oneOffToken == nil && openingMinutes == nil &&
             phase == .ready && activeService && eventType?.isBookableHere == true &&
@@ -405,20 +405,20 @@ extension DiscoverySlotPickerViewModel {
     }
 
     func makeWaitlist(requests: WaitlistRequests) -> WaitlistJoinViewModel? {
-        guard waitlistAvailable, host == nil, let eventType, let hostName, !hostName.isEmpty,
+        guard waitlistAvailable, let eventType, let hostName, !hostName.isEmpty,
               let zone = TimeZone(identifier: timezoneId), let price = waitlistPrice(eventType) else { return nil }
-        let durations = eventType.durations ?? [eventType.defaultDuration].compactMap { $0 }
-        guard let shortest = durations.filter({ $0 > 0 }).min() else { return nil }
+        guard let minutes = eventType.waitlistMinutes(provider: host, roster: hosts) else { return nil }
         return WaitlistJoinViewModel(
             slug: slug,
             eventTypeSlug: eventTypeSlug,
             expectedEventTypeID: eventType.id,
             termsRevision: eventType.termsRevision,
+            provider: host,
             requests: requests,
             service: eventType.name,
             business: hostName,
             price: price,
-            window: WaitlistWindow(date: selectedDate, zone: zone, minimumMinutes: shortest),
+            window: WaitlistWindow(date: selectedDate, zone: zone, minimumMinutes: minutes),
             client: client
         )
     }

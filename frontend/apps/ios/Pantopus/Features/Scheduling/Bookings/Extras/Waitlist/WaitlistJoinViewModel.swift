@@ -81,6 +81,8 @@ final class WaitlistRequests {
         let session: Int
         let accountID: String?
         let serviceID: String?
+        let providerID: String?
+        let minutes: Int
         let zone: TimeZone
         let date: Date
     }
@@ -100,6 +102,7 @@ final class WaitlistJoinViewModel: Identifiable {
     let eventTypeSlug: String
     private let expectedEventTypeID: String?
     private let termsRevision: String?
+    let provider: BookingHostDTO?
     let service: String
     let business: String
     let price: String
@@ -140,6 +143,7 @@ final class WaitlistJoinViewModel: Identifiable {
         eventTypeSlug: String,
         expectedEventTypeID: String? = nil,
         termsRevision: String? = nil,
+        provider: BookingHostDTO? = nil,
         requests: WaitlistRequests = WaitlistRequests(),
         service: String,
         business: String,
@@ -152,6 +156,7 @@ final class WaitlistJoinViewModel: Identifiable {
         self.eventTypeSlug = eventTypeSlug
         self.expectedEventTypeID = expectedEventTypeID
         self.termsRevision = termsRevision
+        self.provider = provider
         self.requests = requests
         self.service = service
         self.business = business
@@ -201,6 +206,8 @@ final class WaitlistJoinViewModel: Identifiable {
             session: session,
             accountID: accountID,
             serviceID: expectedEventTypeID,
+            providerID: provider?.id,
+            minutes: window.minimumMinutes,
             zone: window.zone,
             date: WaitlistWindow.clock.startOfDay(for: window.day)
         )
@@ -227,10 +234,26 @@ final class WaitlistJoinViewModel: Identifiable {
         return address.range(of: pattern, options: .regularExpression) != nil
     }
 
+    var joinTitle: String {
+        provider.map { "Join the waitlist with \($0.name)" } ?? "Join the waitlist"
+    }
+
+    var visit: String {
+        guard let provider else { return service }
+        return "\(service) · Only \(provider.name) · \(window.minimumMinutes) min"
+    }
+
+    var consent: String {
+        guard let provider else { return "Share my details with \(business) for an opening notice in Pantopus or by email." }
+        return "Notify me in Pantopus only for a full-price \(window.minimumMinutes)-minute visit with \(provider.name). "
+            + "I’ll decide whether to book."
+    }
+
     var canJoin: Bool {
         guard currentSession, !isJoining, !showsResult, acceptsNotice,
-              !usesAccount || address == initialEmail,
-              name.count <= 200, validEmail, case .valid = window.check(at: Date()) else { return false }
+              case .valid = window.check(at: Date()) else { return false }
+        if provider != nil { return usesAccount }
+        guard !usesAccount || address == initialEmail, name.count <= 200, validEmail else { return false }
         return true
     }
 
@@ -242,26 +265,9 @@ final class WaitlistJoinViewModel: Identifiable {
         errorMessage = nil
         let attempt = requestID ?? UUID()
         requestID = attempt
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var request = WaitlistJoinRequest(
-            email: address,
-            name: trimmedName.isEmpty ? nil : trimmedName,
-            desiredFrom: bounds.from.formatted(.iso8601),
-            desiredTo: bounds.to.formatted(.iso8601)
-        )
-        request.clientRequestID = attempt.uuidString.lowercased()
-        request.expectedEventTypeID = expectedEventTypeID
-        request.termsRevision = termsRevision
         do {
-            let reply: WaitlistJoinResponse = try await client.request(
-                SchedulingPublicEndpoints.joinWaitlist(
-                    slug: slug, eventTypeSlug: eventTypeSlug, request, signedIn: usesAccount
-                ) { [weak self] in
-                    guard let self, currentSession, LaunchFeatures.publicScheduling, isJoining,
-                          acceptsNotice, requestID == attempt,
-                          !Task.isCancelled else { throw CancellationError() }
-                }
-            )
+            let endpoint = try endpoint(for: bounds, attempt: attempt)
+            let reply: WaitlistJoinResponse = try await client.request(endpoint)
             guard currentSession else { return }
             guard requestID == attempt, reply.waitlist.status == "waiting",
                   !reply.waitlist.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -277,6 +283,43 @@ final class WaitlistJoinViewModel: Identifiable {
             }
             handleFailure(error as? SchedulingError, for: chosenDay)
         }
+    }
+
+    private func endpoint(for bounds: WaitlistWindow.Bounds, attempt: UUID) throws -> Endpoint {
+        let check: @MainActor @Sendable () throws -> Void = { [weak self] in
+            guard let self, currentSession, LaunchFeatures.publicScheduling, isJoining,
+                  acceptsNotice, requestID == attempt,
+                  !Task.isCancelled else { throw CancellationError() }
+        }
+        if let provider {
+            guard let accountID, let expectedEventTypeID, let termsRevision else { throw CancellationError() }
+            let request = ProviderWaitlistRequest(
+                actorID: accountID,
+                serviceID: expectedEventTypeID,
+                providerID: provider.id,
+                minutes: window.minimumMinutes,
+                revision: termsRevision,
+                from: bounds.from.formatted(.iso8601),
+                to: bounds.to.formatted(.iso8601),
+                requestID: attempt.uuidString.lowercased()
+            )
+            return SchedulingPublicEndpoints.joinProviderWaitlist(
+                slug: slug, eventTypeSlug: eventTypeSlug, request, dispatchGuard: check
+            )
+        }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = WaitlistJoinRequest(
+            email: address,
+            name: trimmedName.isEmpty ? nil : trimmedName,
+            desiredFrom: bounds.from.formatted(.iso8601),
+            desiredTo: bounds.to.formatted(.iso8601)
+        )
+        request.clientRequestID = attempt.uuidString.lowercased()
+        request.expectedEventTypeID = expectedEventTypeID
+        request.termsRevision = termsRevision
+        return SchedulingPublicEndpoints.joinWaitlist(
+            slug: slug, eventTypeSlug: eventTypeSlug, request, signedIn: usesAccount, dispatchGuard: check
+        )
     }
 
     private func handleFailure(_ error: SchedulingError?, for chosenDay: WaitlistRequests.Day) {
@@ -297,5 +340,19 @@ final class WaitlistJoinViewModel: Identifiable {
         default:
             requests.results[chosenDay] = .uncertain
         }
+    }
+}
+
+extension PublicEventTypeView {
+    func waitlistMinutes(provider: BookingHostDTO?, roster: [BookingHostDTO]) -> Int? {
+        guard let provider else {
+            return (durations ?? [defaultDuration].compactMap { $0 }).filter { $0 > 0 }.min()
+        }
+        guard UUID(uuidString: provider.id) != nil, roster.filter({ $0.id == provider.id }).count == 1,
+              !provider.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              priceText?.isEmpty == false, termsRevision?.isEmpty == false,
+              let minutes = defaultDuration ?? durations?.first, (5...1440).contains(minutes),
+              offers(minutes: minutes) else { return nil }
+        return minutes
     }
 }

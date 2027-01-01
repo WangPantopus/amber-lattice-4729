@@ -47,7 +47,7 @@ struct WaitlistJoinSheet: View {
                     Text("Join the waitlist")
                         .scaledFont(19, weight: .bold)
                         .closesSheetAtCorner(waits: viewModel.isJoining)
-                    Text(viewModel.service).scaledFont(17, weight: .semibold)
+                    Text(viewModel.visit).scaledFont(17, weight: .semibold)
                     Text(viewModel.business)
                     LabeledContent("Current full price") { Text(viewModel.price).wholePrice() }
                 }
@@ -82,7 +82,9 @@ struct WaitlistJoinSheet: View {
                 Text(bounds.label(zone: viewModel.window.zone))
                     .scaledFont(14, weight: .semibold)
             }
-            Text("Anyone offering this service can fill the opening. The whole visit must fit. The request ends at your deadline.")
+            Text(viewModel.provider == nil
+                ? "Anyone offering this service can fill the opening. The whole visit must fit. The request ends at your deadline."
+                : "Only this provider can fill your request. The whole visit must fit before your deadline.")
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
@@ -95,24 +97,23 @@ struct WaitlistJoinSheet: View {
             Text("Others may be notified too. You decide whether to book. Check the price and terms again then.")
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            field(label: "Your name (optional)", icon: .user, placeholder: "Your name", text: $viewModel.name)
-            if viewModel.name.count > 200 { ExtrasInlineError(message: "Use up to 200 characters.") }
-            if viewModel.usesAccount {
-                LabeledContent("Account email", value: viewModel.initialEmail)
-                if !viewModel.validEmail { ExtrasInlineError(message: "Check the email on your account before joining.") }
-            } else {
-                field(label: "Your email", icon: .mail, placeholder: "Email address", text: $viewModel.email, isEmail: true)
-                if !viewModel.email.isEmpty, !viewModel.validEmail {
-                    ExtrasInlineError(message: "Enter a valid email address.")
+            if viewModel.provider == nil {
+                field(label: "Your name (optional)", icon: .user, placeholder: "Your name", text: $viewModel.name)
+                if viewModel.name.count > 200 { ExtrasInlineError(message: "Use up to 200 characters.") }
+                if viewModel.usesAccount {
+                    LabeledContent("Account email", value: viewModel.initialEmail)
+                    if !viewModel.validEmail { ExtrasInlineError(message: "Check the email on your account before joining.") }
+                } else {
+                    field(label: "Your email", icon: .mail, placeholder: "Email address", text: $viewModel.email, isEmail: true)
+                    if !viewModel.email.isEmpty, !viewModel.validEmail {
+                        ExtrasInlineError(message: "Enter a valid email address.")
+                    }
                 }
             }
-            Toggle(
-                "Share my details with \(viewModel.business) for an opening notice in Pantopus or by email.",
-                isOn: $viewModel.acceptsNotice
-            )
-            .scaledFont(14)
-            .tint(accent)
-            .frame(minHeight: 44)
+            Toggle(viewModel.consent, isOn: $viewModel.acceptsNotice)
+                .scaledFont(14)
+                .tint(accent)
+                .frame(minHeight: 44)
             if let message = viewModel.errorMessage { ExtrasInlineError(message: message) }
         }
     }
@@ -172,7 +173,7 @@ struct WaitlistJoinSheet: View {
                 )
                 if let window = viewModel.joinedWindow {
                     Text("Waitlist request received").scaledFont(18, weight: .bold)
-                    Text("\(viewModel.service) · \(viewModel.business)")
+                    Text("\(viewModel.visit) · \(viewModel.business)")
                     Text(window)
                     Text("You asked for a notice if a time opens. This request didn’t book or hold a time.")
                     if viewModel.usesAccount { Text("To leave the list, open Waiting in My bookings.") }

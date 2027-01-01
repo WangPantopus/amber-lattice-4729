@@ -36,3 +36,26 @@ public struct WaitlistEntryDTO: Decodable, Sendable, Hashable, Identifiable {
 public struct WaitlistResponse: Decodable, Sendable, Hashable {
     public let waitlist: [WaitlistEntryDTO]
 }
+
+/// A request for one provider uses the signed-in account and never includes contact fields.
+struct ProviderWaitlistRequest: Encodable {
+    let actorID: String
+    let serviceID: String
+    let providerID: String
+    let minutes: Int
+    let revision: String
+    let from: String
+    let to: String
+    let requestID: String
+
+    enum CodingKeys: String, CodingKey {
+        case actorID = "expected_actor_id"
+        case serviceID = "expected_event_type_id"
+        case providerID = "requested_host_id"
+        case minutes = "duration_min"
+        case revision = "terms_revision"
+        case from = "desired_from"
+        case to = "desired_to"
+        case requestID = "client_request_id"
+    }
+}

@@ -146,13 +146,13 @@ struct DiscoverySlotPickerView: View {
     }
 
     @ViewBuilder private var waitlistChoice: some View {
-        if viewModel.host != nil {
-            Text("To join the waitlist for any provider, choose Anyone. Your current choice keeps the search with this person.")
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        } else if let model = viewModel.makeWaitlist(requests: requests) {
-            if model.currentSession {
-                let title = model.showsResult ? "View waitlist request" : "Join the waitlist"
+        if let model = viewModel.makeWaitlist(requests: requests) {
+            if model.provider != nil, !model.usesAccount {
+                Text("Sign in to request an opening with this person. Their times are still available to browse.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            } else if model.currentSession {
+                let title = model.showsResult ? "View waitlist request" : model.joinTitle
                 ExtrasGhostButton(title: title, icon: .bell, foreground: viewModel.accent) {
                     if model.currentSession { waitlist = model }
                 }
@@ -160,6 +160,10 @@ struct DiscoverySlotPickerView: View {
             } else {
                 ExtrasInlineError(message: "Check your sign-in before joining the waitlist.")
             }
+        } else if viewModel.host != nil {
+            Text("A notice for this person isn’t available. Choose Anyone to check other providers.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
     }
 
