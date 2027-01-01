@@ -223,7 +223,12 @@ private fun Form(
     }
     Refusal(ui, viewModel::tryAgain)
     CommerceButton(
-        title = "Remind me",
+        title =
+            when {
+                ui.problem?.code != "REMINDER_CHANGED" -> "Remind me"
+                ui.shown?.reminder == null -> "Restart reminder"
+                else -> "Apply my changes"
+            },
         onClick = viewModel::remind,
         loading = ui.busy,
         modifier = Modifier.fillMaxWidth().testTag("orderReminder.remind"),
@@ -337,9 +342,10 @@ private fun Refusal(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }.testTag("orderReminder.problem"),
         )
         // Over the form, "this is how it stands now" needs the lines themselves.
-        ui.shown?.reminder?.takeIf { ui.choosing && problem.code == "REMINDER_CHANGED" }?.let {
-            Words(it.line, commercePalette.text)
-            Words(it.nextLine, commercePalette.text)
+        if (ui.choosing && problem.code == "REMINDER_CHANGED") {
+            val reminder = ui.shown?.reminder
+            Words(reminder?.line ?: "This reminder has ended.", commercePalette.text)
+            reminder?.let { Words(it.nextLine, commercePalette.text) }
         }
         if (problem.canRetry) LinkButton("Try again", "retry", enabled = !ui.busy, onClick = onRetry)
     }

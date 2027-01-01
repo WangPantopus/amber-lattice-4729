@@ -41,6 +41,8 @@ data class OrderReminderUi(
     /** Null until it was read; a read that failed shows nothing of this. */
     val answer: OrderReminderAnswerDto? = null,
     val choosing: Boolean = false,
+    /** Keep the version seen at Choose, including null, when the order refreshes. */
+    val editVersion: String? = null,
     val every: Int = 7,
     /** 1 is Monday. */
     val weekday: Int = 1,
@@ -136,6 +138,7 @@ class OrderReminderViewModel
                 val now = it.shown?.reminder
                 it.copy(
                     choosing = true,
+                    editVersion = it.answer?.version,
                     every = now?.everyDays ?: it.every,
                     weekday = now?.weekday ?: it.weekday,
                     // Without one, the end starts as late as it may be again: an old one is often before the first date.
@@ -163,7 +166,7 @@ class OrderReminderViewModel
 
         fun remind() {
             val ui = _ui.value
-            val request = OrderReminderRequest(ui.every, ui.weekday, ui.chosenEnd, ui.answer?.version)
+            val request = OrderReminderRequest(ui.every, ui.weekday, ui.chosenEnd, ui.editVersion)
             act { orders.setReorderReminder(orderId, request) }
         }
 
@@ -213,7 +216,15 @@ class OrderReminderViewModel
             // Changed somewhere else: show how it stands, and keep what was chosen.
             val (code, now) = orders.reminderRefusal(error)
             val problem = OrderReminderProblem(error.message, code = code)
-            _ui.update { it.copy(busy = false, answer = now ?: it.answer, problem = problem) }
+            _ui.update {
+                val conflict = it.choosing && code == "REMINDER_CHANGED" && now != null
+                it.copy(
+                    busy = false,
+                    answer = now ?: it.answer,
+                    editVersion = if (conflict) now?.version else it.editVersion,
+                    problem = problem,
+                )
+            }
             if (code == LIMIT) {
                 val five = (orders.reorderReminders() as? NetworkResult.Success)?.data?.reminders.orEmpty()
                 // Not if they have closed the choice meanwhile: the list never stands without its refusal.
