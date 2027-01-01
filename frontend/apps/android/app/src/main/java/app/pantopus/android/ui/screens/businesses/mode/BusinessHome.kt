@@ -119,10 +119,26 @@ fun BusinessHome(
     }
     LaunchedEffect(models) { sheet?.let(models::startAgain) }
     LaunchedEffect(send) { send.sent.collect { toast.success(it) } }
-    val lines = waitingLines(access, newOrders, waiting, routes)
-    val quick = quickActions(access, routes, openSheet)
-    // The command center sits at the top of the dashboard's own scroll, so the dashboard keeps the whole screen.
-    CompositionLocalProvider(LocalHostedTop provides { BusinessHomeTop(waiting = lines, quick = quick) }) {
+    // A role can change while a section is open. The drawer and the fresh dashboard must both allow each action.
+    CompositionLocalProvider(
+        LocalHostedTop provides { dashboard ->
+            val current =
+                access?.takeIf { it.hasAccess && dashboard.hasAccess }?.let { drawer ->
+                    if (dashboard.isOwner) {
+                        drawer
+                    } else {
+                        drawer.copy(
+                            isOwner = false,
+                            permissions = dashboard.permissions.filterTo(mutableSetOf(), drawer::business),
+                        )
+                    }
+                }
+            BusinessHomeTop(
+                waiting = waitingLines(current, newOrders, waiting, routes),
+                quick = quickActions(current, routes, openSheet),
+            )
+        },
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             dashboard()
             ToastHost(controller = toast)
@@ -160,6 +176,11 @@ private fun waitingLines(
             urgent = true,
         ) { routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders) }
             .takeIf { newOrders > 0 && BusinessSub.Orders in shown },
+        waiting.pickupLine?.let { line ->
+            BusinessWaitingLine(text = line, tag = "businessHome.urgent.pickups") {
+                routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders)
+            }.takeIf { BusinessSub.Orders in shown && access?.business("orders.manage") == true }
+        },
         waiting.refunds?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.refunds") { routes.onOpenOrder(asks.orderId ?: REFUND_ASKS) }
                 .takeIf { BusinessSub.Orders in shown }

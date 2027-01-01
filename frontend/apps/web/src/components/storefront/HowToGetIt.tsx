@@ -14,7 +14,7 @@ import type { StorefrontValue } from './Storefront';
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
  * when an order can be called off. All of it as the shop set it; what the shop doesn't say isn't here.
  */
-export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
+export default function HowToGetIt({ item, store, pickupFromSearch }: { item: PublicCatalogItem; pickupFromSearch?: boolean; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
   // Where the bag is, unless this isn't sold there.
   const place = store.place && soldAt(item, store.place.id) ? store.place : store.places.find((one) => soldAt(item, one.id)) ?? null;
   const commerce = commerceAt(store.commerce, place);
@@ -29,10 +29,12 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const zone = slot ? otherZone(slots.data!.timezone, slot.start_at) : null;
   const next = slot ? `${day!.label}, ${slot.label}${zone ? ` (${zone})` : ''}` : null;
 
+  // A shop may take orders without publishing hours. The main shop's hours cannot tell us when another branch is ready.
+  const unknownHours = pickupFromSearch && place?.is_open_now == null;
   const when = batch ? (paused ? pausedText(commerce.paused_until) : 'You choose a time in that window when you order.') : [
-    paused ? pausedText(commerce.paused_until) : commerce.open_for_orders_now ? `Ready in about ${prep} min.` : null,
-    paused ? null : next ? (commerce.open_for_orders_now ? `Or choose a time, from ${next}.` : `Next time: ${next}.`)
-      : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',
+    paused ? pausedText(commerce.paused_until) : unknownHours ? 'Pickup hours are unavailable. Check with the shop before you go.' : commerce.open_for_orders_now ? `Ready in about ${prep} min.` : null,
+    paused ? null : next ? (!unknownHours && commerce.open_for_orders_now ? `Or choose a time, from ${next}.` : `Next time: ${next}.`)
+      : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : unknownHours || commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',
   ].filter(Boolean).join(' ');
   const street = place ? [store.places.length > 1 ? place.label : null, streetLine(place), place.city].filter(Boolean).join(', ') : '';
   // A shop that accepts right away still looks first where the count is old or undated (backend stockCheck.js).
