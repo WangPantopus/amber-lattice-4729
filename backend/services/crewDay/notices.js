@@ -926,7 +926,14 @@ module.exports = {
 const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', { id: null, title: 'A deleted Crew Day' }, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} arrived from a home's bank account, and its crew was deleted before. No payment holds it. Look for debit ${debit.id} at the bank and send the money where it belongs.` });
 /** Staff: a home's bank took its money back before the visit was paid. Nothing goes on until they decide (./debits.js, decide). */
 const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back', day, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} for a home on ${day.title}. The visit isn't paid and nothing is charged. Decide whether the card pays or nobody does.` });
-Object.assign(module.exports, { bankWithoutVisit, bankTookBack });
+/** Staff, and the home where it can go on with its card: a bank payment that doesn't go on by itself (./debits.js, tell). Once. */
+async function bankWaits(day, booking, debit, { canSwitch }) {
+  const sum = rules.formatReceipt(debit.cents);
+  await team('A Crew Day bank payment doesn\'t go on', day, { type: visit('problem_opened'), body: canSwitch ? `${sum} for a home on ${day.title} can't be asked from its bank account as the visit is now. Nothing is charged until the home goes back to its card. Its hold ends by itself, so look at it today.`
+    : `The bank hasn't said what became of ${sum} for a home on ${day.title}. Nothing else is charged meanwhile. Look for debit ${debit.id} at the bank.` });
+  if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` });
+}
+Object.assign(module.exports, { bankWithoutVisit, bankTookBack, bankWaits });
 /** Staff: a home's bank didn't take a credit back. A card then takes no later one either (./creditBank.js). */
 const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again. Ask the home how it wants the money.` });
 Object.assign(module.exports, { creditNotTaken });
