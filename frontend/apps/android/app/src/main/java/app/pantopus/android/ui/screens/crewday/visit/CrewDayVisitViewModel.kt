@@ -952,6 +952,30 @@ class CrewDayVisitViewModel
             return false
         }
 
+        /** A resume read can still be in flight. Each replacement tap needs its own read, including after the card sheet. */
+        private suspend fun confirmReplacement(
+            review: CardRequest?,
+            version: Int,
+            consent: CrewDayYesTermsDto? = null,
+        ): Boolean {
+            if (review == null) return true
+            if (consent != null && consent != review.visit.cardTerms) return false
+            val result = repository.visit(id)
+            return when {
+                review !== replacement -> false
+                cardReadDenied(review.payer, result) != null -> {
+                    discardChange()
+                    false
+                }
+                !front || version != reviewVersion -> false
+                else -> {
+                    checkReplacement(review, result)
+                    if (review !== replacement && result is NetworkResult.Success) show(result.data)
+                    review === replacement && reviewStillOpen()
+                }
+            }
+        }
+
         private fun cardTaken(result: CrewDayCardResult) {
             if (result == CrewDayCardResult.Done) cardTerms.taken() else cardTerms.formLeft()
             working(null)
@@ -986,6 +1010,7 @@ class CrewDayVisitViewModel
             working(CARD)
             goesOut()
             viewModelScope.launch {
+                if (!confirmReplacement(typed, version, terms)) return@launch working(null)
                 val note = noted(CrewDayPayTap.Card) ?: return@launch
                 if (!stillReviewed(typed, version, note)) return@launch
                 replacement = null
@@ -1154,9 +1179,15 @@ class CrewDayVisitViewModel
                 return
             }
             val request = CardRequest(payer, seen, forTerms)
+            val typed = replacement.takeIf { forTerms }
+            val version = reviewVersion
             pendingForm = request
             request.setup =
                 viewModelScope.launch {
+                    if (!confirmReplacement(typed, version)) {
+                        if (pendingForm === request) leaveCard()
+                        return@launch
+                    }
                     val ready = wallet.ready()
                     if (!stillAsking(request)) return@launch
                     val setup = repository.cardSetup(id, ready != null)
