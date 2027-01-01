@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
@@ -226,17 +227,19 @@ fun ContentDetailTopBar(
             if (tertiaryAction != null) {
                 Spacer(Modifier.width(side))
             }
-            Spacer(Modifier.weight(1f))
-            if (title != null) {
-                Text(
-                    text = title,
-                    style = PantopusTextStyle.h3,
-                    color = PantopusColors.appText,
-                    maxLines = 1,
-                    modifier = Modifier.semantics { heading() },
-                )
+            // Measure all action slots first. Only the visible title can shrink, never a button or its touch target.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = PantopusTextStyle.h3,
+                        color = PantopusColors.appText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             if (tertiaryAction != null) {
                 Box(
                     modifier =
@@ -264,7 +267,8 @@ fun ContentDetailTopBar(
                             .size(width = side, height = 44.dp)
                             .clickable { if (secondaryAction.menu.isEmpty()) secondaryAction.onClick() else menuOpen = true }
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                            .semantics { contentDescription = secondaryAction.contentDescription },
+                            .semantics { contentDescription = secondaryAction.contentDescription }
+                            .then(secondaryAction.testTag?.let { Modifier.testTag(it) } ?: Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     PantopusIconImage(
@@ -283,7 +287,8 @@ fun ContentDetailTopBar(
                             .size(width = side, height = 44.dp)
                             .clickable(onClick = action.onClick)
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                            .semantics { contentDescription = action.contentDescription },
+                            .semantics { contentDescription = action.contentDescription }
+                            .then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     PantopusIconImage(
