@@ -470,7 +470,8 @@ async function problemUpdate(day, booking, body) {
 const ENDED_TITLES = { minimum_not_met: 'Your Crew Day isn\'t going ahead', quote_expired: 'Your price expired', price_not_ready: 'Your request closed', no_spot: 'No spot opened this time', card_not_fixed: 'Your spot was released', crew_declined: 'The crew can\'t take your home this time' };
 /** A home's visit or request ended, and not by its own household. */
 async function ended(day, booking, reason) {
-  const body = reason === 'crew_declined' ? `${booking.cancel_reason ? `${booking.cancel_reason} ` : ''}You owe nothing.` : `${words.endedText(booking)} You owe nothing.`;
+  const short = reason === 'minimum_not_met' && words.shortReason(day);
+  const body = short || (reason === 'crew_declined' ? `${booking.cancel_reason ? `${booking.cancel_reason} ` : ''}You owe nothing.` : `${words.endedText(booking)} You owe nothing.`);
   await household(day, booking, { type: visit('cancelled'), title: ENDED_TITLES[reason] || 'Your visit was cancelled', body, button: 'See what happened' });
 }
 async function householdMessage(day, booking, text) {
@@ -621,7 +622,7 @@ async function demandShort(day, homes) {
   await crew(day, { type: visit('demand_short'), title: `${homes} of ${day.min_homes} homes so far`, body: `${day.title}: nothing is held yet. It's decided ${by(day.decide_by, day)}, by cards that hold. Share your link, or go anyway.`, mail: true, key: `crew-day-demand:${day.id}` });
 }
 async function dayFellThrough(day) {
-  await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: 'The minimum wasn\'t reached. We told every home, and nobody was charged.', mail: true });
+  await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: words.shortReason(day) || 'The minimum wasn\'t reached. We told every home, and nobody was charged.', mail: true });
 }
 async function dayApproved(day) {
   await crew(day, { type: visit('approved'), title: 'Your Crew Day is open', body: 'Share the link or print the card.', mail: true, button: 'Share it' });
@@ -889,8 +890,10 @@ async function requestNew(request, told) {
 /** A hold that was lost, whose bank says that it took the money (`taken` cents), or says nothing. For whoever runs Crew Days: the home reads it on its page. */
 async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
   const where = `The visit on ${onDate(booking.service_date)}, ${day.title}, for ${rules.formatReceipt(booking.price_cents)} (visit ${booking.id})`;
-  const subject = taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold';
-  const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.`
+  const pending = worthwhile.closedShort(day) && !taken;
+  const subject = pending ? 'A Crew Day card hold needs review' : taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold';
+  const body = pending ? `${where} still has an unconfirmed hold release. Review the payment before taking any action.`
+    : taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.`
     : `${where}: its hold is lost, and for half an hour the bank hasn't said whether anything of it stands. No crew sets off to it. It is asked again every ten minutes.`;
   const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
   if (error) throw error;

@@ -122,7 +122,8 @@ const CLOSED_WORDS = {
 /** What whoever isn't on the day yet reads of it: on the invitation, and in the crew's preview of it. */
 function standingForNew(day, rows) {
   const status = availability(day, rows);
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, text] = CLOSED_WORDS[status] || [];
+  const body = words.shortReason(day) || text;
   return status === 'open' ? publicly.forNew(day, rows) : { key: status, label: title, text: body };
 }
 function cardForNew(day, rows) {
@@ -161,7 +162,8 @@ async function invitation(code, user = null) {
     // Ask Pantopus is offered only where it may read this day for this person. What can't be told now is left out, like a no.
     if (await require('./namedReads').mayExplain(user.id, { day, rows, crew }).catch(() => false)) viewer.may_ask = true;
   }
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, text] = CLOSED_WORDS[status] || [];
+  const body = words.shortReason(day) || text;
   const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });
   const priced = lengths.kept(day) ? (o) => ({ ...(both.seen ? both.seen(o) : {}), open: status === 'open' && publicly.isOpenFor(day, rows, o.id) }) : both.seen;
   return {
@@ -267,6 +269,7 @@ async function householdPage(booking, given = null) {
     day.confirmed_at ? new Map() : store.bookingsByDay([day.id]), paidRoutes.view('household')]);
   const paid = pilot.within(routes, 'household', day, booking);
   const thread = threadOf(events, booking, day, 'household');
+  const closing = worthwhile.closingVisit(booking, day);
   const taking = bookings.isTaking(day);
   const outcomeNote = booking.problem_status === 'resolved' ? closed.data?.[0]?.data?.note : null;
   const forming = isCommitted(booking) && day.status === 'open' && !day.confirmed_at;
@@ -281,7 +284,7 @@ async function householdPage(booking, given = null) {
   const line = words.hasHolds(booking) ? words.cardLine(booking) : { card_text: paidWith || cards.label(booking) };
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
-  return {
+  const page = {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
       can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day), link_text: await linkEnd.text(booking, day) },
@@ -292,7 +295,7 @@ async function householdPage(booking, given = null) {
     instead: await anotherDay.offered({ booking, day }).catch((err) => { logger.warn('crewDay.other_days_unread', { bookingId: booking.id, error: err.message }); return []; }),
     state: words.household(booking, day, crewName, { closing: !open, paid }),
     paid_routes: paid,
-    ...await inLine(booking, day, crewName),
+    ...(!closing && await inLine(booking, day, crewName)),
     actions: words.householdActions(booking, day, { near, taking: open, reserving: paid.open, reportable: problems.reportable(booking, day) }),
     visit: { date: booking.service_date, window_start: rules.hhmm(booking.window_start), window_end: rules.hhmm(booking.window_end), text: words.visitText(booking),
       starts_at: rules.windowStartsAt(booking.service_date, booking.window_start, day.timezone), ends_at: rules.windowEndsAt(booking.service_date, booking.window_end, day.timezone),
@@ -330,6 +333,17 @@ async function householdPage(booking, given = null) {
     rating: await require('./guestRating').view(booking, day).catch(() => null),
     created_at: booking.created_at,
   };
+  if (closing) {
+    // Preserve the original agreement. Its hold may still be unresolved.
+    Object.assign(page, { calendar: null, steps: null, pay: null, yes: {}, quote: null, instead: [], can_ask_date: null, who_sees: null });
+    page.visit.off = true;
+    if (page.agreement) {
+      page.agreement.card_status = 'Not certain';
+      page.agreement.card_change_text = null;
+      for (const hold of page.agreement.holds) hold.state_text = 'Not certain';
+    }
+  }
+  return page;
 }
 
 function payView(booking) {

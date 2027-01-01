@@ -114,6 +114,8 @@ const ENDED_WORDS = {
   price_dropped: 'The crew took the whole price off.',
 };
 
+const shortReason = (day) => worthwhile.closedShort(day) ? "The trip minimum wasn't reached." : null;
+
 /** Why a home's visit ended, for its household. */
 function endedText(b) {
   const [reason, ...rest] = String(b.cancel_reason || '').split('|');
@@ -126,6 +128,11 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
   const waiting = !day.confirmed_at && day.commitment === 'conditional';
   const minimum = `${worthwhile.byProceeds(day) ? 'enough work booked on this street' : count(day.min_homes || 0, 'home')} by ${rules.formatDeadline(day.decide_by, day.timezone)}`;
+  if (worthwhile.closingVisit(b, day)) return state('unsure', 'neutral', "This Crew Day isn't going ahead",
+    b.hold_state === 'placed' ? 'The release of your card hold is still unconfirmed.' : 'Your request has not closed yet.');
+  if (worthwhile.closedShort(day) && b.status === 'cancelled' && b.cancel_reason === 'minimum_not_met') {
+    return state('cancelled', 'neutral', 'Your visit was cancelled', b.proposal?.letting_go ? 'The release of your card hold is still unconfirmed.' : shortReason(day));
+  }
   switch (b.status) {
     case 'question':
       return state('question', 'info', b.last_crew_message_at ? `${crewName} answered` : `${crewName} has your question`,
@@ -287,6 +294,7 @@ function stoppedLine(b, canEdit) {
 /** What a household can do now, most useful first. */
 function householdActions(b, day, { near = false, taking = false, reserving = true, reportable = false } = {}) {
   const out = [];
+  if (worthwhile.closingVisit(b, day)) return out;
   const leave = act('leave', 'Cancel free', 'quiet');
   if (b.status === 'question' && taking) out.push(act('check_price', 'Check my price', 'primary'));
   if (b.status === 'waitlisted') out.push(act('leave', 'Leave the waitlist', 'quiet'));
@@ -322,6 +330,7 @@ const askedDay = (b) => { const { live, askOf } = require('./askDate'); return l
 function crewHome(b, day, { needsReply = false, money = true, canEdit = true } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line, deadline_at: deadline });
+  if (worthwhile.closingVisit(b, day)) return state('waiting', 'Closing', 'neutral', "This day is off. Don't start work.");
   const asked = needsReply ? 'Wrote to you' : null;
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
@@ -377,6 +386,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
 /** What the crew can do for one home now. */
 function crewActions(b, day, { canEdit, today }) {
   const out = [];
+  if (worthwhile.closingVisit(b, day)) return out;
   const edit = (...list) => { if (canEdit) out.push(...list); };
   if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
   if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
@@ -454,7 +464,7 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   const another = 'You can open another day, also in the same week if it\'s free.';
   if (day.status === 'cancelled' && off && !worked(rows)) return state('cancelled', 'Cancelled', 'neutral', 'Pantopus had nobody for this day', `It couldn't take place. Nobody was charged. ${another}`);
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'
-    ? state('fell_through', 'Closed', 'neutral', 'Minimum not reached', 'We told every home, and nobody was charged.')
+    ? state('fell_through', 'Closed', 'neutral', 'Minimum not reached', shortReason(day) || 'We told every home, and nobody was charged.')
     : state('cancelled', 'Cancelled', 'neutral', 'This day was called off', `${day.cancelled_by === 'operator' && day.cancel_reason ? `${day.cancel_reason} ` : ''}${worked(rows) ? 'Homes you had started or finished stay as they were. Nobody else was charged.' : 'Nobody was charged.'}`);
   if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
   const without = rows.filter((b) => b.status === 'new_dates' && !b.proposal?.dates?.length).length;
@@ -575,4 +585,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { shortReason, extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

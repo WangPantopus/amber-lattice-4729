@@ -31,6 +31,11 @@ const given = (value) => value !== null && value !== undefined && value !== '';
 const specified = (row) => Boolean(row?.worth && Object.keys(row.worth).length);
 const byProceeds = (row) => Object.hasOwn(row?.worth || {}, 'min_proceeds_cents');
 
+// A closed day is not evidence that each visit and card hold has ended.
+const closedShort = (day) => byProceeds(day) && day.status === 'cancelled' &&
+  day.cancelled_by === 'system' && day.cancel_reason === 'minimum_not_met';
+const closingVisit = (b, day) => closedShort(day) && rules.LEAVABLE.includes(b.status) && !b.started_at;
+
 // No server-only evidence is copied into a day, template or client field.
 const fieldsOf = (row) => Object.fromEntries(FIELDS.filter((k) => Object.hasOwn(row?.worth || {}, k)).map((k) => [k, row.worth[k]]));
 const forDay = (offer) => {
@@ -192,4 +197,4 @@ function forHome(worth, minHomes = null) {
   return minHomes ? `Goes ahead with ${count(minHomes, 'home')}.` : null;
 }
 
-module.exports = { fieldsOf, forDay, fitsHome, specified, byProceeds, fromForm, FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };
+module.exports = { closedShort, closingVisit, fieldsOf, forDay, fitsHome, specified, byProceeds, fromForm, FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };

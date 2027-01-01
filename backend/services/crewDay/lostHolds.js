@@ -87,7 +87,8 @@ function line({ booking, holds, since }, day) {
   const untold = ({ told, nobody }) => (told ? '' : nobody ? ' Nobody on staff was told: somebody needs a staff account.' : ' Nobody on staff was told yet.');
   return { unanswered: true, since_text: `Since ${rules.formatDeadline(since, day?.timezone)}`,
     text: holds.map((one) => (one.taken_cents ? `The bank has taken ${rules.formatReceipt(one.taken_cents)}, and our record says that this hold ended. Nothing goes back by itself. Look at the payment and decide.${untold(one)}`
-      : `The hold of ${rules.formatReceipt(one.cents ?? booking.price_cents)} is lost or was let go, and the bank hasn't said whether anything of it stands. It is asked again every ten minutes.${untold(one)}`)).join(' ') };
+      : require('./worthwhile').closedShort(day) ? `The release of the original hold of ${rules.formatReceipt(one.cents ?? booking.price_cents)} is still unconfirmed.${untold(one)}`
+        : `The hold of ${rules.formatReceipt(one.cents ?? booking.price_cents)} is lost or was let go, and the bank hasn't said whether anything of it stands. It is asked again every ten minutes.${untold(one)}`)).join(' ') };
 }
 /** The reason that closes the people's gate, or null. */
 function reason(list) {
