@@ -58,11 +58,12 @@ private struct BusinessOrderPosition: View {
                 position.adjust()
             }
             .task(id: focused) {
-                // Match the single list's first layout. Scrolling during the navigation transition
-                // can leave the top of the ticket behind the dashboard header.
-                guard focused, await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
+                // A lazy column can revise its estimates again as the highlight goes away.
+                guard focused else { return position.adjust() }
+                guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
                 position.start()
             }
+            .onDisappear { position.stop() }
     }
 
     private struct Probe: UIViewRepresentable {
@@ -90,6 +91,10 @@ private struct BusinessOrderPosition: View {
             adjust()
         }
 
+        func stop() {
+            until = nil
+        }
+
         func adjust() {
             guard let until, until > .now else { return }
             Task { @MainActor [weak self] in
@@ -109,18 +114,23 @@ private struct BusinessOrderPosition: View {
             let top = marker.convert(marker.bounds, to: page).minY - inset.top
             let bottom = page.contentSize.height + inset.bottom - page.bounds.height
             let y = max(-inset.top, min(top, bottom))
-            // A new measured height above this ticket moves its position in the content. A swipe
-            // or an accessibility scroll moves only the viewport. Leave the reader in control.
+            // SwiftUI can move the viewport and then revise the row heights in separate passes.
+            // Only a real scroll should disarm the link between those passes.
             if page.isTracking || page.isDragging || page.isDecelerating {
-                self.until = nil
-            } else if abs(page.contentOffset.y - y) <= 1 {
-                lastTop = y
-            } else if let lastTop, abs(lastTop - y) <= 1 {
-                self.until = nil
-            } else {
-                lastTop = y
-                page.setContentOffset(CGPoint(x: page.contentOffset.x, y: y), animated: false)
+                stop()
+                return
             }
+            if #available(iOS 17.4, *), page.isScrollAnimating {
+                stop()
+                return
+            }
+            guard abs(page.contentOffset.y - y) > 1 else { return }
+            if UIAccessibility.isVoiceOverRunning, let lastTop, abs(lastTop - y) <= 1 {
+                stop()
+                return
+            }
+            lastTop = y
+            page.setContentOffset(CGPoint(x: page.contentOffset.x, y: y), animated: false)
         }
     }
 }
