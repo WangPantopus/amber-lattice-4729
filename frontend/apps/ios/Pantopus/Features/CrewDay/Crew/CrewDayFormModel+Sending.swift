@@ -46,6 +46,7 @@ extension CrewDayFormModel {
         } : nil)
         fields.priceOptions = sentPrices
         fields.addOns = draft.addOns
+        if let team = teamToSend { (fields.teamId, fields.equipmentIds) = (team.id, team.equipment) }
         return fields
     }
 
