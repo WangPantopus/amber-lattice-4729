@@ -9,6 +9,9 @@ import { useSocket, useSocketConnected } from '@/contexts/SocketContext';
 export const queueKey = (businessId: string) => ['business-orders', businessId] as const;
 const MOST_PAGES = 10;
 
+/** The server doesn't show them the business's orders (any more): what an earlier answer showed goes from the screen as well. */
+export const mayNotSee = (error: unknown) => [401, 403, 404].includes((error as { statusCode?: number } | null)?.statusCode ?? 0);
+
 /** The orders still to finish, oldest first: one read for New, In progress and Ready, so a ticket never falls between two. */
 export function useActiveQueue(businessId: string, live: boolean) {
   return useQuery({
@@ -77,7 +80,7 @@ export function useScheduledQueue(businessId: string, enabled: boolean) {
  * The business's orders as they happen, for anyone on its dashboard who may handle them: joins the business's room (again
  * after every reconnect), keeps the number waiting for an answer, and has every list read again when one moves.
  */
-export function useBusinessOrdersLive(businessId: string, enabled: boolean, initialPending: number | null | undefined, onNew?: (order: QueueOrder) => void) {
+export function useBusinessOrdersLive(businessId: string, enabled: boolean, initialPending: number | null | undefined, onNew?: (order: QueueOrder) => void, onEnded?: () => void) {
   const socket = useSocket();
   const connected = useSocketConnected();
   const queryClient = useQueryClient();
@@ -85,6 +88,8 @@ export function useBusinessOrdersLive(businessId: string, enabled: boolean, init
   const [pending, setPending] = useState<number | null>(null);
   const tell = useRef(onNew);
   useEffect(() => { tell.current = onNew; }, [onNew]);
+  const ended = useRef(onEnded);
+  useEffect(() => { ended.current = onEnded; }, [onEnded]);
   useEffect(() => setPending(null), [businessId, initialPending]);
 
   useEffect(() => {
@@ -99,6 +104,14 @@ export function useBusinessOrdersLive(businessId: string, enabled: boolean, init
       moved(event);
       if (event?.order) tell.current?.(event.order);
     };
+    // Their place on the team ended, or no longer has the orders: what was read goes at once, and the page is read again.
+    const over = (event: { business_id?: string }) => {
+      if (event?.business_id !== businessId) return;
+      setLive(false);
+      void queryClient.resetQueries({ queryKey: queueKey(businessId) });
+      ended.current?.();
+    };
+    socket.on('business:orders:ended', over);
     socket.on('business:order:new', fresh);
     socket.on('business:order:updated', moved);
     socket.emit('business:orders:join', { businessId }, (answer?: { ok?: boolean; pending_orders_count?: number }) => {
@@ -111,6 +124,7 @@ export function useBusinessOrdersLive(businessId: string, enabled: boolean, init
     return () => {
       gone = true;
       setLive(false);
+      socket.off('business:orders:ended', over);
       socket.off('business:order:new', fresh);
       socket.off('business:order:updated', moved);
       socket.emit('business:orders:leave', { businessId });

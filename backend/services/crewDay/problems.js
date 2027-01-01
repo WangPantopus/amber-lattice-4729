@@ -36,6 +36,19 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
+// Whoever answers a case has it done this long before the hold on the card ends.
+const BEFORE_HOLD_HOURS = 12;
+const LEAST_ANSWER_MS = 60 * 60 * 1000;
+/** When a case is answered: 5 PM on the next business day, or 12 hours before the visit's hold ends when that is earlier. What a home reads never promises later. */
+function dueAt(booking, day, now = new Date()) {
+  const usual = nextBusinessDayFivePm(day.timezone, now);
+  const ends = [...rules.ON_ROUTE, 'done'].includes(booking.status) ? Date.parse(require('./again').endsAt(booking)) : NaN;
+  if (!(ends > now.getTime()) || ends - BEFORE_HOLD_HOURS * 60 * 60 * 1000 >= Date.parse(usual)) return usual;
+  // So little is left that the 12 hours are over already: within the hour, and never after the hold.
+  const at = Math.min(ends, Math.max(ends - BEFORE_HOLD_HOURS * 60 * 60 * 1000, now.getTime() + LEAST_ANSWER_MS));
+  return new Date(Math.floor(at / 60000) * 60000).toISOString();
+}
+
 /** What a case is called: one opened by a late report says so until its household adds words of its own. */
 const labelOf = (booking) => (booking.proposal?.case?.after_report && !booking.problem_note ? 'Being checked' : (booking.proposal?.case?.stopped || booking.proposal?.case?.incident) && !booking.problem_note ? 'Work stopped' : booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
@@ -66,7 +79,7 @@ async function report(bookingId, who, body = {}) {
   if (!reportable(booking, day)) throw new CrewDayError(409, 'NOT_REPORTABLE', 'You can report a problem from the day of your visit.');
   // The case is open before anything else: the charge asks for it first.
   const updated = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_kind: kind, problem_note: note, problem_photo_paths: all,
-    problem_opened_at: nowIso(), problem_due_at: nextBusinessDayFivePm(day.timezone), problem_resolved_at: null, problem_resolution: null,
+    problem_opened_at: nowIso(), problem_due_at: dueAt(booking, day), problem_resolved_at: null, problem_resolution: null,
     // A refund support decided on that isn't all back yet stays written down, so it is finished and never made twice.
     proposal: { ...(booking.proposal || {}), case: { original_total_cents: booking.price_cents, ...(giveBack().pending(booking) ? { refund: giveBack().refundOf(booking) } : {}) } } });
   const payoutPaused = updated.status === 'paid' ? await money.pausePayout(updated) : null;
@@ -112,7 +125,7 @@ async function gaveBack(booking) {
   const unanswered = booking.problem_status === 'open' && since;
   const settled = unanswered ? await bookings.transition(booking, ['paid', 'refunded'], { proposal: booking.proposal }, asRead(booking)) : await settle(booking, day, operatorId, resolution, note);
   if (!unanswered && settled.status === 'paid') await money.resumePayout(settled);
-  await notices.problemUpdate(day, settled, [`We refunded ${rules.formatReceipt(to - from)} to ${cards.label(settled)}. Your bank can take a few days to show it.`, note].filter(Boolean).join(' ')).catch(() => {});
+  await notices.problemUpdate(day, settled, [`${await cards.refundedText(settled, to - from)} Your bank can take a few days to show it.`, note].filter(Boolean).join(' ')).catch(() => {});
   return settled;
 }
 
@@ -144,6 +157,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
     throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
   }
+  if (body.action === 'cover') return require('./cases').answerCover(booking, day, operatorId, body);
   if (body.action === 'clear') {
     if (!note) throw invalid('Write a note for the crew.', 'note');
     return require('./stops').clear(booking, day, operatorId, note);
@@ -165,7 +179,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
       body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
     const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');
@@ -201,8 +215,8 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     pay: again.mark(booking, total, { by: 'support' }),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
   const after = await money.chargeLower(lowered);
-  await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` We charged ${rules.formatReceipt(total)} to ${cards.label(after)}.` : ''}`);
+  await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` ${await cards.chargedText(after)}` : ''}`);
   return after;
 }
 
-module.exports = { KINDS, labelOf, reportable, report, gaveBack, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, labelOf, reportable, report, gaveBack, operatorAction, dueAt, nextBusinessDayFivePm };

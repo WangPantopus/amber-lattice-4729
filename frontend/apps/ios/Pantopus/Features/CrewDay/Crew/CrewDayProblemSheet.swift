@@ -46,6 +46,7 @@ struct CrewDayProblemSheet: View {
     private let onClose: @MainActor () -> Void
     private let onPick: @MainActor (CrewDayHomeOpening) -> Void
     private let reports = CrewDayReports.shared
+    private let dayId: String?
     @State private var place: CrewDayStopPlace?
     @State private var reason: CrewDayStopReason?
     @State private var note = ""
@@ -61,6 +62,7 @@ struct CrewDayProblemSheet: View {
         self.home = home
         // An older server takes no stop, and then nothing here speaks of one.
         places = home.offers("stop") ? [CrewDayStopPlace(home, dayId: dayId)] : []
+        self.dayId = dayId
         self.onClose = onClose
         self.onPick = onPick
         _place = State(initialValue: places.first)
@@ -70,6 +72,8 @@ struct CrewDayProblemSheet: View {
     init(places: [CrewDayStopPlace], onClose: @escaping @MainActor () -> Void) {
         home = nil
         self.places = places
+        // Several days today, each with its own manager: the number comes once a home is chosen.
+        dayId = Set(places.map(\.dayId)).count == 1 ? places.first?.dayId : nil
         self.onClose = onClose
         onPick = { _ in }
         _place = State(initialValue: places.count == 1 ? places.first : nil)
@@ -108,8 +112,7 @@ struct CrewDayProblemSheet: View {
     }
 
     private var reasons: [CrewDayStopReason] {
-        guard let place else { return [] }
-        return CrewDayStopReason.allCases.filter { $0.isEarly || place.isStarted }
+        place?.reasons ?? []
     }
 
     var body: some View {
@@ -123,6 +126,7 @@ struct CrewDayProblemSheet: View {
             onClose: onClose
         ) {
             CrewDayEmergency(isNow: reason == .hurt)
+            CrewDayCallManager(dayId: place?.dayId ?? dayId)
             if let reason { about(reason) } else if home == nil, place == nil { which } else { choices }
         } dock: {
             if let reason {
@@ -301,6 +305,26 @@ struct CrewDayCall911: View {
 
     private func call() {
         if let url = URL(string: "tel:911") { openURL(url) { cantCall = !$0 } }
+    }
+}
+
+/// The manager, after 911 and never instead of it. Without a number there is no button, and the words around it say "Call your
+/// manager." as they do everywhere.
+struct CrewDayCallManager: View {
+    let dayId: String?
+    /// The number that lies with an unsent stop: the route it was read with may be gone.
+    var kept: CrewDayPhoneDTO?
+    /// A stop's own card asks for the call, so where no number is left it says so, and nobody looks for one.
+    var saysWhenNone = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let phone = CrewDayReports.shared.manager(of: dayId) ?? kept, let url = URL(string: "tel:\(phone.number)") {
+            CrewDayIconButton(title: "Call your manager, \(phone.text)", icon: .phone) { openURL(url) }
+                .accessibilityIdentifier("crewDay.callManager")
+        } else if saysWhenNone {
+            CrewDayWords(text: "No number for them is kept here. Call them the way you usually do.")
+        }
     }
 }
 

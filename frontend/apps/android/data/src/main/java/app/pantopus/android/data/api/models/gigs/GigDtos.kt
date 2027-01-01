@@ -121,6 +121,7 @@ data class GigDto(
     @Json(name = "payment_id") val paymentId: String? = null,
     // Phase 5 — worker acknowledgement ("I'm on it") while `assigned`.
     @Json(name = "worker_ack_status") val workerAckStatus: String? = null,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String? = null,
     // Phase 5b — ETA accompanying a `running_late` acknowledgement.
     @Json(name = "worker_ack_eta_minutes") val workerAckEtaMinutes: Int? = null,
     // Timestamp of the poster's last "Remind worker" nudge. The backend

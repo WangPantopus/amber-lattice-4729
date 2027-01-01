@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, Lock, Store } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, GuestOrderOutline } from '@pantopus/api/endpoints/storefrontOrders';
+import { OrderEmailHelp } from './FindMyOrder';
 import { authPageHref } from '@/lib/auth-utils';
 import { clockTime, orderProblem } from './storeWords';
 
@@ -83,7 +84,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
   };
 
   const shop = order.business;
-  const step = STEP_OF[order.status];
+  const step = order.pickup_proof === 'unconfirmed' ? undefined : STEP_OF[order.status];
   const opens = order.status === 'placed' ? 'the receipt, where to pick it up, and cancelling'
     : step === undefined || order.status === 'completed' ? 'the receipt and what happened with the payment' : 'the receipt and where to pick it up';
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
@@ -152,6 +153,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
               {wait > 0 ? `Send new digits in ${wait}s` : 'Send new digits'}
             </button>
           )}
+          <OrderEmailHelp />
         </form>
       )}
     </div>

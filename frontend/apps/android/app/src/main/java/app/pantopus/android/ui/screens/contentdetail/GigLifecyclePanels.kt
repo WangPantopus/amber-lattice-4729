@@ -114,19 +114,20 @@ fun GigLifecycleSections(
     val confirmingCompletion by viewModel.confirmingCompletion.collectAsStateWithLifecycle()
 
     var counterTarget by remember { mutableStateOf<GigBidDto?>(null) }
-
-    /** Set while the owner is asked to check before confirming completion (and releasing a held payment). */
-    var completionPrompt by remember { mutableStateOf<CompletionConfirmation?>(null) }
     var rejectTarget by remember { mutableStateOf<GigBidDto?>(null) }
 
     /** Bid whose pending counter-offer the poster is about to withdraw. */
     var withdrawCounterTarget by remember { mutableStateOf<GigBidDto?>(null) }
     var noShowSheetVisible by remember { mutableStateOf(false) }
-    var runningLateSheetVisible by remember { mutableStateOf(false) }
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
     val read by viewModel.gig.collectAsStateWithLifecycle()
     val gig = read
+    // A room refresh can replace the work or the authorized amount while the owner is reviewing it.
+    val confirmation = viewModel.completionConfirmation()
+    var completionPrompt by remember(viewModel, confirmation) { mutableStateOf<CompletionConfirmation?>(null) }
+    val arrival = viewModel.arrivalTarget()
+    var runningLateSheetVisible by remember(arrival) { mutableStateOf(false) }
     val word = offerWord(gig?.priceStyle, category = gig?.category)
     val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
     val helperMoney by viewModel.helperMoney.collectAsStateWithLifecycle()
@@ -195,7 +196,7 @@ fun GigLifecycleSections(
                 TextButton(
                     onClick = {
                         completionPrompt = null
-                        viewModel.confirmCompletion()
+                        viewModel.confirmCompletion(prompt)
                     },
                     modifier = Modifier.testTag("gigDetail.confirmCompletionConfirm"),
                 ) {
@@ -241,7 +242,7 @@ fun GigLifecycleSections(
                     ?.let { "ETA: ~$it min" },
             nextAction = viewModel.nextFulfillmentAction(),
             isBusy = fulfillmentActionInFlight,
-            onAdvance = { viewModel.advanceFulfillment(it) },
+            onAdvance = { viewModel.advanceFulfillment(status, it) },
         )
     }
 
@@ -265,11 +266,11 @@ fun GigLifecycleSections(
     activeTask?.let { panel ->
         GigActiveTaskPanel(
             panel = panel,
-            onWorkerAck = { viewModel.workerAck() },
+            onWorkerAck = { arrival?.let(viewModel::workerAck) },
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
             startWaits = newPrice is GigNewPrice.Waiting,
-            onConfirmCompletion = { completionPrompt = viewModel.completionConfirmation() },
+            onConfirmCompletion = { if (confirmation == null) viewModel.load() else completionPrompt = confirmation },
             confirmingCompletion = confirmingCompletion,
             onReportNoShow = { noShowSheetVisible = true },
             onCantMakeIt = { viewModel.openTaskStop("worker_release") },
@@ -338,7 +339,7 @@ fun GigLifecycleSections(
         onSubmit = { rating, comment, onFailure -> viewModel.submitGigReview(rating, comment, onFailure) },
     )
 
-    if (runningLateSheetVisible) {
+    if (runningLateSheetVisible && arrival != null && activeTask?.showRunningLate == true) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val submit = remember { SheetSubmit() }
         ModalBottomSheet(
@@ -348,10 +349,16 @@ fun GigLifecycleSections(
         ) {
             GigRunningLateSheetContent(
                 onSubmit = { etaMinutes, note ->
-                    if (submit.begin()) {
-                        viewModel.workerRunningLate(etaMinutes, note, onFailure = submit::fail) { ok ->
+                    if (etaMinutes == null) {
+                        submit.fail("Choose how late you expect to be.")
+                    } else if (submit.begin()) {
+                        viewModel.workerRunningLate(arrival, etaMinutes, note) { ok ->
                             submit.end()
-                            if (ok) runningLateSheetVisible = false
+                            if (ok) {
+                                runningLateSheetVisible = false
+                            } else {
+                                submit.fail("Couldn’t confirm your update. Check the task before trying again.")
+                            }
                         }
                     }
                 },

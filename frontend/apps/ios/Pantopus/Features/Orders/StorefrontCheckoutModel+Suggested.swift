@@ -20,7 +20,8 @@ extension StorefrontCheckoutModel {
         seenCents == nil ? bag?.priceMove : preview?.changed.map { .init(title: $0.title, line: $0.line) }
     }
 
+    /// Until when a suggested bag can be canceled, where the server doesn't say it beside the button for every bag.
     var cancelLine: String? {
-        bag?.wayIn == StorefrontWayIn.suggested ? preview?.cancelLine : nil
+        bag?.wayIn == StorefrontWayIn.suggested && preview?.beforeYouPay == nil ? preview?.cancelLine : nil
     }
 }

@@ -110,8 +110,14 @@ async function matchNewListing(listing) {
       const shown = await Promise.all(some.map((userId) => isShownTo(listing, userId)));
       told.push(...some.filter((_, at) => shown[at]));
     }
-    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about.
+    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about. While its owner has
+    // paused everything it tells of nothing, and not later either. If that can't be read, no watch tells of this listing.
     const { NOTICE, claim, settle, isQuietFor } = require('./shopWatches');
+    const watchers = told.filter((userId) => byPerson.get(userId).some(isWatch));
+    const paused = await require('../ai/pauses').pausedAmong(watchers).catch((err) => {
+      logger.warn('savedSearch.match.pauses_unread', { error: err.message });
+      return new Set(watchers.map(String));
+    });
     const loud = [];
     const silent = [];
     const matchedBy = new Map();
@@ -120,7 +126,7 @@ async function matchNewListing(listing) {
     const tell = async (userId) => {
       const searches = byPerson.get(userId).filter((search) => !isWatch(search));
       const watches = [];
-      for (const watch of byPerson.get(userId).filter(isWatch)) {
+      for (const watch of paused.has(String(userId)) ? [] : byPerson.get(userId).filter(isWatch)) {
         const claimed = await claim(watch, now).catch(() => null);
         if (claimed) watches.push(claimed);
       }

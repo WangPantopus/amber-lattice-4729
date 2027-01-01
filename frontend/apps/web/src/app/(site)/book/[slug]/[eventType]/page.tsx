@@ -4,6 +4,7 @@
 // W0 SlotPicker. Picking a slot hands off to W6 via the …/confirm route.
 
 import type { Metadata } from "next";
+import { dateFromToday, readFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
@@ -15,6 +16,7 @@ import {
   absoluteMediaUrl,
   buildShareMetadata,
   fetchPublicBooking,
+  fetchPublicEventType,
   readFailed,
   summarizeText,
 } from "@/lib/publicShare";
@@ -23,7 +25,7 @@ import {
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
-import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
+import { bookableHere, type PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm/confirmUtils";
 import {
   PublicErrorState,
   PublicSlotPicker,
@@ -31,6 +33,24 @@ import {
 } from "@/components/scheduling/public/discovery";
 
 type RouteParams = { slug: string; eventType: string };
+type DayParams = { preferredDay?: string | string[]; slot?: string; opening?: string };
+
+// A suggested work day belongs to the provider's calendar. It never describes an instant or a held slot.
+function preferredDayFor({ preferredDay: day, slot, opening }: DayParams, zone?: string | null) {
+  if (!zone || slot !== undefined || opening !== undefined || typeof day !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const at = Date.parse(day);
+  if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) return null;
+  try {
+    // Never substitute the server clock if a provider's time zone is invalid.
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    const today = dateFromToday(0, zone);
+    // Two years is the largest service horizon. The slots read enforces the actual, often shorter one.
+    return day >= today && at - Date.parse(today) <= 730 * 86_400_000 ? day : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function generateMetadata({
   params,
@@ -41,19 +61,23 @@ export async function generateMetadata({
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
-  if (!data) {
+  // Only the public menu can authorize a preview. A direct link may be unlisted.
+  const et = data?.status === "active" && data.page?.slug === slug && Array.isArray(data.eventTypes)
+    ? data.eventTypes.find((e) => e.slug === eventType) : null;
+  if (!data || !et) {
     return {
       title: "Pick a time | Pantopus",
-      description: "Choose a time that works for you.",
+      description: null,
+      robots: { index: false, follow: false },
+      referrer: "no-referrer",
     };
   }
 
   const host = hostNameFrom(data.page.title, "a Pantopus host");
-  const et = (data.eventTypes ?? []).find((e) => e.slug === eventType);
   return buildShareMetadata({
-    title: et ? `${et.name} with ${host}` : `Book a time with ${host}`,
+    title: `${et.name} with ${host}`,
     description: summarizeText(
-      et?.description || data.page.intro,
+      et.description || data.page.intro,
       160,
       `Pick a time to meet with ${host}.`,
     ),
@@ -69,14 +93,16 @@ export default async function PublicSlotPickerPage({
   searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<{ host?: string }>;
+  searchParams: Promise<DayParams & { host?: string } & FinishParams>;
 }) {
   const { slug, eventType } = await params;
-  const { host: requestedHost } = await searchParams;
+  const query = await searchParams;
+  const { host: requestedHost } = query;
+  const finish = readFinishBy(query);
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
-  if (!data) {
+  if (!data?.page || data.page.slug !== slug) {
     if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
@@ -87,10 +113,11 @@ export default async function PublicSlotPickerPage({
   }
 
   const page = data.page;
+  const preferredDay = page.owner_type === "business" ? preferredDayFor(query, page.timezone) : null;
   const pillar = pillarForOwner(page.owner_type);
   const host = hostNameFrom(page.title, "this host");
 
-  if (data.status === "unavailable") {
+  if (data.status !== "active" && data.status !== "paused") {
     return (
       <UnavailableView
         title="This link isn't available"
@@ -110,7 +137,21 @@ export default async function PublicSlotPickerPage({
     );
   }
 
-  const et = (data.eventTypes ?? []).find((e) => e.slug === eventType);
+  if (!Array.isArray(data.eventTypes)) return <PublicErrorState />;
+  const listed = data.eventTypes.find((e) => e.slug === eventType);
+  let et = listed;
+  if (!listed) {
+    // Unlisted services are absent from the menu. Resolve only this exact link.
+    const detail = await fetchPublicEventType(slug, eventType);
+    if (readFailed(detail.status)) return <PublicErrorState status={detail.status} />;
+    const direct = detail.data as (PublicEventTypeWithQuestions & { hosts?: unknown }) | null;
+    if (direct?.id && direct.slug === eventType) {
+      // The active service includes its question list, even when empty. A paused read omits it.
+      if (!Array.isArray(direct.questions)) return <PublicErrorState />;
+      const { questions: _questions, hosts: _hosts, ...service } = direct;
+      et = service;
+    }
+  }
   if (!et) {
     return (
       <UnavailableView
@@ -150,7 +191,10 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-          key={requestedHost || "anyone"}
+          key={JSON.stringify([et.id, Boolean(listed), requestedHost, preferredDay, finish])}
+          listed={Boolean(listed)}
+          initialFinish={finish}
+          preferredDay={preferredDay}
           requestedHost={requestedHost || null}
           placeTimezone={page.timezone}
           slug={slug}

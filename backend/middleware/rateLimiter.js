@@ -121,8 +121,9 @@ const HOME_CREATION = { name: 'home-creation', limit: 5, windowMs: 60 * 60 * 100
 const pathOf = (req) => String(req.originalUrl || req.url || '').split('?')[0];
 const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api/orders/guest-receipt';
 // Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
-// pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
-const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
+// pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes. So is the place
+// typed on the public page /pickup (routes/businessItemSearch.js), which the web's own server asks for all its visitors.
+const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search', '/api/businesses/items/pickup-place']);
 // What a helper would take home for a bid, what a kind of job can include, and what an offer on an item would say are asked the same way while someone types a price or a
 // task (docs/product/deal-agent). Nothing is stored, and they have a limit of their own (dealQuestionLimiter), so a helper who tries a few
 // prices can still send the bid.

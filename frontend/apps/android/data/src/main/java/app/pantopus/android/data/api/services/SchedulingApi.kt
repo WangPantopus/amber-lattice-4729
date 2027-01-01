@@ -57,6 +57,8 @@ import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyBookingTokenDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
@@ -72,6 +74,7 @@ import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinResponse
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
@@ -93,6 +96,8 @@ import app.pantopus.android.data.api.models.scheduling.UpdateSlugRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateWorkflowRequest
 import app.pantopus.android.data.api.models.scheduling.VisitResponse
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -102,6 +107,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /**
  * The host (authenticated) Calendarly scheduling surface, covering the
@@ -481,6 +487,15 @@ interface SchedulingApi {
         @Body body: PublicCreateBookingRequest,
     ): PublicBookingCreatedResponse
 
+    /** POST /api/public/book/:slug/:eventTypeSlug/waitlist, backend/routes/schedulingPublic.js:961. */
+    @POST("api/public/book/{slug}/{eventTypeSlug}/waitlist")
+    suspend fun joinWaitlist(
+        @Path("slug") slug: String,
+        @Path("eventTypeSlug") eventTypeSlug: String,
+        @Body body: RequestBody,
+        @Tag guard: AuthenticatedDispatchGuard,
+    ): PublicWaitlistJoinResponse
+
     /** `POST /api/public/book/o/:token`, a one-off link, with the sign-in token; for the same reason. */
     @POST("api/public/book/o/{token}")
     suspend fun createOneOffBooking(
@@ -686,6 +701,17 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** GET /api/scheduling/my-waitlist — backend/routes/scheduling.js:1914. */
+    @GET("api/scheduling/my-waitlist")
+    suspend fun getMyWaitlist(): MyWaitlistResponse
+
+    /** POST /api/scheduling/my-waitlist/:id/leave — backend/routes/scheduling.js:1945. */
+    @POST("api/scheduling/my-waitlist/{id}/leave")
+    suspend fun leaveMyWaitlist(
+        @Path("id") id: String,
+        @Body body: Map<String, String> = emptyMap(),
+    ): MyWaitlistLeaveResponse
 
     /** `POST /api/scheduling/my-bookings/:id/new-time` — takes, or doesn't, the time that was on the screen. */
     @POST("api/scheduling/my-bookings/{id}/new-time")

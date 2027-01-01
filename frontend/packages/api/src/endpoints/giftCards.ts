@@ -10,7 +10,7 @@
 //    `gift_card_code`).
 // ============================================================
 
-import { get, post } from '../client';
+import { get, post, put } from '../client';
 import type { OrderPaymentSheet, OrderWayIn } from './storefrontOrders';
 
 /** `gift_cards` on a business's public page. */
@@ -19,6 +19,24 @@ export interface GiftCardOffer {
   min_cents: number;
   max_cents: number;
   preset_cents: number[];
+  /** What it can pay for, and what comes back on it: the server's sentences, the same in both apps. */
+  works_text?: string;
+  back_text?: string;
+}
+
+/** The person's reminder when one of their gift cards gets low: off until they turn it on. Its words are the server's. */
+export interface LowBalanceReminder {
+  on: boolean;
+  title: string;
+  text: string;
+}
+
+export interface MyGiftCards {
+  gift_cards: GiftCard[];
+  /** Where the cards work and what comes back on them. */
+  about_text?: string;
+  /** Null when the server couldn't read it just now. */
+  low_balance?: LowBalanceReminder | null;
 }
 
 export interface GiftCard {
@@ -85,4 +103,7 @@ export const claimGiftCard = (code: string) =>
   post<{ gift_card: GiftCard; already_claimed: boolean }>('/api/gift-cards/claim', { code });
 
 /** The cards this person claimed, those with money left first. 404 while gift cards are off for them. */
-export const listMyGiftCards = () => get<{ gift_cards: GiftCard[] }>('/api/gift-cards/mine');
+export const listMyGiftCards = () => get<MyGiftCards>('/api/gift-cards/mine');
+
+/** Turns the reminder on or off, for every gift card of this person. */
+export const setLowBalanceReminder = (on: boolean) => put<{ low_balance: LowBalanceReminder }>('/api/gift-cards/low-balance', { on });

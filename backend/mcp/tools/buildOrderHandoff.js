@@ -14,6 +14,7 @@ const { checkTime, daysAhead } = require('../scheduledPickup');
 const { toolResult, toolError } = require('../results');
 const { name, text } = require('../sanitize');
 const business = require('../business');
+const { placeName } = require('../../services/businessCommerce/soldAt');
 
 const inputSchema = {
   type: 'object',
@@ -35,7 +36,7 @@ const inputSchema = {
         additionalProperties: false,
       },
     },
-    scheduled_for_at: { type: 'string', description: "Optional ISO timestamp, with its time zone, for a later pickup (e.g. '2026-12-20T17:00:00Z'). Only where get_business_storefront gives commerce.scheduled_pickup_days. A time that isn't offered is answered with the nearest ones that are." },
+    scheduled_for_at: { type: 'string', description: "Optional ISO timestamp, with its time zone, for a later pickup (e.g. '2026-12-20T17:00:00Z'). Use a time offered by the shop or a batch. If unavailable, ask the person to choose an alternative before retrying." },
   },
   additionalProperties: false,
 };
@@ -45,7 +46,10 @@ async function run(args) {
   const username = user.username;
   const pageUrl = businessUrl(username);
 
-  const [read, place] = await Promise.all([settingsOf.read(user.id), business.mainLocation(user.id, profile.primary_location_id)]);
+  const [read, place] = await Promise.all([settingsOf.read(user.id), business.mainLocation(user.id, profile.primary_location_id, args.items.map((line) => line.item_id))]);
+  if (place.needsChoice) {
+    throw toolError('BAG_INVALID', 'Choose a pickup location on the shop page and check which items are available there.', { page_url: pageUrl });
+  }
   const store = settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: place.shown ? place.shown.is_open_now : null });
   if (!store.ordering_enabled) {
     throw toolError('ORDERING_UNAVAILABLE', "This business doesn't take online orders on Pantopus. Send the person to page_url.", { page_url: pageUrl });
@@ -77,9 +81,12 @@ async function run(args) {
   }
 
   const soldOut = priced.outOfStock.length > 0;
-  const asked = args.scheduled_for_at === undefined ? null : await checkTime({
+  // With no prepaid option, a bag above the shop's limit cannot be placed by any buyer.
+  const total = priced.subtotalCents + priced.taxCents;
+  const overLimit = !store.prepaid_available && total > store.pay_at_pickup_cap_cents;
+  const asked = await checkTime({
     value: args.scheduled_for_at, businessUserId: user.id, settings: read.settings,
-    location: place.shown ? { id: place.shown.id, timezone: place.shown.timezone } : null, prepMinutes: priced.prepMinutes,
+    location: place.shown ? { id: place.shown.id, timezone: place.shown.timezone } : null, prepMinutes: priced.prepMinutes, window: priced.window,
   });
   const pickup = asked?.slot || null;
   const warnings = [];
@@ -88,33 +95,45 @@ async function run(args) {
     warnings.push({ code: 'OUT_OF_STOCK', item_id: item.catalog_item_id, message: `${name(item.name)} is sold out, or there are fewer left than asked for. Lower the quantity or leave it out.` });
   }
   if (store.paused_until) {
-    warnings.push({ code: 'ORDERS_PAUSED', message: 'This business has paused new orders for now. The link opens the bag; ordering works again when the pause ends.', paused_until: store.paused_until });
+    warnings.push({ code: 'ORDERS_PAUSED', message: 'This business has paused new orders for now. Check again when the pause ends.', paused_until: store.paused_until });
   } else if (!store.open_for_orders_now && !pickup) {
     // Closed now matters only to an order for now: one for a later time can be placed while the business is closed.
-    const later = daysAhead(store, place);
-    warnings.push({ code: 'STORE_CLOSED', message: `This business is closed right now. The link opens the bag; it can be ordered when the business opens${
+    const later = priced.window ? null : daysAhead(store, place);
+    warnings.push({ code: 'STORE_CLOSED', message: `This business is closed right now. Check again when it opens${
       later ? `, or now for a later pickup time, up to ${later} day${later === 1 ? '' : 's'} ahead (scheduled_for_at)` : ''}.` });
   }
   if (asked?.warning) warnings.push(asked.warning);
   if (!store.prepaid_available) {
     warnings.push({ code: 'PAY_AT_PICKUP_ONLY', message: `This business takes payment at pickup only, for orders up to ${store.pay_at_pickup_cap_text}. Paying at pickup needs a signed-in Pantopus account.` });
-    // The check an order gets (businessCommerce/orders.js): over the limit it can't be placed, whoever asks.
-    if (priced.subtotalCents + priced.taxCents > store.pay_at_pickup_cap_cents) {
-      warnings.push({ code: 'OVER_PAY_AT_PICKUP_CAP', message: `This bag comes to ${money(priced.subtotalCents + priced.taxCents)}, more than the ${store.pay_at_pickup_cap_text} this business takes at pickup, so it can't be ordered as it is. Take something out to bring it to ${store.pay_at_pickup_cap_text} or less.` });
+    if (overLimit) {
+      warnings.push({ code: 'OVER_PAY_AT_PICKUP_CAP', message: `This bag comes to ${money(total)}. Reduce the total to ${store.pay_at_pickup_cap_text} or less to pay at pickup.` });
     }
   }
 
-  const prefill = soldOut ? null : encodePrefill(priced.lines.map((line) => ({
+  // Never turn a refused time into an immediate pickup, even when the shop is open.
+  const pickupAvailable = !asked?.warning && !store.paused_until && (store.open_for_orders_now || Boolean(pickup));
+  const valid = !soldOut && !overLimit && pickupAvailable;
+  const prefill = !valid ? null : encodePrefill(priced.lines.map((line) => ({
     itemId: line.catalog_item_id, quantity: line.quantity, optionIds: line.selected_modifiers.map((option) => option.option_id),
   })));
-  if (!soldOut && !prefill) {
+  if (valid && !prefill) {
     throw toolError('BAG_TOO_LARGE', 'This bag has too many lines or options to fit in one link. Send fewer lines, or send the person to page_url to add the rest.', { page_url: pageUrl });
   }
-  const checkoutUrl = prefill ? businessUrl(username, { order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}) }) : null;
+  // With the total that is told here, so that the bag says when it is another one by then, and the place it was priced for.
+  const checkoutUrl = prefill ? businessUrl(username, {
+    order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}), ...(place.several ? { location: place.row.id } : {}), seen: priced.subtotalCents + priced.taxCents,
+  }) : null;
 
+  const unavailable = soldOut ? 'Some items are unavailable.'
+    : overLimit ? 'This bag exceeds the pay-at-pickup limit.'
+      : asked?.warning?.message || warnings[0]?.message;
   return toolResult({
-    valid: !soldOut,
+    valid,
+    checked_at: new Date().toISOString(),
+    page_url: pageUrl,
     business_name: name(user.name),
+    // Which of its places the bag is for, where it has several: its name, and its street only where an assistant may say it at all.
+    pickup_place: place.several && place.shown ? text(placeName({ ...place.shown, address: business.publicAddress(place.row) ? place.shown.address : null }), 120) : null,
     open_for_orders_now: store.open_for_orders_now === true,
     estimated_prep_minutes: priced.prepMinutes,
     lines: priced.lines.map((line) => ({
@@ -127,24 +146,24 @@ async function run(args) {
     })),
     subtotal_text: money(priced.subtotalCents),
     tax_text: money(priced.taxCents),
-    total_before_tip_text: money(priced.subtotalCents + priced.taxCents),
+    total_before_tip_text: money(total),
     platform_buyer_fee_text: money(0),
     fee_note: 'No platform fee is added for the buyer.',
     warnings,
     checkout_url: checkoutUrl,
     next_step: checkoutUrl
-      ? `Share checkout_url with the user so they can review their bag and complete payment directly on Pantopus.${
-        pickup ? ` It asks for pickup ${pickup.text}; the time is held only once they place the order.` : ''}`
-      : 'Fix the lines in warnings and call build_order_handoff again; no checkout link was made for this bag.',
+      ? `Share checkout_url for the person to review the bag, current price and availability on Pantopus.${
+        pickup ? ` It requests pickup ${pickup.text}. The time is not reserved.` : ''}`
+      : 'Review the warnings and call build_order_handoff again with an updated bag, or open page_url to choose items.',
   }, checkoutUrl
-    ? `Bag priced at ${money(priced.subtotalCents + priced.taxCents)} before any tip (${priced.lines.length} line${priced.lines.length === 1 ? '' : 's'})${pickup ? `, for pickup ${pickup.text}` : ''}. Share checkout_url: the person reviews the bag and pays on Pantopus themselves. Nothing has been ordered or charged.${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? '' : 's'} in structuredContent.` : ''}`
-    : 'Some of this bag is sold out, so no checkout link was made. See warnings in structuredContent.');
+    ? `Bag priced at ${money(total)} before any tip (${priced.lines.length} line${priced.lines.length === 1 ? '' : 's'})${pickup ? `, for pickup ${pickup.text}` : ''}. Share checkout_url for review on Pantopus. Nothing has been reserved, ordered or charged.${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? '' : 's'} in structuredContent.` : ''}`
+    : `${unavailable} No checkout link was made. See warnings in structuredContent.`);
 }
 
 module.exports = {
   name: 'build_order_handoff',
   title: 'Build an order handoff link',
-  description: "Validate and server-price a pickup bag for a business, returning exact subtotal, tax and total and a checkout URL that opens the bag on Pantopus so the person reviews it and pays there themselves. Item ids and modifier option ids come from get_business_storefront. This tool places no order and charges nobody.",
+  description: "Check a pickup bag against current stock and pickup limits. Returns the subtotal, tax, total and, when valid, a link to review the bag on Pantopus. Item ids and modifier option ids come from get_business_storefront. This tool places no order and charges nobody.",
   inputSchema,
   cache: 'no-store',
   run,

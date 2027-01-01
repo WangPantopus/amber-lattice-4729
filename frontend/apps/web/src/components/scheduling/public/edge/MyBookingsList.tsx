@@ -2,7 +2,7 @@
 
 // D11 — My bookings (customer/booker-side). A signed-in user's outgoing
 // bookings across every host (distinct from the host inbox + from my-packages).
-// Segmented Upcoming/Past, grouped under relative overlines, each row tinted by
+// Segmented Upcoming/Waiting/Past, grouped under relative overlines, each row tinted by
 // the host's pillar. Design spec:
 //   - Row avatar: 42px gradient-disc with white initials + 13px pillar dot (right:-1,bottom:-1).
 //   - Primary line: a business's service name; the date for anyone else's (their rows carry no name).
@@ -11,13 +11,14 @@
 //   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
+import { Calendar, AlertCircle, Bell, ChevronRight, RotateCcw } from "lucide-react";
 import clsx from "clsx";
 import type { Booking, BookingMoney } from "@pantopus/types";
-import { scheduling } from "@pantopus/api";
+import { authSessionMarker, hasActiveSession, onTokenChange, scheduling } from "@pantopus/api";
+import BottomSheet from "@/components/ui/BottomSheet";
 import { buildBookingManagePath, buildBookingPagePath } from "@pantopus/utils";
 import { toast } from "@/components/ui/toast-store";
 import {
@@ -45,7 +46,7 @@ import {
   type BookingTimeGroup,
 } from "./edgeUtils";
 
-type Tab = "upcoming" | "past";
+type Tab = "upcoming" | "waiting" | "past";
 
 const UPCOMING_ORDER: BookingTimeGroup[] = [
   "Today",
@@ -400,8 +401,171 @@ function SkeletonRow() {
   );
 }
 
+function watchSession(changed: () => void) {
+  const stop = onTokenChange(changed);
+  window.addEventListener("storage", changed);
+  window.addEventListener("focus", changed);
+  window.addEventListener("pageshow", changed);
+  return () => {
+    stop();
+    window.removeEventListener("storage", changed);
+    window.removeEventListener("focus", changed);
+    window.removeEventListener("pageshow", changed);
+  };
+}
+
+function signedInSession() {
+  return hasActiveSession() ? authSessionMarker() : null;
+}
+
+// Show the zone at each boundary. A window can cross midnight or a clock change in the viewer’s zone.
+function localTime(iso: string, tz: string) {
+  if (!Number.isFinite(Date.parse(iso))) return "Time unavailable";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  }).format(new Date(iso));
+}
+
+function waitlistTime(entry: scheduling.MyWaitlistEntry, tz: string) {
+  const { desired_from: from, desired_to: by } = entry;
+  if (!from && !by) return "Any date and time";
+  return [
+    from && `From ${localTime(from, tz)}`,
+    by && `Done by ${localTime(by, tz)}`,
+  ].filter(Boolean).join(" · ");
+}
+
+function MyWaitlist({ session, tz }: { session: string; tz: string }) {
+  const [rows, setRows] = useState<scheduling.MyWaitlistEntry[] | null>(null);
+  const [selected, setSelected] = useState<scheduling.MyWaitlistEntry | null>(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const inFlight = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (signedInSession() !== session) return;
+    let current = true;
+    scheduling.getMyWaitlist().then(({ waitlist }) => {
+      if (!current || signedInSession() !== session) return;
+      if (!Array.isArray(waitlist) || waitlist.some((row) => !row?.id)) throw new Error();
+      setRows(waitlist);
+    }).catch(() => {
+      if (current && signedInSession() === session) setError("We couldn’t load your waitlist requests.");
+    });
+    return () => { current = false; };
+  }, [session, retry]);
+
+  const leave = async () => {
+    if (inFlight.current || !selected || !rows?.includes(selected) || signedInSession() !== session) return;
+    inFlight.current = true;
+    setLeaving(true);
+    const current = () => panel.current && signedInSession() === session;
+    try {
+      const { waitlist } = await scheduling.leaveMyWaitlist(selected.id);
+      if (!current()) return;
+      if (waitlist?.id !== selected.id || waitlist.status !== "cancelled") throw new Error();
+      setRows(rows.filter((row) => row.id !== selected.id));
+      setNotice("You left the waitlist. Your bookings haven’t changed.");
+    } catch (err) {
+      if (!current()) return;
+      // A notice may have gone out, or the response may have been lost. Read again before offering another action.
+      const issue = decodeError(err);
+      setRows(null);
+      setError((err as { statusCode?: number } | null)?.statusCode === 409
+        && issue.kind === "error" && issue.code === "WAITLIST_CHANGED"
+        ? issue.message : "We couldn’t confirm whether you left. Check your waitlist again.");
+    } finally {
+      inFlight.current = false;
+      if (current()) {
+        setLeaving(false);
+        setSelected(null);
+        panel.current?.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  return (
+    <div ref={panel} tabIndex={-1} className="outline-none">
+      <p role="status" className="mb-3 text-sm text-app-text-secondary">
+        {notice || (rows?.length ? "Waitlist requests aren’t bookings." : "")}
+      </p>
+      {error ? (
+        <div role="alert">
+          <ErrorState title="Check your waitlist" message={error} onRetry={() => {
+            setError("");
+            setRetry((n) => n + 1);
+          }} />
+        </div>
+      ) : rows === null ? (
+        <div role="status"><span className="sr-only">Loading waitlist</span><SkeletonRow /></div>
+      ) : !rows.length ? (
+        <EmptyState icon={Bell} title="No active waitlist requests"
+          description="Waitlists you join with this account appear here." />
+      ) : (
+        <ul className="divide-y divide-app-border rounded-2xl border border-app-border bg-app-surface shadow-sm">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button type="button" aria-haspopup="dialog" className="flex min-h-11 w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-app-hover"
+                onClick={() => { setNotice(""); setSelected(row); }}>
+                <span className="rounded-xl bg-app-surface-sunken p-2 text-app-text-muted"><Bell className="h-5 w-5" aria-hidden /></span>
+                <span className="min-w-0 flex-1 break-words text-sm text-app-text-secondary">
+                  <span className="block font-semibold text-app-text">{row.service_name || "Service waitlist"}</span>
+                  {row.business_name && <span className="block">{row.business_name}</span>}
+                  <span className="block">{waitlistTime(row, tz)}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {selected && (
+        <BottomSheet open title="Leave this waitlist?" onClose={() => { if (!inFlight.current) setSelected(null); }}
+          footer={
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" disabled={leaving} onClick={() => setSelected(null)}
+                className="min-h-11 rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white disabled:opacity-60">
+                Stay on the list
+              </button>
+              <button type="button" disabled={leaving} onClick={(e) => { if (e.detail < 2) void leave(); }}
+                className="min-h-11 rounded-lg border border-app-border px-3 text-sm font-semibold text-app-text disabled:opacity-60">
+                {leaving ? "Leaving…" : "Leave the list"}
+              </button>
+            </div>
+          }>
+          <div className="break-words rounded-xl border border-app-border bg-app-success-bg p-3 text-sm text-app-text">
+            <p className="font-semibold">{selected.service_name || "Service waitlist"}</p>
+            {selected.business_name && <p>{selected.business_name}</p>}
+            <p>{waitlistTime(selected, tz)}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">Joined {localTime(selected.created_at, tz)}</p>
+          </div>
+          <p className="mt-3 text-sm text-app-text-secondary">
+            You asked to hear about openings. If you leave, you’ll give up this request. Your bookings won’t change.
+          </p>
+        </BottomSheet>
+      )}
+    </div>
+  );
+}
+
+type BookingsProps = { nothing?: ReactNode; first?: string | null };
+
 /** `nothing`: what the hub shows in place of the plain line while nothing was ever booked. `first`: the booking whose new time was tapped. */
-export default function MyBookingsList({ nothing, first = null }: { nothing?: ReactNode; first?: string | null } = {}) {
+export default function MyBookingsList(props: BookingsProps = {}) {
+  const owner = useSchedulingOwner();
+  const session = useSyncExternalStore(watchSession, signedInSession, () => undefined);
+  if (session === undefined) return <SkeletonRow />;
+  if (!session) return <p className="text-sm text-app-text-secondary">Sign in to see your bookings.</p>;
+  // A previous account’s rows and open confirmation must be discarded together.
+  const key = JSON.stringify([session, owner.ownerType, owner.ownerId, owner.homeId]);
+  return <CustomerBookings key={key} {...props} session={session} />;
+}
+
+function CustomerBookings({ nothing, first = null, session }: BookingsProps & { session: string }) {
   const owner = useSchedulingOwner();
   const tz = useMemo(() => viewerTimezone(), []);
   const [tab, setTab] = useState<Tab>("upcoming");
@@ -464,6 +628,7 @@ export default function MyBookingsList({ nothing, first = null }: { nothing?: Re
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
+  const segments: Tab[] = owner.ownerType === "user" ? ["upcoming", "waiting", "past"] : ["upcoming", "past"];
   const newTimes = (bookings ?? []).filter((b) => b.new_time)
     .sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.start_at.localeCompare(b.start_at));
   const tabs = useRef<HTMLDivElement>(null);
@@ -511,14 +676,14 @@ export default function MyBookingsList({ nothing, first = null }: { nothing?: Re
 
       {/* Segmented control */}
       <div ref={tabs} className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
-        {(["upcoming", "past"] as Tab[]).map((t) => (
+        {segments.map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
             aria-pressed={tab === t}
             className={clsx(
-              "flex-1 rounded-lg px-3 py-2 text-sm font-semibold capitalize transition-colors",
+              "min-h-11 min-w-0 flex-1 break-words rounded-lg px-1 py-2 text-sm font-semibold capitalize transition-colors sm:px-3",
               tab === t
                 ? "bg-app-surface text-app-text shadow-sm"
                 : "text-app-text-muted hover:text-app-text",
@@ -529,7 +694,9 @@ export default function MyBookingsList({ nothing, first = null }: { nothing?: Re
         ))}
       </div>
 
-      {error ? (
+      {tab === "waiting" && owner.ownerType === "user" ? (
+        <MyWaitlist session={session} tz={tz} />
+      ) : error ? (
         <ErrorState
           message={error}
           onRetry={() => setReloadKey((k) => k + 1)}
@@ -566,7 +733,7 @@ export default function MyBookingsList({ nothing, first = null }: { nothing?: Re
         />
       )}
 
-      {bookings !== null && !error && active.length > 0 && (
+      {tab !== "waiting" && bookings !== null && !error && active.length > 0 && (
         <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-app-text-muted">
           <AlertCircle className="h-3 w-3" aria-hidden />
           Times shown in {tzAbbrev(tz)}.

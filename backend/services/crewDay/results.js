@@ -197,4 +197,4 @@ async function seasons(businessId, userId) {
   return { seasons: list, text: found.length > SEASON_DAYS ? `The last ${SEASON_DAYS} days, once their money settled.` : 'Days of the last two years, once their money settled.', empty_text: list.length ? null : 'Your seasons show up here once a finished day has settled.' };
 }
 
-module.exports = { setCosts, resultOf, list, ofDay, seasons, recordsOf };
+module.exports = { costsOf, setCosts, resultOf, list, ofDay, seasons, recordsOf };

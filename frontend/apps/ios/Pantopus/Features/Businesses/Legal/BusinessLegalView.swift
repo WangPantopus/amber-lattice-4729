@@ -2,9 +2,9 @@
 //  BusinessLegalView.swift
 //  Pantopus
 //
-//  A10.7 owner surface — "Legal & verification". Verification tier card +
+//  A10.7 business surface — "Legal & verification". Verification tier card +
 //  evidence ledger + self-attestation + document upload, then the private
-//  (legal / finance) record form behind a "private to the owner" notice.
+//  (legal / finance) record form with a visibility notice.
 //
 //  Mirrors RN `src/components/business/tabs/LegalTab.tsx` and Android
 //  `BusinessLegalScreen.kt`.
@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
 /// Documents the owner may attach as verification evidence.
 private let evidenceUploadTypes: [UTType] = [.pdf, .image, .plainText]
 
-/// Owner-only legal + verification surface for a single business.
+/// Permission-gated legal and verification screen for a single business.
 public struct BusinessLegalView: View {
     @State private var viewModel: BusinessLegalViewModel
     @State private var showsFilePicker = false
@@ -144,7 +144,7 @@ public struct BusinessLegalView: View {
     private var privacyNotice: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.lock, size: 14, strokeWidth: 2, color: Theme.Color.warning)
-            Text("This information is private and only visible to the business owner.")
+            Text("The business owner and team members with permission can see these details.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
@@ -443,7 +443,7 @@ public struct BusinessLegalView: View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.shieldAlert, size: 16, color: Theme.Color.appTextMuted)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Legal details are owner-only")
+                Text("Access to legal details is restricted")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 Text("Ask the business owner to update the legal name, tax ID or support email.")
