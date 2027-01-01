@@ -61,6 +61,24 @@ data class BookingDto(
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
     /** Another time the business suggested (`booking_new_time`; contract 14, section 9). */
     @Json(name = "new_time") val newTime: BookingNewTimeDto? = null,
+    @Json(name = "policy_snapshot") val policySnapshot: Map<String, Any?>? = null,
+)
+
+/** A fresh public choice for one cancelled visit. The host id is specific to this service. */
+@JsonClass(generateAdapter = true)
+data class SameProviderOption(
+    @Json(name = "booking_id") val bookingId: String,
+    @Json(name = "updated_at") val updatedAt: String,
+    @Json(name = "page_slug") val pageSlug: String,
+    @Json(name = "event_type_id") val eventTypeId: String,
+    @Json(name = "service_slug") val serviceSlug: String,
+    @Json(name = "host_id") val hostId: String,
+    @Json(name = "host_name") val hostName: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class SameProviderResponse(
+    val option: SameProviderOption? = null,
 )
 
 /** A new time to take or not, in the server's words. An answer counts only for [startAt]. */

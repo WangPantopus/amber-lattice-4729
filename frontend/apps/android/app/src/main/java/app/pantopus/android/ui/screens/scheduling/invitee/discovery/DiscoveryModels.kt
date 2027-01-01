@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
 import app.pantopus.android.data.api.models.scheduling.BookableHostDto
+import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
@@ -66,13 +67,39 @@ data class SlotPickerArgs(
     val preferredDay: LocalDate? = null,
 )
 
-/** A notice asks for a particular service and length. It never reserves a slot or picks a provider. */
+/** A visit can have a listed price even when no money is due at booking. Keep the public wording intact. */
+data class ProviderTerms(
+    val price: String?,
+    val pay: String?,
+    val currency: String?,
+    val revision: String?,
+) {
+    internal val saved: ArrayList<String> get() = arrayListOf(price.orEmpty(), pay.orEmpty(), currency.orEmpty(), revision.orEmpty())
+}
+
+private fun PublicEventTypeView.providerTerms(): ProviderTerms? {
+    if (priceCents != 0 || (depositCents ?: 0) != 0 || (payNowCents ?: 0) != 0) return null
+    val price = priceText?.takeIf { it.isNotBlank() }
+    val pay = payText?.takeIf { it.isNotBlank() }
+    if ((price == null) != (pay == null)) return null
+    return ProviderTerms(price, pay, currency, termsRevision)
+}
+
+/** A notice or a return to a chosen provider's calendar. Neither reserves a slot. */
 data class LinkedOpening(
     val serviceId: String,
     val minutes: Int,
+    /** Only a customer's explicit return from Past sets this. Notices still start with anyone. */
+    val initialHostId: String? = null,
+    val providerTerms: ProviderTerms? = null,
 ) {
-    fun matches(service: PublicEventTypeView?): Boolean =
-        service?.id == serviceId && minutes in service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }
+    internal val changedMessage: String get() = if (initialHostId == null) OPENING_CHANGED else PROVIDER_CHANGED
+
+    fun matches(service: PublicEventTypeView?): Boolean {
+        if (service?.id != serviceId || minutes !in service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }) return false
+        if (initialHostId == null) return true
+        return service.defaultDuration == minutes && providerTerms != null && providerTerms == service.providerTerms()
+    }
 
     /** A shorter default returned by an older server must not stand in for this opening. */
     fun slots(
@@ -81,7 +108,7 @@ data class LinkedOpening(
         hostId: String?,
     ): List<SlotDto>? {
         if (response.status != "active" || response.eventType?.slug != serviceSlug || !matches(response.eventType)) return null
-        if (hostId != null && response.hosts.none { it.id == hostId }) return null
+        if (hostId != null && response.hosts.singleOrNull { it.id == hostId }?.name.isNullOrBlank()) return null
         return response.slots.filter { slot ->
             val start = runCatching { Instant.parse(slot.start) }.getOrNull()
             val end = runCatching { Instant.parse(slot.end) }.getOrNull()
@@ -90,8 +117,26 @@ data class LinkedOpening(
     }
 
     companion object {
+        internal const val PROVIDER_CHANGED = "That choice changed. Go back to My bookings to check again."
+        internal const val OPENING_CHANGED = "This opening changed. Go back to check the service again."
         private val utcTime = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z""")
         private val lengths = 5..1440
+
+        /** A rebooking has no requested start. Both public ids and the previous visit's exact length are required. */
+        fun forProvider(
+            response: PublicBookingPageResponse,
+            pageSlug: String,
+            serviceSlug: String?,
+            eventId: String?,
+            hostId: String?,
+            raw: String?,
+        ): LinkedOpening? {
+            if (response.status != "active" || response.page?.ownerType != "business" || response.page?.slug != pageSlug) return null
+            if (eventId.isNullOrBlank() || hostId.isNullOrBlank() || serviceSlug.isNullOrBlank()) return null
+            val service = response.eventTypes.singleOrNull { it.slug == serviceSlug }
+            val minutes = raw?.toIntOrNull()?.takeIf { it in lengths && it.toString() == raw } ?: return null
+            return LinkedOpening(eventId, minutes, hostId, service?.providerTerms()).takeIf { it.matches(service) }
+        }
 
         fun from(
             service: PublicEventTypeView?,
