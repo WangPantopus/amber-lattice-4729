@@ -106,12 +106,6 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
       return res.status(400).json({ error: 'Reviews can only be left on completed transactions' });
     }
 
-    // A trade that ended by itself, as only one of the two said that they swapped.
-    if (context === 'listing_trade' && Boolean(transaction.owner_swapped_at) !== Boolean(transaction.proposer_swapped_at)
-      && [transaction.proposer_id, transaction.target_user_id].includes(reviewerId)) {
-      return res.status(409).json({ error: 'Only one of you confirmed this swap, so this trade has no reviews.', code: 'NOT_CONFIRMED' });
-    }
-
     // The reviewer must be one side of the transaction, and the review is about the other side.
     const [firstSide, secondSide] = kind.sides(transaction).map((id) => (id ? String(id).toLowerCase() : null));
     const isFirst = firstSide === String(reviewerId).toLowerCase();
@@ -123,6 +117,10 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
 
     if (String(reviewed_id).toLowerCase() !== (isFirst ? secondSide : firstSide)) {
       return res.status(400).json({ error: 'You can only review the other person in this transaction' });
+    }
+
+    if (context === 'listing_trade' && (!transaction.owner_swapped_at || !transaction.proposer_swapped_at)) {
+      return res.status(409).json({ error: 'Both people must confirm the swap before leaving reviews.', code: 'NOT_CONFIRMED' });
     }
 
     const { data: older } = context === 'listing_trade' && !existing?.length
@@ -159,6 +157,9 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
       // Two submissions at once: the unique index keeps the first.
       if (insertErr.code === '23505') {
         return res.status(409).json({ error: 'You have already reviewed this transaction' });
+      }
+      if (context === 'listing_trade' && insertErr.code === '23514') {
+        return res.status(409).json({ error: 'This trade is no longer available for review.', code: 'NOT_CONFIRMED' });
       }
       logger.error('TransactionReview insert error', { error: insertErr.message });
       return res.status(500).json({ error: 'Failed to create review' });

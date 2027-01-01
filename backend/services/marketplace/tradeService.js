@@ -195,7 +195,7 @@ async function viewsOf(trades, userId) {
     const can = {
       proposed: owner ? [...([target, ...offered].every((one) => one.available) ? ['accept'] : []), 'decline'] : ['take_back'],
       accepted: [...(mine ? ['take_back_swapped'] : ['say_swapped']), ...(theirs ? ['say_not_yet'] : []), 'call_off'],
-      completed: alone || reviewLeft || saidErr || !person ? [] : ['review'],
+      completed: !trade.owner_swapped_at || !trade.proposer_swapped_at || reviewLeft || saidErr || !person ? [] : ['review'],
     }[status] || [];
     return {
       id: trade.id,
