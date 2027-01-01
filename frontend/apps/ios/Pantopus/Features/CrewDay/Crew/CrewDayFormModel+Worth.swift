@@ -254,24 +254,102 @@ extension CrewDayFormModel {
 }
 
 extension CrewDayFormModel {
+    /// Keep the trip and its assignment for comparison, without retaining the source day's homes for a repeat.
+    struct Source: Equatable {
+        let form: CrewDayDetailDTO.Form
+        let hasTerms: Bool
+        let editable: [String]
+        let assigned: [String]
+        let team: CrewDayDayTeamDTO?
+        let status: String
+        let capacity: Int
+        let discoverable: Bool
+        let offer: CrewDayOfferDTO
+
+        init(_ day: CrewDayDetailDTO) {
+            form = day.form
+            hasTerms = day.hasTripConditions
+            editable = day.editableFields
+            assigned = day.assignedUserIds
+            team = day.team
+            status = day.status
+            capacity = day.capacity
+            discoverable = day.discoverable
+            offer = day.offer
+        }
+    }
+
+    var sourceId: String? {
+        if case let .repeating(id) = start { return id }
+        return editing
+    }
+
+    func permits(_ day: CrewDayDetailDTO, on list: CrewDayListDTO) -> Bool {
+        guard !day.id.isEmpty, day.id == sourceId, day.businessUserId == businessId, day.canEdit else { return false }
+        guard case .repeating = start else { return day.id == editing }
+        guard editing == nil, day.can.repeat else { return false }
+        guard day.hasTripConditions else { return true }
+        guard let terms = day.form.worth, let controls = list.worthControls,
+              let lines = day.form.worthText, !lines.isEmpty,
+              lines.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
+        return terms.minProceedsCents == nil || controls.leastProceeds
+    }
+
+    func permitsRequest(on list: CrewDayListDTO) -> Bool {
+        guard let asker else { return true }
+        let requests = list.requests.filter { $0.id == asker }
+        guard !asker.isEmpty, requests.count == 1, let request = requests.first, !request.service.isEmpty,
+              list.services.filter({ $0.key == request.service }).count == 1 else { return false }
+        let readiness = list.readiness
+        if offered != nil {
+            let ready = readiness.canOffer ?? (readiness.ready && readiness.documentsVerified != false)
+            let early = request.pool != nil && readiness.missing == ["set_up_payouts"] && readiness.documentsVerified == true
+            return request.canOffer && (ready || early)
+        }
+        return readiness.ready && !request.offers.contains { ["pending", "chosen"].contains($0.status) }
+    }
+
+    private func sameSource(on list: CrewDayListDTO) async throws -> Bool {
+        guard let sourceId else { return source == nil }
+        let day: CrewDayDetailDTO = try await APIClient.shared.request(
+            CrewDayCrewEndpoints.day(sourceId), expectedSessionGeneration: formReader.session
+        )
+        guard sameEditor, permits(day, on: list) else { throw APIError.forbidden() }
+        return source == Source(day)
+    }
+
+    /// Recheck the source even after a temporary list failure. A day-level refusal still closes the editor.
+    private func currentTerms(_ list: CrewDayListDTO) async throws -> Bool {
+        let fresh: CrewDayListDTO
+        do {
+            fresh = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: formReader.session
+            )
+        } catch {
+            guard sameEditor, !CrewDayErrors.deniesAccess(error), !Task.isCancelled else { throw error }
+            guard try await sameSource(on: list) else { return false }
+            throw error
+        }
+        guard sameEditor, fresh.canEdit else { throw APIError.forbidden() }
+        guard try await sameSource(on: fresh), fresh.worthControls == list.worthControls,
+              fresh.templates?.filter({ $0.service == draft.service }) == list.templates?.filter({ $0.service == draft.service }),
+              fresh.limits == list.limits, fresh.pilot == list.pilot, fresh.holdTexts == list.holdTexts,
+              fresh.feePct == list.feePct, !draft.service.isEmpty else { return false }
+        let services = fresh.services.filter { $0.key == draft.service }
+        guard services.count == 1, services == list.services.filter({ $0.key == draft.service }) else { return false }
+        guard let asker else { return true }
+        let streets = fresh.requests.filter { $0.id == asker }
+        return permitsRequest(on: fresh) && streets.first?.service == draft.service
+            && streets == list.requests.filter { $0.id == asker } && fresh.readiness == list.readiness
+    }
+
     /// Recheck a visible editor without replacing what the person typed while access is unchanged.
     func checkEditorOnReturn() async {
         guard let list else { return }
         guard sameEditor else { return denyTeamAccess() }
         do {
-            let fresh: CrewDayListDTO = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: formReader.session
-            )
-            guard sameEditor, fresh.canEdit else { return denyTeamAccess() }
-            guard fresh.worthControls == list.worthControls else { return requireReload() }
-            if let offered, !fresh.requests.contains(where: { $0.id == offered && $0.canOffer }) { return requireReload() }
-            if let editing {
-                let day: CrewDayDetailDTO = try await APIClient.shared.request(
-                    CrewDayCrewEndpoints.day(editing), expectedSessionGeneration: formReader.session
-                )
-                guard sameEditor, day.canEdit, day.id == editing, day.businessUserId == businessId else { return denyTeamAccess() }
-                guard day.editableFields == saved?.editableFields, day.form.worth == saved?.form.worth else { return requireReload() }
-            }
+            let unchanged = try await currentTerms(list)
+            if self.list == list, !unchanged { requireReload() }
         } catch {
             if CrewDayErrors.deniesAccess(error) { denyTeamAccess() }
         }
@@ -279,35 +357,14 @@ extension CrewDayFormModel {
 
     /// Re-read the editor's own controls and the exact terms behind the form, never advance approval.
     func checkConditions(template: Bool) async throws -> Bool {
-        guard sameEditor, list?.canEdit == true else { return false }
-        guard offered != nil || tripControls != nil || draft.conditions.hasTerms || draft.conditions.removed else { return true }
+        guard sameEditor, let list, list.canEdit else { return false }
         let before = draft
-        let endpoint = CrewDayCrewEndpoints.list(businessId: businessId)
-        let fresh: CrewDayListDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: formReader.session)
-        guard sameEditor, fresh.canEdit else { throw APIError.forbidden() }
-        guard fresh.worthControls == tripControls,
-              fresh.templates?.first(where: { $0.service == draft.service }) == usual else { return false }
-        if let offered {
-            guard let street = fresh.requests.first(where: { $0.id == offered }), street.canOffer,
-                  street == list?.requests.first(where: { $0.id == offered }) else { return false }
-        }
+        guard try await currentTerms(list) else { return false }
         if !template, let teams {
             let latest = try await teamRead.read(businessId)
             guard sameEditor, latest == teams, self.teams == teams else { return false }
         }
-        if !template, let editing {
-            let latest: CrewDayDetailDTO = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.day(editing),
-                expectedSessionGeneration: formReader.session
-            )
-            guard sameEditor, latest.id == editing, latest.businessUserId == businessId, latest.canEdit else { throw APIError.forbidden() }
-            guard let saved, latest.editableFields.contains("worth"), latest.editableFields == saved.editableFields,
-                  latest.form == saved.form, latest.offer.serviceDate == saved.offer.serviceDate,
-                  latest.offer.priceOptions == saved.offer.priceOptions, latest.capacity == saved.capacity,
-                  latest.offer.minHomes == saved.offer.minHomes, latest.assignedUserIds == saved.assignedUserIds,
-                  latest.team == saved.team, latest.status == saved.status else { return false }
-        }
-        return before == draft && sameEditor && !Task.isCancelled
+        return before == draft && self.list == list && sameEditor && !Task.isCancelled
     }
 
     func applySavedConditions(_ day: CrewDayDetailDTO, list: CrewDayListDTO) {

@@ -93,6 +93,7 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    private(set) var source: Source?
     private var reading = false
     let teamRead = CrewDayTeamRead()
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
@@ -158,8 +159,6 @@ final class CrewDayFormModel {
         draft != original
     }
 
-    // MARK: Starting
-
     func load() async {
         guard list == nil, !reading, teamRead.current else { return }
         reading = true
@@ -175,15 +174,14 @@ final class CrewDayFormModel {
                 CrewDayCrewEndpoints.list(businessId: businessId),
                 expectedSessionGeneration: formReader.session
             )
-            guard sameEditor, list.canEdit else { return requireReload() }
-            var from = editing
-            if case let .repeating(dayId) = start { from = dayId }
-            if let from {
+            guard sameEditor, list.canEdit, permitsRequest(on: list) else { return denyTeamAccess() }
+            if let from = sourceId {
                 let day: CrewDayDetailDTO = try await APIClient.shared.request(
                     CrewDayCrewEndpoints.day(from),
                     expectedSessionGeneration: formReader.session
                 )
-                guard sameEditor, day.canEdit, day.id == from, day.businessUserId == businessId else { return requireReload() }
+                guard sameEditor, permits(day, on: list) else { return denyTeamAccess() }
+                source = Source(day)
                 draft = Self.draft(of: day, repeats: editing == nil)
                 applySavedConditions(day, list: list)
                 // In the pilot the minutes are said by every crew, and don't stand for other work.
@@ -229,7 +227,7 @@ final class CrewDayFormModel {
     }
 
     /// The street that asked, for a day or for an offer.
-    private var asker: String? {
+    var asker: String? {
         if case let .request(id) = start { return id }
         return offered
     }
@@ -374,6 +372,7 @@ extension CrewDayFormModel {
         problem = nil
         tripField = nil
         saved = nil
+        source = nil
         if !sameEditor { draft = Draft() }
     }
 
@@ -452,6 +451,7 @@ extension CrewDayFormModel {
         draft = Draft()
         original = draft
         saved = nil
+        source = nil
         packageChoices = nil
         otherPrices = nil
         phase = .gone
