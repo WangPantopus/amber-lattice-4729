@@ -71,11 +71,12 @@ extension CrewDayVisitModel {
         _ key: String,
         _ endpoint: Endpoint,
         isApproval: Bool = false,
+        isPlain: Bool = false,
         after older: UUID? = nil,
         of other: CrewDayVisitDTO? = nil
     ) throws -> Endpoint {
         turn += 1
-        let mark = CrewDayUnsure(key: key, visit: other ?? visit, isApproval: isApproval)
+        let mark = CrewDayUnsure(key: key, visit: other ?? visit, isApproval: isApproval, isPlain: isPlain)
         guard mark.keep(for: id, after: older) else {
             guard let another = CrewDayUnsure.kept(for: id), another.id != older else { throw CrewDayNotStarted() }
             if noted == nil { (pending, pendingWords) = (another, nil) }
@@ -95,6 +96,7 @@ extension CrewDayVisitModel {
             CrewDayUnsure.atBank.insert(mark.id)
             await open()
             CrewDayUnsure.atBank.remove(mark.id)
+            self.bankAnswered(mark)
             return try await self.told(APIClient.shared.request(self.passOn(mark, check)))
         }
     }
@@ -102,7 +104,7 @@ extension CrewDayVisitModel {
     /// The bank's page is back. The visit is read first: its word is about one card and one hold, and never goes out for another.
     /// Its tap may have been settled meanwhile, where somebody checked again on another page. A yes of the bank still has to reach
     /// the server then, under a number of its own. Never for another person, and never past another tap.
-    private func passOn(_ mark: CrewDayUnsure, _ check: Endpoint) async throws -> Endpoint {
+    func passOn(_ mark: CrewDayUnsure, _ check: Endpoint) async throws -> Endpoint {
         guard mark.isMine else { throw CrewDayNotStarted.overtaken }
         let isRead = await readAgain()
         let stands = CrewDayUnsure.kept(for: id)?.id == mark.id
@@ -115,6 +117,8 @@ extension CrewDayVisitModel {
         }
         if stands { return check }
         guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
+        // Gone from this device says nothing of why. Another word goes out only where the server closed this very number.
+        if mark.isNumbered, await !serverClosed(mark) { throw CrewDayNotStarted.overtaken }
         return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id, shown: visit.yes?.card?.shown), isApproval: true)
     }
 
@@ -200,7 +204,8 @@ extension CrewDayVisitModel {
     func leavesOpen(_ error: any Error) -> Bool {
         guard let noted, !(error is CrewDayNotStarted) else { return false }
         if error is CrewDayOpenEnd { return true }
-        if noted.isCardChange {
+        if noted.isApproval, !noted.isNumbered, CrewDayErrors.isBusy(error) { return true }
+        if noted.isCardChange, noted.isNumbered {
             if CrewDayErrors.code(error) == "TRY_ASKED" { return true }
             switch error as? APIError {
             case .transport, .clientError(status: 408, _), .clientError(status: 429, _): return true
@@ -210,15 +215,15 @@ extension CrewDayVisitModel {
         return noted.isNumbered ? leavesOpen(CrewDayTryDTO.from(error)) : CrewDayErrors.leavesOpen(error)
     }
 
-    /// A duplicate setup isn't an answer from the bank. Only a fresh authorized visit and that tap's own status count.
+    /// A refused setup isn't an answer from the bank. Only a fresh authorized visit and that tap's own status count.
     /// `text`: what the server said of a tap that ended while something else of the visit is still being asked.
-    func cardStatusOnly(visible: Bool, isDuplicate: Bool, says text: String?) async {
+    func cardStatusOnly(visible: Bool, says text: String?) async {
         guard identity.isCurrent else {
             noted = nil
             return
         }
         guard var mark = noted, mark.isCardChange, mark.isMine else { return }
-        (mark.statusOnly, mark.isDuplicate) = (true, isDuplicate)
+        mark.statusOnly = true
         mark.update(for: id)
         stands(mark, text)
         guard visible, visit?.id == id else { return }
@@ -250,9 +255,14 @@ extension CrewDayVisitModel {
     func clearUnsure(_ visit: CrewDayVisitDTO) {
         // One that another page has just sent keeps its note until its own answer.
         guard let mark = pending, !mark.isUnreadable, !mark.isUnderWay else { return }
+        if mark.isNumbered, mark.isCardChange {
+            if mark.waitsForPage { answered(mark) }
+            return
+        }
         let isPaid = ["paid", "refunded"].contains(visit.status)
-        if mark.needsCardStatus { return }
-        if mark.waitsForPage || isPaid || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
+        // The hold that the bank approved is there, or the visit has another card: nothing is left to finish.
+        let isSettled = mark.finishes && mark.key == "hold" && mark.canTell(visit) && !mark.isAbout(visit)
+        if mark.waitsForPage || isPaid || isSettled || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
     /// Asks what became of a noted tap, once for each read of the visit and without a word, also where the page offers no payment
@@ -269,7 +279,7 @@ extension CrewDayVisitModel {
             // An older server knows of no numbers: the visit's own page decides.
             if !CrewDayErrors.isGone(error), denied(error) { return }
             let isLeft = asked == turn && pending == mark && CrewDayErrors.isGone(error)
-            if isLeft, !mark.needsCardStatus, let visit, visit.tries == nil, !mark.isOffered(by: visit) { answered(mark) }
+            if isLeft, !mark.isCardChange, let visit, visit.tries == nil, !mark.isOffered(by: visit) { answered(mark) }
             return
         }
         // A step taken meanwhile knows better.
@@ -293,19 +303,19 @@ extension CrewDayVisitModel {
         if isSaid, pending == nil, problem != nil { problem = words(of: attempt, after: mark) }
     }
 
-    /// A lost response can first surface here. The numbered read carries the server's words. Unless the setup was a duplicate, its
-    /// note goes once the server allows another tap: nothing of this one is being asked any more.
+    /// A lost response can first surface here. The numbered read carries the server's words, and its note goes once the server
+    /// allows another tap: nothing of this one is being asked any more.
     private func keepCardStatus(_ mark: CrewDayUnsure, _ answer: CrewDayVisitAnswer) -> Bool {
-        guard mark.isCardChange else { return false }
+        guard mark.isCardChange, mark.isNumbered else { return false }
         var current = mark
-        let attempt = answer.attempt.flatMap { mark.isNumbered && $0.isOf(mark.id) ? $0 : nil }
+        let attempt = answer.attempt.flatMap { $0.isOf(mark.id) ? $0 : nil }
         if let attempt, attempt.endsCardChange {
-            if attempt.again, !mark.isDuplicate { return false }
+            if attempt.again { return false }
             guard mark.statusOnly || (attempt.outcome == "refused" && !attempt.again) else { return false }
             current.statusOnly = true
             current.update(for: id)
         }
-        // Incomplete answers and unnumbered reads can update the visit but cannot settle this setup.
+        // Incomplete answers can update the visit but cannot settle this setup.
         stands(current, attempt?.text)
         show(answer.booking)
         return true
@@ -318,10 +328,10 @@ extension CrewDayVisitModel {
             pendingWords = "It's still on its way. \(mark.please) Check again in a moment."
             return
         }
+        if mark.isApproval, !mark.isNumbered { return await checking { await finish(mark) } }
         await checking {
             let asked = turn
             let endpoint = mark.isNumbered ? CrewDayEndpoints.settle(visit: id, number: mark.id)
-                : mark.isAbout(visit) ? CrewDayEndpoints.cardCheck(visit: id, shown: visit?.yes?.card?.shown)
                 : CrewDayEndpoints.read(visit: id, fresh: true)
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: identity.session)
@@ -381,9 +391,6 @@ extension CrewDayVisitModel {
         let attempt = answer.attempt.flatMap { !mark.isNumbered || $0.isOf(mark.id) ? $0 : nil }
         if let attempt, attempt.known {
             if attempt.again { answered(mark) } else { isOver(mark, attempt) }
-        } else if mark.isApproval, !mark.isNumbered, !mark.isAbout(answer.booking) {
-            // The bank's word was about another card or hold: nothing of it is left to ask.
-            answered(mark)
         }
         show(answer.booking)
         if unsure == nil {

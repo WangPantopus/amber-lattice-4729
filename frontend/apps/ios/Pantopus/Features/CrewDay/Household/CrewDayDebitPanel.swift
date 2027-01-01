@@ -29,6 +29,8 @@ struct CrewDayDebitPanel: View {
     let bank: CrewDayDebitDTO
     @State private var review: Review?
     @State private var visible = false
+    /// Stripe's own sheet is open. The account may be chosen in the bank's app, so being away then doesn't end the review.
+    @State private var isChoosing = false
     @Environment(\.scenePhase) private var scenePhase
 
     private struct Review: Identifiable {
@@ -72,7 +74,7 @@ struct CrewDayDebitPanel: View {
             review = nil
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { review = nil }
+            if phase == .background, !isChoosing { review = nil }
         }
         .onChange(of: model.visit) { _, current in
             if let review, !matches(review.visit) || !matches(current) { close() }
@@ -179,6 +181,8 @@ struct CrewDayDebitPanel: View {
                 let endpoint: Endpoint
                 if let setup = choice.setup {
                     guard offersSetup else { throw CrewDayNotStarted.overtaken }
+                    isChoosing = true
+                    defer { isChoosing = false }
                     let outcome = await StripePaymentSheetPresenter().presentAddCard(
                         setupIntentClientSecret: setup.clientSecret,
                         publishableKey: setup.publishableKey,
@@ -191,7 +195,7 @@ struct CrewDayDebitPanel: View {
                     case .canceled: return
                     case let .failed(message): throw CrewDayNotStarted(words: message)
                     }
-                    _ = try await refresh(choice.away)
+                    _ = try await refresh(CrewDayAway.count())
                     endpoint = CrewDayEndpoints.bank(visit: model.id, permission: setup.permission)
                 } else {
                     endpoint = try withdrawalEndpoint(choice, current: current)

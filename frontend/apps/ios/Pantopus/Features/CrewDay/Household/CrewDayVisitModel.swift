@@ -187,7 +187,7 @@ final class CrewDayVisitModel {
     func open(_ next: Sheet) {
         guard visit != nil, identity.isCurrent else { return }
         if next == .card {
-            guard isFree, unsure == nil else { return }
+            guard isFree, mayUseAnotherCard else { return }
             cardTerms = CrewDayCardTerms(visit)
         }
         (problem, caseProblem) = (nil, nil)

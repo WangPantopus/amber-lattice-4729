@@ -49,10 +49,21 @@ final class CrewDayCardFlow {
     private var saved: (visitId: String, setupId: String)?
     /// The server may already have seen a change. Its setup cannot be used again in this visit.
     private var usedSetups = Set<String>()
+    /// Setups that went out without a number. The same card may go out again, and never gets a number afterwards.
+    private var plainSetups = Set<String>()
 
-    func sentChange(_ setupId: String) {
+    func sentChange(_ setupId: String, isPlain: Bool) {
+        guard !isPlain else {
+            plainSetups.insert(setupId)
+            return
+        }
         usedSetups.insert(setupId)
         (saved, walletNote) = (nil, nil)
+    }
+
+    /// The card that is ready went out before without a number, and its answer got lost or was a no.
+    var wentOutPlain: Bool {
+        saved.map { plainSetups.contains($0.setupId) } ?? false
     }
 
     /// Closing a sheet invalidates every response still in flight for that opening, even if the same sheet reopens.
@@ -138,6 +149,8 @@ final class CrewDayCardFlow {
                 (saved, walletNote) = (nil, nil)
                 if !changingCard { cardOnly = true }
             }
+            // Open too long: the next press opens a fresh form, Apple Pay included.
+            if refusal == "WALLET_FORM_OLD" { (saved, walletNote) = (nil, nil) }
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
         }
@@ -189,7 +202,8 @@ final class CrewDayCardFlow {
             buttonLabel: button,
             useApplePay: applePay && setup.allowsApplePay && StripeAPI.deviceSupportsApplePay()
         )
-        guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
+        // Being away while the form was open doesn't count: the bank's own app may be where the card was approved.
+        guard started == opening, stillHere, isWanted() else { return nil }
         switch outcome {
         case .completed:
             saved = (visitId, setup.setupIntentId)
