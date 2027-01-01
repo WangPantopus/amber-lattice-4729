@@ -217,7 +217,7 @@ export default function PublicSlotPicker({
   const [accountOnly, setAccountOnly] = useState(false);
   const [waitlistDay, setWaitlistDay] = useState("");
   const [session, setSession] = useState(authSessionMarker);
-  const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
+  const [viewer, setViewer] = useState<{ id: string; email?: string; name?: string } | null>(
     null,
   );
   const LocationIcon = eventType.where_text ? MapPin : locationIcon(eventType.location_mode);
@@ -250,6 +250,7 @@ export default function PublicSlotPicker({
       .then((me) => {
         if (!alive || authSessionMarker() !== session) return;
         setViewer({
+          id: me.id,
           email: me.email || undefined,
           name: me.name?.trim() || undefined,
         });
@@ -273,6 +274,9 @@ export default function PublicSlotPicker({
   const [hosts, setHosts] = useState<PublicBookingHost[] | null>(null);
   const [hostId, setHostId] = useState(requestedHost);
   const hostMissing = hostId && hosts && !hosts.some((host) => host.id === hostId);
+  const provider = hosts?.find((person) => person.id === hostId);
+  const canRequestProvider = !!provider?.name.trim() && !!eventType.terms_revision
+    && !!eventType.price_text && !hasCoupon;
   const latestRead = useRef(0);
   const opened = useRef(false);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
@@ -300,17 +304,35 @@ export default function PublicSlotPicker({
     desired_from?: string;
     desired_to?: string;
   }) => {
-    if (!listed || hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
-    const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
-      client_request_id,
-      expected_event_type_id: eventType.id,
-      ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
-      email,
-      ...(accountOnly ? { account_only: true } : {}),
-      name: name || null,
-      desired_from,
-      desired_to,
-    });
+    if (!listed || authSessionMarker() !== session || choice.current.hostId !== hostId) {
+      throw new Error("Waitlist context changed");
+    }
+    let result;
+    if (hostId) {
+      if (!canRequestProvider || !eventType.terms_revision || !accountOnly || !viewer?.id
+        || !hasActiveSession() || !desired_from || !desired_to) throw new Error("Check the provider request");
+      result = await publicBooking.joinProviderWaitlist(slug, eventTypeSlug, {
+        client_request_id,
+        expected_actor_id: viewer.id,
+        expected_event_type_id: eventType.id,
+        terms_revision: eventType.terms_revision,
+        requested_host_id: hostId,
+        duration_min: calendarMinutes,
+        desired_from,
+        desired_to,
+      });
+    } else {
+      result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
+        client_request_id,
+        expected_event_type_id: eventType.id,
+        ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
+        email,
+        ...(accountOnly ? { account_only: true } : {}),
+        name: name || null,
+        desired_from,
+        desired_to,
+      });
+    }
     if (!result.waitlist?.id || result.waitlist.status !== "waiting" || authSessionMarker() !== session) {
       throw new Error("Waitlist not confirmed");
     }
@@ -346,6 +368,7 @@ export default function PublicSlotPicker({
     if (id === hostId) return;
     // Invalidate a pending review immediately. The new provider must be checked at this same instant and length.
     choice.current = { ...choice.current, hostId: id, changed: true, picked: false };
+    setWaitlistOpen(false);
     setHostId(id);
     setPicked(null);
     const here = new URL(window.location.href);
@@ -498,7 +521,6 @@ export default function PublicSlotPicker({
         </p>
       )}
 
-      {/* Waitlists cover listed services only and cannot promise a named person. */}
       <SlotPicker
         initialDay={tz === placeTz ? preferredDay : null}
         finishBy={finishBy}
@@ -516,7 +538,8 @@ export default function PublicSlotPicker({
         }}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={!listed || hostId ? undefined : (day) => {
+        waitlistProvider={canRequestProvider ? provider?.name : undefined}
+        onNotifyMe={!listed || (hostId && !canRequestProvider) ? undefined : (day) => {
           choice.current.changed = true;
           // Pin the choice when the form opens, even if sign-in expires before submit.
           setAccountOnly(hasActiveSession());
@@ -527,8 +550,15 @@ export default function PublicSlotPicker({
       />
 
       <WaitlistJoinSheet
-        key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents, eventType.currency])}
-        open={listed && waitlistOpen && !hostId}
+        key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, hostId, provider?.name, calendarMinutes, eventType.terms_revision, tz, waitlistDay, finishBy, eventType.price_text, eventType.price_cents, eventType.currency])}
+        open={listed && waitlistOpen && (!hostId || canRequestProvider)}
+        provider={hostId && provider ? {
+          name: provider.name,
+          minutes: calendarMinutes,
+          finishBy,
+          signedIn: accountOnly,
+          ready: !!viewer?.id,
+        } : undefined}
         day={waitlistDay}
         timezone={tz}
         service={eventType}
