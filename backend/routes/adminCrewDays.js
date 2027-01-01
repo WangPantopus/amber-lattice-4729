@@ -31,6 +31,8 @@ const duty = require('../services/crewDay/duty');
 const checks = require('../services/crewDay/checks');
 const trials = require('../services/crewDay/trials');
 const switches = require('../services/crewDay/switches');
+const funds = require('../services/crewDay/funds');
+const sponsors = require('../services/crewDay/sponsors');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -54,6 +56,20 @@ router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req
 // The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
 // Every switch in one list, to read (services/crewDay/switches.js).
 router.get('/switches', answer('admin_switches', async () => switches.page()));
+// A credit that no card takes, of a crew's plan or a sponsor (services/crewDay/funds.js). 404 while both are off.
+router.get('/credits/to-settle', answer('admin_credits', () => funds.unsettled()));
+router.post('/credits/:creditId/settled', answer('admin_credit_settled', (req) => funds.settle(req.params.creditId, req.user.id, req.body || {})));
+// A sponsor's money for one day (services/crewDay/sponsors.js). 404 until its switch is on. Staff write down what the bank did.
+router.get('/sponsors', answer('admin_sponsors', () => sponsors.list()));
+router.post('/sponsors', answer('admin_sponsor_new', (req) => sponsors.create(req.user.id, req.body || {})));
+router.get('/sponsors/:sponsorId', answer('admin_sponsor', (req) => sponsors.page(req.params.sponsorId)));
+router.get('/sponsors/:sponsorId/report', answer('admin_sponsor_report', (req) => sponsors.report(req.params.sponsorId)));
+router.post('/sponsors/:sponsorId/paid', answer('admin_sponsor_paid', (req) => sponsors.paid(req.params.sponsorId, req.user.id, req.body || {})));
+router.post('/sponsors/:sponsorId/stop', answer('admin_sponsor_stop', (req) => sponsors.stop(req.params.sponsorId, req.user.id, req.body || {})));
+router.post('/sponsors/:sponsorId/finish', answer('admin_sponsor_finish', (req) => sponsors.finish(req.params.sponsorId, req.user.id)));
+router.post('/sponsors/:sponsorId/returned', answer('admin_sponsor_returned', (req) => sponsors.returned(req.params.sponsorId, req.user.id, req.body || {})));
+router.post('/sponsors/:sponsorId/taken-back', answer('admin_sponsor_taken_back', (req) => sponsors.takenBack(req.params.sponsorId, req.user.id, req.body || {})));
+router.post('/sponsors/:sponsorId/credits/:creditId/fraud', answer('admin_sponsor_fraud', (req) => sponsors.fraud(req.params.sponsorId, req.params.creditId, req.user.id, req.body || {})));
 router.get('/pilot-steps', answer('admin_pilot_steps', () => trials.page()));
 router.post('/pilot-steps', answer('admin_pilot_steps_write', (req) => trials.write(req.user.id, req.body || {})));
 router.get('/money-check', answer('admin_money_check', () => checks.moneyPage()));
