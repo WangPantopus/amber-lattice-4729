@@ -104,8 +104,9 @@ data class CrewDayHoldTextsDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
     @Json(name = "can_edit") val canEdit: Boolean = false,
+    @Json(name = "worth_controls") val worthControls: CrewDayTripControlsDto? = null,
     val readiness: CrewDayReadinessDto = CrewDayReadinessDto(),
-    @Json(name = "fee_pct") val feePct: Double = 0.0,
+    @Json(name = "fee_pct") val feePct: Double? = null,
     @Json(name = "needs_you") val needsYou: List<CrewDayRowDto> = emptyList(),
     val active: List<CrewDayRowDto> = emptyList(),
     val drafts: List<CrewDayRowDto> = emptyList(),
@@ -210,6 +211,8 @@ data class CrewDayConfirmOfferResponse(
 @JsonClass(generateAdapter = true)
 data class CrewDayTemplateDto(
     val service: String = "",
+    val worth: CrewDayTripTermsDto? = null,
+    @Json(name = "worth_text") val worthText: List<String>? = null,
     @Json(name = "price_options") val priceOptions: List<CrewDayOptionDto> = emptyList(),
     @Json(name = "add_ons") val addOns: List<CrewDayOptionDto> = emptyList(),
     val included: List<String> = emptyList(),
@@ -537,15 +540,15 @@ data class CrewDayMoneyDto(
     @Json(name = "fee_pct") val feePct: Double? = null,
     /** Homes pay different rates: then no one percent is true. */
     @Json(name = "fee_mixed") val feeMixed: Boolean = false,
-    @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
+    @Json(name = "customer_total_cents") val customerTotalCents: Int? = null,
     /** All that isn't the crew's: Pantopus's fee, and for customers it had before the card's as well. */
-    @Json(name = "fee_cents") val feeCents: Int = 0,
+    @Json(name = "fee_cents") val feeCents: Int? = null,
     /** The two apart; null from a server that adds them up. */
     @Json(name = "commission_cents") val commissionCents: Int? = null,
     @Json(name = "card_fee_cents") val cardFeeCents: Int? = null,
     /** One for each rate that these homes pay. */
     val rates: List<CrewDayFeeDto> = emptyList(),
-    @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,
+    @Json(name = "projected_net_cents") val projectedNetCents: Int? = null,
     @Json(name = "collected_cents") val collectedCents: Int = 0,
     @Json(name = "awaiting_payout_cents") val awaitingPayoutCents: Int = 0,
     @Json(name = "paid_out_cents") val paidOutCents: Int = 0,
@@ -593,11 +596,43 @@ data class CrewDayWalkUpsBody(
     @Json(name = "spare_minutes") val spareMinutes: Int,
 )
 
+/** Both switches must be present. Their permissions are independent. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTripControlsDto(
+    @Json(name = "least_proceeds") val leastProceeds: Boolean? = null,
+    @Json(name = "accepts_itself") val acceptsItself: Boolean? = null,
+)
+
+val CrewDayListDto.tripControls: CrewDayTripControlsDto?
+    get() =
+        worthControls?.takeIf {
+            val complete = it.leastProceeds != null && it.acceptsItself != null
+            val available = it.leastProceeds == true || it.acceptsItself == true
+            canEdit && pilot?.on != true && complete && available
+        }
+
+/** The crew's own conditions. A saved preference never confirms a trip. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTripTermsDto(
+    @Json(name = "min_proceeds_cents") val minProceedsCents: Int? = null,
+    @Json(name = "max_stops") val maxStops: Int? = null,
+    val minutes: Int? = null,
+    @Json(name = "travel_minutes") val travelMinutes: Int? = null,
+    val stories: List<Int>? = null,
+    val packages: List<String>? = null,
+    @Json(name = "accepts_itself") val acceptsItself: Boolean? = null,
+)
+
+// Moshi uses these defaults only for an omitted field. A present null also hides the second minimum.
+private val absentTerms = CrewDayTripTermsDto()
+private val absentText = ArrayList<String>()
+
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
     val credits: List<CrewDayCreditLineDto> = emptyList(),
     val id: String = "",
+    @Json(name = "business_user_id") val businessUserId: String? = null,
     val code: String = "",
     val title: String = "",
     val status: String = "",
@@ -623,6 +658,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    val worth: CrewDayTripTermsDto? = absentTerms,
+    @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */
     @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
@@ -679,6 +716,15 @@ data class CrewDayDetailDto(
     /** The team that goes, with what it brings; null without teams. */
     val team: CrewDayDayTeamDto? = null,
 ) {
+    val hasTripConditions: Boolean get() = worth !== absentTerms || worthText !== absentText
+
+    val savedTerms: CrewDayTripTermsDto? get() = worth.takeUnless { it === absentTerms }
+
+    val publicMinimum: Int? get() = minHomes?.takeIf { !hasTripConditions && commitment == "conditional" && it >= 2 }
+
+    val publicCondition: String
+        get() = publicStanding?.text?.takeIf(String::isNotBlank) ?: "Goes ahead once enough work is booked on this street."
+
     /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
     val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
 }
