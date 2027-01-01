@@ -31,3 +31,5 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    With the switch off nothing about wallets changes: the website's form and Apple's sheet show them by themselves, and such a card is taken.
    Both card forms, a visit's and the one for reserving before a day is open, follow one rule: no `pay_with` means the form as it always was, and
    `pay_with` means only what it lists.
+   A change of card whose answer got lost reads "We can't confirm this card change", whatever the visit shows by then. Its tap asked no card, so the home goes on
+   like after any other tap that ended: once nothing of the visit is being asked, and while something is left to pay (`again`, `backend/services/crewDay/tries.js`).
