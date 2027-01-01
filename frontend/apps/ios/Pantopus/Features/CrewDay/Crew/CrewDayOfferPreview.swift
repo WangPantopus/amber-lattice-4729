@@ -21,6 +21,7 @@ struct CrewDayOfferPreview: View {
         var when = ""
         var isGuaranteed = true
         var minHomes = 0
+        var publicCondition: String?
         var decideBy: String?
         var included: [String] = []
         var excluded: [String] = []
@@ -55,7 +56,7 @@ struct CrewDayOfferPreview: View {
             }
             CrewDayStateCard(
                 tone: offer.isGuaranteed ? "good" : "info",
-                title: offer.isGuaranteed ? "The crew is coming" : "Goes ahead with \(offer.minHomes) homes",
+                title: offer.isGuaranteed ? "The crew is coming" : offer.publicCondition ?? "Goes ahead with \(offer.minHomes) homes",
                 words: offer.isGuaranteed ? "Every booking is guaranteed, even if no one else joins."
                     : "If it falls short\(offer.decideBy.map { " by \($0)" } ?? ""), nobody pays."
             )
@@ -107,8 +108,9 @@ extension CrewDayOfferPreview.Offer {
             serviceLabel: day.offer.serviceLabel,
             place: "\(day.offer.streetLabel), \(day.offer.city)",
             when: "\(day.offer.dateText), \(day.offer.windowText)",
-            isGuaranteed: day.form.commitment != "conditional",
-            minHomes: day.offer.minHomes ?? 0,
+            isGuaranteed: day.form.commitment == "guaranteed",
+            minHomes: day.publicMinimum ?? 0,
+            publicCondition: day.publicMinimum == nil ? day.publicCondition : nil,
             decideBy: day.offer.decideByText,
             included: day.offer.included,
             excluded: day.offer.excluded,

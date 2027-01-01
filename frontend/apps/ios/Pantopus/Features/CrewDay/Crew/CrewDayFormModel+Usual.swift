@@ -18,6 +18,7 @@ extension CrewDayFormModel {
         var isOutside: Bool
         var prepNote: String
         var tax: String
+        var conditions: CrewDayTripDraft
     }
 
     var terms: Terms {
@@ -28,7 +29,8 @@ extension CrewDayFormModel {
             excluded: draft.excluded,
             isOutside: draft.isOutside,
             prepNote: draft.prepNote,
-            tax: draft.tax
+            tax: draft.tax,
+            conditions: draft.conditions
         )
     }
 
@@ -38,8 +40,8 @@ extension CrewDayFormModel {
     }
 
     static func fill(_ draft: inout Draft, from template: CrewDayTemplateDTO, most: Int) {
-        draft.prices = template.priceOptions.map(price)
-        draft.addOns = template.addOns.map(price)
+        draft.prices = template.priceOptions.map { price($0, repeats: true) }
+        draft.addOns = template.addOns.map { price($0, repeats: true) }
         draft.included = template.included.map(Line.init(text:))
         draft.excluded = template.excluded.map(Line.init(text:))
         draft.isOutside = template.outsideOnly
@@ -48,15 +50,6 @@ extension CrewDayFormModel {
         if let capacity = template.capacity { draft.capacity = min(capacity, most) }
         if let radius = template.radiusM { draft.radius = radius }
         if let minutes = template.minutesPerHome { draft.minutesPerHome = minutes }
-    }
-
-    private static func price(_ option: CrewDayOptionDTO) -> CrewDayPriceInput {
-        CrewDayPriceInput(
-            label: option.label,
-            priceCents: option.needsLook ? nil : option.priceCents,
-            needsLook: option.needsLook,
-            usualItemId: option.usualItemId
-        )
     }
 
     /// Only the terms: nothing of the street, the date or a home.
@@ -73,6 +66,7 @@ extension CrewDayFormModel {
             }
         }
         kept.addOns = all.addOns
+        kept.worth = all.worth
         kept.included = all.included
         kept.excluded = all.excluded
         kept.outsideOnly = all.outsideOnly
@@ -80,7 +74,7 @@ extension CrewDayFormModel {
         kept.taxRateBp = all.taxRateBp
         kept.capacity = all.capacity
         kept.radiusM = all.radiusM
-        kept.minutesPerHome = .some(minutes)
+        kept.minutesPerHome = usesPackages ? nil : .some(minutes)
         return kept
     }
 }

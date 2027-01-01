@@ -54,6 +54,7 @@ struct CrewDayWorkPanel: View {
     var body: some View {
         CrewDayPanel(title: "What \(crew) sent", identifier: "crewDay.work") {
             CrewDayPhotoGrid(photos: work.photos, label: "Photo of the work", leads: true)
+            CrewDayShownProof(photos: work.photos, proof: work.proof, note: work.proofNote)
             if let summary = work.summary { CrewDayWords(text: summary) }
             if let received = work.receivedText { CrewDayQuietLine(icon: .clock, text: received) }
         }
@@ -69,6 +70,7 @@ struct CrewDayAgreedPanel: View {
             CrewDayChecks(items: visit.day.included)
             if let scope = visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
         }
     }
 }
@@ -112,6 +114,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             buttons()
         }
     }

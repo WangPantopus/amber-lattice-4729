@@ -11,6 +11,14 @@ import Observation
 @Observable
 @MainActor
 final class CrewDayPageModel {
+    /// A home open beside the day, and what it was opened for.
+    struct Opened: Hashable {
+        let homeId: String
+        var opens: CrewDayHomeOpening?
+        /// Asked again for the same home, after its report was closed: it opens again.
+        var turn = 0
+    }
+
     enum Sheet: String, Identifiable {
         case share, confirm, move, message, late, team, past, cancel
 
@@ -20,9 +28,28 @@ final class CrewDayPageModel {
     }
 
     let businessId: String
+    let workStart = CrewDayWorkStart()
     let dayId: String
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
+    private var readNumber = 0
+    private var teamRead = 0
+    private let reader = CrewDayReports.shared.asked
+    private var needsConfirmationRead = false
+    private var confirmationClosed = false
+
+    private var currentReader: Bool {
+        let now = CrewDayReports.shared.asked
+        return reader.account != nil && reader.account == now.account && reader.session == now.session
+    }
+
+    var canAskToConfirm: Bool {
+        !confirmationClosed && !needsConfirmationRead && day?.confirmHomes != nil
+    }
+
+    let calendarReview = CrewDayCalendarReview()
+    var opened: Opened?
+    var isStopping = false
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -35,7 +62,11 @@ final class CrewDayPageModel {
     /// What came of "Running late", while a home can't be reached that day.
     var late: CrewDayDetailAnswer.Result?
     var toast: ToastMessage?
-    var sheet: Sheet?
+    private var sheetNumber = 0
+    var sheet: Sheet? {
+        didSet { if sheet != oldValue { sheetNumber += 1 } }
+    }
+
     /// The stop whose "Problem" was pressed.
     var problemHome: CrewDayHomeDTO?
     /// The stop whose report is being written.
@@ -48,32 +79,59 @@ final class CrewDayPageModel {
     /// What the page was opened for comes up by itself, once.
     private var opening: CrewDayDayOpening?
 
-    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil) {
+    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil, homeId: String? = nil) {
         self.businessId = businessId
         self.dayId = dayId
         opening = opens
+        opened = homeId.map { Opened(homeId: $0) }
     }
 
     var day: CrewDayDetailDTO? {
-        phase.value
+        currentReader ? phase.value : nil
+    }
+
+    private var tripReader: CrewDayAsked?
+
+    var tripLines: [String] {
+        guard tripReader == CrewDayReports.shared.asked, let day, day.id == dayId, day.businessUserId == businessId,
+              day.canEdit, let worth = day.form.worth, !worth.isEmpty else { return [] }
+        return day.form.worthText ?? []
+    }
+
+    var canReadKeptWork: Bool {
+        currentReader && day == nil && CrewDayReports.shared.mayWork(on: dayId)
     }
 
     func load() async {
-        guard busy == nil else { return }
+        guard busy == nil, currentReader else { return }
+        readNumber += 1
+        let number = readNumber
+        let session = reader.session
         do {
             let day: CrewDayDetailDTO = try await CrewDayReports.shared.current {
-                try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
+                try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId), expectedSessionGeneration: session)
             }
-            if busy == nil { phase = .loaded(day) }
+            guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
+            guard !dayId.isEmpty, !businessId.isEmpty, day.id == dayId, day.businessUserId == businessId else { throw APIError.notFound }
+            if !day.hasRouteAccess { return showSummary(day) }
+            needsConfirmationRead = false
+            if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
+                day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
+            if !day.canEdit || self.day?.team != day.team || self.day?.assignedUserIds != day.assignedUserIds {
+                team = nil
+                sheet = nil
+            }
+            if sheet == .past, day != self.day { sheet = nil }
+            phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
+            let current = CrewDayReports.shared.asked
+            tripReader = busy == nil && day.canEdit && current.account != nil ? current : nil
             comeUp(on: day)
-        } catch is CancellationError {
-            return
         } catch {
-            switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.forgetRoute(of: dayId)
-            default: break
-            }
+            guard currentReader, !(error is CancellationError) else { return }
+            if CrewDayErrors.deniesAccess(error) { return deny(error) }
+            guard number == readNumber, busy == nil else { return }
+            tripReader = nil
             phase = .after(error, showing: phase)
         }
     }
@@ -89,9 +147,22 @@ final class CrewDayPageModel {
     }
 
     func open(_ next: Sheet) {
+        guard let day else { return }
+        if next == .confirm, !canAskToConfirm { return }
+        if next == .past || next == .team, !day.canEdit { return }
         problem = nil
         problemAt = nil
         sheet = next
+    }
+
+    func confirm(_ shown: CrewDayDetailDTO, homes: Int) async {
+        guard sheet == .confirm, day == shown, shown.confirmHomes == homes, canAskToConfirm else { return }
+        let question = sheetNumber
+        let step = CrewDayCrewEndpoints.confirm(day: dayId, homes: homes) { [weak self] in
+            guard let self, !Task.isCancelled, sheetNumber == question, sheet == .confirm,
+                  day == shown, canAskToConfirm, busy == "confirm" else { throw CancellationError() }
+        }
+        await run("confirm", step) { _ in "The day is confirmed." }
     }
 
     /// Runs one step about the day; `said` gives its confirmation from how many homes it reached.
@@ -100,38 +171,69 @@ final class CrewDayPageModel {
         _ endpoint: Endpoint,
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
-        guard busy == nil else { return }
+        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
+        readNumber += 1
+        let number = readNumber
         busy = key
         problem = nil
         problemAt = nil
-        defer { busy = nil }
+        var isOutdated = false
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
-            phase = .loaded(answer.crewDay)
-            sheet = nil
+            let answer: CrewDayDetailAnswer = if key == "confirm" {
+                try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+            } else {
+                try await calendarReview.request(endpoint)
+            }
+            guard number == readNumber, currentReader else { throw CancellationError() }
+            guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
+            guard install(answer.crewDay) else { return }
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
             // A home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            if CrewDayErrors.deniesAccess(error) || number != readNumber || !currentReader {
+                busy = nil
+                if !currentReader { clearPage() } else if CrewDayErrors.deniesAccess(error) { deny(error) }
+                return
+            }
             problem = CrewDayErrors.message(error)
             problemKey = key
+            let code = CrewDayErrors.code(error)
+            // A lost reply could mean success. A fresh read and a new tap are needed before asking again.
+            if key == "confirm" {
+                sheet = nil
+                needsConfirmationRead = true
+                confirmationClosed = code == "DAY_NOT_OPEN"
+            }
+            isOutdated = key == "confirm" || code == "TIME_TAKEN"
         }
+        busy = nil
+        if isOutdated { await load() }
     }
 
     /// A step at the next stop, straight from the route.
     func atStop(_ key: String, _ endpoint: Endpoint, home id: String) async {
-        guard busy == nil else { return }
+        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
+        readNumber += 1
+        let number = readNumber
         busy = key
         problem = nil
         problemAt = id
         problemCode = nil
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+            guard number == readNumber, currentReader else { throw CancellationError() }
+            guard answer.home.id == id, answer.home.day.id == dayId else { throw APIError.notFound }
             CrewDayReports.shared.follow([answer.home.home])
             // The same home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
+            if CrewDayErrors.deniesAccess(error) || number != readNumber || !currentReader {
+                busy = nil
+                if !currentReader { clearPage() } else if CrewDayErrors.deniesAccess(error) { deny(error) }
+                return
+            }
             problemKey = key
             problemCode = CrewDayErrors.code(error)
             problemNext = CrewDayErrors.next(error)
@@ -147,33 +249,63 @@ final class CrewDayPageModel {
         await load()
     }
 
+    func startWork(_ home: CrewDayHomeDTO) async {
+        guard let endpoint = workStart.request(home, while: {
+            self.nextStop == home && self.sheet == nil && self.problemHome == nil && self.writing == nil
+        }) else { return }
+        await atStop("start", endpoint, home: home.id)
+    }
+
     func tap(_ key: String, home id: String) async {
         guard let tap = CrewDayTap(key) else { return }
         await atStop(key, tap.endpoint(home: id), home: id)
     }
 
-    func readTeam() async {
-        guard team == nil else { return }
+    /// The people picked for this route by name, or that nobody is. Nil until the team has been read.
+    func workers(of day: CrewDayDetailDTO) -> String? {
+        if day.assignedUserIds.isEmpty { return "Nobody picked" }
+        let names = (team ?? []).filter { day.assignedUserIds.contains($0.id) }.map(\.name)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
+    /// `quietly` for the line on the page itself: a failed read is said when the sheet asks for it.
+    func readTeam(quietly: Bool = false) async {
+        guard team == nil, let day, day.canEdit else { return }
+        teamRead += 1
+        let attempt = teamRead
+        let number = readNumber
         do {
             let read: BusinessTeamMembersResponse = try await APIClient.shared
-                .request(BusinessTeamEndpoints.members(businessId: businessId))
+                .request(BusinessTeamEndpoints.members(businessId: businessId), expectedSessionGeneration: reader.session)
+            guard attempt == teamRead, number == readNumber, day == self.day, !Task.isCancelled else { return }
             let everybody = read.members.compactMap { member in
                 member.user.map { (id: $0.id, name: $0.name ?? $0.username ?? "Team member") }
             }
-            team = await ofDaysTeam(everybody)
+            let available = try await ofDaysTeam(everybody)
+            guard attempt == teamRead, number == readNumber, day == self.day, !Task.isCancelled else { return }
+            team = available
         } catch is CancellationError {
             return
         } catch {
+            guard currentReader else { return }
+            if CrewDayErrors.deniesAccess(error) {
+                teamRead += 1
+                team = nil
+                if sheet == .team { sheet = nil }
+            }
+            guard number == readNumber, !quietly, day == self.day else { return }
             problemAt = nil
             problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
     }
 
     /// A day with a team takes only its people; whoever is on the day already stays on the list.
-    private func ofDaysTeam(_ everybody: [(id: String, name: String)]) async -> [(id: String, name: String)] {
+    private func ofDaysTeam(_ everybody: [(id: String, name: String)]) async throws -> [(id: String, name: String)] {
         guard let day, let its = day.team else { return everybody }
-        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        guard let members = page?.teams.first(where: { $0.id == its.id })?.people else { return everybody }
+        let page: CrewDayTeamsDTO = try await APIClient.shared.request(
+            CrewDayTeamEndpoints.teams(businessId: businessId), expectedSessionGeneration: reader.session
+        )
+        guard page.on, let members = page.teams.first(where: { $0.id == its.id })?.people else { throw APIError.notFound }
         let may = Set(members.map(\.id)).union(day.assignedUserIds)
         return everybody.filter { may.contains($0.id) }
     }
@@ -188,7 +320,7 @@ final class CrewDayPageModel {
 
     /// The day is here: its route shows, with the addresses the server opened.
     var isOnDay: Bool {
-        guard let day else { return false }
+        guard let day, day.hasRouteAccess else { return false }
         return day.status == "in_progress" || day.routes.contains { $0.stops.contains { $0.address != nil } }
     }
 
@@ -233,5 +365,82 @@ final class CrewDayPageModel {
         guard var ids = route?.stops.map(\.id), let from = ids.firstIndex(of: home.id), ids.indices.contains(from + steps) else { return }
         ids.swapAt(from, from + steps)
         await run("order", CrewDayCrewEndpoints.order(day: dayId, homeIds: ids))
+    }
+}
+
+extension CrewDayPageModel {
+    func past(for shown: CrewDayDetailDTO) async throws -> CrewDayPastDTO {
+        guard sheet == .past, shown.canEdit, day == shown else { throw CancellationError() }
+        let question = sheetNumber
+        do {
+            let page: CrewDayPastDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.past(day: dayId), expectedSessionGeneration: reader.session
+            )
+            guard sheetNumber == question, day == shown, !Task.isCancelled else { throw CancellationError() }
+            return page
+        } catch {
+            if currentReader, CrewDayErrors.deniesAccess(error) { deny(error) }
+            throw error
+        }
+    }
+
+    private func install(_ answer: CrewDayDetailDTO) -> Bool {
+        guard answer.hasRouteAccess else {
+            busy = nil
+            showSummary(answer)
+            return false
+        }
+        if !answer.canEdit || day?.team != answer.team { team = nil }
+        phase = .loaded(answer)
+        sheet = nil
+        return true
+    }
+
+    /// The business day is still readable, but no home, pending action or previously selected detail is.
+    private func showSummary(_ summary: CrewDayDetailDTO) {
+        clearPage()
+        phase = .loaded(summary)
+        CrewDayReports.shared.keepRoute(of: summary, businessId: businessId)
+    }
+
+    private func deny(_ error: any Error) {
+        clearPage()
+        if currentReader { CrewDayReports.shared.forgetRoute(of: dayId) }
+        phase = .after(error, showing: .loading)
+    }
+
+    func closeIfAffected(_ refusal: CrewDayAccessLoss) {
+        switch refusal {
+        case let .day(id): guard id == dayId else { return }
+        case let .route(id): guard id == dayId, day?.hasRouteAccess != false else { return }
+        case let .home(id):
+            guard let day else { return }
+            let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
+            guard homes.contains(where: { $0.id == id }) else { return }
+        }
+        clearPage()
+    }
+
+    func clearPage() {
+        readNumber += 1
+        phase = .gone
+        tripReader = nil
+        workStart.moved()
+        opened = nil
+        isStopping = false
+        routeDate = nil
+        problemAt = nil
+        problemCode = nil
+        problemNext = nil
+        problemKey = nil
+        toast = nil
+        opening = nil
+        sheet = nil
+        problemHome = nil
+        writing = nil
+        late = nil
+        problem = nil
+        team = nil
+        calendarReview.answer(false)
     }
 }

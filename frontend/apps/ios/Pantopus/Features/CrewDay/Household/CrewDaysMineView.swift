@@ -10,29 +10,29 @@ import SwiftUI
 @Observable
 @MainActor
 final class CrewDaysMineModel {
-    private(set) var phase = CrewDayPhase<CrewDaysMineDTO>.loading
+    let page = CrewDayPrivatePage<CrewDaysMineDTO>()
     private(set) var withdrawing: String?
     var toast: ToastMessage?
 
     func load() async {
-        do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayEndpoints.mine()))
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .after(error, showing: phase)
+        await page.load {
+            try await APIClient.shared.request(CrewDayEndpoints.mine(), expectedSessionGeneration: page.session)
         }
     }
 
     func withdraw(_ request: CrewDayRequestDTO) async {
-        guard withdrawing == nil else { return }
+        guard withdrawing == nil, page.current, let list = page.phase.value,
+              (list.requests + list.joinedRequests).contains(request) else { return }
         withdrawing = request.id
         defer { withdrawing = nil }
         do {
-            _ = try await APIClient.shared.request(CrewDayEndpoints.withdraw(requestId: request.id))
+            let _: EmptyResponse = try await APIClient.shared.request(
+                CrewDayEndpoints.withdraw(requestId: request.id), expectedSessionGeneration: page.session
+            )
             toast = ToastMessage(text: request.status == "requested" ? "Taken back." : "Removed.", kind: .success)
             await load()
         } catch {
+            if CrewDayErrors.deniesAccess(error) { return page.close(error) }
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
         }
     }
@@ -59,15 +59,23 @@ struct CrewDaysMineView: View {
                 },
                 scalesType: true
             )
-            if let list = model.phase.value {
+            if let list = model.page.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
                 // Also the way in for somebody who works a route: it is in the menu when a business can't be opened.
-                CrewDayUnreadPage(phase: model.phase, gone: "Nothing here") {
+                CrewDayUnreadPage(phase: model.page.phase, gone: "Nothing here") {
                     writing = $0
                 } onStop: {
                     isStopping = true
                 } retry: { await model.load() }
+            }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.page.close() }
+        .onChange(of: model.page.phase.value == nil) { _, closed in
+            if closed {
+                leaving = nil
+                isStopping = false
+                writing = nil
             }
         }
         .readsAgain(every: .seconds(60)) { await model.load() }

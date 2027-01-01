@@ -12,17 +12,18 @@ struct CrewDayGrowView: View {
     let businessId: String
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
-    @State private var phase = CrewDayPhase<CrewDayGrowDTO>.loading
+    @State private var page = CrewDayPrivatePage<CrewDayGrowDTO>()
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Grow my Crew Day", onBack: onBack, action: nil, scalesType: true)
-            if let now = phase.value {
+            if let now = page.phase.value {
                 CrewDayColumns(onRefresh: load) { sections(now) }
             } else {
-                CrewDayPhaseNote(phase: phase, gone: "This isn't available here") { await load() }
+                CrewDayPhaseNote(phase: page.phase, gone: "This isn't available here") { await load() }
             }
         }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in page.close() }
         .readsAgain(every: .seconds(60)) { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await load() } }
         .accessibilityElement(children: .contain)
@@ -30,12 +31,8 @@ struct CrewDayGrowView: View {
     }
 
     private func load() async {
-        do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId)))
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .after(error, showing: phase)
+        await page.load {
+            try await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId), expectedSessionGeneration: page.session)
         }
     }
 

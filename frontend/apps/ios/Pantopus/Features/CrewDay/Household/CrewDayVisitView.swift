@@ -69,6 +69,8 @@ struct CrewDayVisitView: View {
         .hidesTabBar(!docked.isEmpty)
         // While the bank is asked for a visit today, what became of it is looked at sooner.
         .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearVisit() }
+        .onChange(of: model.visit == nil) { _, closed in if closed { photos = nil } }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }
@@ -147,6 +149,10 @@ struct CrewDayVisitView: View {
         case .visit: before(visit, proxy: proxy)
         case .finished: finished(visit, proxy: proxy)
         case .receipt: receipt(visit, proxy: proxy)
+        }
+        if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
+        if visit.isGuest == false, let bank = visit.bank {
+            CrewDayDebitPanel(model: model, visit: visit, bank: bank).crewDaySection(.leading, 2)
         }
     }
 
@@ -250,6 +256,9 @@ struct CrewDayVisitView: View {
         }
         .id(Self.top)
         .crewDaySection(.leading, 0)
+        if model.unsure?.needsCardStatus == true {
+            CrewDayUnsurePanel(model: model).crewDaySection(.leading, 1)
+        }
         CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
         if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
@@ -309,6 +318,7 @@ struct CrewDayVisitView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: visit.visit.text, isOff: visit.visit.off)
+            CrewDayProblemNote(text: visit.needsPackageReview ? "Refresh or check your details to verify this package and price." : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,15 +327,6 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func standing(_ visit: CrewDayVisitDTO) -> some View {
         if let walk = visit.joining { CrewDayWalkUpCard(walk: walk, visit: visit) } else { state(visit) }
-    }
-
-    private func state(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let standing = visit.day.standing, !standing.label.isEmpty {
-                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
-            }
-            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
-        }
     }
 
     private func messages(_ visit: CrewDayVisitDTO) -> some View {
@@ -467,6 +468,7 @@ private extension CrewDayVisitView {
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }
     }

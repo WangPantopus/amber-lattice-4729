@@ -13,9 +13,41 @@ extension CrewDayVisitDTO {
         walkUp?.state == "asking"
     }
 
+    /// A consent covers one quote, option, location and time. No signed photo links are part of these terms.
+    struct ReservationTerms: Hashable {
+        let id: String
+        let dayId: String
+        let quote: Quote?
+        let optionId: String?
+        let address: CrewDayAddressDTO?
+        let package: CrewDayPackageDTO?
+        let when: When
+        let walkConsent: String?
+    }
+
+    var reservationTerms: ReservationTerms {
+        ReservationTerms(
+            id: id,
+            dayId: day.id,
+            quote: quote,
+            optionId: request?.optionId,
+            address: address,
+            package: package,
+            when: visit,
+            walkConsent: walkUp?.consentText
+        )
+    }
+
+    var needsPackageReview: Bool {
+        guard let quote, package != nil || day.priceOptions.contains(where: { $0.package != nil }) else { return false }
+        guard let revision = quote.packageRevision, !revision.isEmpty, let package, let request, address != nil,
+              quote.no > 0, quote.totalCents > 0, !quote.consentText.isEmpty else { return true }
+        return !day.priceOptions.contains { $0.id == request.optionId && $0.package == package.package }
+    }
+
     /// There is something to reserve: the usual way, or joining today while a visit still fits.
     var canReserve: Bool {
-        guard quote != nil, paidRoutes?.closedText == nil else { return false }
+        guard quote != nil, !needsPackageReview, paidRoutes?.closedText == nil else { return false }
         return walkUp.map { $0.state == "price" } ?? actions.contains { $0.key == "reserve" }
     }
 
@@ -58,7 +90,7 @@ struct CrewDayWalkUpCard: View {
                     tone: "good",
                     title: visit.quote.map { "A visit fits today for \(CrewDayMoney.text($0.totalCents))" } ?? visit.state.title,
                     words: "\(when)There's no visit until your card is held.",
-                    deadline: visit.state.deadlineLine
+                    deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
                 ) { EmptyView() }
             case "closed":
                 CrewDayStateCard(

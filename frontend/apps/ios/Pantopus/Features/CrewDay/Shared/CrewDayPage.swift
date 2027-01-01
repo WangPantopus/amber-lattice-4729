@@ -20,14 +20,65 @@ enum CrewDayPhase<Value: Sendable & Equatable>: Equatable {
 
     /// What a failed read leaves on the page: what was read before stays, unless it is gone.
     static func after(_ error: any Error, showing: CrewDayPhase) -> CrewDayPhase {
-        if CrewDayErrors.isGone(error) { return .gone }
         if case .forbidden = error as? APIError { return .kept(CrewDayErrors.message(error)) }
-        return showing.value == nil ? .failed(CrewDayErrors.message(error)) : showing
+        if CrewDayErrors.deniesAccess(error) { return .gone }
+        switch showing {
+        case .loaded, .gone, .kept: return showing
+        case .loading, .failed: return .failed(CrewDayErrors.message(error))
+        }
     }
 
     var value: Value? {
         if case let .loaded(value) = self { return value }
         return nil
+    }
+}
+
+/// A private page is opened by one session. Only a read started after a refusal can open it again.
+@Observable
+@MainActor
+final class CrewDayPrivatePage<Value: Decodable & Sendable & Equatable> {
+    let session = AuthManager.shared.requestSessionGeneration
+    private(set) var turn = 0
+    private(set) var phase = CrewDayPhase<Value>.loading
+
+    var current: Bool {
+        session == AuthManager.shared.requestSessionGeneration
+    }
+
+    func holds(_ number: Int) -> Bool {
+        number == turn && current && !Task.isCancelled
+    }
+
+    func close(_ error: (any Error)? = nil) {
+        turn += 1
+        phase = error.map { .after($0, showing: .loading) } ?? .gone
+    }
+
+    /// A delayed denial also invalidates a different refresh already in flight.
+    @discardableResult
+    func load(_ read: @MainActor () async throws -> Value) async -> Value? {
+        guard current else {
+            close()
+            return nil
+        }
+        turn += 1
+        let number = turn
+        do {
+            let value = try await read()
+            guard holds(number) else { return nil }
+            phase = .loaded(value)
+            return value
+        } catch is CancellationError {
+            return nil
+        } catch {
+            if CrewDayErrors.deniesAccess(error) {
+                close(error)
+            } else if holds(number) {
+                phase = .after(error, showing: phase)
+            }
+            return nil
+        }
     }
 }
 

@@ -14,7 +14,7 @@ extension CrewDayVisitModel.Sheet {
     /// What it asks about is gone from the visit.
     func isAnswered(in visit: CrewDayVisitDTO) -> Bool {
         switch self {
-        case .reserve: visit.quote == nil
+        case .reserve: !visit.canReserve
         case .dates, .dropDates: visit.proposal == nil
         default: false
         }
@@ -32,7 +32,7 @@ struct CrewDayVisitSheet: View {
             if let quote = visit.quote {
                 CrewDayReserveSheet(visit: visit, quote: quote, model: model)
                     // A tick is for the price and the words it was given to: either one changed asks again.
-                    .id("\(quote.no) \(quote.consentText)")
+                    .id(visit.reservationTerms)
             }
         case .card: CrewDayCardSheet(visit: visit, model: model)
         case .details: CrewDayDetailsSheet(visit: visit, model: model)
@@ -115,7 +115,11 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var terms: some View {
-        CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
+        CrewDayPackageCard(package: visit.package)
+        CrewDayPanel(identifier: "crewDay.review") {
+            CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
+        }
         if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         CrewDayChecks(items: visit.day.included)
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -146,6 +150,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var payment: some View {
+        if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
         if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
@@ -162,7 +167,7 @@ private struct CrewDayReserveSheet: View {
             consent: agrees ? nil : Self.consent
         ) {
             pressed = true
-            if agrees { await model.reserve(quote, mayArrange: isReviewing ? mayArrange : nil) }
+            if agrees { await model.reserve(visit.reservationTerms, mayArrange: isReviewing ? mayArrange : nil) }
         }
     }
 

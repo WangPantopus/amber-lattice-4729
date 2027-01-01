@@ -13,6 +13,13 @@ import Foundation
 struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     struct Opened: Decodable, Hashable {
         @Kept var code: String
+        /// This home's own visit on that day; nil until it has reserved.
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case code
+            case bookingId = "booking_id"
+        }
     }
 
     /// What this reader may do with it now.
@@ -200,6 +207,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     }
 
     @Kept var id: String
+    @Kept var requestId: String
     @Kept var status: String
     @KeptPart var crew: CrewDayCrewDTO?
     @Kept var dateText: String
@@ -254,6 +262,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, crew, included, excluded, note, can, title, text, works
+        case requestId = "request_id"
         case bookingOpen = "booking_open"
         case bookingText = "booking_text"
         case openDay = "open_day"

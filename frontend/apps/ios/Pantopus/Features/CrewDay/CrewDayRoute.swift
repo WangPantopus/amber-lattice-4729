@@ -40,8 +40,11 @@ public enum CrewDayRoute: Hashable, Sendable {
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
     /// The crew's teams, vehicles and barriers, and each team's week.
+    case season(businessId: String)
+    case seasonMonth(businessId: String, monthId: String)
     case teams(businessId: String)
     case schedule(businessId: String)
+    case calendars(businessId: String)
 }
 
 /// What a day's page is opened for: the sheet comes up with it, where it still applies.
@@ -168,6 +171,7 @@ struct CrewDayScreen: View {
             CrewDayInvitationView(code: code, via: via, onBack: onBack, open: open)
         case let .visit(id, reviews):
             CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
+                .id(CrewDayVisitIdentity(id))
         case .mine:
             CrewDaysMineView(onBack: onBack, open: open)
         case let .ask(businessId, crewName):
@@ -206,8 +210,19 @@ struct CrewDayScreen: View {
         case let .calendarCheck(businessId, offerId):
             CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
+        case let .season(businessId):
+            CrewDaySeasonView(businessId: businessId, onBack: onBack, open: open)
+                .id(businessId)
+                .environment(\.mainButtonKind, .business)
+        case let .seasonMonth(businessId, monthId):
+            CrewDayMonthView(businessId: businessId, monthId: monthId, onBack: onBack)
+                .id(route)
+                .environment(\.mainButtonKind, .business)
         case let .teams(businessId):
             CrewDayTeamsView(businessId: businessId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .calendars(businessId):
+            CrewDayCalendarsView(businessId: businessId, onBack: onBack)
                 .environment(\.mainButtonKind, .business)
         case let .schedule(businessId):
             CrewDayScheduleView(businessId: businessId, onBack: onBack, open: open)

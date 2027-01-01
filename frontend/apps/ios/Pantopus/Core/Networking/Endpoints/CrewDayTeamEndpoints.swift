@@ -86,7 +86,7 @@ enum CrewDayTeamEndpoints {
 
     /// `GET /business/:id/teams`.
     static func teams(businessId: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(business(businessId))/teams")
+        Endpoint(method: .get, path: "\(business(businessId))/teams", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `POST /teams` with no `id`, `PATCH /teams/:teamId` with one.
