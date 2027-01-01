@@ -50,6 +50,7 @@ module.exports = {
     const [deadlines, photos] = await Promise.all([schedule.runDeadlines().then((done) => ({ done }), (err) => ({ err })), photosOf().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; })]);
     if (deadlines.err) throw deadlines.err;
     const result = deadlines.done;
-    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }),
+      ...await require('../services/crewDay/photoList').daily().catch((err) => { logger.error('crewDay.photo_list_not_run', { error: err.message }); return {}; }) };
   }),
 };

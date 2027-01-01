@@ -67,6 +67,8 @@ There is no switch: once merged and released it is available, and it does nothin
    It is gone for the home and the crew at once, and so is every link to it. Both read that a photo was taken out, by which side and
    when, never why. A report keeps at least one photo, so its last one goes only with another in its place. The file itself stays
    for staff alone and isn't deleted, because a problem can still be reported for two weeks after the charge.
+   Stored photos that nothing names, because the answer to the upload got lost or they came after the report, are listed for staff with
+   their count once they are a week old (`backend/services/crewDay/photoList.js`). The clock looks once a day and deletes nothing.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;

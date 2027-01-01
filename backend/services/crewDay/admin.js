@@ -147,7 +147,12 @@ async function list(tab, { userId, find = null } = {}) {
     logger.warn('crewDay.seasons_unread', { error: err.message });
     return { count: null, text: 'Season reminders that may not have arrived can\'t be read right now.', visits: [] };
   });
-  return { duty: await require('./duty').list(), seasons_not_known: seasons, tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: new Set([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)].map((b) => String(b.id))).size, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+  // Stored photos that nothing names (./photoList.js). To be read, nothing more.
+  const unnamed = await require('./photoList').page().catch((err) => {
+    logger.warn('crewDay.photo_list_unread', { error: err.message });
+    return { count: null, text: 'The list of unused photos can\'t be read right now.', checked_at: null, photos: [] };
+  });
+  return { duty: await require('./duty').list(), seasons_not_known: seasons, photos_not_named: unnamed, tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: new Set([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)].map((b) => String(b.id))).size, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */
