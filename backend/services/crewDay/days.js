@@ -838,6 +838,7 @@ async function jobsFor(businessUserId, date, street = null) {
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
   const [bookings, asked, days, visits] = await Promise.all([
+    // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
     every('bookings', () => supabaseAdmin.from('Booking').select(`id, start_at, end_at, guard_start, guard_end${withTeams ? ', host_user_id' : ''}`).eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .or(teams.bookingOverlap(start, end))),
     every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
