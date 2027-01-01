@@ -7,20 +7,74 @@
 
 import Foundation
 
+/// One date and its hours, as the server was asked about them.
+struct CrewDayHoursAsked: Equatable {
+    let date: Date
+    /// The visit's date, where this is the rain date for it.
+    var rainFor: Date?
+    let start: String
+    let end: String
+    /// The team that goes, what it brings and where to, where the business has teams.
+    var team: [String: String] = [:]
+}
+
+/// Its answer. It is shown only while the form still says the same: under other hours it would be wrong.
+struct CrewDayDateLook {
+    let asked: CrewDayHoursAsked
+    let read: CrewDayJobsDTO?
+}
+
 extension CrewDayFormModel {
-    /// The crew's other jobs on the day, as hours; nil until they are read.
+    /// The visit's date and hours as the form says them; nil while there is no date to ask about.
+    var visitAsked: CrewDayHoursAsked? {
+        guard !isOpenDay, let date = draft.date else { return nil }
+        let hours = (CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until))
+        return CrewDayHoursAsked(date: date, start: hours.0, end: hours.1, team: jobsTeam?.query ?? [:])
+    }
+
+    var rainAsked: CrewDayHoursAsked? {
+        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return nil }
+        let hours = (CrewDayClock.hour(draft.rainFrom), CrewDayClock.hour(draft.rainUntil))
+        return CrewDayHoursAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1, team: jobsTeam?.query ?? [:])
+    }
+
+    var checkNow: CrewDayJobsDTO? {
+        check.flatMap { $0.asked == visitAsked ? $0.read : nil }
+    }
+
+    var rainCheckNow: CrewDayJobsDTO? {
+        rainCheck.flatMap { $0.asked == rainAsked ? $0.read : nil }
+    }
+
+    /// What takes this team's time on the day, as hours (the crew's, without teams); nil until it is read.
     var jobs: [CrewDayJobsDTO.Job]? {
-        onDate?.jobs
+        onDate?.jobs.filter { !$0.otherTeam }
     }
 
     var rainJobs: [CrewDayJobsDTO.Job]? {
-        onRainDate?.jobs
+        onRainDate?.jobs.filter { !$0.otherTeam }
+    }
+
+    /// Other teams' jobs that day: shown, and no time of this one's.
+    var otherTeamJobs: [CrewDayJobsDTO.Job] {
+        onDate?.jobs.filter(\.otherTeam) ?? []
     }
 
     /// The first date an offer sent now can name; it moves with time, so the server may still say that it is too late.
     var firstOffered: Date? {
         guard let id = offered, let from = list?.requests.first(where: { $0.id == id })?.offerFrom else { return nil }
         return CrewDayClock.date(draft.isConditional ? from.conditional : from.guaranteed)
+    }
+
+    /// Set where the street this offer is for shares its offers: each home says what works for it, so an offer stands for days.
+    var pool: CrewDayListDTO.Pool? {
+        guard let id = offered else { return nil }
+        return list?.requests.first { $0.id == id }?.pool
+    }
+
+    var offerDays: Int {
+        get { draft.offerDays ?? pool?.days?.usual ?? CrewDayListDTO.Pool.usualDays }
+        set { draft.offerDays = newValue }
     }
 
     /// Only the time left is offered: the jobs of that date fill the busy hours in, where the crew has other work.
@@ -32,7 +86,7 @@ extension CrewDayFormModel {
         onDate = read ?? CrewDayJobsDTO.none
         if let rule = read?.rule { keepInside(rule, from: \.from, until: \.until) }
         if draft.hasOtherWork, can("busy"), draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
+            draft.busy = (jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         }
     }
 
@@ -45,12 +99,37 @@ extension CrewDayFormModel {
         if let rule = read?.rule { keepInside(rule, from: \.rainFrom, until: \.rainUntil) }
     }
 
-    private func read(_ date: Date, rainFor visit: Date? = nil) async -> CrewDayJobsDTO? {
+    /// Daylight and the day's people for the hours as they stand. It only tells: nothing is held or refused.
+    func readCheck() async {
+        await ask(into: \.check, visitAsked)
+    }
+
+    func readRainCheck() async {
+        await ask(into: \.rainCheck, rainAsked)
+    }
+
+    /// The hours go by while they are picked, so only those that stay are asked about.
+    private func ask(into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayDateLook?>, _ asked: CrewDayHoursAsked?) async {
+        guard let asked else {
+            self[keyPath: slot] = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        let answer = await read(asked.date, rainFor: asked.rainFor, start: asked.start, end: asked.end)
+        guard !Task.isCancelled else { return }
+        self[keyPath: slot] = CrewDayDateLook(asked: asked, read: answer)
+    }
+
+    private func read(_ date: Date, rainFor visit: Date? = nil, start: String? = nil, end: String? = nil) async -> CrewDayJobsDTO? {
         try? await APIClient.shared.request(CrewDayCrewEndpoints.jobs(
             businessId: businessId,
             date: CrewDayClock.day(date),
             day: editing,
-            rainFor: visit.map(CrewDayClock.day(_:))
+            rainFor: visit.map(CrewDayClock.day(_:)),
+            start: start,
+            end: end,
+            team: jobsTeam
         ))
     }
 

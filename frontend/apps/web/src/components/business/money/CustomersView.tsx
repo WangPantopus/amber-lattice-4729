@@ -294,7 +294,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium text-app-text">{h.what}</span>
                           <span className="block text-xs text-app-text-secondary">
-                            {new Date(h.at).toLocaleDateString()} · {h.status}{showMoney && h.refunded_cents ? ' · part refunded' : ''}
+                            {new Date(h.at).toLocaleDateString()} · {h.status.replace(/_/g, ' ')}{showMoney && h.refunded_cents ? ' · part refunded' : ''}
                           </span>
                         </span>
                         {amount && <span className="text-sm tabular-nums text-app-text">{amount}</span>}

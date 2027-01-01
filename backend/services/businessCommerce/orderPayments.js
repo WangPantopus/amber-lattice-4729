@@ -57,6 +57,8 @@ async function readPayment(paymentId) {
 }
 
 const couponOf = (payment) => payment?.metadata?.offer_redemption_id || null;
+/** What was found of the order's counts when it was placed (stockCheck.js), or null: no payment, one from before that, or not to be read now. */
+const stockCheckOf = async (order) => (order.payment_id ? (await readPayment(order.payment_id).catch(() => null))?.metadata?.stock_check || null : null);
 
 /** The `payment` object of the create answer (wire contract 5.2). A guest has no saved cards, so no customer or key. */
 async function sheet(payment, clientSecret) {
@@ -77,7 +79,7 @@ async function sheet(payment, clientSecret) {
  * Makes the order's PaymentIntent and Payment row. `order` is the row just placed (pending_payment); `priced` is
  * pricing.price's answer; `basis` who brought the customer. Answers { payment, clientSecret }.
  */
-async function start({ order, businessName, viewer, priced, basis }) {
+async function start({ order, businessName, viewer, priced, basis, stockCheck = null }) {
   const guest = viewer.guest || null;
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: order.business_user_id });
   const coupon = priced.coupon?.applied ? priced.coupon : null;
@@ -94,6 +96,7 @@ async function start({ order, businessName, viewer, priced, basis }) {
     amount: tender().dueOf(order),
     metadata: {
       type: 'catalog_order', order_id: order.id, business_user_id: order.business_user_id, order_number: order.order_number, way_in: priced.wayIn,
+      ...(stockCheck ? { stock_check: stockCheck } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
     },
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
@@ -470,6 +473,6 @@ async function rewardBackWords(payment) {
 
 module.exports = {
   rewardBackWords,
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
+  isOrderPayment, readPayment, couponOf, stockCheckOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
   settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

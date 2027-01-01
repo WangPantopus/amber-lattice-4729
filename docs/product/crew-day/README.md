@@ -29,9 +29,21 @@ There is no switch: once merged and released it is available, and it does nothin
    one quote, for exactly the total it saw, and saves a card with consent.
 2. **A message never changes a price.** Every quote is kept as it was sent, with when it was accepted. Extra work is a
    proposal until the household approves the new total and its card covers it; the original agreement stands until then.
+   Its hold is one of its own and stays on the card it was approved with, also when the visit gets another card. While two cards
+   hold, the page names both with their sums, never one of them with the whole. Two holds are added up only where they are on the
+   very same card; one whose time is over, or whose end is missing, counts to no sum and is called uncertain, whichever of the two it is, and a card nobody can tell isn't named.
+   A yes to another date names every hold that goes for it, each with its card, and the one card that then holds the whole.
+   A paid visit names each card with what it paid, as the payment itself has it, and no card where that is not on record.
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
+   A hold that is lost before the work, because it ran out or for any other reason, is never replaced by itself. The bank first
+   says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
+   is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
+   stays silent, after half an hour. Nothing goes back by itself.
+   Right before a crew sets off, or starts where it never set off, the bank is asked once whether every hold of that visit
+   stands for its sum, and again if two hours have passed by the start. Without an answer within eight seconds that visit
+   waits and the crew goes on to the next home.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -40,18 +52,33 @@ There is no switch: once merged and released it is available, and it does nothin
    goes ahead, nothing takes that back.
 7. **Rain, a locked gate or a missed visit** is an offer of new dates to each home, answered one by one. Silence at the
    deadline releases that spot, free.
+   Where a home asked for another day itself, the crew's time goes to as many as fit, also when two say yes in the same moment:
+   a visit first writes that it is on its way there, then looks, and no bank is asked before the time is its own. Whoever comes
+   second keeps its visit and its hold. A look that broke off holds nobody up for longer than a minute (`backend/services/crewDay/sameTime.js`).
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
    messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
    people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
-   time. A crew's calendar is used as hours, never whose job it was.
+   time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
+   gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
+   (`backend/services/crewDay/photoGone.js`).
+   A face seen only after the report was sent: the crew, or staff, take that one photo out of it (`backend/services/crewDay/photoOut.js`).
+   It is gone for the home and the crew at once, and so is every link to it. Both read that a photo was taken out, by which side and
+   when, never why. A report keeps at least one photo, so its last one goes only with another in its place. The file itself stays
+   for staff alone and isn't deleted, because a problem can still be reported for two weeks after the charge.
+   Stored photos that nothing names, because the answer to the upload got lost or they came after the report, are listed for staff with
+   their count once they are a week old (`backend/services/crewDay/photoList.js`). The clock looks once a day and deletes nothing.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
    a newcomer gets a price only when a spot is free beyond the line.
+    Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
+    that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+   Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
+   now, and nothing is asked, held or let go for it (`paymentYes.js`, take).
 13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
     them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
     asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
@@ -72,6 +99,50 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
+    private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
+    reads each with its visit
+    (`backend/services/crewDay/guestRating.js`).
+19. **An answer that got lost is never guessed.** Each tap that takes money carries a number of the app's own (`try_id`). The
+   same number is done once, however often it comes. "Check again" asks what became of that very number
+   (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
+   when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
+   The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
+   the visit has another card, attempt or sum by then, before a bank is asked.
+   "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
+   visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
+20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
+    over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
+    homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
+    calendar alone (`backend/services/crewDay/oneRoute.js`).
+   While a crew plans a date, its calendar (`GET /business/:id/jobs`) also says whether the people it picked are free and whether the hours are in daylight (`dateCheck.js`). That only tells; opening asks again.
+21. **No paid day beyond the crew's insurance.** The state's own record is asked, anew and for the very date, before a day opens
+    (whoever opens it), before a new day is saved as open, before a crew's yes to an offer and before homes are offered another
+    date. No, too old or can't be read are the same: that step doesn't happen, and everything that was set up stays. The crew and
+    staff read what to do; a home never reads that it was about insurance (`backend/services/crewDay/insured.js`).
+22. **A phone without a signal knows a stop, never a home.** A worker's list of coming stops (`GET /business/:id/my-stops`) has a place on the
+    route, the kind of work in codes, its hours and what can stop it: from 5 PM the evening before, only for the route that worker is
+    on, and nothing of whose home it is or where. Reading it hands nothing over and marks nothing as read. Before a kept report goes
+    out, the phone asks for that one home (`GET /my-stops/:id`). A stop is never held back (`backend/services/crewDay/myStops.js`).
+23. **What it usually costs here is a range, and nobody's price.** A resident reads it before asking, or "Prices pending". It comes from
+    listed prices of Crew Days that people could find, of at least three crews with nobody in common, before tax, for just that kind of
+    home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
+    Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
+    called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
+24. **What fits a home is what it said, with the reason beside it.** A home that compares offers can put them by fit, by day or as they
+    came; the page's own order stays. Fit goes by its months, its kind of day, its area and whether a price is listed for a home like
+    it. Never by the price, a rating, what neighbors say or what a crew pays, and no offer is recommended. A person with more than one home on
+    the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
+    where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
+    `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
 
 ## What every app must do
 

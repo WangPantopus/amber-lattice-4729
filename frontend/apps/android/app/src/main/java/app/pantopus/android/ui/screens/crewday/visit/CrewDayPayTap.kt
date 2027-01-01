@@ -1,0 +1,74 @@
+package app.pantopus.android.ui.screens.crewday.visit
+
+import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayPayNote
+import app.pantopus.android.data.crewday.tried
+
+/** The taps that take money, each with the last part of its address, by which the server says that it takes a number. */
+internal enum class CrewDayPayTap(
+    val address: String,
+) {
+    Pay("pay"),
+    LooksGood("looks-good"),
+
+    /** A yes to a lower price, or to the work put right. */
+    Settle("problem-answer"),
+    Extra("extra-answer"),
+
+    /** Another card, for a hold or for a payment that failed. */
+    Card("card"),
+
+    /** The yes to the day the crew agreed to, and one of the crew's dates: each can hold the card anew. */
+    AskAnswer("ask-answer"),
+    NewDate("new-date"),
+
+    /** The word after the bank's own page has closed. Its note is written before that page opens. */
+    Check("card-check"),
+}
+
+/** The word after the bank's page never reached the server, which has closed its number now: whether it was approved isn't said yet. */
+internal fun CrewDayPayNote.neverChecked(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
+    kind == CrewDayPayTap.Check.name && ofMine(answer)?.outcome == "void"
+
+internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpty().contains(tap.address)
+
+/** What the server says of the very tap in this note; null where it says nothing of it. */
+internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
+
+/** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
+internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
+    if (tryId != null) ofMine(answer)?.known == true else answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+
+internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
+
+internal const val SERVER_FAULT = 500
+
+/** Its hold or payment failed. The quiet "Use another card" beside extra work isn't that. */
+internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key == "fix_card" && it.style == "primary" }
+
+/** It was paid, also where the money went back since: no tap from before can take any more. */
+internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
+
+/**
+ * The visit still waits for the very card the bank's page was opened for, by the server's code for it ([about]). Another one may have been
+ * given meanwhile, from another phone. Without a code, then or now, nobody can tell: that never counts as the same.
+ */
+internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null && !isPaid && cardTerms?.shown == about
+
+/** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
+internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
+    val card = cardTerms?.takeUnless { isPaid } ?: return null
+    return listOf(
+        card.shown,
+        card.totalCents,
+        card.text,
+        agreement?.cardText,
+        agreement?.totalCents,
+        pay,
+        extra?.let { listOf(it.id, it.totalCents, it.additionalCents) },
+    )
+}

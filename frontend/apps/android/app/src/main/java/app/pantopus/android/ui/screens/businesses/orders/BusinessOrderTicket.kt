@@ -132,8 +132,9 @@ internal fun BusinessOrderTicket(
         order.externalSync?.let { sync ->
             val where = providerName(sync.provider)
             when {
-                sync.error != null ->
-                    CommercePill("Not sent to $where", CommerceTone.Wait, icon = PantopusIcon.AlertTriangle)
+                sync.todo != null -> CommerceBanner(sync.todo.orEmpty(), CommerceTone.Wait)
+                // The register may have it all the same: the server says whether to look there first.
+                sync.error != null -> CommerceBanner(sync.error.orEmpty(), CommerceTone.Wait)
                 sync.externalOrderId != null -> CommercePill("Sent to $where", CommerceTone.Plain, icon = PantopusIcon.Check)
             }
         }

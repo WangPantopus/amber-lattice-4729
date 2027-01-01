@@ -26,6 +26,8 @@ final class CrewDayPageModel {
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
+    /// The home whose step was refused; nil for a step about the whole day.
+    private(set) var problemAt: String?
     /// The code of a refused step at the next stop, where more than its words helps.
     private(set) var problemCode: String?
     /// What the server says is left to do about it: `new_time` or `release`.
@@ -59,9 +61,11 @@ final class CrewDayPageModel {
     func load() async {
         guard busy == nil else { return }
         do {
-            let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
+            let day: CrewDayDetailDTO = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
+            }
             if busy == nil { phase = .loaded(day) }
-            CrewDayReports.shared.keepRoute(of: day)
+            CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             comeUp(on: day)
         } catch is CancellationError {
             return
@@ -86,6 +90,7 @@ final class CrewDayPageModel {
 
     func open(_ next: Sheet) {
         problem = nil
+        problemAt = nil
         sheet = next
     }
 
@@ -98,6 +103,7 @@ final class CrewDayPageModel {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemAt = nil
         defer { busy = nil }
         do {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
@@ -113,13 +119,15 @@ final class CrewDayPageModel {
     }
 
     /// A step at the next stop, straight from the route.
-    func atStop(_ key: String, _ endpoint: Endpoint) async {
+    func atStop(_ key: String, _ endpoint: Endpoint, home id: String) async {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemAt = id
         problemCode = nil
         do {
-            _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            CrewDayReports.shared.follow([answer.home.home])
             // The same home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
@@ -141,7 +149,7 @@ final class CrewDayPageModel {
 
     func tap(_ key: String, home id: String) async {
         guard let tap = CrewDayTap(key) else { return }
-        await atStop(key, tap.endpoint(home: id))
+        await atStop(key, tap.endpoint(home: id), home: id)
     }
 
     func readTeam() async {
@@ -149,14 +157,25 @@ final class CrewDayPageModel {
         do {
             let read: BusinessTeamMembersResponse = try await APIClient.shared
                 .request(BusinessTeamEndpoints.members(businessId: businessId))
-            team = read.members.compactMap { member in
-                member.user.map { ($0.id, $0.name ?? $0.username ?? "Team member") }
+            let everybody = read.members.compactMap { member in
+                member.user.map { (id: $0.id, name: $0.name ?? $0.username ?? "Team member") }
             }
+            team = await ofDaysTeam(everybody)
         } catch is CancellationError {
             return
         } catch {
+            problemAt = nil
             problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
+    }
+
+    /// A day with a team takes only its people; whoever is on the day already stays on the list.
+    private func ofDaysTeam(_ everybody: [(id: String, name: String)]) async -> [(id: String, name: String)] {
+        guard let day, let its = day.team else { return everybody }
+        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+        guard let members = page?.teams.first(where: { $0.id == its.id })?.people else { return everybody }
+        let may = Set(members.map(\.id)).union(day.assignedUserIds)
+        return everybody.filter { may.contains($0.id) }
     }
 
     // MARK: The route
@@ -171,6 +190,13 @@ final class CrewDayPageModel {
     var isOnDay: Bool {
         guard let day else { return false }
         return day.status == "in_progress" || day.routes.contains { $0.stops.contains { $0.address != nil } }
+    }
+
+    /// What was refused at a home that isn't the next stop any more, with its name: "This home" is said of that one, never of the next.
+    var problemElsewhere: String? {
+        guard let problem, let problemAt, problemAt != nextStop?.id else { return nil }
+        let homes = (route?.stops ?? []) + (route?.offRoute ?? []) + (phase.value?.groups.flatMap(\.homes) ?? [])
+        return homes.first { $0.id == problemAt }.map { "\($0.shownName): \(problem)" } ?? problem
     }
 
     /// The first home still to be worked on, on the day itself.

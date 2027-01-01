@@ -12,6 +12,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateChoiceDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.crewDayNext
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -24,15 +27,18 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
-/** "On our way" outside the hours a home agreed to: it was asked whether later is fine, or it can't be reached today. */
+/** "On our way" outside the hours a home agreed to, too early or too late: it was asked whether that is fine, or it can't be. */
 internal const val HOME_ASKED = "HOME_ASKED"
-internal const val OUTSIDE_WINDOW = "OUTSIDE_WINDOW"
+private const val OUTSIDE_WINDOW = "OUTSIDE_WINDOW"
 internal const val NEW_TIME = "new_time"
 private const val RELEASE = "release"
 private const val CANNOT = "cannot"
 
 /** The group of a home that has dates to pick from. */
 private const val PICKING = "waiting"
+
+/** Refused, and the home can be offered another day. A crew that is only too early waits. */
+internal val NetworkError.offersAnotherDay: Boolean get() = crewDayCode == OUTSIDE_WINDOW && crewDayNext == NEW_TIME
 
 /** Homes a late crew can't reach today; [text] is null where the page already says why. */
 data class CrewDayOutOfReach(

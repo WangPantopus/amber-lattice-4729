@@ -11,6 +11,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const batches = require('../businessCommerce/batch');
+const { looksFirst } = require('../businessCommerce/storefront');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours } = require('../scheduling/businessHours');
 const { dayWords, fullClock, inZone } = require('../ai/plainTimes');
@@ -36,7 +37,7 @@ function orderBefore(slots, now) {
   return { order_by: at.toUTC().toISO(), order_by_text: `Order before ${fullClock(at)} ${/^to/.test(day) ? day : `on ${day}`}` };
 }
 
-/** When it could be picked up at this place: { text, order_by?, order_by_text? }, or null when not by then, or not `from` then on. Throws when the shop's times can't be read. */
+/** When it could be picked up at this place: { text, day, order_by?, order_by_text? }, or null when not by then, or not `from` then on. Throws when the shop's times can't be read. */
 async function readyAt({ item, settings, cards, place, from: earliest, by, now, hoursOf }) {
   const prep = item.prep_minutes || settings.default_prep_minutes;
   const nowMs = now.toMillis();
@@ -55,19 +56,19 @@ async function readyAt({ item, settings, cards, place, from: earliest, by, now, 
   const later = from && !from.hasSame(now, 'day');
   const until = () => orderBefore(slots.filter((one) => inZone(one.start_at, now.zoneName).hasSame(from, 'day')), now);
   // Wanted another day, a pickup time of that day is nearer to it than one today.
-  if (later) return { text: `Pickup ${dayWords(from, now)} from ${fullClock(from)}`, ...until() };
+  if (later) return { text: `Pickup ${dayWords(from, now)} from ${fullClock(from)}`, day: from.toISODate(), ...until() };
   // A batch has no other time than its own.
-  if (window) return from ? { text: `Pickup today from ${fullClock(from)}`, ...until() } : null;
+  if (window) return from ? { text: `Pickup today from ${fullClock(from)}`, day: from.toISODate(), ...until() } : null;
 
-  const answer = settings.auto_accept_prepaid && cards ? 0 : settings.accept_timeout_minutes;
+  const answer = settings.auto_accept_prepaid && cards && !looksFirst(item) ? 0 : settings.accept_timeout_minutes;
   const ready = now.plus({ minutes: prep + answer });
   if (ready.toMillis() + SPARE_MS <= by.toMillis() && (!earliest || ready >= earliest)) {
     const hours = await hoursOf(item.business_user_id, place.id);
     // Lazily: ideas/places.js reads the business map.
     const open = hours && hours.location_id === place.id ? require('../ideas/places').openStretch(hours, now) : null;
-    if (open && (!open.until || open.until >= ready)) return { text: `Ready by about ${ready.hasSame(now, 'day') ? '' : `${dayWords(ready, now)} at `}${fullClock(ready)}` };
+    if (open && (!open.until || open.until >= ready)) return { text: `Ready by about ${ready.hasSame(now, 'day') ? '' : `${dayWords(ready, now)} at `}${fullClock(ready)}`, day: ready.toISODate() };
   }
-  return from ? { text: `Pickup today from ${fullClock(from)}`, ...until() } : null;
+  return from ? { text: `Pickup today from ${fullClock(from)}`, day: from.toISODate(), ...until() } : null;
 }
 
 /**

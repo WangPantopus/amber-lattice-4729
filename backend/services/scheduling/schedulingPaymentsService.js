@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { isUuid } = require('../../utils/pagingValues');
 const stripeService = require('../../stripe/stripeService');
 const refunds = require('../paymentRefundService');
 const { schedulingOn } = require('./schedulingShared');
@@ -184,6 +185,82 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
 const coupons = () => require('../coupons/offerRedemptions');
 // A booking waits half an hour to be paid for (bookingMoney.CHECKOUT_HOLD_MS): its coupon is held as long.
 const COUPON_HOLD_MINUTES = 30;
+
+// Removing a coupon is narrower than an ordinary booking cancellation. Only
+// the same unfinished instant checkout can be considered, even for its payer.
+// This read precedes any processor lookup. The final write must recheck under lock.
+async function pendingCouponCheckout(bookingId, expected) {
+  const { paymentId, paymentIntentId, redemptionId, payerId } = expected || {};
+  if (![bookingId, paymentId, redemptionId, payerId].every(isUuid)
+    || typeof paymentIntentId !== 'string' || !paymentIntentId.trim()
+    || typeof expected.reservedUntil !== 'string' || !expected.reservedUntil) return null;
+
+  const { data: booking, error } = await supabaseAdmin.from('Booking')
+    .select(`id, owner_id, owner_user_id, invitee_user_id, policy_snapshot, updated_at,
+      payment:payment_id(id, payment_status, payer_id, payee_id, is_guest, metadata, stripe_payment_intent_id,
+        stripe_customer_id, payment_succeeded_at, held_at,
+        payment_type, booking_id, gig_id, sold_type, sold_id, captured_at, stripe_charge_id, refunded_amount,
+        funded_from_wallet, dispute_id, dispute_status, stripe_transfer_id, transfer_completed_at)`)
+    .eq('id', bookingId).eq('owner_type', 'business').eq('status', 'pending')
+    .eq('payment_id', paymentId).is('cohost_of_booking_id', null).is('package_credit_id', null)
+    .maybeSingle();
+  if (error) throw error;
+  const policy = booking?.policy_snapshot;
+  const payment = booking?.payment;
+  if (!payment || booking.invitee_user_id !== payerId || !booking.updated_at || booking.owner_id !== booking.owner_user_id
+    || policy?.requires_approval !== false || policy.coupon?.redemption_id !== redemptionId
+    || payment.id !== paymentId || payment.booking_id !== bookingId || payment.payment_type !== 'booking_payment'
+    || payment.gig_id !== null || payment.sold_type !== 'booking' || payment.sold_id !== bookingId
+    || payment.payer_id !== booking.invitee_user_id || payment.stripe_payment_intent_id !== paymentIntentId
+    || payment.payee_id !== booking.owner_id || payment.is_guest !== false || !payment.stripe_customer_id
+    || payment.held_at || payment.payment_succeeded_at
+    || payment.metadata?.kind !== 'booking' || payment.metadata.booking_cancellation
+    || !Number.isSafeInteger(policy.coupon.discount_cents) || policy.coupon.discount_cents <= 0
+    || payment.metadata.coupon_discount_cents !== policy.coupon.discount_cents
+    || payment.metadata.offer_redemption_id !== redemptionId || payment.metadata?.booking_id !== bookingId
+    || payment.metadata?.business_user_id !== booking.owner_id || payment.captured_at || payment.stripe_charge_id
+    || payment.funded_from_wallet !== false || payment.dispute_id || payment.dispute_status || payment.refunded_amount !== 0
+    || payment.stripe_transfer_id || payment.transfer_completed_at
+    || !['setup_pending', 'ready_to_authorize', 'authorize_pending', 'authorization_failed', 'canceled'].includes(payment.payment_status)) return null;
+
+  const { data: hold, error: holdError } = await supabaseAdmin.from('OfferRedemption')
+    .select('id, reserved_until').eq('id', redemptionId).eq('booking_id', bookingId)
+    .eq('merchant_id', booking.owner_id).eq('status', 'reserved').eq('reserved_payment_intent_id', paymentIntentId)
+    .is('redeemed_at', null).is('business_invoice_id', null).is('listing_order_id', null)
+    .gt('reserved_until', 'now').maybeSingle();
+  if (holdError) throw holdError;
+  if (!hold || expected.reservedUntil !== hold.reserved_until) return null;
+  return { paymentStatus: payment.payment_status, updatedAt: booking.updated_at, reservedUntil: hold.reserved_until };
+}
+
+// Only the original payer's pending checkout is eligible. General booking
+// cancellation can refund or cancel a paid visit and must never be a fallback.
+async function cancelPendingCouponCheckout(bookingId, expected) {
+  const before = await pendingCouponCheckout(bookingId, expected);
+  if (!before) return null;
+  const { paymentId, paymentIntentId, redemptionId, payerId } = expected;
+  const cancelled = await stripeService.cancelAuthorization(paymentId, {
+    askStripe: true,
+    expectedUnpaidBooking: { bookingId, paymentIntentId, redemptionId, payerId, reservedUntil: before.reservedUntil },
+  });
+  if (cancelled?.success !== true) return null;
+
+  const after = await pendingCouponCheckout(bookingId, expected);
+  if (after?.paymentStatus !== 'canceled' || after.updatedAt !== before.updatedAt
+    || after.reservedUntil !== before.reservedUntil) return null;
+
+  // The guarded transaction checks the binding again while holding the rows.
+  // A replay or a changed checkout has no follow-up work.
+  const { data, error } = await supabaseAdmin.rpc('cancel_unpaid_coupon_booking', {
+    p_booking_id: bookingId, p_payment_id: paymentId, p_payment_intent_id: paymentIntentId,
+    p_redemption_id: redemptionId, p_actor_id: payerId, p_expected_updated_at: before.updatedAt,
+    p_expected_reserved_until: before.reservedUntil,
+  });
+  if (error) throw error;
+  const booking = data?.booking;
+  return data?.transitioned === true && booking?.id === bookingId && booking.status === 'cancelled'
+    ? booking : null;
+}
 
 /** The mail coupon a booking's payment was made with: { redemptionId, discountCents, paymentIntentId, payerId } or null. */
 async function couponOfPayment(paymentId) {
@@ -460,11 +537,12 @@ function refundText(eventType) {
   const { money } = require('../businessMoney/shared');
   const paid = chargeNowCents(eventType);
   if (!paid) return null;
-  if (eventType.allow_invitee_cancel === false) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.`;
   const visit = { owner_type: 'business', status: 'confirmed', start_at: new Date(0).toISOString(), policy_snapshot: eventType };
   const late = cancelRefundCents(visit, paid, 0);
   const missed = missedRefundCents(visit, paid);
-  const ifMissed = missed >= late ? '' : ` If you miss it, ${missed > 0 ? `you get ${money(missed)} back` : "it isn't refunded"}.`;
+  const noCancel = eventType.allow_invitee_cancel === false;
+  const ifMissed = !noCancel && missed >= late ? '' : ` If you miss it, ${missed > 0 ? `you get ${money(missed)} back` : "it isn't refunded"}.`;
+  if (noCancel) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.${ifMissed}`;
   if (late >= paid) return `Cancel any time before your visit and get your ${money(paid)} back.${ifMissed}`;
   const inTime = `up to ${spanText(-freeCancelUntilMs(eventType, 0) / 60000)} before your visit${eventType.requires_approval ? ', or before the business accepts,' : ''}`;
   const after = late > 0 ? `you get ${money(late)} back, or all of it if the business cancels` : "it isn't refunded unless the business cancels";
@@ -638,6 +716,7 @@ async function cancellationPayment(booking, retry = false) {
 }
 
 module.exports = {
+  pendingCouponCheckout, cancelPendingCouponCheckout,
   checkCouponCapture, burnCouponOfBooking, releaseCouponOfBooking,
   MIN_CARD_CENTS,
   isPriced,

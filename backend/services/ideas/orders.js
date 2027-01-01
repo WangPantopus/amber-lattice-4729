@@ -25,7 +25,7 @@ const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
-const { inStock, oldCount } = require('../businessCommerce/storefront');
+const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
 const { askedWords, mentionsAll, choicesSaid, shopNamed } = require('./asked');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
@@ -56,7 +56,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, details, section:category_id(name)';
+  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, last_synced_at, updated_at, details, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -161,17 +161,19 @@ async function matching(shops, words) {
     return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne);
   };
   const called = (item) => storefrontItems.textRank(item, words) === 3;
-  const items = await read(words, false);
+  // "32 oz jam" where just that size is sold out: it's gone, for them.
+  const has = (item) => inStock(item) && ![...choicesSaid(item, words).values()].some((option) => option.sold_out === true);
+  const items = (await read(words, false)).filter((item) => has(item) || batches.isOver(item));
   if (items.some(called)) return { items, gone: [], words };
   // Of a batch that is over, that is said (whyNothing), not that it ran out.
-  const gone = (await read(words, true)).filter((item) => !inStock(item) && !batches.isOver(item));
+  const gone = (await read(words, true)).filter((item) => !has(item) && !batches.isOver(item));
   if (gone.some(called)) return { items: [], gone: gone.filter(called), words };
   const asked = askedWords(words);
   if (items.length || gone.length || asked.length < 2) return { items, gone, words };
   // A size or another choice isn't in the catalog's index: with any of the words, those that have all of them somewhere.
   const { mostCents } = storefrontItems.priceLimit(words);
   const all = (await read(asked.join(' or '), true)).filter((item) => (mostCents === null || item.price_cents <= mostCents) && mentionsAll([item.name, ...textsOf(item)], words));
-  return { items: all.filter((item) => inStock(item) || batches.isOver(item)), gone: all.filter((item) => !inStock(item) && !batches.isOver(item)), words };
+  return { items: all.filter((item) => has(item) || batches.isOver(item)), gone: all.filter((item) => !has(item) && !batches.isOver(item)), words };
 }
 
 /**
@@ -240,14 +242,15 @@ async function offersOf(shops, said, now, until, { anything = false } = {}) {
  */
 function choiceFor(item, words) {
   const said = words ? choicesSaid(item, words) : new Map();
-  const groups = (Array.isArray(item.modifiers) ? item.modifiers : []).filter((group) => group.options?.length && (group.required || said.has(group.id)));
+  const groups = (Array.isArray(item.modifiers) ? item.modifiers : []).map((group) => ({ ...group, was: group.options?.length, options: (group.options || []).filter((option) => option.sold_out !== true) }))
+    .filter((group) => group.options.length && (group.required || said.has(group.id)));
   const delta = (option) => (Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0);
   const taken = groups.map((group) => ({ group, option: said.get(group.id) || [...group.options].sort((a, b) => delta(a) - delta(b))[0] }));
   const asks = groups.some((group) => group.options.length > 1 && !said.has(group.id));
   return {
     ids: taken.map(({ group, option }) => `${group.id}:${option.id}`), cents: taken.reduce((sum, { option }) => sum + delta(option), 0), asks,
-    // The link that opens a thing for its choices carries none of them.
-    called: asks ? item.name : [item.name, ...groups.filter((group) => said.has(group.id)).map((group) => said.get(group.id).name)].join(', '),
+    // The link that opens a thing for its choices carries none of them. The only size left is named too.
+    called: asks ? item.name : [item.name, ...taken.filter(({ group }) => said.has(group.id) || group.was > group.options.length).map(({ option }) => option.name)].join(', '),
   };
 }
 
@@ -257,7 +260,7 @@ function choiceFor(item, words) {
 function placeFor({ item, shop, choice }, { now, by }) {
   const listed = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
   const prep = item.prep_minutes || shop.settings.default_prep_minutes;
-  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled ? 0 : shop.settings.accept_timeout_minutes) });
+  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled && !looksFirst(item) ? 0 : shop.settings.accept_timeout_minutes) });
   const sells = (one) => !listed.length || listed.includes(one.id);
   const open = shop.places.filter(sells);
   if (!open.length) {
@@ -271,9 +274,9 @@ function placeFor({ item, shop, choice }, { now, by }) {
   return place ? { place, prep, later } : { why: 'closing' };
 }
 
-/** The same rules once it is known how it is paid: a shop accepts only card orders by itself. */
-function stillInTime({ shop, place, slot }, { mode, prep }, { now, by }) {
-  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid;
+/** The same rules once it is known how it is paid: a shop accepts only card orders by itself, and none whose count is old (stockCheck.js). */
+function stillInTime({ item, shop, place, slot }, { mode, prep }, { now, by }) {
+  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid && !looksFirst(item);
   const ready = now.plus({ minutes: prep + (byItself ? 0 : shop.settings.accept_timeout_minutes) });
   return Boolean(slot) || ((!by || ready.toMillis() + SPARE_MS <= by.toMillis()) && (!place.until || place.until >= ready));
 }
@@ -340,7 +343,7 @@ async function priced(one, { user, now, by, mostCents }) {
   }
   if (!answer.valid) return { refused: refusalOf(answer) };
   if (mostCents && answer.total_cents > mostCents) return { refused: 'thing', why: 'over', cents: answer.total_cents };
-  if (!stillInTime({ shop, place, slot }, { mode, prep: answer.estimated_prep_minutes }, { now, by })) return { refused: 'thing' };
+  if (!stillInTime({ item, shop, place, slot }, { mode, prep: answer.estimated_prep_minutes }, { now, by })) return { refused: 'thing' };
   // Until when the shop answers an order for a later time today is the checkout's own rule too.
   const held = slot && await pickupSlots.check({
     businessUserId: shop.id, settings: shop.settings, location: { id: place.id, timezone: place.timezone }, prepMinutes: answer.estimated_prep_minutes,
@@ -363,7 +366,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const withTax = answer.tax_cents > 0 ? ' with tax' : '';
   const slotTimes = slot && [slot.start_at, slot.end_at].map((at) => inZone(at, now.zoneName));
   const ready = slot ? `Pickup ${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
-  const atOnce = card && settings.auto_accept_prepaid;
+  const atOnce = card && settings.auto_accept_prepaid && !looksFirst(item);
   // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
   const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;
@@ -442,7 +445,8 @@ function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
   if (closing) return { title: `${closing.shop.name} closes too soon for that`, line: `${closing.choice.called} wouldn't be ready before it closes.` };
   if (gone.length) {
     const shops = [...new Set(gone.map(({ shop }) => shop.name))];
-    const what = gone[0].item.name;
+    // "Raspberry jam, 32 oz": the size that is gone, where they said one.
+    const what = [gone[0].item.name, ...[...choicesSaid(gone[0].item, words).values()].filter((option) => option.sold_out === true).map((option) => option.name)].join(', ');
     if (at) return { title: `Sold out at ${shops[0]}: ${what}`, line: "To look at other shops nearby, ask without this one's name." };
     return { title: `Sold out: ${what}`, line: shops.length > 1 ? 'At every shop near you that sells it on Pantopus.' : `At ${shops[0]}. No other shop near you has it on Pantopus right now.` };
   }

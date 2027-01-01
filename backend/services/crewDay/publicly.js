@@ -49,6 +49,6 @@ function forNew(day, rows, now = Date.now()) {
   const none = pilot.takesNone(day) ? pilot.TAKES_NONE : pilot.binds(day) && !pilot.dutyStands(day, day.service_date) ? pilot.dutyText('guest', day.service_date) : null;
   return none ? { key: 'closed', label: 'Not taking new homes', text: none } : standing(day, rows, now);
 }
-const isFull = (day, rows, now = Date.now()) => reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
+const isFull = (day, rows, now = Date.now()) => Boolean(day.pilot?.places?.none) || reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
 
 module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, NEIGHBORS };

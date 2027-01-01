@@ -32,7 +32,7 @@ const NEW_DAYS = 7;
 const LISTED = 20;
 const WEEKS_BACK = 8;
 const MIN_BUDGET_CENTS = 500;
-const ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, created_at, updated_at, details';
+const ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, last_synced_at, created_at, updated_at, details';
 // An order counts once the shop took it; one declined, cancelled or never picked up sold nothing.
 const SOLD = ['accepted', 'preparing', 'ready', 'completed'];
 
@@ -46,7 +46,7 @@ const gone = (item) => (item?.batch_over ? { why: 'can’t be ordered any more: 
 function shown(item) {
   return {
     id: item.id, name: item.name, price_cents: item.price_cents, created_at: item.created_at,
-    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item), batch_over: batches.isOver(item),
+    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item), count_note: storefront.oldCountNote(item), batch_over: batches.isOver(item),
     for_later: batches.stateOf(item) === 'open' && Date.parse(batches.batchOf(item).from) > Date.now(),
   };
 }
@@ -66,7 +66,7 @@ async function itemFor(businessUserId, itemId) {
 async function linesOf(businessUserId, itemIds, from, to) {
   if (!itemIds.length) return [];
   return money.readAllRows((start, end) => supabaseAdmin.from('BusinessOrderItem')
-    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, '
+    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, '
       + 'accepted_at, completed_at, pickup_window_end_at, pickup_proof, handed_over_by_user_id, payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id, lines:BusinessOrderItem(id, line_total_cents))')
     .in('catalog_item_id', itemIds).eq('order.business_user_id', businessUserId).in('order.status', SOLD)
     .gte('order.created_at', from.toISOString()).lt('order.created_at', to.toISOString()).order('id').range(start, end));
@@ -99,7 +99,7 @@ async function listFor(business, targets, now = new Date()) {
     items: rows.slice(0, LISTED).map(({ item, lately, age }) => ({
       id: item.id, name: item.name, price_cents: item.price_cents, price_text: cash(item.price_cents), left: item.stock_quantity,
       line: `${num(item.stock_quantity)} left · ${lately ? `${num(lately)} sold` : 'none sold'} ${age >= LATELY_DAYS ? `in the last ${LATELY_DAYS} days` : `since you added it ${age < 1 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`}`}`,
-      note: storefront.oldCount(item) ? 'This count is over a week old. Check it first.' : null,
+      note: storefront.oldCountNote(item),
       headline: headlineFor(item.name), url: open.get(String(item.id)).url,
     })),
   };
@@ -153,7 +153,7 @@ function checksFor(item, pauses, offer = null) {
     // A coupon isn't taken for a later pickup (businessCommerce/pricing.couponFor).
     item.for_later && offer && offer.redemption_mode !== 'instore' && !IN_STORE_TYPES.includes(offer.discount_type) ? mind(`This coupon won’t come off ${item.name} in the app`,
       `Coupons can’t be used on orders for a later pickup yet, and this batch is one. ${offer.redemption_mode === 'online' ? 'Let people use it in store, or send a postcard.' : 'People can only use it in store.'}`) : null,
-    item.old_count ? mind(`Do you still have ${num(item.left)} of ${item.name}?`, 'That count is over a week old. Check it before you pay.') : null,
+    item.old_count ? mind(`Do you still have ${num(item.left)} of ${item.name}?`, item.count_note.replace('Check it first.', 'Check it before you pay.')) : null,
     pauses ? { ok: true, title: `Pauses by itself when ${item.name} sells out`, body: null, action: null }
       : mind('Reads are still charged after it sells out', 'Choose “Pause when it’s sold out” to stop that.'),
   ].filter(Boolean);

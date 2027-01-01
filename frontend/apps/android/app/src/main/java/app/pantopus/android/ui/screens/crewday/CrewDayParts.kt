@@ -602,6 +602,7 @@ fun CrewDayField(
             enabled = enabled,
             minLines = lines,
             cursorAtEnd = true,
+            namesTheField = true,
         )
         if (error == null) hint?.let { Text(it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
     }

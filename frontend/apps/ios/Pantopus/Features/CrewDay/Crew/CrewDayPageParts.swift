@@ -46,7 +46,12 @@ struct CrewDayNextStop: View {
                 CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             }
             if model.sheet == nil {
-                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode, next: model.problemNext) {
+                CrewDayStepProblem(
+                    text: model.problemAt == home.id ? model.problem : nil,
+                    home: home,
+                    code: model.problemCode,
+                    next: model.problemNext
+                ) {
                     onOpen($0 == "release" ? .release : .newTime)
                 }
             }
@@ -84,8 +89,8 @@ struct CrewDayNextStop: View {
 
     private func go(_ next: CrewDayActionDTO) async {
         switch next.key {
-        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
-        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
+        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), home: home.id)
+        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id)
         case "access_restored": await model.tap(next.key, home: home.id)
         default: onOpen(.report)
         }
@@ -157,13 +162,19 @@ struct CrewDayRouteSection: View {
 
 struct CrewDayGroupSection: View {
     let group: CrewDayDetailDTO.Group
+    /// The day's own date: a home that moved to another one says its own.
+    let date: String
     let chosen: String?
     let onOpen: @MainActor (CrewDayHomeDTO) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
-            ForEach(group.homes) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
+            ForEach(group.homes) { home in
+                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.isElsewhere(than: date) ? home.visitText : nil) {
+                    onOpen(home)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -178,6 +189,8 @@ struct CrewDayHomeRow: View {
     var number: Int?
     /// For somebody who works the route and doesn't run it.
     var hidesMoney = false
+    /// Its own date, where the day it belongs to has another.
+    var movedText: String?
     var up: (@MainActor () -> Void)?
     var down: (@MainActor () -> Void)?
     let onOpen: @MainActor () -> Void
@@ -207,6 +220,7 @@ struct CrewDayHomeRow: View {
                             VStack(alignment: .leading, spacing: Spacing.s1) { names }
                         }
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+                        if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let line = home.state.line,
                            !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }

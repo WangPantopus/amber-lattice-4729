@@ -63,7 +63,7 @@ async function notSoldYet(campaignId) {
   const uses = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption').select(`id, order_total_cents, payment:payment_id!inner(${PAYMENT_COLUMNS})`, { count: 'exact' })
     .eq('campaign_id', campaignId).eq('status', 'redeemed').is('verified_by_user_id', null).is('booking_id', null).order('id').range(from, to));
   const orders = await readByIds(uses.map((use) => use.payment.id), (some) => supabaseAdmin.from('BusinessOrder')
-    .select('id, status, pickup_proof, handed_over_by_user_id, accepted_at, completed_at, pickup_window_end_at, payment_id, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, gift_card_id, gift_card_applied_cents')
+    .select('id, status, pickup_proof, handed_over_by_user_id, accepted_at, completed_at, pickup_window_end_at, payment_id, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, gift_card_id, gift_card_applied_cents')
     .in('payment_id', some));
   const orderOf = new Map(orders.map((order) => [order.payment_id, order]));
   const gifts = await tender.refundedOf(orders.filter((order) => order.gift_card_id && order.gift_card_applied_cents > 0));

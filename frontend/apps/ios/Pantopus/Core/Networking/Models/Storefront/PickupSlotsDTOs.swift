@@ -89,13 +89,15 @@ public struct PickupSlotsResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case timezone, days
+        case window = "pickup_window"
         case enabled = "scheduled_pickup_enabled"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         timezone = c.lenient(String.self, forKey: .timezone)
-        let offered = c.lenient(Bool.self, forKey: .enabled) ?? false
+        // A batch has times of its own, also at a shop that takes no other orders for later.
+        let offered = (try? c.decodeNil(forKey: .window)) == false || (c.lenient(Bool.self, forKey: .enabled) ?? false)
         days = offered ? c.lossyList(PickupDayDTO.self, forKey: .days).filter { !$0.slots.isEmpty } : []
     }
 }

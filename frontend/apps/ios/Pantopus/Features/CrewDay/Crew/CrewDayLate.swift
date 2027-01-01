@@ -93,7 +93,8 @@ struct CrewDayStepProblem: View {
     }
 }
 
-/// Under a refusal that says the home agreed to earlier hours: the step the server names, where the home still offers it.
+/// Under a refusal that says the home agreed to other hours: the step the server names, where the home still offers it. None where it
+/// names none: a crew that is too early waits, and its home needs no other day.
 struct CrewDayWayOn: View {
     let home: CrewDayHomeDTO
     /// The code of the refusal that stands above.
@@ -103,7 +104,7 @@ struct CrewDayWayOn: View {
 
     private var step: CrewDayActionDTO? {
         guard code == "OUTSIDE_WINDOW" else { return nil }
-        return home.actions.first { $0.key == next } ?? home.actions.first { $0.key == "new_time" }
+        return home.actions.first { $0.key == next }
     }
 
     var body: some View {

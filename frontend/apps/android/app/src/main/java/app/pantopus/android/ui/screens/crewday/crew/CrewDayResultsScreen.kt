@@ -115,6 +115,7 @@ fun CrewDayResultsScreen(
                     busy = busy == CrewDayResultsViewModel.EARLIER,
                 )
             }
+            page.guests?.let { CrewDayGuestRatings(it) }
             Seasons(page.seasons)
         }
     }

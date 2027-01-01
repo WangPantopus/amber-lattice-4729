@@ -574,6 +574,8 @@ const togglePermission = async (req, res) => {
       if (error.code === '22P02') return res.status(400).json({ error: `Unknown permission: ${permission}` });
       return teamUnavailable(res, "Couldn't update this permission right now. Please try again.");
     }
+    // Without its orders they stop hearing them live, too.
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
 
     await writeAuditLog(businessId, actorId, 'toggle_permission', req.seatTarget ? 'BusinessSeat' : 'BusinessPermissionOverride', req.seatTarget || targetUserId, {
       permission,

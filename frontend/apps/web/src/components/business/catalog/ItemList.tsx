@@ -12,13 +12,18 @@ import { kindLabel } from '../shared/catalogItemForm';
 import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
+import OptionStock from './OptionStock';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
 import { canBeBatch } from './batchTimes';
 
 /** An item as the catalog lists it, with how it is booked online (serviceBooking.attachOwnerBooking). */
-export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null; batch?: TeamBatch };
+export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null; batch?: TeamBatch;
+  /** Its count is too old to go by; `by_hand`: the shop can say itself that it is still right (OldCounts). */
+  old_count?: { note: string; by_hand: boolean };
+  /** Counted by hand, and nobody has said when. */
+  count_undated?: boolean };
 
 // A catalog this long gets a search box and filters; a shorter one is read at a glance.
 const LONG = 8;
@@ -212,6 +217,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     </div>
                     {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
                       <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}

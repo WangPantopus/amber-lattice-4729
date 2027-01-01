@@ -1,7 +1,7 @@
 "use client";
 
 // A1 — Booking-link card. The hub hero: a miniature live preview of the public
-// /book page plus the reusable W0 ShareLink (copy / share / QR / draft banner /
+// /book page plus the reusable W0 ShareLink (copy / share / QR /
 // regenerate). Dims to a "Paused" state. Read-only members get copy only.
 
 import clsx from "clsx";
@@ -25,7 +25,6 @@ interface BookingLinkCardProps {
   role: string;
   eventTypeSlug?: string;
   readOnly?: boolean;
-  onTurnOn?: () => void;
   onRegenerate?: () => void;
 }
 
@@ -152,7 +151,6 @@ export default function BookingLinkCard({
   role,
   eventTypeSlug,
   readOnly,
-  onTurnOn,
   onRegenerate,
 }: BookingLinkCardProps) {
   const tk = pillarTokens(pillar);
@@ -197,7 +195,7 @@ export default function BookingLinkCard({
           Your booking link
         </span>
         <span className="ml-auto text-[11px] text-app-text-secondary">
-          Anyone with the link can book you
+          {paused ? "New bookings are paused" : "Anyone with the link can book you"}
         </span>
       </div>
 
@@ -212,8 +210,6 @@ export default function BookingLinkCard({
             pillar={pillar}
             label="Booking link"
             shareTitle={`Book time with ${name}`}
-            draft={!page.is_live}
-            onTurnOn={onTurnOn}
             onRegenerate={onRegenerate}
           />
         )}
