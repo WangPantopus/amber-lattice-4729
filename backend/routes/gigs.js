@@ -253,6 +253,35 @@ async function extractOptionalUserId(req) {
   }
 }
 
+// On an open task, a withdrawn, rejected or expired bid is history. Keep
+// checkout holds and the legacy spelling of accepted bids in the live total.
+const LIVE_OFFER_STATUSES = ['pending', 'countered', 'pending_payment', 'accepted', 'assigned'];
+
+async function displayedBids(gigs, withBidders = false) {
+  const ids = (gigs || []).map((gig) => gig.id).filter(Boolean);
+  if (!ids.length) return [];
+  const open = new Set(gigs.filter((gig) => gig.status === 'open').map((gig) => gig.id));
+  const fields = withBidders ? 'gig_id, status, bid_amount, user_id, created_at' : 'gig_id, status';
+  let query = supabaseAdmin.from('GigBid').select(fields).in('gig_id', ids);
+  if (open.size === ids.length) query = query.in('status', LIVE_OFFER_STATUSES);
+  if (withBidders) query = query.order('created_at', { ascending: false });
+  const { data, error } = await query;
+  if (error) {
+    logger.warn('Failed to load task offer counts', { error: error.message, gigCount: ids.length });
+    return [];
+  }
+  // My tasks and Saved can mix open and finished tasks. Preserve historical totals.
+  return (data || []).filter((bid) => !open.has(bid.gig_id) || LIVE_OFFER_STATUSES.includes(bid.status));
+}
+
+async function bidCountsFor(gigs) {
+  const counts = {};
+  for (const bid of await displayedBids(gigs)) {
+    counts[bid.gig_id] = (counts[bid.gig_id] || 0) + 1;
+  }
+  return counts;
+}
+
 function summarizeGigBids(bids) {
   const byGigId = {};
 
@@ -313,32 +342,8 @@ function bidderToneFromId(userId) {
   return BIDDER_TONES[idx];
 }
 
-/**
- * Fetch up to 3 most-recent unique bidders per gig and return them in
- * `{ gigId: [{ id, initials, color }] }` shape. Sequencing the user
- * join inside this helper keeps the my-gigs handler to a single extra
- * round-trip regardless of list size.
- */
-async function topBiddersByGig(gigIds) {
-  if (!Array.isArray(gigIds) || gigIds.length === 0) return {};
-
-  // Pull every bid for these gigs (typically <10s per task; capped by
-  // the bid limit on the backend). We need `created_at` to order
-  // before truncating to 3 per gig.
-  const { data: bidRows, error: bidsError } = await supabaseAdmin
-    .from('GigBid')
-    .select('gig_id, user_id, created_at')
-    .in('gig_id', gigIds)
-    .order('created_at', { ascending: false });
-
-  if (bidsError) {
-    logger.warn('Failed to load top bidders for my gigs', {
-      error: bidsError.message,
-      gigCount: gigIds.length,
-    });
-    return {};
-  }
-
+// Reuse the same newest-first snapshot as the count and top amount.
+async function topBiddersByGig(bidRows) {
   const byGigId = {};
   for (const row of bidRows || []) {
     const gigId = String(row?.gig_id || '');
@@ -1655,30 +1660,9 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
     }
 
     const safeGigs = gigs || [];
-    const gigIds = safeGigs.map((gig) => gig.id).filter(Boolean);
-    let bidStatsByGigId = {};
-    let topBiddersByGigId = {};
-
-    if (gigIds.length > 0) {
-      const { data: bidRows, error: bidsError } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id, bid_amount')
-        .in('gig_id', gigIds);
-
-      if (bidsError) {
-        logger.warn('Failed to load bid stats for my gigs', {
-          userId,
-          error: bidsError.message,
-          gigCount: gigIds.length,
-        });
-      } else {
-        bidStatsByGigId = summarizeGigBids(bidRows);
-      }
-
-      // T5.3.2 — inline the top-3 bidder identities per gig so the
-      // mobile My tasks V2 BidderStack renders without an N+1 fetch.
-      topBiddersByGigId = await topBiddersByGig(gigIds);
-    }
+    const bidRows = await displayedBids(safeGigs, true);
+    const bidStatsByGigId = summarizeGigBids(bidRows);
+    const topBiddersByGigId = await topBiddersByGig(bidRows);
 
     const enrichedGigs = safeGigs.map((gig) => {
       const bidStats = bidStatsByGigId[String(gig.id)] || {
@@ -2261,19 +2245,7 @@ router.get('/search', verifyToken, async (req, res) => {
     const hasMore = (data || []).length > safeLimit;
     const rows = await excludeBlockedPosters(page, req.user.id);
 
-    // Enrich with bid counts
-    const gigIds = rows.map((g) => g.id).filter(Boolean);
-    const bidCountsByGigId = {};
-    if (gigIds.length > 0) {
-      const { data: bidRows, error: bidErr } = await supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', gigIds);
-      if (!bidErr) {
-        for (const r of bidRows || []) {
-          const k = String(r.gig_id);
-          bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(rows);
     const posterFields = await loadTaskPosterFields(rows);
     const result = rows.map((g) => ({
       id: g.id,
@@ -2516,21 +2488,7 @@ router.get('/', optionalAuth, async (req, res) => {
 
       // Enrich with bid counts
       const gigIds = rows.map((g) => g.id).filter(Boolean);
-      let bidCountsByGigId = {};
-      if (gigIds.length > 0) {
-        const { data: bidRows, error: bidCountErr } = await supabaseAdmin
-          .from('GigBid')
-          .select('gig_id')
-          .in('gig_id', gigIds);
-
-        if (!bidCountErr) {
-          for (const r of bidRows || []) {
-            const k = String(r.gig_id);
-            bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-          }
-        }
-      }
-
+      const bidCountsByGigId = await bidCountsFor(rows);
       const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIds);
 
       // Batch-fetch exact coordinates for unlocked gigs so list/map can show exact pin (Gap 2)
@@ -2780,21 +2738,7 @@ router.get('/', optionalAuth, async (req, res) => {
 
     const gigIdsFromGigs = (gigs || []).map((g) => g.id).filter(Boolean);
 
-    let bidCountsByGigId = {};
-    if (gigIdsFromGigs.length > 0) {
-      const { data: bidRows, error: bidCountErr } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id')
-        .in('gig_id', gigIdsFromGigs);
-
-      if (!bidCountErr) {
-        for (const r of bidRows || []) {
-          const k = String(r.gig_id);
-          bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(gigs);
     const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIdsFromGigs);
 
     const posterFields = await loadTaskPosterFields(gigs);
@@ -3033,28 +2977,7 @@ router.get('/saved', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch saved gigs' });
     }
 
-    const visibleIds = (gigs || []).map((gig) => gig.id);
-    const bidCountsByGigId = {};
-    if (visibleIds.length > 0) {
-      const { data: bidRows, error: bidErr } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id')
-        .in('gig_id', visibleIds);
-
-      if (bidErr) {
-        logger.warn('Failed to load bid counts for saved gigs', {
-          userId,
-          gigCount: visibleIds.length,
-          error: bidErr.message,
-        });
-      } else {
-        for (const row of bidRows || []) {
-          const gigId = String(row.gig_id);
-          bidCountsByGigId[gigId] = (bidCountsByGigId[gigId] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(gigs);
     const savedOrder = new Map(savedGigIds.map((gigId, index) => [String(gigId), index]));
     const savedAt = new Map((savedRows || []).map((row) => [String(row.gig_id), row.created_at]));
     const posterFields = await loadTaskPosterFields(gigs);
@@ -3853,13 +3776,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
     const savedGigIds = await getViewerSavedGigIds(currentUserId, [gig.id]);
     gig.viewer_has_saved = savedGigIds.has(String(gig.id));
 
-    // The public task list shows how many bids a task has (every GigBid row).
-    // Say the same here: a viewer who can't list the bids (anyone but the
-    // poster) was otherwise told "No bids yet" about a task that has some.
-    const { count: bidCount, error: bidCountError } = await supabaseAdmin
-      .from('GigBid')
-      .select('id', { count: 'exact', head: true })
-      .eq('gig_id', gig.id);
+    // A non-poster sees the same count without access to the individual offers.
+    let countQuery = supabaseAdmin.from('GigBid').select('id', { count: 'exact', head: true }).eq('gig_id', gig.id);
+    if (gig.status === 'open') countQuery = countQuery.in('status', LIVE_OFFER_STATUSES);
+    const { count: bidCount, error: bidCountError } = await countQuery;
     if (bidCountError) {
       logger.warn('Failed to count bids for gig detail', { gigId: gig.id, error: bidCountError.message });
     } else {
