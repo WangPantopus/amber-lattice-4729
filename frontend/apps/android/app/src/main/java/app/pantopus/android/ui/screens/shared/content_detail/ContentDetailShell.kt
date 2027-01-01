@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -186,6 +187,9 @@ fun ContentDetailTopBar(
         }
         return
     }
+    // Android stretches a lone 44 dp button to the 48 dp a finger needs, but not two that touch: those are that wide.
+    // Three at that width would leave a narrow phone no room for the title, so they stay as they were.
+    val side = if (secondaryAction != null && tertiaryAction == null) Spacing.s12 else 44.dp
     Column {
         Row(
             modifier =
@@ -200,7 +204,7 @@ fun ContentDetailTopBar(
                 Box(
                     modifier =
                         Modifier
-                            .size(44.dp)
+                            .size(width = side, height = 44.dp)
                             .clickable(onClick = onBack)
                             .semantics { contentDescription = "Back" },
                     contentAlignment = Alignment.Center,
@@ -213,14 +217,14 @@ fun ContentDetailTopBar(
                     )
                 }
             } else {
-                Spacer(Modifier.size(44.dp))
+                Spacer(Modifier.width(side))
             }
             // Balance the trailing actions so the title stays centered.
             if (secondaryAction != null) {
-                Spacer(Modifier.size(44.dp))
+                Spacer(Modifier.width(side))
             }
             if (tertiaryAction != null) {
-                Spacer(Modifier.size(44.dp))
+                Spacer(Modifier.width(side))
             }
             Spacer(Modifier.weight(1f))
             if (title != null) {
@@ -237,7 +241,7 @@ fun ContentDetailTopBar(
                 Box(
                     modifier =
                         Modifier
-                            .size(44.dp)
+                            .size(width = side, height = 44.dp)
                             .clickable(onClick = tertiaryAction.onClick)
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                             .semantics { contentDescription = tertiaryAction.contentDescription }
@@ -257,7 +261,7 @@ fun ContentDetailTopBar(
                 Box(
                     modifier =
                         Modifier
-                            .size(44.dp)
+                            .size(width = side, height = 44.dp)
                             .clickable { if (secondaryAction.menu.isEmpty()) secondaryAction.onClick() else menuOpen = true }
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                             .semantics { contentDescription = secondaryAction.contentDescription },
@@ -276,7 +280,7 @@ fun ContentDetailTopBar(
                 Box(
                     modifier =
                         Modifier
-                            .size(44.dp)
+                            .size(width = side, height = 44.dp)
                             .clickable(onClick = action.onClick)
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                             .semantics { contentDescription = action.contentDescription },
@@ -290,7 +294,7 @@ fun ContentDetailTopBar(
                     )
                 }
             } else {
-                Spacer(Modifier.size(44.dp))
+                Spacer(Modifier.width(side))
             }
         }
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
