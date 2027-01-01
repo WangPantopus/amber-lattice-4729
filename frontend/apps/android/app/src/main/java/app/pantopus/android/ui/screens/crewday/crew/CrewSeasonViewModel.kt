@@ -35,7 +35,8 @@ private const val MAX_PLACES = 500
 internal val CrewDayListDto.creditDays: List<CrewDayRowDto>
     get() {
         if (!canEdit) return emptyList()
-        return (active + needsYou).filter { it.id.isNotBlank() }.distinct().groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
+        val candidates = active + needsYou + drafts
+        return candidates.filter { it.id.isNotBlank() }.distinct().groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
     }
 
 private val spaces = Regex("[\\s\\p{Z}]+")
