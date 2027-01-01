@@ -380,19 +380,12 @@ private extension CrewDayHomeView {
 
     /// The report's photos that the server says can be taken out, and the question that comes first.
     func takeOut(_ page: CrewDayHomePageDTO, ofReturn: Bool = false) -> CrewDayPhotoTakeOut? {
-        guard let out = page.photoOut, let reader = model.photoReader, reader == reports.asked, !page.day.id.isEmpty else { return nil }
-        let report = CrewDayPhotoReview.photos(on: page, ofReturn: ofReturn)
-        guard report.count > 1 || report.first.map({ out.only.contains($0.path) }) == true else { return nil }
-        return CrewDayPhotoTakeOut(paths: Set(out.paths)) { photo in
-            let review = CrewDayPhotoReview(
-                homeId: page.id,
-                dayId: page.day.id,
-                photo: photo,
-                ofReturn: ofReturn,
-                rules: out,
-                needsPhoto: out.only.contains(photo.path) || model.needsReplacement.contains(photo.path)
-            )
-            Task { await model.reviewPhoto(review, reader: reader) }
+        guard let reader = model.photoReader, reader == reports.asked,
+              let report = CrewDayPhotoReport(page, ofReturn: ofReturn, reader: reader) else { return nil }
+        return CrewDayPhotoTakeOut(paths: Set(report.shown)) { photo in
+            let needsPhoto = report.rules.only.contains(photo.path) || model.needsReplacement[report]?.contains(photo.path) == true
+            let review = CrewDayPhotoReview(report: report, photo: photo, needsPhoto: needsPhoto)
+            Task { await model.reviewPhoto(review) }
         }
     }
 

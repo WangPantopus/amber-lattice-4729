@@ -9,7 +9,7 @@ import Foundation
 
 /// Taken before a read goes out. What comes back after another sign-in, the same person's too, or after the server took
 /// something away, is neither shown nor kept.
-struct CrewDayAsked: Equatable {
+struct CrewDayAsked: Hashable {
     let account: String?
     let session: Int
     let losses: Int
