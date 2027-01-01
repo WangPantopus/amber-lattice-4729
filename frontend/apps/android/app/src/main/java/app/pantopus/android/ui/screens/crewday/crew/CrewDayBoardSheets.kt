@@ -49,7 +49,7 @@ internal fun CrewDayBoardSheets(
     when (sheet) {
         null -> Unit
         CrewDayBoardSheet.Share -> CrewDayShareSheet(day, onPreview = { actions.onOpenInvitation(day.code) }, onClose)
-        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel::confirm, onClose)
+        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel, onClose)
         CrewDayBoardSheet.Move ->
             CrewDaySheet(
                 "Move for rain",
@@ -118,13 +118,37 @@ private fun RainMove(
 }
 
 @Composable
+internal fun CheckCountButton(
+    viewModel: CrewDayBoardViewModel,
+    busy: String?,
+) {
+    CrewDayQuiet("Check the latest count before confirming the day.")
+    CrewDayButton(
+        "Check the day again",
+        viewModel::readCount,
+        Modifier.testTag("crewDay.confirm.read"),
+        busy = busy == CrewDayBoardViewModel.COUNT,
+        enabled = busy == null,
+    )
+}
+
+@Composable
 private fun ConfirmSheet(
     day: CrewDayDetailDto,
     busy: String?,
     problem: String?,
-    onConfirm: (CrewDayDetailDto) -> Unit,
+    viewModel: CrewDayBoardViewModel,
     onClose: () -> Unit,
 ) {
+    val needsCount by viewModel.needsCount.collectAsStateWithLifecycle()
+    if (needsCount && day.confirmHomes != null) {
+        CrewDaySheet("Check the day", onClose, "crewDay.confirmSheet") {
+            CrewDayProblem(problem)
+            CheckCountButton(viewModel, busy)
+            CrewDayButton("Back to the day", onClose, style = CrewDayButtonStyle.Secondary)
+        }
+        return
+    }
     // A quiet refresh may change the count or projection underneath the open sheet.
     val count = day.confirmHomes
     val shown by rememberSaveable(day.id) { mutableStateOf(count) }
@@ -153,7 +177,7 @@ private fun ConfirmSheet(
         day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
         CrewDayButton(
             "Confirm the day",
-            { onConfirm(day) },
+            { viewModel.confirm(day) },
             Modifier.testTag("crewDay.confirm.button"),
             busy = busy == CrewDayBoardViewModel.CONFIRM,
         )

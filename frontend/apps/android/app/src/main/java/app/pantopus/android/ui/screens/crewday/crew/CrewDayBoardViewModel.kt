@@ -80,29 +80,61 @@ class CrewDayBoardViewModel
         fun openDay(notTaxed: Boolean = false) =
             act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
+        // Clearing or closing the sheet must never restore a count that may already have been used.
+        private val _needsCount = MutableStateFlow(false)
+        internal val needsCount: StateFlow<Boolean> = _needsCount.asStateFlow()
+
         /** Check the displayed count once more in case a read arrived between composition and the tap. */
         fun confirm(shown: CrewDayDetailDto) {
+            if (busy.value != null || _needsCount.value) return
             val now = state.value.loaded ?: return
             val count = shown.confirmHomes
-            val changed = count != now.confirmHomes || shown.confirmWith != now.confirmWith
+            val sameDay = shown.id == dayId && now.id == dayId
+            val changed = !sameDay || count != now.confirmHomes || shown.confirmWith != now.confirmWith
             if (count == null || changed || shown.money?.projectedNetCents != now.money?.projectedNetCents) {
                 return say("The day changed. Check it again before confirming.")
             }
-            step(CONFIRM, "Day confirmed.") {
-                when (val result = repository.confirm(dayId, count)) {
-                    is NetworkResult.Success -> NetworkResult.Success(result.data.day)
-                    is NetworkResult.Failure -> {
-                        // Refusals already trigger a refresh. A lost reply may hide a committed decision.
-                        if (result.error.code in REFUSALS) return@step result
-                        val latest = read()
-                        if (latest is NetworkResult.Success) {
-                            if (latest.data.confirmed) return@step latest
-                            show(latest.data)
-                        }
-                        result
-                    }
-                }
+            clearProblem()
+            working(CONFIRM)
+            viewModelScope.launch {
+                val answer = repository.confirm(dayId, count)
+                val day = (answer as? NetworkResult.Success)?.data?.day?.takeIf { it.id == dayId && it.confirmed }
+                if (day != null) return@launch confirmed(day)
+                // A lost reply and a refusal both require a new read. Keep the step busy until that read finishes.
+                checkConfirmation((answer as? NetworkResult.Failure)?.error?.crewDayMessage)
             }
+        }
+
+        fun readCount() {
+            if (!_needsCount.value || busy.value != null) return
+            working(COUNT)
+            viewModelScope.launch { checkConfirmation() }
+        }
+
+        private suspend fun checkConfirmation(refusal: String? = null) {
+            val answer = read()
+            val day = (answer as? NetworkResult.Success)?.data?.takeIf { it.id == dayId }
+            if (day == null) {
+                _needsCount.value = true
+                say(refusal ?: (answer as? NetworkResult.Failure)?.error?.crewDayMessage)
+                working(null)
+                return
+            }
+            if (day.confirmed) return confirmed(day)
+            show(day)
+            _needsCount.value = false
+            working(null)
+            say(refusal)
+            // A read alone closes the old review. A new confirmation always starts from the current day.
+            if (refusal == null) finish(COUNT)
+        }
+
+        private fun confirmed(day: CrewDayDetailDto) {
+            show(day)
+            _needsCount.value = false
+            working(null)
+            clearProblem()
+            finish(CONFIRM, "Day confirmed.")
         }
 
         fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
@@ -246,6 +278,7 @@ class CrewDayBoardViewModel
             const val DAY_ID_KEY = "dayId"
             const val OPEN = "open"
             const val CONFIRM = "confirm"
+            internal const val COUNT = "read_count"
             const val MOVE = "move"
             const val MESSAGE = "message"
             const val LATE = "late"
