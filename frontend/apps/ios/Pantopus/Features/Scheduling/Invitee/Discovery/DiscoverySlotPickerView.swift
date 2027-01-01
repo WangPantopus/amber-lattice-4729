@@ -17,6 +17,7 @@ struct DiscoverySlotPickerView: View {
     @State private var showTimezoneSheet = false
     @State private var waitlist: WaitlistJoinViewModel?
     @State private var requests = WaitlistRequests()
+    @State private var savingChoice = false
 
     init(viewModel: DiscoverySlotPickerViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -25,7 +26,7 @@ struct DiscoverySlotPickerView: View {
     var body: some View {
         // The notice remains until another choice. Keep the last row visible and tappable.
         VStack(spacing: 0) {
-            content
+            content.disabled(savingChoice)
             if viewModel.slotJustTaken {
                 slotTakenToast
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -109,14 +110,22 @@ struct DiscoverySlotPickerView: View {
             // day's times on the right; elsewhere one column in this order.
             WideColumns {
                 summaryHeader.schedulingSection(.leading, order: 0)
+                if viewModel.openingChanged {
+                    openingChangedNote.schedulingSection(.leading, order: 1)
+                }
+                if let choice = openingChoice {
+                    WaitlistOfferChoice(choice: choice, accent: viewModel.accent, saving: $savingChoice)
+                        .id(choice)
+                        .schedulingSection(.leading, order: 1)
+                }
                 if !viewModel.hosts.isEmpty || viewModel.missingHost != nil {
-                    hostPicker.schedulingSection(.leading, order: 1)
+                    hostPicker.schedulingSection(.leading, order: 2)
                 }
                 if viewModel.showsPlaceTimes {
-                    placeTimesLine.schedulingSection(.leading, order: 2)
+                    placeTimesLine.schedulingSection(.leading, order: 3)
                 }
                 SlotPicker(
-                    firstOrder: 3,
+                    firstOrder: 4,
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -136,7 +145,7 @@ struct DiscoverySlotPickerView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
                 if viewModel.waitlistAvailable {
-                    waitlistChoice.schedulingSection(.trailing, order: 9)
+                    waitlistChoice.schedulingSection(.trailing, order: 10)
                 }
             }
             .wideColumnsMargins()
@@ -145,14 +154,36 @@ struct DiscoverySlotPickerView: View {
         .wideColumnsScreen()
     }
 
+    private var openingChoice: WaitlistOfferChoice.Choice? {
+        guard viewModel.phase == .ready, let viewer = CustomerWaitlist.current,
+              let asked = viewModel.linkedOpening, let minutes = asked.minutes,
+              let provider = viewModel.host, provider.id == asked.hostID, viewModel.missingHost == nil,
+              let service = viewModel.eventType, service.waitlistWithProvider == true, let revision = service.termsRevision,
+              let zone = TimeZone(identifier: viewModel.timezoneId) else { return nil }
+        let query = WaitlistOfferQuery(
+            actorID: viewer.id,
+            serviceID: service.id,
+            providerID: provider.id,
+            start: Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(asked.time),
+            minutes: minutes,
+            revision: revision
+        )
+        let available = viewModel.offeredSlots.contains { SchedulingTime.parseUTC($0.start) == asked.time }
+        return .init(viewer: viewer, query: query, start: asked.time, zone: zone, provider: provider.name, available: available)
+    }
+
     @ViewBuilder private var waitlistChoice: some View {
-        if viewModel.host != nil {
+        if viewModel.host != nil, viewModel.eventType?.waitlistWithProvider != true {
             Text("To join the waitlist for any provider, choose Anyone. Your current choice keeps the search with this person.")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         } else if let model = viewModel.makeWaitlist(requests: requests) {
-            if model.currentSession {
-                let title = model.showsResult ? "View waitlist request" : "Join the waitlist"
+            if model.provider != nil, !model.usesAccount {
+                Text("Sign in to request an opening with this person. Their times are still available to browse.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            } else if model.currentSession {
+                let title = model.showsResult ? "View waitlist request" : model.joinTitle
                 ExtrasGhostButton(title: title, icon: .bell, foreground: viewModel.accent) {
                     if model.currentSession { waitlist = model }
                 }
@@ -160,7 +191,19 @@ struct DiscoverySlotPickerView: View {
             } else {
                 ExtrasInlineError(message: "Check your sign-in before joining the waitlist.")
             }
+        } else if viewModel.host != nil {
+            Text("A notice for this person isn’t available. Choose Anyone to check other providers.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
+    }
+
+    private var openingChangedNote: some View {
+        Text("This opening is no longer available: the person or the service changed. Nothing was booked. Check other times below.")
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.warning)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("scheduling.slotPicker.openingChanged")
     }
 
     private var placeTimesLine: some View {

@@ -80,11 +80,11 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public var addressNeeded: Bool?
     /// The service terms shown with the offered times, when supplied by the server.
     public var termsRevision: String?
+    /// The server takes a waitlist request for one person; missing where it takes one only for anyone.
+    public var waitlistWithProvider: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case slug
+        case id, name, slug
         case description
         case color
         case durations
@@ -109,6 +109,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case whereText = "where_text"
         case addressNeeded = "address_needed"
         case termsRevision = "terms_revision"
+        case waitlistWithProvider = "waitlist_with_provider"
     }
 }
 

@@ -83,14 +83,16 @@ enum CheckoutLinks {
         case let .bookPage(slug): path = ["book", slug]
         case let .bookService(slug, service, _, time):
             path = ["book", slug, service]
-            if case let .slot(start, minutes?) = time {
+            if case let .slot(start, minutes?, hostID) = time {
                 let format = ISO8601DateFormatter()
                 format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 query = [
                     URLQueryItem(name: "opening", value: format.string(from: start)),
                     URLQueryItem(name: "minutes", value: String(minutes))
                 ]
-            } else if case let .slot(start, _) = time {
+                if let hostID { query.append(URLQueryItem(name: "host", value: hostID)) }
+            } else if case let .slot(start, nil, hostID) = time {
+                guard hostID == nil else { return }
                 query = [URLQueryItem(name: "slot", value: start.formatted(.iso8601))]
             } else if case let .day(day) = time {
                 query = [URLQueryItem(name: "preferredDay", value: day)]
@@ -119,8 +121,8 @@ enum CheckoutLinks {
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, time):
-            if case let .slot(start, minutes) = time {
-                BookingSlotAsk.want(start, slug: slug, eventTypeSlug: service, minutes: minutes)
+            if case let .slot(start, minutes, hostID) = time {
+                BookingSlotAsk.want(start, slug: slug, eventTypeSlug: service, minutes: minutes, hostID: hostID)
             } else if case let .day(day) = time {
                 BookingSlotAsk.prefer(day, slug: slug, eventTypeSlug: service)
             }

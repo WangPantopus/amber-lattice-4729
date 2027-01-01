@@ -14,12 +14,14 @@ enum BookingSlotAsk {
         let time: Date
         let service: String
         let minutes: Int?
+        let hostID: String?
         let at = Date()
     }
 
     struct Selection {
         let time: Date
         let minutes: Int?
+        let hostID: String?
         let expired: Bool
     }
 
@@ -65,9 +67,9 @@ enum BookingSlotAsk {
     }
 
     /// A waitlist link also names the offered length. Never turn an invalid length into a default appointment.
-    static func want(_ time: Date, slug: String, eventTypeSlug: String, minutes: Int? = nil) {
+    static func want(_ time: Date, slug: String, eventTypeSlug: String, minutes: Int? = nil, hostID: String? = nil) {
         preferred = nil
-        asked = Asked(time: time, service: "\(slug)/\(eventTypeSlug)", minutes: minutes)
+        asked = Asked(time: time, service: "\(slug)/\(eventTypeSlug)", minutes: minutes, hostID: hostID)
     }
 
     /// Only a legacy time suggestion can age out into a normal calendar.
@@ -77,9 +79,18 @@ enum BookingSlotAsk {
         let age = Date().timeIntervalSince(asked.at)
         let fresh = age >= 0 && age < 60
         guard let minutes = asked.minutes else {
-            return fresh ? Selection(time: asked.time, minutes: nil, expired: false) : nil
+            if let hostID = asked.hostID {
+                return Selection(time: asked.time, minutes: nil, hostID: hostID, expired: true)
+            }
+            return fresh ? Selection(time: asked.time, minutes: nil, hostID: nil, expired: false) : nil
         }
-        return Selection(time: asked.time, minutes: minutes, expired: !fresh || !(5...1440).contains(minutes))
+        let invalidHost = asked.hostID.map { UUID(uuidString: $0) == nil } ?? false
+        return Selection(
+            time: asked.time,
+            minutes: minutes,
+            hostID: asked.hostID?.lowercased(),
+            expired: !fresh || invalidHost || !(5...1440).contains(minutes)
+        )
     }
 
     /// Older servers may fall back to the default duration. Never substitute it, another
@@ -89,16 +100,23 @@ enum BookingSlotAsk {
         minutes: Int?,
         slug: String,
         eventID: String?,
-        host: BookingHostDTO?
-    ) -> [SlotDTO]? {
-        guard let minutes else { return response.slots }
+        hostID: String?
+    ) -> (slots: [SlotDTO], host: BookingHostDTO?)? {
+        guard let minutes else { return (response.slots, nil) }
         guard response.eventType.offers(minutes: minutes), response.eventType.slug == slug,
               eventID == nil || eventID == response.eventType.id else { return nil }
-        if let host, response.hosts?.contains(where: { $0.id == host.id }) != true { return nil }
-        return response.slots.filter { slot in
-            guard let start = SchedulingTime.parseUTC(slot.start), let end = SchedulingTime.parseUTC(slot.end) else { return false }
-            return end.timeIntervalSince(start) == TimeInterval(minutes * 60)
+        var selected: BookingHostDTO?
+        if let hostID {
+            let matches = response.hosts?.filter { $0.id == hostID }
+            guard matches?.count == 1, let host = matches?.first,
+                  !host.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            selected = host
         }
+        let slots = response.slots.filter { slot in
+            guard let start = SchedulingTime.parseUTC(slot.start), let end = SchedulingTime.parseUTC(slot.end) else { return false }
+            return start > Date() && end.timeIntervalSince(start) == TimeInterval(minutes * 60)
+        }
+        return (slots, selected)
     }
 }
 
