@@ -87,6 +87,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
             <Card title="By home"><ul className="divide-y divide-app-border-subtle">{homes.map((home) => (
               <li key={home.id} className="py-3 first:pt-0 last:pb-0">
                 <div className="flex items-center justify-between gap-4"><Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link><span className="text-sm text-app-text-secondary">{home.state}</span></div>
+                {home.moved_text && home.moved_text !== home.state && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}
                 <HomeRows home={home} />
                 <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">Payout: {home.payout.text}</p>
               </li>))}</ul></Card>
