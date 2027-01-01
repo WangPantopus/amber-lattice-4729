@@ -4,7 +4,8 @@
 //
 //  "Reserve one match for me", then "Allow a hold automatically?" (`docs/product/deal-agent/design-revision-2.html`, 07A and 07B, and
 //  `13-spending-design.html`, 2 of 5). Asking first is what each page offers as easily as the yes. The exact words come last, right
-//  before the proof, and no button is pinned over them.
+//  before the proof, and no button is pinned over them. A poster's, for booking one helper, is the same page with the server's words for it
+//  (`21-hiring-hold-contract.md`, section 12): it opens on the second yes, since the first was the level.
 //
 
 import SwiftUI
@@ -14,29 +15,41 @@ struct HoldPermissionPage: View {
     /// "Change hours", for what stands already.
     @State private var changing: HoursOfDeal?
     private let onBack: @MainActor () -> Void
-    /// Allowed, as the server says it.
-    private let onAllowed: @MainActor (HoldPermission) -> Void
+    /// Allowed, in the words that say so.
+    private let onAllowed: @MainActor (String) -> Void
     /// Taken back here, or with other hours: the search's page says so.
     private let onTakenBack: @MainActor (String) -> Void
+    /// "Change instructions": the sheet they were given on.
+    private let onChange: (@MainActor () -> Void)?
+    /// The task, for what only it can change.
+    private let gigId: String?
+    @State private var editsTask = false
 
     init(
         dealId: String,
+        gigId: String? = nil,
+        onChange: (@MainActor () -> Void)? = nil,
         onBack: @escaping @MainActor () -> Void,
-        onAllowed: @escaping @MainActor (HoldPermission) -> Void,
+        onAllowed: @escaping @MainActor (String) -> Void,
         onTakenBack: @escaping @MainActor (String) -> Void
     ) {
         _model = State(initialValue: HoldPermissionModel(dealId: dealId))
+        self.onChange = onChange
+        self.gigId = gigId
         self.onBack = onBack
         self.onAllowed = onAllowed
         self.onTakenBack = onTakenBack
     }
 
     private var title: String {
-        switch model.step {
+        let labels = model.sheet?.labels
+        let isTask = model.sheet?.isTask == true
+        return switch model.step {
+        case .reserve where isTask, .payment where isTask: labels?.page ?? "Booking permission"
         case .reserve: "Handle everything"
-        case .payment: "Card hold permission"
-        case .hours: "When I may buy"
-        case .words: "What you allow"
+        case .payment: labels?.page ?? "Card hold permission"
+        case .hours: labels?.hours ?? "When I may buy"
+        case .words: labels?.words ?? "What you allow"
         }
     }
 
@@ -73,8 +86,21 @@ struct HoldPermissionPage: View {
                 model.say(words)
             }
         }
+        .changesTask($editsTask, gigId: gigId) { await model.read() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hold.permission")
+    }
+
+    private var changesTask: (@MainActor () -> Void)? {
+        guard gigId != nil else { return nil }
+        return { editsTask = true }
+    }
+
+    private func allow() {
+        Task {
+            guard let given = await model.allow() else { return }
+            onAllowed(model.sheet?.labels?.allowed ?? given.title)
+        }
     }
 
     private func goBack() {
@@ -96,10 +122,12 @@ struct HoldPermissionPage: View {
             if let sheet = model.sheet {
                 switch model.step {
                 case .reserve:
-                    HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack) {
+                    HoldReserveStep(
+                        model: model, sheet: sheet, onAsk: onBack, onChange: onChange, onTask: changesTask, onTakenBack: onTakenBack
+                    ) {
                         changing = HoursOfDeal(id: model.dealId)
                     }
-                case .payment: HoldPaymentStep(model: model, sheet: sheet)
+                case .payment: HoldPaymentStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack)
                 case .hours: HoldHoursStep(words: sheet.hold.hours, draft: $model.draft, saysDefault: true)
                 case .words:
                     if let words = model.words {
@@ -107,7 +135,7 @@ struct HoldPermissionPage: View {
                             words: words,
                             isBusy: model.busy == .allowing,
                             refusal: model.refusal,
-                            onYes: { Task { if let given = await model.allow() { onAllowed(given) } } },
+                            onYes: { allow() },
                             onBack: { _ = model.goBack() }
                         )
                     }
@@ -146,44 +174,58 @@ private struct HoldReserveStep: View {
     @Bindable var model: HoldPermissionModel
     let sheet: HoldPermissionSheet
     let onAsk: @MainActor () -> Void
+    let onChange: (@MainActor () -> Void)?
+    let onTask: (@MainActor () -> Void)?
     let onTakenBack: @MainActor (String) -> Void
     let onHours: @MainActor () -> Void
 
     var body: some View {
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                DealHeading(text: sheet.reserve.title)
-                DealRowGroup(rows: sheet.reserve.rows, identifier: "hold.reserve.rows")
+                if let reserve = sheet.reserve {
+                    DealHeading(text: reserve.title)
+                    DealRowGroup(rows: reserve.rows, identifier: "hold.reserve.rows")
+                } else {
+                    DealHeading(text: sheet.hold.title)
+                }
             }
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if let given = sheet.given, !model.isChanging {
                     stands(given)
+                } else if let missing = sheet.blocked?.needsVerified {
+                    NeedsVerifiedCard(blocked: missing, back: .deal(model.dealId)) { await model.read() }
+                    DealBottomBar(quiet: DealAct(title: "Back", identifier: "hold.back") { onAsk() }, isInline: true)
                 } else if let blocked = sheet.blocked {
-                    DealCard(title: blocked.line, tone: .warning, identifier: "hold.blocked")
-                    DealBottomBar(primary: DealAct(title: "Back to your search", identifier: "hold.back") { onAsk() }, isInline: true)
-                } else {
                     DealCard(
-                        title: sheet.reserve.option.title ?? "",
-                        line: sheet.reserve.option.line,
+                        title: blocked.line,
+                        line: sheet.isTask && blocked.fix != nil ? "Until then I can\u{2019}t book by myself." : nil,
+                        tone: .warning,
+                        identifier: "hold.blocked"
+                    )
+                    back
+                } else if let reserve = sheet.reserve {
+                    DealCard(
+                        title: reserve.option.title ?? "",
+                        line: reserve.option.line,
                         isChosen: model.reserves,
                         isChoice: true,
                         identifier: "hold.reserve"
                     ) { model.reserves.toggle() }
-                    HoldNote(words: sheet.reserve.note)
-                    DealNote(text: sheet.reserve.footer)
+                    HoldNote(words: reserve.note)
+                    DealNote(text: reserve.footer)
                     HoldRefusal(words: model.refusedField == nil ? model.refusal : nil)
                     DealBottomBar(
-                        primary: DealAct(title: sheet.reserve.next, isEnabled: model.reserves, identifier: "hold.next") {
+                        primary: DealAct(title: reserve.next, isEnabled: model.reserves, identifier: "hold.next") {
                             model.edited()
                             model.step = .payment
                         },
                         quiet: DealAct(
-                            title: model.isChanging ? "Keep it as it is" : sheet.reserve.ask,
+                            title: model.isChanging ? "Keep it as it is" : reserve.ask,
                             identifier: "hold.askFirst"
                         ) { onAsk() },
-                        why: model.reserves ? nil : "Tap \u{201C}\(sheet.reserve.option.title ?? "")\u{201D} first.",
+                        why: model.reserves ? nil : "Tap \u{201C}\(reserve.option.title ?? "")\u{201D} first.",
                         isNextStep: true,
                         isInline: true
                     )
@@ -193,10 +235,30 @@ private struct HoldReserveStep: View {
         }
     }
 
+    /// Nothing can be allowed now. For a task the way on is its instructions, where this page can open them.
+    private var back: some View {
+        let fix = sheet.blocked?.fix
+        if fix == "instructions", let onChange {
+            return DealBottomBar(
+                primary: DealAct(title: sheet.labels?.change ?? "Change instructions", identifier: "hold.fix", run: onChange),
+                isInline: true
+            )
+        }
+        // The day, how long it takes, the place: they are the task's own, and its form opens over this.
+        if fix == "task", let onTask {
+            return DealBottomBar(primary: DealAct(title: "Change the task", identifier: "hold.fix", run: onTask), isInline: true)
+        }
+        return DealBottomBar(
+            primary: DealAct(title: sheet.isTask ? "Back" : "Back to your search", identifier: "hold.back") { onAsk() }, isInline: true
+        )
+    }
+
     /// Something is allowed already: what, with the way to take it back right under it. Nothing here looks like a yes that is missing.
     @ViewBuilder
     private func stands(_ given: HoldPermission) -> some View {
-        HoldPermissionCard(dealId: model.dealId, permission: given, onHours: onHours) { words, kind in
+        HoldPermissionCard(
+            dealId: model.dealId, permission: given, isTask: sheet.isTask, takenBack: sheet.labels?.takenBack, onHours: onHours
+        ) { words, kind in
             if kind == .success { onTakenBack(words) } else { model.say(words) }
         }
         if let text = given.text {
@@ -206,8 +268,7 @@ private struct HoldReserveStep: View {
         HoldRefusal(words: model.refusedField == nil ? model.refusal : nil)
         if sheet.blocked == nil {
             DealQuietButton(act: DealAct(title: "Allow something else instead", identifier: "hold.change") {
-                model.edited()
-                model.isChanging = true
+                model.startChange()
             })
         }
     }
@@ -217,6 +278,10 @@ private struct HoldReserveStep: View {
 private struct HoldPaymentStep: View {
     @Bindable var model: HoldPermissionModel
     let sheet: HoldPermissionSheet
+    /// "Ask me before I pay" of a task: nothing is sent, and it stays as it was. Where one stands already, that is taken back first.
+    let onAsk: @MainActor () -> Void
+    let onTakenBack: @MainActor (String) -> Void
+    @State private var asksToTakeBack = false
 
     private var hold: HoldPermissionSheet.Hold {
         sheet.hold
@@ -229,6 +294,8 @@ private struct HoldPaymentStep: View {
                 rows
                 if let hours = model.hours, [hours.week, hours.weekend].contains(.any), let any = hold.hours.any {
                     HoldAnyTimeNote(words: any)
+                } else if let hours = model.hours, let night = HoldHoursDraft(hours).night(hold.hours) {
+                    DealNote(text: night).accessibilityIdentifier("hold.hours.night")
                 }
                 if hold.blocked == nil, let none = hold.noCard { addCard(none) }
             }
@@ -263,9 +330,9 @@ private struct HoldPaymentStep: View {
                     ) { read(withHold: true) },
                     quiet: DealAct(
                         title: hold.ask,
-                        isEnabled: NetworkMonitor.shared.isOnline,
+                        isEnabled: sheet.isTask || NetworkMonitor.shared.isOnline,
                         identifier: "hold.askBeforeHold"
-                    ) { read(withHold: false) },
+                    ) { askFirst() },
                     why: why,
                     isNextStep: NetworkMonitor.shared.isOnline,
                     isInline: true
@@ -274,6 +341,13 @@ private struct HoldPaymentStep: View {
             .placeColumn(.trailing, order: 1)
         }
         .onChange(of: [model.perPurchase, model.month, model.cardId ?? ""]) { model.edited() }
+        .modifier(AsksToTakeBack(dealId: model.dealId, asked: $asksToTakeBack, confirm: sheet.given?.takeBack?.confirm) {
+            onTakenBack(sheet.labels?.takenBack ?? HoldPermissionCard.taskTakenBack)
+        } onFailed: { model.say($0) })
+    }
+
+    private func askFirst() {
+        if !sheet.isTask { read(withHold: false) } else if sheet.given?.takeBack != nil { asksToTakeBack = true } else { onAsk() }
     }
 
     private var why: String? {
@@ -305,13 +379,18 @@ private struct HoldPaymentStep: View {
                 PlaceRowDivider()
             }
             DealAmountRow(
-                label: "Per purchase",
+                label: sheet.labels?.perPurchase ?? "Per purchase",
                 text: $model.perPurchase,
                 problem: model.problem("per_purchase_cents"),
                 identifier: "hold.perPurchase"
             )
             PlaceRowDivider()
-            DealAmountRow(label: "Monthly cap", text: $model.month, problem: model.problem("month_cents"), identifier: "hold.month")
+            DealAmountRow(
+                label: sheet.labels?.month ?? "Monthly cap",
+                text: $model.month,
+                problem: model.problem("month_cents"),
+                identifier: "hold.month"
+            )
             PlaceRowDivider()
             DealRow(label: "Used this month", value: hold.used.text, note: model.leftThisMonth, identifier: "hold.used")
             PlaceRowDivider()

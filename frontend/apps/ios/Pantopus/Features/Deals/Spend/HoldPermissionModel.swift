@@ -18,7 +18,8 @@ final class HoldPermissionModel {
     }
 
     enum Step {
-        /// 07A, 07B, the hours over it, and the words themselves.
+        /// 07A, 07B, the hours over it, and the words themselves. A task has no 07A: there the first says what stands, or why
+        /// nothing can.
         case reserve, payment, hours, words
     }
 
@@ -85,14 +86,30 @@ final class HoldPermissionModel {
     /// The first time everything stands as it was offered, but for the two yeses. Read again, what was typed stays.
     private func take(_ fresh: HoldPermissionSheet) {
         let isFirst = sheet == nil
+        // What was missing is there now: it opens as if nothing had been.
+        let isFree = sheet?.blocked != nil && fresh.blocked == nil && step == .reserve
         sheet = fresh
         if isFirst {
             perPurchase = DealMoney.typed(cents: fresh.hold.perPurchase.cents)
             month = DealMoney.typed(cents: fresh.hold.month.cents)
             hours = fresh.hold.hours.hours
         }
+        if isFirst || isFree { step = firstStep } else if step == .payment, fresh.isTask, fresh.blocked != nil { step = .reserve }
         // The card stands in sight and in the words. One that can't be used is never the one that is chosen.
         if card?.can != true { cardId = fresh.hold.cards.first(where: \.can)?.id }
+    }
+
+    /// For a task the first yes was the level, so it opens on the booking, unless one stands or none can be.
+    private var firstStep: Step {
+        guard let sheet, sheet.reserve == nil else { return .reserve }
+        return sheet.given == nil && sheet.blocked == nil ? .payment : .reserve
+    }
+
+    /// "Allow something else instead".
+    func startChange() {
+        edited()
+        isChanging = true
+        if sheet?.reserve == nil { step = .payment }
     }
 
     var card: HoldPermissionSheet.Card? {
@@ -112,7 +129,8 @@ final class HoldPermissionModel {
             // The purchase says its own mistake: the month is right then.
             guard Self.problem(perPurchase, hold.perPurchase) == nil,
                   let month = DealMoney.cents(typed: month), let one = DealMoney.cents(typed: perPurchase) else { return nil }
-            return month < one ? "The month can\u{2019}t be less than one purchase." : nil
+            let words = sheet?.labels?.tooLittle ?? "The month can\u{2019}t be less than one purchase."
+            return month < one ? words : nil
         default: return nil
         }
     }
@@ -266,8 +284,16 @@ final class HoldPermissionModel {
             if sheet?.hold.blocked != nil { return }
         case "SEARCH_CHANGED", "REPEATS":
             await read()
-            step = .reserve
+            step = firstStep
             (reserves, holds) = (false, false)
+        // Somebody was chosen meanwhile, or the task says something else: read again, the page says why itself.
+        case _ where sheet?.isTask == true && step != .reserve:
+            await read()
+            if sheet?.blocked != nil {
+                step = .reserve
+                return
+            }
+            step = .payment
         default: break
         }
         (refusal, refusedField) = (said, field)
@@ -301,7 +327,11 @@ final class HoldPermissionModel {
         edited()
         switch step {
         case .reserve: return false
-        case .payment: step = .reserve
+        case .payment:
+            // A task's page began here, unless one that stands was to be changed.
+            if sheet?.reserve == nil, !isChanging { return false }
+            if sheet?.reserve == nil { isChanging = false }
+            step = .reserve
         case .hours, .words: step = .payment
         }
         return true

@@ -21,6 +21,8 @@ final class GigStopViewModel: Identifiable {
     var asksAboutFee = false
     /// The reason `preview` was read for: one that changes the late fee has terms of its own.
     @ObservationIgnored var previewReason: GigStopReason?
+    /// Leaving now counts as late unless the reason says otherwise, so every reason is asked about.
+    @ObservationIgnored var lateWithoutReason = false
     private(set) var busy = false
     private(set) var error: String?
     private(set) var preview: GigStopPreview?

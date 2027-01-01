@@ -101,6 +101,15 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scopeVersion: Int?
     /// What the server says about a task under way, for its two sides.
     public let words: GigTaskWords?
+    /// Pantopus booked the helper by itself: for the two of them alone.
+    public private(set) var automaticBooking: AutomaticBooking?
+    /// Which version of the task this is, for a helper who answers it: sent back unchanged with what they answer.
+    public private(set) var readKey: String?
+
+    private enum BookingKeys: String, CodingKey {
+        case automaticBooking = "automatic_booking"
+        case readKey = "read_key"
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -217,6 +226,9 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         requirements = try? c.decodeIfPresent([GigRequirementRow].self, forKey: .requirements)
         scopeVersion = try? c.decodeIfPresent(Int.self, forKey: .scopeVersion)
         words = try? GigTaskWords(from: decoder)
+        let booking = try? decoder.container(keyedBy: BookingKeys.self)
+        automaticBooking = try? booking?.decodeIfPresent(AutomaticBooking.self, forKey: .automaticBooking)
+        readKey = try? booking?.decodeIfPresent(String.self, forKey: .readKey)
     }
 
     public init(

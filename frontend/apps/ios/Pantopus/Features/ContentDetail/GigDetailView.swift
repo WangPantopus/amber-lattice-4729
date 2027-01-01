@@ -110,7 +110,7 @@ public struct GigDetailView: View {
                     } else if let start = viewModel.talkStart {
                         deals.beginning = .first(start, gigId: viewModel.gigId)
                     } else if viewModel.usesScope {
-                        deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
+                        deals.form = viewModel.formTarget(.suggest)
                     } else {
                         namedPrice = .suggestion
                     }
@@ -122,6 +122,7 @@ public struct GigDetailView: View {
             )
             .leadsWith {
                 if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
+                bookingCard
                 payoutSetupCard
             }
         }
@@ -262,7 +263,7 @@ public struct GigDetailView: View {
                 Task { await viewModel.refreshAfterRefund() }
             },
             content: { target in
-                GigStopView(model: target, hasPostersPrice: viewModel.hasPostersPrice)
+                GigStopView(model: target, hasPostersPrice: viewModel.hasPostersPrice, booking: viewModel.booking)
                     // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                     // doesn't pass its content's height to the card); the full sheet on phones, as before.
                     .cardIdealHeight(540)
@@ -413,7 +414,7 @@ public struct GigDetailView: View {
             blockedCard
             // Launch cut #4 (Open gigs): the bids panels and task Q&A are
             // hidden; the lifecycle panels below stay.
-            if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) }
+            if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) { toast = ToastMessage(text: $0, kind: $1) } }
             if viewModel.showOwnerBidsPanel, LaunchFeatures.openGigs {
                 GigOwnerBidsPanel(
                     bids: viewModel.ownerBids,
@@ -476,7 +477,7 @@ public struct GigDetailView: View {
                 GigViewerOfferPanel(
                     viewModel: viewModel,
                     note: note,
-                    onAnswer: { deals.form = BidFormTarget(gigId: viewModel.gigId, kind: $0) },
+                    onAnswer: { deals.form = viewModel.formTarget($0) },
                     onToast: { message, isError in
                         toast = ToastMessage(text: message, kind: isError ? .error : .success)
                     }
@@ -604,7 +605,8 @@ public struct GigDetailView: View {
                 noShowEligible: viewModel.noShowEligible,
                 runningLateLabel: viewModel.runningLateLabel,
                 canReportRunningLate: target != nil && viewModel.canReportRunningLate,
-                canReleaseAssignment: viewModel.canReleaseAssignment,
+                // Its card has it, first on the page.
+                canReleaseAssignment: viewModel.canReleaseAssignment && viewModel.booking?.cancel == nil,
                 canRemindWorker: viewModel.canRemindWorker,
                 reminderCooldownEnds: viewModel.workerReminderCooldownEnds,
                 confirmNote: viewModel.rawGig?.words?.confirmNote,
@@ -634,6 +636,18 @@ public struct GigDetailView: View {
     private var suggestsEnding: (@MainActor () -> Void)? {
         guard viewModel.rawGig?.words?.ending?.allows("ask") == true else { return nil }
         return { isEnding = true }
+    }
+
+    /// Booked by Pantopus itself: it stands first for both of them, with the way out.
+    @ViewBuilder private var bookingCard: some View {
+        if let booking = viewModel.booking {
+            BookedByItselfCard(gigId: viewModel.gigId, booking: booking, badge: viewModel.viewerBid?.badge, zone: viewModel.taskZone) {
+                presentStop(viewModel.viewerIsOwner ? .reopenBidding : .workerRelease)
+            }
+            .padding(.horizontal, Spacing.s5)
+            .padding(.bottom, Spacing.s4)
+            .task(id: booking.nextChange) { await viewModel.readWhenBookingChanges() }
+        }
     }
 
     private var newTimeIsAsked: Bool {
@@ -977,7 +991,7 @@ public struct GigDetailView: View {
             )
         }
         // Launch cut #4 (Open gigs): "Replace worker" reopens bidding.
-        if viewModel.canReplaceWorker, LaunchFeatures.openGigs {
+        if viewModel.canReplaceWorker, LaunchFeatures.openGigs, viewModel.booking?.cancel == nil {
             items.append(
                 ContentDetailOverflowItem(
                     label: "Replace worker",
@@ -1222,7 +1236,7 @@ public struct GigDetailView: View {
 
     /// "I'll do it for $40".
     private func sayYes() {
-        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .yes) }
+        if viewModel.usesScope { return deals.form = viewModel.formTarget(.yes) }
         bidFailure.clear()
         Task {
             if await viewModel.makeOffer(failure: bidFailure) {
@@ -1244,10 +1258,11 @@ public struct GigDetailView: View {
         guard let gig = viewModel.rawGig else { return }
         if viewModel.usesScope {
             Task {
-                if await viewModel.learnsOfDiscussion() { deals.asksToBid = true } else { deals.form = BidFormTarget(gigId: gig.id) }
+                if await viewModel.learnsOfDiscussion() { deals.asksToBid = true } else { deals.form = viewModel.formTarget() }
             }
             return
         }
+        viewModel.keepReadKey()
         bidSheetTarget = EditBidSheetTarget(
             id: "new-bid-\(gig.id)",
             gigId: gig.id,
@@ -1262,7 +1277,8 @@ public struct GigDetailView: View {
     private func presentUpdateBidSheet() {
         guard let gig = viewModel.rawGig, let bid = viewModel.viewerBid else { return }
         if viewModel.isDiscussing { return deals.asksToBid = true }
-        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
+        if viewModel.usesScope { return deals.form = viewModel.formTarget() }
+        viewModel.keepReadKey()
         bidSheetTarget = EditBidSheetTarget(
             id: "edit-bid-\(bid.id)",
             gigId: gig.id,

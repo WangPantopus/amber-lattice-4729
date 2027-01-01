@@ -149,7 +149,9 @@ struct CompareBidPage: View {
         let isBusy = model.busy == bid.id
         let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil && !model.isSettling
         var quiet: DealAct?
-        if bid.isBeingPaid {
+        if model.page?.isAsked(bid) == true {
+            quiet = nil
+        } else if bid.isBeingPaid {
             quiet = DealAct(title: "Cancel payment setup", isEnabled: mayTap, identifier: "compareBid.letGo") {
                 Task { await model.letGo(bid) }
             }
