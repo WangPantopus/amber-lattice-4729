@@ -24,7 +24,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
 import { useMe } from '@/lib/me';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, type ShownLine } from './bag';
+import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, goneOf, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, type ShownLine } from './bag';
 import OptionsSheet from './OptionsSheet';
 import { originFor } from './originMark';
 import CouponCard, { type BagCoupon } from './CouponCard';
@@ -145,9 +145,11 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     setLost((before) => (before.some((one) => slotsReadAt - one.at > LOST_FOR_MS) ? before.filter((one) => slotsReadAt - one.at <= LOST_FOR_MS) : before));
   }, [slotsReadAt]);
   const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
-  // The time was chosen for a batch that isn't one any more, at a shop that takes no orders for later: only a yes makes it an order for now.
-  const timeGone = Boolean(pickup?.batch) && !canSchedule && commerce !== null && commerce !== undefined && !pausedNow(commerce);
-  const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
+  // A time was chosen, or came with a link, and the shop takes no orders for later any more: only a yes makes it an order for now.
+  const timeGone = pickup !== null && !canSchedule && commerce !== null && commerce !== undefined && !pausedNow(commerce);
+  // One that is gone isn't theirs again by itself, also where another place has the same hour.
+  const held = pickup?.gone ? null : pickup;
+  const slot = scheduling ? offeredSlot(times, held)?.slot ?? null : null;
   const [slotProblem, setSlotProblem] = useState<string | null>(null);
   const refetchSlots = slots.refetch;
   // `code`: the server's refusal; null when its own list already says the time is gone.
@@ -155,10 +157,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     if (pickup && code) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL', at: Date.now() }]);
     setSlotProblem(why);
     setLater(true);
-    setPickup(businessId, null);
+    setPickup(businessId, goneOf(pickup));
     void refetchSlots();
   }, [businessId, pickup, refetchSlots]);
-  const slotGone = scheduling && pickup !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
+  const slotGone = scheduling && held !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
   useEffect(() => {
     if (!slotGone) return;
     // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
@@ -288,7 +290,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
-  const open = storeLine(commerce, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
+  // About what is in this bag: a bag with a batch is given its own times, and the menu's batch says nothing about another bag.
+  const open = storeLine({ ...commerce, batch_open: false }, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on
@@ -677,12 +680,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             <>
               {timeGone && (
                 <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pickup-time-gone">
-                  <p>The pickup time you chose isn’t offered any more.</p>
+                  <p>The pickup time {pickup?.end === null ? 'from that link' : 'you chose'} isn’t offered any more.</p>
                   <button type="button" onClick={() => setPickup(businessId, null)} className="mt-2 font-semibold underline">Pick it up as soon as it’s ready</button>
                 </div>
               )}
               {canSchedule && !apart && (
-                <PickupTime closedNow={closedNow} noTimes={noTimes} scheduling={scheduling} slots={slots} times={times} pickup={pickup} problem={slotProblem} disabled={busy}
+                <PickupTime closedNow={closedNow} noTimes={noTimes} scheduling={scheduling} slots={slots} times={times} pickup={held} problem={slotProblem ?? (pickup?.gone ? 'Choose your pickup time again.' : null)} disabled={busy}
                   onScheduling={(next) => { setLater(next); setSlotProblem(null); setMessage(null); if (!next) setPickup(businessId, null); }}
                   onPick={(next) => { setPickup(businessId, next && batches.length ? { ...next, batch: true } : next); setSlotProblem(null); setMessage(null); }} />
               )}

@@ -223,7 +223,8 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   const theirs = rows.filter((b) => ((b.service_date === date && rules.ON_ROUTE.includes(b.status)) || (b.status === 'new_dates' && b.proposal?.dates?.some((d) => d.date === date))) && !b.started_at);
   const back = returnsOn(rows, date);
   const rain = day.pilot?.rain_date;
-  const usable = rain && date === day.service_date && rain.date !== date && rain.date > rules.todayIn(day.timezone) && pilot.mayMoveTo(day, rain.date) && !(await require('./days').rainClashes(day)).length;
+  const usable = rain && date === day.service_date && rain.date !== date && rain.date > rules.todayIn(day.timezone) && pilot.mayMoveTo(day, rain.date) && !(await require('./days').rainClashes(day)).length
+    && await require('./insured').covers(day.business_user_id, rain.date);
   const dates = usable ? [{ date: rain.date, window_start: rules.hhmm(rain.window_start), window_end: rules.hhmm(rain.window_end) }] : [];
   const proposal = { id: crypto.randomUUID(), reason: 'unsure', dates, note: null, sent_at: nowIso(), deadline_at: dates.length ? changes.deadlineFor(day, dates) : DateTime.now().plus({ hours: ANSWER_HOURS }).toUTC().toISO() };
   let saved = day;
@@ -349,4 +350,4 @@ async function forDay(day) {
   return Promise.all(Object.keys(day.pilot?.duty || {}).sort().map(async (date) => view(day, date, await reservedOn(day.id, date))));
 }
 
-module.exports = { want, must, mayMove, write, handOver, act, callOff, run, list, forDay };
+module.exports = { returnsOn, want, must, mayMove, write, handOver, act, callOff, run, list, forDay };

@@ -9,9 +9,9 @@ import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/sto
 import { confirmStore } from '@/components/ui/confirm-store';
 import { placeName } from '@/components/business/shared/placeNames';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
+import { addToBag, bagOf, emptyBag, goneOf, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
 import { keepShown } from './originMark';
-import { batchOf } from './batch';
+import { batchOf, whyNot } from './batch';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import ShopNotice from './ShopNotice';
@@ -209,7 +209,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // A batch is sold at one place: when the bag moves there, the time that was chosen was another place's.
     const now = batchOf(item) && before.lines.length ? placeFor(bagOf(businessId), catalog, places) : null;
     const moved = now && now.id !== placeFor(before, catalog, places)?.id ? now : null;
-    if (moved) setPickup(businessId, null);
+    if (moved) setPickup(businessId, goneOf(bagOf(businessId).pickup));
     if (suggested.current?.itemId === item.id) {
       suggested.current = { itemId: null };
       setBagOpen(true);
@@ -320,7 +320,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // The same bag, opened again: the time they chose stays, unless the link brings another time or another place.
     const moves = here && (!same || location !== placeFor(mine, sold, places)?.id);
     if (moves) setLocation(businessId, location!);
-    if (!same || moves || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
+    // (Another place: setLocation says that their time is to be chosen again.)
+    if (!same || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
     // The price was for all of it.
     setSeen(businessId, gone.length ? null : seen);
     setChanged(businessId, again ? priceMoves(again, sold) : null);
@@ -390,10 +391,12 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     else if (item && link.order) setGone(item.name);
   }, [businessId, catalog, commerce, isTeam, onOrderLink, open, openHanded, unread]);
 
+  // Closed or not, what has a pickup time of its own can still be ordered for it: the page's line says so (storeWords).
+  const batchOpen = catalog.some((item) => item.is_orderable && batchOf(item) && !whyNot(item));
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
-    businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
+    businessId, businessName: business.name, username, signedIn, commerce: batchOpen ? { ...commerce, batch_open: true } : commerce, catalog, places, place, bag, lines, add,
     openItem: setChoosing, openBag: () => setBagOpen(true), refresh, optionOut,
-  } : null), [open, commerce, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+  } : null), [open, commerce, batchOpen, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
 
   const value = isTeam ? null : shop;
   // Said here for a page drawn while it still took orders.

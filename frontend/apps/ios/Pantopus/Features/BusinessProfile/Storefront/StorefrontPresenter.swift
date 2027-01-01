@@ -23,6 +23,8 @@ final class StorefrontPresenter {
     @ObservationIgnored private let openedAt = Date()
     /// The page was opened by a suggestion: a bag begun on this visit says so.
     @ObservationIgnored var isSuggested = false
+    /// The page was opened from beside something sold out at another shop: a bag begun on this visit says so.
+    @ObservationIgnored var isElsewhere = false
     @ObservationIgnored var suggested: Suggested?
     /// The place "Order from them" was about: a bag that begins on this visit starts there, where it sells that.
     @ObservationIgnored var suggestedPlace: String?
@@ -62,7 +64,7 @@ final class StorefrontPresenter {
             line,
             businessId: page.businessId,
             businessName: page.header.displayName,
-            wayIn: isSuggested ? StorefrontWayIn.suggested : viewModel.storefrontWayIn
+            wayIn: isSuggested ? StorefrontWayIn.suggested : isElsewhere ? StorefrontLink.elsewhere : viewModel.storefrontWayIn
         )
         if isFirst, let place = suggestedPlace, let menu = menu ?? page.storefront,
            menu.item(line.itemId)?.soldAt?.contains(place) ?? true {
@@ -113,6 +115,8 @@ final class StorefrontPresenter {
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
         case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
+            // Also for a link to one thing, which `openHanded` never sees.
+            isElsewhere = link.isElsewhere
             if link.suggestion != nil || !link.entries.isEmpty {
                 Task { await openHanded(link, on: page, viewModel: viewModel) }
             } else {

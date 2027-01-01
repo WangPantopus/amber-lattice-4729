@@ -11,6 +11,8 @@ struct CrewDayOfferPreview: View {
     struct Price: Hashable {
         let label: String
         let cents: Int?
+        /// Neither a price nor a private quote yet: only the form has one, and the server takes none.
+        var needsPrice = false
     }
 
     struct Offer: Equatable {
@@ -58,7 +60,10 @@ struct CrewDayOfferPreview: View {
                     : "If it falls short\(offer.decideBy.map { " by \($0)" } ?? ""), nobody pays."
             )
             CrewDayRows(rows: offer.prices.map { price in
-                .init(label: price.label, value: price.cents.map(CrewDayMoney.text) ?? "Private quote")
+                .init(
+                    label: price.label,
+                    value: price.cents.map(CrewDayMoney.text) ?? (price.needsPrice ? "No price yet" : "Private quote")
+                )
             })
             if offer.rain != nil || offer.foundBy != nil {
                 CrewDayRows(rows: [("Rain date", offer.rain), ("Who can find it", offer.foundBy)].compactMap { label, value in
@@ -116,5 +121,14 @@ extension CrewDayOfferPreview.Offer {
             rain: day.offer.rainDate.map { "\($0.dateText), \($0.windowText)" },
             foundBy: day.discoverable ? "The link, and homes nearby" : "Only the link"
         )
+    }
+}
+
+extension CrewDayOfferPreview.Price {
+    /// A price as it stands on the form.
+    init(typed: CrewDayPriceInput, before: String) {
+        label = before + typed.label
+        cents = typed.needsLook ? nil : typed.priceCents
+        needsPrice = !typed.needsLook && typed.priceCents == nil
     }
 }
