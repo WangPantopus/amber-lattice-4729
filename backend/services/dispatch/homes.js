@@ -25,18 +25,40 @@ const DISPATCH_NON_RESIDENT_ROLES = new Set([...NON_RESIDENT_ROLES, 'restricted_
  * unproven claim, they are a resident (never a guest or someone who works there), and not a child or a teen by the
  * home's own record (a request commits the household's money and opens its door).
  */
-async function verifiedAt(homeId, userId) {
+async function residentAccess(homeId, userId) {
   try {
-    const access = await checkHomePermission(homeId, userId);
+    const access = await checkHomePermission(homeId, userId, 'home.view');
     const occupancy = access?.occupancy || null;
-    return Boolean(access?.hasAccess) && isVerifiedResident(access)
+    const resident = Boolean(access?.hasAccess) && isVerifiedResident(access)
       && (!occupancy || currentOccupancy(occupancy))
       && !DISPATCH_NON_RESIDENT_ROLES.has(access.role_base || occupancy?.role_base)
       && !['child', 'teen'].includes(occupancy?.age_band);
+    return resident ? access : null;
   } catch (err) {
     logger.warn('dispatch.home_check_failed', { error: err.message });
     throw unavailable();
   }
+}
+
+async function verifiedAt(homeId, userId) {
+  return Boolean(await residentAccess(homeId, userId));
+}
+
+/** Never substitute the next verified home for the one named on an existing job. */
+async function requireResident(homeId, userId) {
+  if (!homeId || !(await verifiedAt(homeId, userId))) throw homeRequired();
+}
+
+/** A paid receipt is still the requester's after their Home grant ends. It grants no Home access. */
+async function disclosure(homeId, userId, withRecord) {
+  const access = await residentAccess(homeId, userId);
+  if (!access) return null;
+  // A resident may retain edit rights after losing permission to see the log.
+  const mayReadRecord = (permissions) => Array.isArray(permissions)
+    && permissions.includes('maintenance.view') && permissions.includes('maintenance.edit');
+  if (!withRecord || access.occupancy?.age_band !== 'adult' || !mayReadRecord(access.permissions)) return { record: false };
+  const { data, error } = await supabaseAdmin.rpc('home_record_context', { p_home_id: homeId, p_user_id: userId });
+  return { record: !error && data?.allowed === true && data.private === false && mayReadRecord(data.permissions) };
 }
 
 /** The homes this person lives at, the ones they own or run first, oldest first. */
@@ -92,4 +114,4 @@ async function listedAsMinor(userId) {
   return (data || []).length > 0;
 }
 
-module.exports = { resolve, verifiedHomeIds, listedAsMinor };
+module.exports = { resolve, requireResident, disclosure, verifiedHomeIds, listedAsMinor };

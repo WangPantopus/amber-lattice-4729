@@ -1224,7 +1224,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   // Business profiles get their own dedicated layout
   // The public profile routes send `accountType`.
   if ((profile.accountType ?? profile.account_type) === 'business') {
-    return <BusinessPublicProfile username={username} currentUser={currentUser} />;
+    return <BusinessPublicProfile username={username} currentUser={viewerChecked ? currentUser : undefined} />;
   }
 
   // Nothing to keep on screen while this viewer's page is read (or a card or a preview, which are never a stand-in).

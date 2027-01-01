@@ -6,17 +6,16 @@
 // hours and bookings) to render each member, their free-day summary and a
 // coverage strip. Business violet accents.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "@/components/scheduling/OwnerLink";
 import { CalendarX, ChevronRight, Info } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { TeamAvailability } from "@pantopus/types";
+import { toISODate } from "@/components/scheduling/availability/format";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
 import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
-import { decodeError } from "@/components/scheduling/decodeError";
 import ErrorState from "@/components/ui/ErrorState";
-import { fetchMe } from "@/lib/me";
+import { useMe } from "@/lib/me";
 import {
   AccentOverline,
   BusinessSwitcher,
@@ -38,10 +37,9 @@ import {
 
 function rangeFromToday(days: number): { from: string; to: string } {
   const from = new Date();
-  const to = new Date();
+  const to = new Date(from);
   to.setDate(to.getDate() + days);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(from), to: iso(to) };
+  return { from: toISODate(from), to: toISODate(to) };
 }
 
 function MemberRow({
@@ -111,63 +109,33 @@ export default function TeamAvailabilityGrid() {
   const biz = useBusinessOwner();
   const owner = biz.owner;
 
-  const [roster, setRoster] = useState<TeamMemberView[]>([]);
-  const [avail, setAvail] = useState<TeamAvailability | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const tz = useMemo(() => detectTimezone(), []);
-  const range = useMemo(() => rangeFromToday(13), []);
-
-  const load = useCallback(async () => {
-    if (!owner?.ownerId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const [team, me] = await Promise.all([
+  const viewer = useMe();
+  const viewerId = viewer.data?.id;
+  const tz = detectTimezone();
+  const range = rangeFromToday(13);
+  const team = useQuery({
+    queryKey: ["scheduling", "team-availability", viewerId, owner?.ownerId, range.from, range.to, tz],
+    enabled: Boolean(owner?.ownerId && viewerId),
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      if (!owner?.ownerId || !viewerId) throw new Error("Team unavailable");
+      const [members, avail] = await Promise.all([
         api.businessIam.getTeamMembers(owner.ownerId),
-        fetchMe().catch(() => null),
+        api.scheduling.getTeamAvailability({ ...range, tz }, owner),
       ]);
-      setRoster(rosterFromMembers(team.members, me?.id));
-      // team-availability is business-only; surface its error inline but keep
-      // the roster visible.
-      try {
-        const a = await api.scheduling.getTeamAvailability(
-          { ...range, tz },
-          owner,
-        );
-        setAvail(a);
-      } catch {
-        setAvail({ members: [], freeByMember: {} });
+      // Only a complete schedule can tell us that a person has no openings.
+      if (!Array.isArray(members.members) || !Array.isArray(avail.members) ||
+          !avail.freeByMember || avail.members.some(id => !Array.isArray(avail.freeByMember[id]))) {
+        throw new Error("Incomplete schedule");
       }
-    } catch (err) {
-      setError(decodeError(err).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [owner, range, tz]);
+      return { roster: rosterFromMembers(members.members, viewerId), avail };
+    },
+  });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const coverage = useMemo(
-    () =>
-      coverageFromFreeByMember(
-        avail?.freeByMember,
-        roster.map((m) => m.id),
-        range.from,
-        range.to,
-      ),
-    [roster, avail, range],
-  );
-
-  // ── States ────────────────────────────────────────────────────────────────
-
-  if (biz.loading || (loading && owner)) {
+  if (biz.loading || (owner && (viewer.isLoading || team.isFetching))) {
     return <TeamSkeleton switcher={biz.options.length > 1} />;
   }
 
@@ -204,7 +172,7 @@ export default function TeamAvailabilityGrid() {
     );
   }
 
-  if (error) {
+  if (viewer.isError || !viewerId || team.isError || team.isPaused || !team.data) {
     return (
       <div className="mx-auto max-w-2xl">
         <Header
@@ -212,10 +180,24 @@ export default function TeamAvailabilityGrid() {
           activeId={biz.active?.id ?? null}
           onSwitch={biz.setActiveId}
         />
-        <ErrorState message={error} onRetry={() => void load()} />
+        <ErrorState
+          message="We couldn’t check team availability. Try again to see who can take bookings."
+          onRetry={() => {
+            if (viewer.isError || !viewerId) void viewer.refetch();
+            else void team.refetch();
+          }}
+        />
       </div>
     );
   }
+
+  const { roster, avail } = team.data;
+  const coverage = coverageFromFreeByMember(
+    avail.freeByMember,
+    roster.map((member) => member.id),
+    range.from,
+    range.to,
+  );
 
   return (
     <PillarThemeProvider pillar="business">
@@ -251,7 +233,7 @@ export default function TeamAvailabilityGrid() {
                 <MemberRow
                   key={m.id}
                   member={m}
-                  freeLabel={freeWeekdaysLabel(avail?.freeByMember?.[m.id])}
+                  freeLabel={freeWeekdaysLabel(avail.freeByMember[m.id])}
                   last={i === roster.length - 1}
                 />
               ))}

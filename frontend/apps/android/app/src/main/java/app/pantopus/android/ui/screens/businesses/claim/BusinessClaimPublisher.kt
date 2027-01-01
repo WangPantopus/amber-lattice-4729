@@ -114,17 +114,20 @@ open class BusinessClaimPublisher
         ): ClaimForm {
             val homeLike = location?.homeLike ?: (picked != null && picked.street.isNullOrBlank())
             val street = if (homeLike) "" else (location?.street ?: picked?.street).orEmpty()
+            val city = (location?.city ?: picked?.city).orEmpty()
+            val found = city.isNotBlank() || street.isNotBlank()
             return copy(
                 serviceArea = homeLike || location?.serviceAreaSuggested == true || street.isBlank(),
                 homeLike = homeLike,
                 street = street,
-                city = (location?.city ?: picked?.city).orEmpty(),
+                city = city,
                 state = (location?.state ?: picked?.state).orEmpty(),
                 zipcode = (location?.zipcode ?: picked?.zipcode).orEmpty(),
                 lat = location?.lat?.takeIf { !homeLike },
                 lng = location?.lng?.takeIf { !homeLike },
-                whereSource = picked?.sourceLabel,
-                whereCheckedOn = picked?.checkedOn,
+                // Nothing found, nothing to credit.
+                whereSource = picked?.sourceLabel?.takeIf { found },
+                whereCheckedOn = picked?.checkedOn?.takeIf { found },
             )
         }
 

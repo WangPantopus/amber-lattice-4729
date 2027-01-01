@@ -11,6 +11,7 @@
 
 const { DateTime } = require('luxon');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
+const batches = require('../services/businessCommerce/batch');
 const { hasOpenTimes, locationZone } = require('../services/scheduling/businessHours');
 const settingsOf = require('../services/businessCommerce/settings');
 const { toolError } = require('./results');
@@ -42,9 +43,9 @@ function daysAhead(store, place) {
 }
 
 /** The offered times nearest to the one asked for, soonest first, that this bag can have. None when they can't be read. */
-async function nearest({ businessUserId, settings, location, startMs, prepMinutes }) {
+async function nearest({ businessUserId, settings, location, startMs, prepMinutes, window }) {
   try {
-    const listed = await pickupSlots.list({ businessUserId, settings, location, prepMinutes });
+    const listed = await pickupSlots.list({ businessUserId, settings, location, prepMinutes, window });
     return listed.days.flatMap((day) => day.slots).filter((slot) => slot.available)
       .map((slot) => ({ ms: Date.parse(slot.start_at), away: Math.abs(Date.parse(slot.start_at) - startMs) }))
       .sort((a, b) => a.away - b.away || a.ms - b.ms).slice(0, SUGGESTIONS)
@@ -58,30 +59,40 @@ async function nearest({ businessUserId, settings, location, startMs, prepMinute
 }
 
 /**
- * @param {{ value: string, businessUserId: string, settings: object, location: { id: string, timezone: string }|null,
- *   prepMinutes: number }} asked
- * @returns {Promise<{ slot: { startAt: string, text: string } } | { warning: object }>}
+ * @param {{ value?: string, businessUserId: string, settings: object, location: { id: string, timezone: string }|null,
+ *   prepMinutes: number, window?: object|null }} asked
+ * @returns {Promise<{ slot: { startAt: string, text: string } } | { warning: object } | null>}
  * @throws the tool error VALIDATION for a value that is no time, and whatever reading the hours throws
  */
-async function checkTime({ value, businessUserId, settings, location, prepMinutes }) {
-  const startMs = INSTANT.test(value) ? Date.parse(value) : NaN;
-  if (Number.isNaN(startMs)) {
+async function checkTime({ value, businessUserId, settings, location, prepMinutes, window = null }) {
+  const immediate = value === undefined;
+  if (immediate && !window) return null;
+  // Date.parse alone can silently carry a nonexistent February date into March.
+  const startMs = immediate ? Date.now() : Date.parse(value);
+  if (!immediate && (!INSTANT.test(value) || !Number.isFinite(startMs) || !DateTime.fromISO(value, { setZone: true }).isValid)) {
     throw toolError('VALIDATION', "scheduled_for_at must be a date and time with its time zone, like '2026-12-20T17:00:00Z' or '2026-12-20T09:00:00-08:00'.");
   }
   // A paused business takes no order at all, for now or for later; the tool says that in a warning of its own.
   const refuse = async (code, message, suggest) => {
-    const times = suggest ? await nearest({ businessUserId, settings, location, startMs, prepMinutes }) : [];
+    const times = suggest ? await nearest({ businessUserId, settings, location, startMs, prepMinutes, window }) : [];
     return { warning: { code,
-      message: `${message} The link is for pickup as soon as the order is ready.${times.length ? ' Try one of available_times.' : ''}`,
+      message: `${message}${times.length ? ' Ask the person to choose one of the available times.' : ''}`,
       ...(times.length ? { available_times: times } : {}) } };
   };
-  if (settingsOf.pausedUntil(settings)) return refuse('SCHEDULED_TIME_UNAVAILABLE', 'No pickup time can be chosen while this business has paused orders.', false);
-  const { slot, refusal } = await pickupSlots.check({ businessUserId, settings, location, want: { startMs, endMs: null }, prepMinutes });
+  if (settingsOf.pausedUntil(settings)) return immediate ? null : refuse('SCHEDULED_TIME_UNAVAILABLE', 'No pickup time can be chosen while this business has paused orders.', false);
+  // A batch can have its own hours even when the shop does not normally schedule pickups.
+  // Mixed bags must also fit the other items. Check the same window as the order preview.
+  const { slot, refusal } = immediate
+    ? { refusal: batches.nowRefusal(window, prepMinutes, { later: settingsOf.scheduleView(settings).scheduled_pickup_enabled }) }
+    : await pickupSlots.check({ businessUserId, settings, location, want: { startMs, endMs: null }, prepMinutes, window });
   if (refusal) {
+    if (refusal.code === 'NO_SHARED_PICKUP_TIME') return refuse(refusal.code, "These items can't be picked up together. Order them separately.", false);
+    if (refusal.code === 'PICKUP_TIME_NEEDED') return refuse(refusal.code, 'Choose a pickup time that works for every item in the bag.', true);
     const reason = refusal.details?.reason;
     if (reason === 'scheduling_off') return refuse('SCHEDULED_PICKUP_UNAVAILABLE', WHY.scheduling_off, false);
     return refuse('SCHEDULED_TIME_UNAVAILABLE', WHY[reason] || WHY.not_a_slot, true);
   }
+  if (immediate) return null;
   if (await pickupSlots.isFull({ businessUserId, settings, location, slot })) {
     return refuse('SCHEDULED_TIME_UNAVAILABLE', 'That pickup time is full.', true);
   }

@@ -117,7 +117,9 @@ async function recipientInvoice(invoiceId, userId) {
   if (!UUID.test(String(invoiceId || ''))) return null;
   const { data, error } = await supabaseAdmin.from('BusinessInvoice')
     .select('*, business:business_user_id(id, name, username, profile_picture_url)')
-    .eq('id', invoiceId).eq('recipient_user_id', userId).maybeSingle();
+    .eq('id', invoiceId).eq('recipient_user_id', userId)
+    // As in listReceived, a visit is a receipt here only after Crew Day charged it.
+    .or(NOT_AN_UNCHARGED_VISIT).maybeSingle();
   if (error) throw Object.assign(new Error("We couldn't load this invoice. Please try again."), { statusCode: 503, code: 'INVOICE_UNAVAILABLE' });
   return data;
 }
@@ -149,7 +151,7 @@ router.get('/invoices/:invoiceId', verifyToken, async (req, res) => {
     const review = invoice.status === 'paid' && !invoice.plan_post_id && !moneyCards.isPersonRow(invoice)
       ? await payLinks.reviewFor(invoice, row.business?.name || null)
       : null;
-    res.json({ invoice: row, pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name), ...(review ? { review } : {}) });
+    res.json({ invoice: row, pay: invoice.plan_post_id || invoicePayments.isCrewDayVisit(invoice) ? null : invoicePayments.quote(invoice, name), ...(review ? { review } : {}) });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get received invoice error');
   }
@@ -168,7 +170,7 @@ const tipSchema = Joi.object({
 router.post('/invoices/:invoiceId/quote', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await recipientInvoice(req.params.invoiceId, req.user.id);
-    if (!invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (!invoice || invoice.plan_post_id || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     const coupon = await invoicePayments.couponFor(invoice, req.user.id, await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }));
     const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
     const name = invoice.business?.name || invoice.business?.username || 'the business';
@@ -185,7 +187,7 @@ router.post('/invoices/:invoiceId/quote', verifyToken, couponCodeLimiter, valida
 router.post('/invoices/:invoiceId/pay', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.invoiceId).maybeSingle();
-    if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (error || !invoice || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the invoice recipient can pay', code: 'NOT_RECIPIENT' });
@@ -221,8 +223,8 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
   try {
     const { invoiceId } = req.params;
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
-    if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, crew_day_booking_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
+    if (error || !invoice || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
     const deposit = invoicePayments.isDeposit(invoice);
@@ -577,7 +579,12 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
     if (!acting) return;
     const { getUserAccess } = require('../utils/businessPermissions');
     const access = await getUserAccess(businessId, req.user.id);
+    // A seat can be withdrawn between the membership check and this permissions read.
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: "You're not on this business's team.", code: 'not_your_business' });
+    }
     const can = (perm) => access.permissions.includes(perm);
+    const canViewMoney = can('finance.view');
     const [payLinksOn, tipsOn, refundsOn, statementOn, ready, business, feeRule] = await Promise.all([
       isFeatureEnabled('business_pay_links', String(businessId)),
       isFeatureEnabled('business_invoice_tips', String(businessId)),
@@ -585,14 +592,14 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       isFeatureEnabled('business_statement', String(businessId)),
       shared.payoutAccountReady(businessId).then(Boolean),
       payLinks.publicBusiness(businessId),
-      // What its customers cost it, in words (money loop): the founding banner and the Money screen say this.
-      senderQuote.feeRule(businessId).catch((err) => {
+      // The rule includes this business's negotiated rate, even when the dashboard only shows the founding banner.
+      canViewMoney ? senderQuote.feeRule(businessId).catch((err) => {
         logger.warn('Money hub fee rule skipped', { businessId, error: err.message });
         return null;
-      }),
+      }) : null,
     ]);
     res.json({
-      can_view: can('finance.view'),
+      can_view: canViewMoney,
       can_manage: can('finance.manage'),
       can_see_customers: can('insights.view'),
       // Wave C: show "Quote" in a customer's chat.
@@ -600,7 +607,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       switches: { pay_links: payLinksOn, invoice_tips: tipsOn, invoice_refunds: refundsOn, statement: statementOn },
       payouts_ready: ready,
       verified_published: Boolean(business?.verified && business?.published),
-      counter_qr_url: payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
+      counter_qr_url: canViewMoney && payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
       fee_rule: feeRule,
     });
   } catch (err) {
@@ -704,8 +711,11 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
     const { error } = await supabaseAdmin.from('BusinessProfile').update({ counter_qr_tips_on: req.body.tips_on }).eq('business_user_id', businessId);
     if (error) throw error;
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
-    // The same shape as GET, so the apps don't read it again.
-    res.json((await counterQrView(businessId)) || { tips_on: req.body.tips_on });
+    // The setting was saved. Only return the full GET response if this actor
+    // can also read Money. A failed permission refresh leaves just the receipt.
+    const mayRead = await hasPermission(businessId, req.user.id, 'finance.view', { throwOnError: true }).catch(() => false);
+    const view = mayRead ? await counterQrView(businessId) : null;
+    res.json(view || { tips_on: req.body.tips_on });
   } catch (err) {
     sendError(res, err, 'Failed to change the counter QR', 'Counter QR change error');
   }

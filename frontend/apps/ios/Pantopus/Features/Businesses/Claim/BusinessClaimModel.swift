@@ -40,6 +40,19 @@ final class BusinessClaimModel: WizardModel {
     private(set) var searchedQuery: String?
     private(set) var searchedNearby = false
 
+    /// K1, for a business on no list: its own website. Until something is typed here it holds a website typed in the search box.
+    var website: String {
+        get { typedWebsite ?? (Self.looksLikeWebsite(query) ? query.trimmingCharacters(in: .whitespacesAndNewlines) : "") }
+        set {
+            typedWebsite = newValue
+            websiteFailure = nil
+        }
+    }
+
+    private var typedWebsite: String?
+    private(set) var isReadingWebsite = false
+    private(set) var websiteFailure: String?
+
     // K2
     private(set) var candidate: BusinessFindCandidate?
     private(set) var preview: BusinessEnrichPreview?
@@ -295,6 +308,39 @@ final class BusinessClaimModel: WizardModel {
         isSearching = false
     }
 
+    /// "joesbakery.com", "https://joes.shop/menu": something to open, not a name.
+    static func looksLikeWebsite(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .range(of: #"^(https?://)?([a-z0-9-]+\.)+[a-z]{2,}([/?#]\S*)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// "Fill in my page": the server reads the website, and its result opens at "Is this you?". When a list already has a
+    /// business with that website, both are shown and the owner says which is theirs.
+    func readWebsite() async {
+        let address = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard mode == .create, !address.isEmpty, !isReadingWebsite else { return }
+        isReadingWebsite = true
+        websiteFailure = nil
+        defer { isReadingWebsite = false }
+        let answer = await send(BusinessClaimEndpoints.fromWebsite(address), as: BusinessFindResponse.self)
+        // Another result was picked, or the address changed, while the site was read.
+        guard step == .find, website.trimmingCharacters(in: .whitespacesAndNewlines) == address else { return }
+        switch answer {
+        case let .success(response):
+            if response.results.count > 1 {
+                searchTask?.cancel()
+                isSearching = false
+                searchFailure = nil
+                results = response.results
+                searchedNearby = false
+            } else if let found = response.results.first {
+                pick(found)
+            }
+        case let .failure(refused):
+            websiteFailure = refused.message
+        }
+    }
+
     /// The business map's "Claim it" (contract §8): Find's own answer holding exactly that candidate
     /// (`GET /find?candidate=cat:<pantopus_id>`), chosen at once, so the wizard opens at "Is this you?".
     func open(candidateId: String) async {
@@ -383,6 +429,11 @@ final class BusinessClaimModel: WizardModel {
         if goStraightToOtherWays {
             otherWayChoice = offered.first { !$0.isPhone }
             move(to: .otherWays)
+            return
+        }
+        if candidate.isFromWebsite {
+            // A website alone proves nothing, and the one way left, a document, can wait: on to the page it filled in.
+            await skipForNow()
             return
         }
         guard let fastest = offered.first else { return }

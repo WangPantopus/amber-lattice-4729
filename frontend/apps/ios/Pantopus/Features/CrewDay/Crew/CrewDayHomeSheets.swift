@@ -2,7 +2,7 @@
 //  CrewDayHomeSheets.swift
 //  Pantopus
 //
-//  A crew's steps at one home that need words, an amount, a time or photos.
+//  A crew's steps at one home that need words, an amount or a time.
 //
 
 import SwiftUI
@@ -14,7 +14,6 @@ struct CrewDayHomeSheet: View {
     @State private var text: String
     @State private var cents: Int?
     @State private var minutes = 20
-    @State private var tray: CrewDayPhotoTray
     private let startText: String
 
     init(step: CrewDayHomeModel.Step, page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
@@ -28,7 +27,6 @@ struct CrewDayHomeSheet: View {
         }
         _text = State(initialValue: startText)
         _cents = State(initialValue: step == .quote ? page.home.priceCents : nil)
-        _tray = State(initialValue: CrewDayPhotoTray(place: .work(homeId: page.id), most: 8))
     }
 
     private var home: CrewDayHomeDTO {
@@ -44,20 +42,29 @@ struct CrewDayHomeSheet: View {
         case .quote: "Quote \(home.label)"
         case .decline: "Can't take \(home.label)?"
         case .release: "Release \(home.label)?"
-        case .extra: "Propose extra work"
         case .newTime: "Offer another time"
         case .onTheWay: "On our way"
         case .cantGetIn: "Can't get in"
-        case .done: "Report the work done"
+        case .askPhoto: "Ask for one more photo"
+        case .agreeDate: "Agree to a day"
+        case .keepDate: "Keep \(home.label)'s visit as it is?"
         }
     }
 
     var body: some View {
+        if step == .agreeDate, let ask = page.asks.first(where: { $0.offers("agree_date") }) {
+            CrewDayAgreeSheet(ask: ask, page: page, model: model)
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         CrewDaySheet(
             title: title,
-            holdsWork: text != startText || cents != nil && step == .extra || !tray.photos.isEmpty || step == .newTime,
+            holdsWork: text != startText || step == .newTime,
             isBusy: model.busy != nil,
-            detents: [.done, .newTime, .quote, .extra].contains(step) ? [.large] : [.medium, .large],
+            detents: [.newTime, .quote, .cantGetIn].contains(step) ? [.large] : [.medium, .large],
             onClose: model.close
         ) {
             content
@@ -77,7 +84,6 @@ struct CrewDayHomeSheet: View {
             )
             box("A short note (optional)")
             send("Release at no charge", CrewDayCrewEndpoints.release(home: home.id, note: words))
-        case .extra: extra
         case .newTime:
             CrewDayDatesForm(
                 least: 1,
@@ -97,15 +103,56 @@ struct CrewDayHomeSheet: View {
                 }
             }
         case .onTheWay:
-            CrewDayArrivalPicker(minutes: $minutes)
+            CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             send("Tell this home", CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), done: "They know when to expect you.")
+            if model.problem != nil {
+                CrewDayWayOn(home: home, code: model.problemCode, next: model.problemNext) { model.perform($0)?() }
+            }
         case .cantGetIn:
+            box("Message", hint: "Only this household gets it. You don't see their number.")
+            send("Tell the home we're outside", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
+            noAnswer
+        case .askPhoto:
             box(
-                "Message",
-                hint: "Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done."
+                "What should it show?",
+                placeholder: "The front gutter. From the ground is fine.",
+                hint: "They read this. Never ask anyone to climb."
             )
-            send("Ask the household", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
-        case .done: done
+            send(
+                "Ask for a photo",
+                CrewDayCrewEndpoints.ask(home: home.id, kind: "photo", note: words),
+                done: "Asked. You can quote without it."
+            )
+        case .keepDate:
+            CrewDayWords(text: "They hear that you can't come another day. The visit stays as it is, and they can still cancel free.")
+            box("A short note (optional)", placeholder: "We're only on your street that day.")
+            send("Tell them", CrewDayCrewEndpoints.answerDate(home: home.id, refusal), done: "They know. The visit stays.")
+        case .agreeDate:
+            // The question went while this was open.
+            CrewDayWords(text: "This home doesn't ask for another day any more. Its visit stays as it is.")
+        }
+    }
+
+    private var refusal: CrewDayDateAnswerBody {
+        var body = CrewDayDateAnswerBody(id: page.asks.first { $0.offers("no") }?.id ?? "")
+        body.isNo = true
+        body.setNote(words)
+        return body
+    }
+
+    /// What a blocked home leaves to do, each only where the server offers it.
+    private var noAnswer: some View {
+        CrewDayPanel(title: "No answer?") {
+            CrewDayWords(text: "Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+            ForEach(home.actions.filter { ["skip", "new_time"].contains($0.key) }) { action in
+                CrewDayIconButton(
+                    title: action.label,
+                    icon: action.key == "skip" ? .skipForward : .calendar,
+                    isBusy: model.busy == action.key
+                ) { model.perform(action.key)?() }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.blocked.\(action.key)")
+            }
         }
     }
 
@@ -117,40 +164,6 @@ struct CrewDayHomeSheet: View {
             CrewDayCrewEndpoints.quote(home: home.id, totalCents: cents ?? 0, scope: words),
             isReady: cents != nil && !words.isEmpty,
             done: "Private quote sent."
-        )
-    }
-
-    @ViewBuilder private var extra: some View {
-        box("What is it?", placeholder: "Flush the detached garage downspout")
-        CrewDayDollarBox(
-            label: "Added price, tax included",
-            cents: $cents,
-            hint: (cents.map { "New total \(CrewDayMoney.text((home.priceCents ?? 0) + $0)). " } ?? "")
-                + "Wait for their approval before you start it.",
-            identifier: "crewDay.extra.amount"
-        )
-        send(
-            "Send for approval",
-            CrewDayCrewEndpoints.extra(home: home.id, description: words, amountCents: cents ?? 0),
-            isReady: cents != nil && !words.isEmpty,
-            done: "Sent. The original agreement stands until they approve."
-        )
-    }
-
-    @ViewBuilder private var done: some View {
-        CrewDayField(label: "Photos of the finished work", hint: "The first one is shown large.", isGroup: true) {
-            CrewDayPhotoPicker(tray: tray)
-        }
-        box(
-            "What you did here",
-            placeholder: "Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.",
-            hint: "They see this and the photos, and have 24 hours to look before the charge."
-        )
-        send(
-            "Report done",
-            CrewDayCrewEndpoints.done(home: home.id, photoPaths: tray.paths, summary: words),
-            isReady: !tray.paths.isEmpty && !words.isEmpty && !tray.isBusy,
-            done: "Reported. The household has 24 hours to look."
         )
     }
 
@@ -177,9 +190,11 @@ struct CrewDayHomeSheet: View {
 /// "Arriving in about": twenty minutes, or a quick choice.
 struct CrewDayArrivalPicker: View {
     @Binding var minutes: Int
+    /// "until 12 PM", where the server says how long the agreed hours last.
+    var agreed: String?
 
     var body: some View {
-        CrewDayField(label: "Arriving in about", isGroup: true) {
+        CrewDayField(label: "Arriving in about", hint: agreed.map { "This home agreed to a time \($0)." }, isGroup: true) {
             CrewDayPills(choices: [10, 20, 30, 45, 60].map { ($0, "\($0) min") }, isOn: { minutes == $0 }, pick: { minutes = $0 })
         }
     }

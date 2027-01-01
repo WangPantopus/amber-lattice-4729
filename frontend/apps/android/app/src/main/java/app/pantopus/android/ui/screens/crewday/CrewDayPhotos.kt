@@ -62,7 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -103,15 +102,14 @@ class CrewDayPhotoTray(
     private val _photos = MutableStateFlow(restored())
     val photos: StateFlow<List<CrewDayPicked>> = _photos.asStateFlow()
 
-    private val _reading = MutableStateFlow(0)
+    /** They wait here to be looked at before one goes up. */
+    val check = CrewDayPhotoCheck(scope, kept, "$name.check")
 
     /** Photos picked or taken that aren't in the list yet. */
-    val reading: StateFlow<Int> = _reading.asStateFlow()
-
-    private val _unread = MutableStateFlow(false)
+    val reading: StateFlow<Int> = check.waiting
 
     /** One of the last ones couldn't be read. */
-    val unread: StateFlow<Boolean> = _unread.asStateFlow()
+    val unread: StateFlow<Boolean> = check.unread
 
     val paths: List<String> get() = _photos.value.mapNotNull { it.path }
 
@@ -126,23 +124,16 @@ class CrewDayPhotoTray(
         stored: Int = 0,
         original: File? = null,
     ) {
-        if (uris.isEmpty()) return
-        _reading.update { it + 1 }
-        val app = context.applicationContext
-        scope.launch {
-            val files = app.crewDayFiles(uris)
-            original?.delete()
-            _unread.value = files.size < uris.size
-            val room = (max - stored - _photos.value.size).coerceAtLeast(0)
-            files.drop(room).forEach { it.delete() }
-            files.take(room).forEach { file ->
-                val picked = CrewDayPicked(UUID.randomUUID().toString(), file)
-                put(_photos.value + picked)
-                upload(picked)
-            }
-            _reading.update { it - 1 }
-        }
+        check.take(context, uris, original, room = { max - stored - _photos.value.size })
     }
+
+    /** They were looked at: now they go up. */
+    fun useChecked() =
+        check.use { file ->
+            val picked = CrewDayPicked(UUID.randomUUID().toString(), file)
+            put(_photos.value + picked)
+            upload(picked)
+        }
 
     fun remove(key: String) {
         _photos.value.firstOrNull { it.key == key }?.file?.delete()
@@ -158,7 +149,7 @@ class CrewDayPhotoTray(
     fun clear() {
         _photos.value.forEach { it.file.delete() }
         put(emptyList())
-        _unread.value = false
+        check.clear()
     }
 
     private fun replace(picked: CrewDayPicked) = put(_photos.value.map { if (it.key == picked.key) picked else it })
@@ -181,7 +172,7 @@ class CrewDayPhotoTray(
     private fun upload(picked: CrewDayPicked) {
         scope.launch {
             val jpeg = withContext(Dispatchers.IO) { runCatching { picked.file.readBytes() }.getOrNull() }
-            if (jpeg == null) return@launch replace(picked.failed(UNREADABLE))
+            if (jpeg == null) return@launch replace(picked.failed(CREW_DAY_UNREADABLE))
             when (val result = send(jpeg)) {
                 is NetworkResult.Success -> if (keepsSent) replace(picked.sent(result.data)) else remove(picked.key)
                 is NetworkResult.Failure -> replace(picked.failed(result.error.crewDayMessage))
@@ -194,7 +185,7 @@ class CrewDayPhotoTray(
  * Reads what was picked or taken and makes each one an upload: a JPEG 1,600 px at most, without where it was taken. They
  * lie beside a post's camera photos, which the app clears at sign-out and at a later launch.
  */
-private suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
+internal suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
     withContext(Dispatchers.IO) {
         uris.mapNotNull { uri ->
             runCatching {
@@ -205,7 +196,7 @@ private suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
         }
     }
 
-private const val UNREADABLE = "That photo couldn't be read. Try another."
+internal const val CREW_DAY_UNREADABLE = "That photo couldn't be read. Try another."
 
 /** The photos so far, each removable, then "Take a photo" and "Choose photos" while there is room. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -236,8 +227,10 @@ fun CrewDayPhotoPicker(
                 }
             }
         }
-        CrewDayProblem(photos.firstNotNullOfOrNull { it.problem } ?: UNREADABLE.takeIf { unread })
-        if (photos.size + stored < tray.max) {
+        CrewDayProblem(photos.firstNotNullOfOrNull { it.problem } ?: CREW_DAY_UNREADABLE.takeIf { unread })
+        CrewDayPhotoCheckHost(tray.check, tray::useChecked)
+        val waiting by tray.reading.collectAsStateWithLifecycle()
+        if (photos.size + stored + waiting < tray.max) {
             CrewDayButton(
                 "Take a photo",
                 onClick = camera,
@@ -260,7 +253,7 @@ fun CrewDayPhotoPicker(
 
 /** Opens the phone's camera, asking to use it first where the person hasn't said yes. */
 @Composable
-private fun rememberCrewDayCamera(onTaken: (File) -> Unit): () -> Unit {
+internal fun rememberCrewDayCamera(onTaken: (File) -> Unit): () -> Unit {
     val context = LocalContext.current
     // Kept through the app being closed behind the camera.
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }
@@ -310,7 +303,8 @@ private fun PickedPhoto(
                         .clip(RoundedCornerShape(Radii.lg))
                         .background(PantopusColors.sheetScrimDark)
                         .then(if (photo.problem != null) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier),
-                contentAlignment = Alignment.Center,
+                // The corner's 48 dp for × take in the middle of so small a picture: the arrow that sends it again stands below them.
+                contentAlignment = if (photo.sending) Alignment.Center else Alignment.BottomCenter,
             ) {
                 if (photo.sending) {
                     CircularProgressIndicator(
@@ -322,6 +316,7 @@ private fun PickedPhoto(
                     PantopusIconImage(
                         PantopusIcon.RefreshCw,
                         "Send photo $number again",
+                        modifier = Modifier.padding(bottom = Spacing.s3),
                         size = Spacing.s6,
                         tint = PantopusColors.appTextInverse,
                     )
@@ -334,7 +329,7 @@ private fun PickedPhoto(
 
 /** The × in a photo's corner: small to look at, 48 dp to touch. */
 @Composable
-private fun RemoveCorner(
+internal fun RemoveCorner(
     number: Int,
     enabled: Boolean,
     modifier: Modifier,

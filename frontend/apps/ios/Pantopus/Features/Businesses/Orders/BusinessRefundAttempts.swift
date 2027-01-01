@@ -22,10 +22,14 @@ struct BusinessRefundAttempt: Codable, Equatable {
     /// What had been refunded on the order as the page showed it: when more has been since, the server sends nothing. Nil
     /// where the order didn't say, and then nothing is claimed about it.
     let refundedBefore: Int?
+    /// What the shop chose about the reward the customer used; nil where the sheet didn't ask.
+    var givesRewardBack: Bool?
 
     /// "Refund anyway": the same amount, as the shop's own refund, and a new one.
     var anyway: BusinessRefundAttempt {
-        BusinessRefundAttempt(cents: cents, note: note, askId: nil, amount: amount, refundedBefore: refundedBefore)
+        BusinessRefundAttempt(
+            cents: cents, note: note, askId: nil, amount: amount, refundedBefore: refundedBefore, givesRewardBack: givesRewardBack
+        )
     }
 }
 

@@ -26,6 +26,10 @@ public struct BusinessCatalogView: View {
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
+    /// Whose link and code are open.
+    @State private var linked: BusinessCatalogItemRow?
+    /// "Offer a batch" is open (`+Batch`).
+    @State var batching: OfferBatchTarget?
     @State var filter = BusinessCatalogFilter()
     /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
@@ -137,6 +141,14 @@ public struct BusinessCatalogView: View {
                 onDelete: { id in await viewModel.deleteCategory(id: id) }
             )
         }
+        .sheet(item: $linked) { row in
+            BusinessCatalogItemLinkSheet(
+                row: viewModel.state.items.first { $0.id == row.id } ?? row,
+                pageURL: viewModel.pageURL,
+                takesOrders: viewModel.takesOrders
+            )
+        }
+        .sheet(item: $batching) { OfferBatchSheet(catalog: viewModel, target: $0) }
         .sheet(isPresented: $isImporting) {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
@@ -276,6 +288,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
+                if !isArchive { oldCounts }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,
@@ -314,33 +327,20 @@ public struct BusinessCatalogView: View {
                 canReorder: filter.isWhole,
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
-                onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
+                onStock: { inStock, option in setStock(inStock, option: option, of: row) },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },
                 onMove: { direction in Task { await viewModel.move(itemId: row.id, direction: direction) } },
                 onCopy: { open(.copy(row), beside: beside) },
                 onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
+                onLink: linkAction(row),
+                onBatch: batchAction(row),
                 onDelete: { pendingDelete = row },
                 isOpen: beside && form.item?.id == row.id,
                 archiveQuestion: archiveQuestion
             )
             .listKeyHighlight(row.id)
-        }
-    }
-
-    /// Someone who may only look: on a big screen the items stand as many across as fit, since nothing opens beside them.
-    private var looksOnly: Bool {
-        !rights.edits && WideLayout.mayBeBigScreen
-    }
-
-    /// One under another, as they are put in order; as many across as fit for someone who may only look.
-    @ViewBuilder
-    private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
-        if looksOnly {
-            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
-        } else {
-            VStack(spacing: Spacing.s2) { rows() }
         }
     }
 
@@ -355,7 +355,31 @@ public struct BusinessCatalogView: View {
 // MARK: - Dock
 
 private extension BusinessCatalogView {
+    /// Opens an item's link and code, once it is known whether the business's page is published.
+    func linkAction(_ row: BusinessCatalogItemRow) -> (@MainActor () -> Void)? {
+        guard viewModel.knowsPage else { return nil }
+        return { linked = row }
+    }
+
     func dock(beside: Bool) -> some View {
+        HStack(spacing: Spacing.s2) {
+            offerBatchButton
+            addItemButton(beside: beside)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, Spacing.s2)
+        .background(
+            Theme.Color.appSurface
+                .opacity(0.97)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                }
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    func addItemButton(beside: Bool) -> some View {
         Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
                 Icon(.plus, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
@@ -370,32 +394,8 @@ private extension BusinessCatalogView {
             .pointerLift()
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, Spacing.s2)
-        .background(
-            Theme.Color.appSurface
-                .opacity(0.97)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-                }
-                .ignoresSafeArea(edges: .bottom)
-        )
         .accessibilityIdentifier("businessCatalog.addItem")
         .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
-    }
-
-    @ViewBuilder var toastOverlay: some View {
-        if let toast = viewModel.toast {
-            ToastView(message: toast)
-                .besideFold()
-                .padding(.bottom, 96)
-                .dismissToast(after: toast, minimum: 2) {
-                    viewModel.toast = nil
-                }
-                .transition(.opacity)
-                .accessibilityIdentifier("businessCatalog.toast")
-        }
     }
 }
 
@@ -425,6 +425,7 @@ private extension BusinessCatalogView {
             places: viewModel.places,
             isSaving: viewModel.isMutating,
             errorMessage: error,
+            countNow: viewModel.countNow,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
             takesOrders: viewModel.takesOrders,

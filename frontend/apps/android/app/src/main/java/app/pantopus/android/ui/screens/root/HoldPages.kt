@@ -36,6 +36,10 @@ object HoldPages {
 
 /** Without a switch of their own: what isn't there for somebody, the server doesn't answer, and nothing leads here. */
 internal fun NavGraphBuilder.holdPages(nav: NavHostController) {
+    // What was reserved goes on to its end, and its receipt with it, also while the Marketplace is hidden.
+    composable(HoldPages.RECEIPT, listOf(navArgument(HoldReceiptViewModel.OFFER_KEY) { type = NavType.StringType })) {
+        HoldReceiptScreen(onBack = { nav.popBackStack(HoldPages.RECEIPT, inclusive = true) })
+    }
     if (!LaunchFeatures.marketplace) return
     composable(HoldPages.PERMISSION, listOf(navArgument(HoldPermissionViewModel.DEAL_KEY) { type = NavType.StringType })) {
         val routes =
@@ -52,9 +56,5 @@ internal fun NavGraphBuilder.holdPages(nav: NavHostController) {
     composable(HoldPages.HOURS, listOf(navArgument(HoldPermissionViewModel.DEAL_KEY) { type = NavType.StringType })) {
         val onBack: () -> Unit = remember(nav) { { nav.popBackStack(HoldPages.HOURS, inclusive = true) } }
         WhileDealing(Need.ItemDeals, onOff = onBack) { HoldHoursScreen(onBack) }
-    }
-    // What was reserved goes on to its end, and its receipt with it.
-    composable(HoldPages.RECEIPT, listOf(navArgument(HoldReceiptViewModel.OFFER_KEY) { type = NavType.StringType })) {
-        HoldReceiptScreen(onBack = { nav.popBackStack(HoldPages.RECEIPT, inclusive = true) })
     }
 }

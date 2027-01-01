@@ -175,12 +175,20 @@ data class OfferRedemptionDto(
     val id: String,
     val status: String = "clipped",
     @Json(name = "reserved_until") val reservedUntil: String? = null,
+    /** Names the hold as it stands, for "Cancel that checkout" to cancel that one only. */
+    @Json(name = "reservation_version") val reservationVersion: String? = null,
     @Json(name = "redeemed_at") val redeemedAt: String? = null,
     @Json(name = "discount_applied_cents") val discountAppliedCents: Int? = null,
     @Json(name = "order_total_cents") val orderTotalCents: Int? = null,
     /** `online` or `in_store`, once used. */
     val where: String? = null,
-)
+) {
+    /** A checkout, or an order that waits for its answer, has it: it can't be ordered with or shown meanwhile. */
+    val isHeld: Boolean get() = status == "reserved"
+
+    /** The home has it to use: nobody holds it, and it wasn't used and didn't run out. */
+    val isReady: Boolean get() = status == "clipped"
+}
 
 @JsonClass(generateAdapter = true)
 data class LocalOfferDto(
@@ -262,6 +270,11 @@ data class OfferReadCloseDto(
     val reason: String? = null,
     /** The home's pending reward, where paid reads are on; null everywhere else. */
     val earn: OfferReadEarnDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReleaseRequest(
+    @Json(name = "expected_reservation_version") val expectedReservationVersion: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

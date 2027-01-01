@@ -118,19 +118,73 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
+  dc_corp: 'state_entity_id',
+  tx_tdlr: 'licence',
+  tx_insurance: 'licence',
+  fl_dbpr: 'licence',
+  ny_liquor: 'licence',
+  ny_beauty: 'licence',
+  ny_contractors: 'licence',
+  ny_food_retail: 'licence',
+  ny_food_service: 'licence',
+  ny_realestate: 'licence',
+  mo_liquor: 'licence',
+  sd_biz: 'licence',
+  berkeley_biz: 'licence',
+  nyc_dcwp: 'licence',
+  nyc_food: 'licence',
+  tacoma_biz: 'licence',
+  lasvegas_biz: 'licence',
+  tucson_biz: 'licence',
+  philly_biz: 'licence',
+  norfolk_biz: 'licence',
+  de_food: 'licence',
+  pgc_food: 'licence',
+  brla_food: 'licence',
+  fairfax_food: 'licence',
+  louisville_food: 'licence',
+  ak_biz: 'licence',
+  fl_dbpr_hr: 'licence',
+  chicago_biz: 'licence',
+  chicago_food: 'licence',
+  ny_tobacco: 'licence',
+  ny_cannabis: 'licence',
+  dc_alcohol: 'licence',
+  moco_alcohol: 'licence',
+  detroit_biz: 'licence',
+  dol_5500: 'ein',
+  va_sos: 'state_entity_id',
+  va_dpor: 'licence',
+  ca_abc: 'licence',
+  ca_cslb: 'licence',
+  longbeach_biz: 'licence',
+  sacramento_biz: 'licence',
+  anaheim_biz: 'licence',
+  ia_sos: 'state_entity_id',
 };
 
 const COMPACT_REG_SOURCES = new Set([
-  'co_sos', 'ct_sos', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
+  'co_sos', 'ct_sos', 'or_sos', 'ny_dos', 'fl_sunbiz', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
   'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
   'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
   'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food', 'clark_food',
+  'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
+  'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
+  'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
+  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz', 'ia_sos', 'il_sos', 'sec_companies',
 ]);
 
-const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto']);
+const COMPACT_LIC_SOURCES = new Set([
+  'co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto',
+  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate', 'va_dpor',
+]);
 
-const INSPECTION_SOURCES = new Set(['king_health', 'moco_food', 'austin_food', 'pgh_food']);
+const INSPECTION_SOURCES = new Set([
+  'king_health', 'moco_food', 'austin_food', 'pgh_food',
+  'ny_food_service', 'nyc_food', 'de_food', 'pgc_food', 'brla_food', 'fairfax_food',
+  'fl_dbpr_hr', 'chicago_food',
+]);
 
 function slimFacts(sourceKey, facts) {
   if (!facts || typeof facts !== 'object') return {};
@@ -455,7 +509,8 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
     });
     fs.renameSync(partial, file);
     log(`${key}: ${kept} rows (${individuals} individuals) -> ${(fs.statSync(file).size / 1e6).toFixed(1)} MB in ${Math.round((Date.now() - started) / 1000)} s`);
-    return { key, file, date: today, label: meta.label, kind: meta.kind, rows: kept, individuals };
+    // A list a person downloaded says how old it is.
+    return { key, file, date: today, label: meta.label, kind: meta.kind, rows: kept, individuals, ...(ctx.asOf ? { as_of: ctx.asOf } : {}) };
   } finally {
     // Delete raw CSV/zip downloads immediately so runner disk stays flat and private_people never lingers on disk.
     fs.rmSync(stageDir, { recursive: true, force: true });
@@ -530,11 +585,12 @@ async function fetchWithRetries(opts) {
   if (kept) return kept;
   if (CORE_REGISTRIES.has(opts.key)) throw lastErr;
   opts.log(`${opts.key}: skipped after 3 failed attempts (${lastErr.message})`);
-  return null;
+  return { key: opts.key, left_out: lastErr.message };
 }
 
-/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }]. */
-async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, log }) {
+/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }].
+ * `leftOut` gathers { key: why } for the sources that failed, for the build's report. */
+async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, leftOut = {}, log }) {
   const selected = selectSources({ states, givenFiles, allowUnverifiedTerms, log });
   const results = new Array(selected.length).fill(null);
   let cursor = 0;
@@ -547,10 +603,28 @@ async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}
     }
   });
   await Promise.all(workers);
-  return results.filter(Boolean);
+  for (const result of results) if (result?.left_out) leftOut[result.key] = result.left_out;
+  return results.filter((result) => result && !result.left_out);
+}
+
+/** The files a person downloads, by source: { il_sos: { corp_master: 'cdxallmst.zip', … } }. */
+const manualFiles = () => Object.fromEntries(Object.entries(readers).filter(([, reader]) => reader.manualFiles).map(([key, reader]) => [key, reader.manualFiles]));
+
+/** What of them is in `<dir>/<source>/`, as fetchRegistries takes it. A source missing one of its files is left out, and says so. */
+function givenIn(dir, log) {
+  const given = {};
+  for (const [key, files] of Object.entries(manualFiles())) {
+    const there = Object.entries(files).map(([role, name]) => [role, path.join(dir, key, name)]).filter(([, file]) => fs.existsSync(file));
+    const missing = Object.values(files).filter((name) => !there.some(([, file]) => path.basename(file) === name));
+    if (!missing.length) given[key] = Object.fromEntries(there);
+    else if (there.length) log(`${key}: left out, ${missing.join(' and ')} not there`);
+  }
+  return given;
 }
 
 module.exports = {
+  manualFiles,
+  givenIn,
   fetchRegistries,
   selectSources,
   sanitizeRecord,

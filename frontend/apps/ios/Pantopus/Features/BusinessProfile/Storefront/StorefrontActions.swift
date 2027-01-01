@@ -13,6 +13,8 @@ struct StorefrontActions {
     var onOpen: @MainActor (StorefrontItem) -> Void = { _ in }
     var onAskQuote: @MainActor (BusinessServiceRow) -> Void = { _ in }
     var onBook: @MainActor (BusinessServiceBooking) -> Void = { _ in }
+    /// Reads the page again, after what it sells couldn't be read.
+    var onReload: @MainActor () -> Void = {}
     /// The business's own team buys nothing there.
     var canBuy = true
     /// The one a link or Saved asked for: marked, and brought into view. One further down than a page shows at first comes
@@ -21,9 +23,9 @@ struct StorefrontActions {
     /// What that took from further down the menu than the page has.
     var further: [StorefrontItem] = []
 
-    /// Tapping the item opens its sheet.
+    /// Tapping the item opens its sheet; one that is sold out can be watched there.
     func opens(_ item: StorefrontItem) -> Bool {
-        item.canOrder && item.inStock && canBuy
+        item.canOrder && canBuy
     }
 }
 

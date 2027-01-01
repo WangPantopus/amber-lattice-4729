@@ -327,6 +327,11 @@ extension BusinessFindCandidate {
         catalogId ?? also.first { !$0.candidateId.hasPrefix("rec:") }?.candidateId
     }
 
+    /// Made from the website its owner pasted, not found on a list.
+    var isFromWebsite: Bool {
+        candidateId.hasPrefix("web:")
+    }
+
     var isPublicRecord: Bool {
         source == "public_record"
     }
@@ -343,6 +348,7 @@ extension BusinessFindCandidate {
 
     var badgeIcon: PantopusIcon {
         switch source {
+        case _ where isFromWebsite: .globe
         case "public_record": .shield
         case "map_place": .mapPin
         default: .list

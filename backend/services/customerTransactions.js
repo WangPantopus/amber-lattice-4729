@@ -5,7 +5,8 @@
  *
  * The database decides the rows, their state, what waits for the person and the order, and pages them
  * (customer_transactions_page, whose notes say what is listed and what is folded into another row). This file reads what
- * one page's rows say, a fixed number of reads however many rows there are, and puts it in words. Never a street address,
+ * one page's rows say, a fixed number of reads however many rows there are, and puts it in words. Shop orders have their own
+ * list (My orders), so they are here among the receipts only, and are read here (orderRows). Never a street address,
  * a staff member, the business's own label or note, a fee, or anyone else's payment.
  */
 
@@ -18,9 +19,10 @@ const moneyCards = require('./moneyCards');
 const returnedRefunds = require('./returnedRefunds');
 const quoteCards = require('./quotes/quoteCards');
 const { SOURCES } = require('./businessReviews');
+const orderViews = require('./businessCommerce/orderViews');
 
 const FILTERS = ['all', 'action_needed', 'upcoming', 'past', 'receipts'];
-const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan'];
+const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan', 'order'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed']);
 const REVIEW_FIELD = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
@@ -57,17 +59,50 @@ function kindsFrom(value) {
   return kinds;
 }
 
+// ── Shop orders among the receipts ───────────────────────────
+
+// A cursor's time goes into this filter as text, so only in the form the database writes it.
+const DATABASE_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?\+00:00$/;
+/** The database's own order of its times: to the microsecond, which a Date would lose. */
+const timeKey = (at) => {
+  const [, seconds, part = ''] = DATABASE_TIME.exec(at) || [];
+  return seconds ? `${seconds}.${part.padEnd(6, '0')}` : '';
+};
+/** Newest first, then by kind and id: the order of customer_transactions_page. */
+const newestFirst = (a, b) => {
+  const [x, y] = [a, b].map((row) => [timeKey(row.sort_key), row.kind, row.id].join(' '));
+  return x < y ? 1 : x > y ? -1 : 0;
+};
+
+/** The person's shop orders whose card was charged, or gift card used, when the shop accepted: one more than `size`, as rows of the page. */
+async function orderRows(userId, { after, size }) {
+  let query = supabaseAdmin.from('BusinessOrder').select('id, accepted_at').eq('customer_user_id', userId).eq('payment_mode', 'prepaid')
+    .gt('total_cents', 0).not('accepted_at', 'is', null)
+    // One ordered without an account: only when its email was proven before it was saved to this one, as for its receipt (receiptData.forOrder).
+    .or('guest_token_hash.is.null,guest_proof->>proven_at.not.is.null');
+  if (after) {
+    if (!timeKey(after.key)) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
+    const same = after.kind === 'order' ? `,and(accepted_at.eq."${after.key}",id.lt.${after.id})` : after.kind > 'order' ? `,accepted_at.eq."${after.key}"` : '';
+    query = query.or(`accepted_at.lt."${after.key}"${same}`);
+  }
+  const { data, error } = await query.order('accepted_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  if (error) throw Object.assign(unavailable(), { cause: error });
+  return data.map((order) => ({ kind: 'order', id: order.id, status: null, action: null, action_by: null, listed_at: order.accepted_at, sort_key: order.accepted_at,
+    parent_kind: null, parent_id: null, can_review: false }));
+}
+
 // ── What the page's rows say ─────────────────────────────────
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, refunded_cents, status, due_date, created_at, paid_at, way_in, '
   + 'pay_link_token, plan_post_id, quote_id, quote_part, crew_day_link_id, payment_id';
+const ORDER_COLUMNS = 'id, order_number, business_user_id, status, payment_mode, payment_id, total_cents, accepted_at, gift_card_id, gift_card_applied_cents';
 const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, payment_status, captured_at, payer_id';
 
 /** Everything the page's rows need: each table once, by the page's ids. */
 async function loadPage(rows, userId) {
   const ids = (kind) => rows.filter((row) => row.kind === kind).map((row) => row.id);
   const quoteIds = ids('quote');
-  const [invoices, quoteInvoices, bookings, credits, requests, quotes] = await Promise.all([
+  const [invoices, quoteInvoices, bookings, credits, requests, quotes, orders] = await Promise.all([
     readByIds(ids('invoice'), (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('id', some)),
     // A quote's paid deposit and final bill: its receipts.
     readByIds(quoteIds, (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('quote_id', some).eq('recipient_user_id', userId).not('paid_at', 'is', null)),
@@ -76,20 +111,22 @@ async function loadPage(rows, userId) {
       .select('id, total, remaining, expires_at, purchased_at, payment_id, pack:package_id(name, owner_type, owner_id, owner_user_id)').in('id', some)),
     readByIds(ids('plan'), (some) => supabaseAdmin.from('PlanRequest').select('id, post_id, paid_cents, refunded_cents, payment_id, created_at').in('id', some)),
     quoteIds.length ? quoteCards.readRows(quoteIds, userId) : new Map(),
+    readByIds(ids('order'), (some) => supabaseAdmin.from('BusinessOrder').select(ORDER_COLUMNS).in('id', some).eq('customer_user_id', userId)),
   ]);
-  const [bills, services, plans, posts, payments] = await Promise.all([
+  const [bills, services, plans, posts, payments, gifts] = await Promise.all([
     readByIds(bookings.map((b) => b.balance_invoice_id), (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('id', some)
       .eq('recipient_user_id', userId).not('paid_at', 'is', null)),
     readByIds(bookings.map((b) => b.event_type_id), (some) => supabaseAdmin.from('EventType').select('id, name').in('id', some)),
     readByIds(requests.map((r) => r.post_id), (some) => supabaseAdmin.from('Plan').select('post_id, host_user_id, business_user_id, timezone').in('post_id', some)),
     readByIds(requests.map((r) => r.post_id), (some) => supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', some)),
-    readByIds([...bookings, ...credits, ...requests].map((x) => x.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
+    readByIds([...bookings, ...credits, ...requests, ...orders].map((x) => x.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
+    orderViews.giftOf(orders),
   ]);
   const by = (list, key = 'id') => new Map(list.map((x) => [x[key], x]));
   // The refunds a bank sent back, where anything was refunded.
   const returned = await returnedRefunds.shownFor([...[...invoices, ...quoteInvoices, ...bills].filter((i) => i.refunded_cents > 0).map((i) => i.payment_id),
     ...payments.filter((p) => p.refunded_amount > 0).map((p) => p.id)]);
-  return { returned, invoices: by(invoices), quoteInvoices, bookings: by(bookings), credits: by(credits), requests: by(requests), quotes, bills: by(bills),
+  return { returned, invoices: by(invoices), quoteInvoices, bookings: by(bookings), credits: by(credits), requests: by(requests), quotes, orders: by(orders), gifts, bills: by(bills),
     services: by(services), plans: by(plans, 'post_id'), posts: by(posts), payments: by(payments) };
 }
 
@@ -102,6 +139,7 @@ function partyId(row, page) {
     const plan = page.plans.get(page.requests.get(row.id)?.post_id);
     return plan?.business_user_id || plan?.host_user_id;
   }
+  if (row.kind === 'order') return page.orders.get(row.id)?.business_user_id;
   const booking = page.bookings.get(row.id);
   return booking?.owner_type === 'business' ? booking.owner_id : booking?.host_user_id || booking?.owner_user_id;
 }
@@ -254,7 +292,28 @@ function planParts(row, page) {
   };
 }
 
-const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts, package: packageParts, plan: planParts };
+const ORDER_STATES = { paid: 'paid', partially_refunded: 'partly_refunded', refunded: 'refunded' };
+
+/** A shop order that was paid for in the app. Null while nothing has been charged, and when what its gift card paid can't be read. */
+function orderParts(row, page) {
+  const order = page.orders.get(row.id);
+  const gift = page.gifts.get(row.id) || null;
+  if (!order || (order.gift_card_applied_cents > 0 && !gift)) return null;
+  const payment = page.payments.get(order.payment_id) || null;
+  const status = ORDER_STATES[orderViews.paymentState(order, payment, gift)];
+  if (!status) return null;
+  const total = order.total_cents;
+  const back = (payment?.refunded_amount || 0) + (gift?.backCents || 0);
+  return {
+    kind_text: 'Shop order', way_in: null, title: `Order ${order.order_number}`, status, status_text: INVOICE_WORDS[status],
+    detail_text: null, // the apps say what came back from the amount
+    amount: total, paid: total, refunded: back, due: 0,
+    receipts: [receipt('Receipt', 'order', order.id, total, payment?.captured_at || order.accepted_at)],
+    pdf_url: null, deep_link: `/app/orders/${order.id}`, related: {}, payments: [payment?.id],
+  };
+}
+
+const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts, package: packageParts, plan: planParts, order: orderParts };
 
 /**
  * In 'receipts' a row is one payment, so a booking is there for what was paid when it was booked alone: a bill paid after
@@ -290,13 +349,14 @@ function itemOf(row, page, parties, filter) {
   const one = filter === 'receipts';
   if (one) parts = asReceipt(row, parts, page);
   if (!parts) return null;
-  parts = withReturned(parts, row.status, page.returned);
+  const status = parts.status || row.status;
+  parts = withReturned(parts, status, page.returned);
   const date = one ? row.sort_key : row.listed_at;
   const field = row.can_review ? REVIEW_FIELD[row.kind] : null;
   return {
     key: `${row.kind}:${row.id}`, kind: row.kind, id: row.id,
     kind_text: parts.kind_text, way_in: parts.way_in, title: parts.title, business: party.view,
-    status: row.status, status_text: parts.status_text, detail_text: parts.detail_text || null,
+    status, status_text: parts.status_text, detail_text: parts.detail_text || null,
     date: iso(date), date_text: dayText(date, zone),
     starts_at: parts.starts_at || null, ends_at: parts.ends_at || null, time_zone: parts.time_zone || zone, when_text: parts.when_text || null,
     amount_cents: parts.amount, amount_text: textOf(parts.amount),
@@ -329,11 +389,16 @@ async function list(user, { filter, kind, limit, cursor } = {}, { orThrow = fals
     if (orThrow) throw Object.assign(unavailable(), { cause: err });
     return null;
   });
-  const { data, error } = await supabaseAdmin.rpc('customer_transactions_page', {
-    p_user_id: user.id, p_email: email, p_filter: wanted, p_kinds: kinds, p_limit: size,
-    p_after_key: after?.key || null, p_after_kind: after?.kind || null, p_after_id: after?.id || null,
-  });
+  const [{ data, error }, orders] = await Promise.all([
+    supabaseAdmin.rpc('customer_transactions_page', {
+      p_user_id: user.id, p_email: email, p_filter: wanted, p_kinds: kinds, p_limit: size,
+      p_after_key: after?.key || null, p_after_kind: after?.kind || null, p_after_id: after?.id || null,
+    }),
+    wanted === 'receipts' && (!kinds || kinds.includes('order')) ? orderRows(user.id, { after, size }) : [],
+  ]);
   if (error || !data) throw Object.assign(unavailable(), { cause: error });
+  // Each list is in order and holds one more than the page: the first of both together are the page.
+  if (orders.length) data.rows = [...data.rows, ...orders].sort(newestFirst).slice(0, size + 1);
   const rows = data.rows.slice(0, size);
   let items;
   try {

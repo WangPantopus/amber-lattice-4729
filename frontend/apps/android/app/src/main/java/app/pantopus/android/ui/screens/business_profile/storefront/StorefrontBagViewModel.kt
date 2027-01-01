@@ -2,11 +2,13 @@
 
 package app.pantopus.android.ui.screens.business_profile.storefront
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.StorefrontBagStore
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINESS_ID_KEY
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +27,15 @@ class StorefrontBagViewModel
     @Inject
     constructor(
         private val store: StorefrontBagStore,
+        saved: SavedStateHandle,
     ) : ViewModel() {
+        // Taken once, and kept with the page: turned, it is still there.
+        private val again = store.takeAgain(saved[BUSINESS_PROFILE_BUSINESS_ID_KEY])
+
+        /** What opened the page to order from, with the earlier order that was asked for here again. */
+        fun with(opening: StorefrontOpening): StorefrontOpening =
+            if (again == null || !opening.bag || opening.bringsOrder) opening else opening.copy(again = again)
+
         private val business = MutableStateFlow<String?>(null)
 
         @OptIn(ExperimentalCoroutinesApi::class)
@@ -40,19 +50,24 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
-        /** The bag becomes exactly [lines], as "Order again" makes it: what was in it goes, a coupon too. */
-        suspend fun fill(
-            businessId: String,
-            lines: List<BagLine>,
-            wayIn: String?,
-        ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
+        /** Who is signed in now: a link's bag is for whoever opened the link. */
+        val account: String? get() = store.accountId()
 
-        /** What Pantopus suggested goes in ([StorefrontBag.suggested]). */
+        /**
+         * What a link brought goes in ([StorefrontBag.suggested]), while [owner], who opened it, is still the one signed in.
+         * [wayIn] is Pantopus's own suggestion, or where the link came from. False when nothing was changed.
+         */
         suspend fun takeSuggested(
             businessId: String,
             step: SuggestedStep.Bag,
             placeId: String?,
-        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
+            wayIn: String?,
+            owner: String?,
+        ): Boolean =
+            owner != null &&
+                store.updateFor(owner, businessId) {
+                    it.suggested(step.lines, placeId, step.seenCents).copy(wayIn = wayIn, priceMove = step.priceMove)
+                }
 
         suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
 
@@ -68,6 +83,32 @@ class StorefrontBagViewModel
             )
         }
 
+        /** Check the bag in the same update that adds the first line. Never move an existing bag. */
+        suspend fun addFromSearch(
+            owner: String?,
+            businessId: String,
+            line: BagLine,
+            wayIn: String?,
+            placeId: String,
+            places: StorefrontPlaces,
+        ): Boolean {
+            if (owner == null || business.value != businessId) return false
+            var previous: Int? = null
+            store.updateFor(owner, businessId) { bag ->
+                if (!bag.isEmpty && (bag.locationId ?: places.placeFor(bag)?.id) != placeId) return@updateFor bag
+                previous = bag.lines.firstOrNull { it.key == line.key }?.quantity ?: 0
+                bag.adding(line).copy(
+                    wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn,
+                    locationId = if (bag.isEmpty) placeId else bag.locationId,
+                )
+            }
+            val before = previous ?: return false
+            if (account != owner) return false
+            val saved = current(businessId)
+            return (saved.locationId ?: places.placeFor(saved)?.id) == placeId &&
+                saved.lines.any { it.key == line.key && it.quantity > before }
+        }
+
         fun step(
             key: String,
             delta: Int,
@@ -77,7 +118,9 @@ class StorefrontBagViewModel
         fun useCoupon(
             deliveryId: String?,
             wayIn: String? = null,
-        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = false, wayIn = wayIn ?: it.wayIn) }
+        ) = change {
+            it.withCoupon(deliveryId = deliveryId).copy(useReward = false, wayIn = wayIn ?: it.wayIn)
+        }
 
         private fun change(edit: (StorefrontBag) -> StorefrontBag) {
             val id = business.value ?: return

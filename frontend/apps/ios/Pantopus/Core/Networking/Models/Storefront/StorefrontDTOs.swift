@@ -25,10 +25,19 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
     /// It can be ordered now and picked up on a later day, also while the shop is closed (Phase C1).
     public let scheduledPickup: Bool
     public let maxScheduleDays: Int?
+    /// How long before a chosen time it has to be ordered.
+    public let leadMinutes: Int?
+    /// A card order is accepted, and charged, the moment it arrives: it can't be called off after that.
+    public let acceptsAtOnce: Bool
+    /// The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell.
+    public let catalogUnread: Bool
 
     private enum CodingKeys: String, CodingKey {
         case scheduledPickup = "scheduled_pickup_enabled"
         case maxScheduleDays = "max_schedule_days"
+        case leadMinutes = "min_schedule_lead_minutes"
+        case acceptsAtOnce = "accepts_at_once"
+        case catalogUnread = "catalog_unread"
         case orderingEnabled = "ordering_enabled"
         case pausedUntil = "paused_until"
         case openForOrdersNow = "open_for_orders_now"
@@ -51,6 +60,9 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         pickupInstructions = c.lenient(String.self, forKey: .pickupInstructions)
         scheduledPickup = c.lenient(Bool.self, forKey: .scheduledPickup) ?? false
         maxScheduleDays = c.lenient(Int.self, forKey: .maxScheduleDays)
+        leadMinutes = c.lenient(Int.self, forKey: .leadMinutes)
+        acceptsAtOnce = c.lenient(Bool.self, forKey: .acceptsAtOnce) ?? false
+        catalogUnread = c.lenient(Bool.self, forKey: .catalogUnread) ?? false
     }
 
     init(
@@ -63,10 +75,16 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         defaultPrepMinutes: Int? = nil,
         pickupInstructions: String? = nil,
         scheduledPickup: Bool = false,
-        maxScheduleDays: Int? = nil
+        maxScheduleDays: Int? = nil,
+        leadMinutes: Int? = nil,
+        acceptsAtOnce: Bool = false,
+        catalogUnread: Bool = false
     ) {
         self.scheduledPickup = scheduledPickup
         self.maxScheduleDays = maxScheduleDays
+        self.leadMinutes = leadMinutes
+        self.acceptsAtOnce = acceptsAtOnce
+        self.catalogUnread = catalogUnread
         self.orderingEnabled = orderingEnabled
         self.pausedUntil = pausedUntil
         self.openForOrdersNow = openForOrdersNow
@@ -90,16 +108,25 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
         public let id: String
         public let name: String
         public let priceDeltaCents: Int
+        /// This one is sold out, the rest of the item isn't. Nil when it can be had, and never sent with an item's form: the server
+        /// keeps the mark where the form doesn't say.
+        public var soldOut: Bool?
+
+        public var isSoldOut: Bool {
+            soldOut == true
+        }
 
         private enum CodingKeys: String, CodingKey {
             case id, name
             case priceDeltaCents = "price_delta_cents"
+            case soldOut = "sold_out"
         }
 
-        public init(id: String, name: String, priceDeltaCents: Int = 0) {
+        public init(id: String, name: String, priceDeltaCents: Int = 0, soldOut: Bool? = nil) {
             self.id = id
             self.name = name
             self.priceDeltaCents = priceDeltaCents
+            self.soldOut = soldOut
         }
 
         public init(from decoder: any Decoder) throws {
@@ -107,7 +134,13 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
             id = try c.decode(String.self, forKey: .id)
             name = try c.decode(String.self, forKey: .name)
             priceDeltaCents = c.lenient(Int.self, forKey: .priceDeltaCents) ?? 0
+            soldOut = c.lenient(Bool.self, forKey: .soldOut)
         }
+    }
+
+    /// What can be chosen now.
+    public var left: [Option] {
+        options.filter { !$0.isSoldOut }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -141,19 +174,27 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let isOrderable: Bool
     public let inStock: Bool
     public let lowStock: Bool
+    /// The shop counted it by hand a while ago, and it may have run out since.
+    public let stockUnsure: Bool
+    /// Where orders are accepted right away, one with this waits for the shop.
+    public let looksFirst: Bool
     public let prepMinutes: Int?
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     public let soldAt: [String]?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    public let batch: ItemBatchDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case modifiers
+        case modifiers, batch
         case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
         case categoryName = "category_name"
         case isOrderable = "is_orderable"
         case inStock = "in_stock"
         case lowStock = "low_stock"
+        case stockUnsure = "stock_unsure"
+        case looksFirst = "looks_first"
         case prepMinutes = "prep_minutes"
     }
 
@@ -164,9 +205,12 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         isOrderable = c.lenient(Bool.self, forKey: .isOrderable) ?? false
         inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
         lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
+        stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+        looksFirst = c.lenient(Bool.self, forKey: .looksFirst) ?? false
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         modifiers = c.lossyList(StorefrontModifierGroupDTO.self, forKey: .modifiers)
         soldAt = c.lenient([String].self, forKey: .soldAt)
+        batch = c.lenient(ItemBatchDTO.self, forKey: .batch)
     }
 
     init(
@@ -175,16 +219,22 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         isOrderable: Bool = false,
         inStock: Bool = true,
         lowStock: Bool = false,
+        stockUnsure: Bool = false,
+        looksFirst: Bool = false,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
-        soldAt: [String]? = nil
+        soldAt: [String]? = nil,
+        batch: ItemBatchDTO? = nil
     ) {
         self.soldAt = soldAt
+        self.batch = batch
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable
         self.inStock = inStock
         self.lowStock = lowStock
+        self.stockUnsure = stockUnsure
+        self.looksFirst = looksFirst
         self.prepMinutes = prepMinutes
         self.modifiers = modifiers
     }
@@ -229,8 +279,11 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let addressPrivate: Bool?
     /// What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Nil from an older server.
     public let payAtPickupNeeds: String?
+    /// The address of its public page, which an item's own link starts from; nil while it isn't published.
+    public let pageURL: String?
 
     private enum CodingKeys: String, CodingKey {
+        case pageURL = "page_url"
         case orderingEnabled = "ordering_enabled"
         case prepaidEnabled = "prepaid_enabled"
         case payAtPickupEnabled = "pay_at_pickup_enabled"
@@ -282,6 +335,7 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         itemsNeedingChoices = c.lenient(Int.self, forKey: .itemsNeedingChoices)
         addressPrivate = c.lenient(Bool.self, forKey: .addressPrivate)
         payAtPickupNeeds = c.lenient(String.self, forKey: .payAtPickupNeeds)
+        pageURL = c.lenient(String.self, forKey: .pageURL)
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.

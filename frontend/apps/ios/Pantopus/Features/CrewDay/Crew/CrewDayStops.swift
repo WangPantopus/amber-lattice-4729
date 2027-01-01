@@ -1,0 +1,366 @@
+//
+//  CrewDayStops.swift
+//  Pantopus
+//
+//  Work that was stopped on this phone, kept until the server has it. Stop is often pressed where there is no signal, and
+//  somebody may be hurt: it is written down first, tried at once and again, and goes before anything else about that home.
+//  Until the server answers, nobody is known to have been told, and every page says so. `CrewDayReports` holds this and
+//  decides whose stops may stay here, by the same rules as the reports.
+//
+
+import Foundation
+import Observation
+import UIKit
+import UserNotifications
+
+/// One press of Stop. No street is kept, only the home's name on the day.
+struct CrewDayKeptStop: Codable, Equatable, Identifiable {
+    let homeId: String
+    let account: String
+    let dayId: String
+    /// "Home B".
+    let label: String
+    let reason: CrewDayStopReason
+    var note = ""
+    /// By this phone's clock.
+    let pressedAt: Date
+    /// Whom to call about it, as it was known at the press. It goes when the day ends, with the server's final no, and once the
+    /// day isn't theirs any more; the worker's own words stay until it's sent.
+    var manager: CrewDayPhoneDTO?
+    /// The end of its day where the visit is; nil where the server didn't say.
+    var dayEnds: Date?
+    /// Why the server didn't take it, in its words. It isn't sent again.
+    var said: String?
+
+    var id: String {
+        homeId
+    }
+
+    var isWaiting: Bool {
+        said == nil
+    }
+
+    /// Without the server's own end of the day, the end of the day it was pressed on.
+    var hasEnded: Bool {
+        if let dayEnds { return Date() >= dayEnds }
+        return !Calendar.current.isDate(pressedAt, inSameDayAs: Date())
+    }
+
+    var body: CrewDayStopBody {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CrewDayStopBody(reason: reason.rawValue, note: words.isEmpty ? nil : words, capturedAt: pressedAt.formatted(.iso8601))
+    }
+}
+
+/// A stop the server has: what became of it, in its words, until they are read.
+struct CrewDayHeardStop: Equatable, Identifiable {
+    let homeId: String
+    let account: String
+    let dayId: String
+    let label: String
+    let text: String
+
+    var id: String {
+        homeId
+    }
+}
+
+extension CrewDayHomeDTO {
+    /// Work has begun here.
+    var isStarted: Bool {
+        startedText != nil
+    }
+}
+
+/// A home where Stop can be pressed: from its page, or from what this phone keeps of today's route.
+struct CrewDayStopPlace: Hashable, Identifiable {
+    let homeId: String
+    let dayId: String
+    /// "Home B": what is kept with the stop.
+    let label: String
+    /// As it is shown while choosing. An address only on a page that shows it.
+    let name: String
+    let isStarted: Bool
+    let reasons: [CrewDayStopReason]
+    /// The end of its day, by the server.
+    let until: Date?
+    private let details: String?
+
+    /// What tells it from the others where no address may be shown.
+    var line: String? {
+        let parts = [isStarted ? "Work started" : nil, details].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ". ")
+    }
+
+    var id: String {
+        homeId
+    }
+
+    init(_ home: CrewDayHomeDTO, dayId: String) {
+        homeId = home.id
+        self.dayId = dayId
+        label = home.label
+        name = home.shownName
+        isStarted = home.isStarted
+        reasons = CrewDayStopReason.allCases.filter { $0.isEarly || home.isStarted }
+        until = CrewDayWork.OnDay(home.onDay)?.until
+        details = home.details
+    }
+
+    @MainActor
+    init?(_ work: CrewDayWork, on date: String) {
+        reasons = work.reasons(on: date)
+        guard !reasons.isEmpty else { return nil }
+        homeId = work.homeId
+        dayId = work.dayId
+        label = work.label ?? work.place
+        name = work.place
+        isStarted = work.isStarted == true
+        until = work.onDay?.until
+        details = work.line
+    }
+}
+
+@Observable
+@MainActor
+final class CrewDayStops {
+    /// Everybody's on this phone.
+    private var all: [CrewDayKeptStop]
+    private var arrived: [CrewDayHeardStop] = []
+    /// Homes the server has a stop of, with their day, until the route is read again: what is kept of it still has them open.
+    private(set) var taken: [String: String] = [:]
+    /// The one on its way now.
+    private(set) var sending: String?
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var again: Task<Void, Never>?
+    @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
+    /// The server has one: what waited behind it can go.
+    @ObservationIgnored var onArrived: (@MainActor () -> Void)?
+    /// The server says that this home isn't theirs any more.
+    @ObservationIgnored var onLost: (@MainActor (CrewDayKeptStop) -> Void)?
+    /// As long as a report is kept.
+    private static let month: TimeInterval = 30 * 24 * 60 * 60
+
+    init() {
+        all = Self.read()
+        // Older than a month: gone from the phone too.
+        if all.count != CrewDayReportFiles.stops().count { CrewDayReportFiles.write(all) }
+    }
+
+    private static func read() -> [CrewDayKeptStop] {
+        CrewDayReportFiles.stops().filter { $0.pressedAt.timeIntervalSinceNow > -month }
+    }
+
+    /// What couldn't be read before the phone's first unlock.
+    func readAgain() {
+        all += Self.read().filter { one in !all.contains { $0.homeId == one.homeId && $0.account == one.account } }
+    }
+
+    private var account: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+
+    /// The signed-in worker's: those nobody knows of first, then the refused ones, each oldest first.
+    var mine: [CrewDayKeptStop] {
+        guard let account else { return [] }
+        let stops = all.filter { $0.account == account }.sorted { $0.pressedAt < $1.pressedAt }
+        return stops.filter(\.isWaiting) + stops.filter { !$0.isWaiting }
+    }
+
+    var heard: [CrewDayHeardStop] {
+        guard let account else { return [] }
+        return arrived.filter { $0.account == account }
+    }
+
+    func stop(of homeId: String) -> CrewDayKeptStop? {
+        mine.first { $0.homeId == homeId }
+    }
+
+    /// Stopped here and not with the server yet: nothing at this home goes on, and no report of it is sent.
+    func waits(_ homeId: String) -> Bool {
+        stop(of: homeId)?.isWaiting == true
+    }
+
+    // MARK: Writing it down
+
+    /// On the page at once, and tried in any case, also where the phone has no room to write it down.
+    func keep(_ stop: CrewDayKeptStop) {
+        all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
+        all.append(stop)
+        write()
+    }
+
+    /// Taken back by the worker, or a refusal that was read.
+    func remove(_ stop: CrewDayKeptStop) {
+        all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
+        write()
+    }
+
+    /// The manager's number goes with the end of the day, and at once with a home that isn't theirs any more.
+    func forgetManagers(of isMeant: (CrewDayKeptStop) -> Bool) {
+        guard all.contains(where: { $0.manager != nil && isMeant($0) }) else { return }
+        for at in all.indices where isMeant(all[at]) {
+            all[at].manager = nil
+        }
+        write()
+    }
+
+    /// When the next of these days ends, while a number still lies here.
+    var nextEnd: Date? {
+        all.filter { $0.manager != nil }.compactMap(\.dayEnds).filter { $0 > Date() }.min()
+    }
+
+    func read(_ heard: CrewDayHeardStop) {
+        arrived.removeAll { $0 == heard }
+    }
+
+    func wasRead(dayId: String) {
+        taken = taken.filter { $0.value != dayId }
+    }
+
+    func keepOnly(_ stays: (String) -> Bool) {
+        arrived.removeAll { !stays($0.account) }
+        guard all.contains(where: { !stays($0.account) }) else { return }
+        all.removeAll { !stays($0.account) }
+        write()
+    }
+
+    private func write() {
+        CrewDayReportFiles.write(all)
+        CrewDayStopReminder.set(for: mine)
+    }
+
+    // MARK: Sending it
+
+    /// Sends what waits, one after another. `now`: somebody pressed for it, so it is tried whatever the phone thinks of its
+    /// connection.
+    func sendWaiting(now: Bool = false) {
+        guard sending == nil, now || NetworkMonitor.shared.isOnline, let first = next([]) else { return }
+        again?.cancel()
+        background.begin()
+        sending = first.homeId
+        Task {
+            var failed: Set<String> = []
+            while let stop = next(failed) {
+                sending = stop.homeId
+                if await send(stop) { tries = 0 } else { failed.insert(stop.homeId) }
+            }
+            sending = nil
+            background.end()
+            if !failed.isEmpty { tryLater() }
+            onArrived?()
+        }
+    }
+
+    private func next(_ failed: Set<String>) -> CrewDayKeptStop? {
+        mine.first { $0.isWaiting && !failed.contains($0.homeId) }
+    }
+
+    /// False without an answer: it stays and goes again, the same as it is. A refusal is final.
+    private func send(_ stop: CrewDayKeptStop) async -> Bool {
+        do {
+            let answer: CrewDayStopAnswer = try await APIClient.shared.request(CrewDayStopEndpoints.stop(home: stop.homeId, stop.body))
+            // Signed out meanwhile: nothing of it is shown to whoever comes next.
+            guard all.contains(where: { $0.homeId == stop.homeId && $0.account == stop.account }) else { return true }
+            remove(stop)
+            taken[stop.homeId] = stop.dayId
+            if let text = answer.stopSent?.text, !text.isEmpty {
+                arrived.removeAll { $0.homeId == stop.homeId }
+                arrived.append(
+                    .init(homeId: stop.homeId, account: stop.account, dayId: stop.dayId, label: stop.label, text: text)
+                )
+            }
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            return true
+        } catch {
+            guard Self.isFinal(error) else { return false }
+            switch error as? APIError {
+            case .forbidden, .notFound: onLost?(stop)
+            default: break
+            }
+            if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {
+                now.said = CrewDayErrors.message(error)
+                // The number goes with a final no. Where the day is still theirs, its route says it again.
+                now.manager = nil
+                keep(now)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            }
+            return true
+        }
+    }
+
+    private static func isFinal(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .forbidden, .notFound: true
+        case let .clientError(status, _): ![408, 429].contains(status)
+        default: false
+        }
+    }
+
+    /// Sooner than a report: after ten seconds, then a little later each time, at least once a minute.
+    private func tryLater() {
+        tries += 1
+        let wait = min(10 * tries, 60)
+        again?.cancel()
+        again = Task {
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            sendWaiting()
+        }
+    }
+}
+
+/// A little time to finish when the app is left; the system ends an app that keeps it too long.
+@MainActor
+final class CrewDayBackgroundTime {
+    private let name: String
+    private var hold = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    func begin() {
+        end()
+        hold = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            Task { @MainActor in self?.end() }
+        }
+    }
+
+    func end() {
+        guard hold != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(hold)
+        hold = .invalid
+    }
+}
+
+/// This phone sends nothing while the app is closed, so five minutes after a stop that hasn't gone it says so, where
+/// notifications are allowed. It names no home and no reason: it can be read on a locked screen.
+@MainActor
+enum CrewDayStopReminder {
+    private nonisolated static let identifier = "crewDay.stop.unsent"
+    private static let after: TimeInterval = 5 * 60
+    private static var asks = 0
+
+    static func set(for stops: [CrewDayKeptStop]) {
+        asks += 1
+        let ask = asks
+        NotificationLine.ask { $0.removePendingNotificationRequests(withIdentifiers: [identifier]) }
+        guard stops.contains(where: \.isWaiting) else { return }
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            // Sent while the system answered.
+            guard ask == asks, [.authorized, .provisional].contains(settings.authorizationStatus) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Your stop hasn't been sent"
+            content.body = "Call your manager. Open Pantopus where you have signal to send it."
+            content.sound = .default
+            await NotificationLine.add(UNNotificationRequest(
+                identifier: identifier,
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false)
+            ))
+        }
+    }
+}

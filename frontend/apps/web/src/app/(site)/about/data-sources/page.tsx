@@ -83,6 +83,38 @@ export default function DataSourcesPage() {
               </ul>
             </div>
           ))}
+
+          <div>
+            <h2 className="text-2xl font-bold text-app-text dark:text-white mb-2">Business catalog public records</h2>
+            <p className="text-app-text-secondary dark:text-app-text-muted leading-relaxed mb-2">
+              Pantopus also indexes official public business, licensing, and food-safety registries published by federal, state, county, and municipal agencies. Publishers requesting a specific notice are listed below.
+            </p>
+            <ul className="divide-y divide-app-border-subtle">
+              <CreditItem
+                source={{
+                  id: 'city-of-chicago-business-data',
+                  publisher: 'City of Chicago Data Portal',
+                  url: 'https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html',
+                  dataset: 'Business Licenses – Current Active and Food Inspections',
+                  statement:
+                    "This site provides applications using data that has been modified for use from its original source, www.cityofchicago.org, the official website of the City of Chicago. The City of Chicago makes no claims as to the content, accuracy, timeliness, or completeness of any of the data provided at this site. The data provided at this site is subject to change at any time. It is understood that the data provided at this site is being used at one's own risk.",
+                  license: 'City of Chicago Data Terms of Use',
+                  license_url: 'https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html',
+                }}
+              />
+              <CreditItem
+                source={{
+                  id: 'iowa-active-business-entities',
+                  publisher: 'Iowa Secretary of State',
+                  url: 'https://data.iowa.gov/catalog/dataset/554',
+                  dataset: 'Active Iowa Business Entities',
+                  statement: 'Combined with other public records and changed for use in Pantopus.',
+                  license: 'Creative Commons Attribution 4.0',
+                  license_url: 'https://creativecommons.org/licenses/by/4.0/',
+                }}
+              />
+            </ul>
+          </div>
         </section>
       </main>
 

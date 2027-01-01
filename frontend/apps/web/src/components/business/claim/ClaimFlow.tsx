@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { createBusinessDraft } from '../createDraft';
-import { enrichPreview, findCandidate, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
+import { enrichPreview, findCandidate, isFromWebsite, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
 import FindStep from './FindStep';
 import IsThisYouStep from './IsThisYouStep';
 import ProveStep, { StepHeading, type ProveOutcome } from './ProveStep';
 import ConfirmStep from './ConfirmStep';
 
 // Find your business and prove it (K1–K6), behind the `business_claim` switch. In create mode it opens the create
-// wizard; "My business isn't listed — enter manually" hands over to today's wizard. In claim mode it proves an
+// wizard; one that isn't listed starts from its own website, and "Enter it yourself instead" hands over to today's wizard. In claim mode it proves an
 // existing business from that business's dashboard.
 
 type Step = 'find' | 'match' | 'prove' | 'confirm';
@@ -111,7 +111,8 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
       setBusinessId(id);
       setProof(null);
       setDocumentSent(false);
-      setStep('prove');
+      // A website alone proves nothing, and the one way left, a document, can wait: on to the page it filled in.
+      setStep(isFromWebsite(candidate) ? 'confirm' : 'prove');
     } catch (e) {
       setRefusal(refusalOf(e));
     } finally {
@@ -138,7 +139,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
     if (step === 'find') onExit();
     else if (step === 'match') setStep('find');
     else if (step === 'prove') setStep('match');
-    else if (step === 'confirm' && !proof) setStep('prove');
+    else if (step === 'confirm' && !proof) setStep(candidate && isFromWebsite(candidate) ? 'match' : 'prove');
   };
 
   // Not said while looking for the business: one that isn't listed goes on to a longer form with its own count.
@@ -216,6 +217,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
 }
 
 function foundIn(c: FindResult): string {
+  if (isFromWebsite(c)) return 'We read this on your website. You can change any of it later.';
   if (c.source === 'public_record') return `We found this in ${c.source_label}${/s$/i.test(c.source_label) ? "'" : "'s"} records.`;
   if (c.source === 'map_place') return 'We found this on the map.';
   return 'We found this in a business listing.';

@@ -41,6 +41,7 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReadHeartbeatDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReleaseRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
 import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
 import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
@@ -116,10 +117,11 @@ interface MailOffersApi {
         @Path("deliveryId") deliveryId: String,
     ): OfferQrDto
 
-    /** `POST …/release`: calls off the checkout holding the coupon. */
+    /** `POST …/release`: calls off the checkout holding the coupon, the one the body names and never a newer one. */
     @POST("api/mailbox/v2/offers/{deliveryId}/release")
     suspend fun release(
         @Path("deliveryId") deliveryId: String,
+        @Body body: OfferReleaseRequest,
     ): OfferReleaseDto
 
     /** `POST …/preview`: what the coupon takes off a sale, and off a service's booking; nothing is held. */

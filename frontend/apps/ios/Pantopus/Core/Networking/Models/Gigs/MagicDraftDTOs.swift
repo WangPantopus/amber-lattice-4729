@@ -608,11 +608,13 @@ public struct MagicPostResponse: Decodable, Sendable {
 public struct MagicPostGigDTO: Decodable, Sendable, Hashable {
     public let id: String
     public let title: String?
+    public let undoExpiresAt: String?
     public let undoWindowMs: Int?
     public let canUndo: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, title
+        case undoExpiresAt = "undo_expires_at"
         case undoWindowMs = "undo_window_ms"
         case canUndo = "can_undo"
     }

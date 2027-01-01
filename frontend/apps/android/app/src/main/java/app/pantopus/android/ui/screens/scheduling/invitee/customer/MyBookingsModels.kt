@@ -3,13 +3,44 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-/** The Upcoming / Past segment on D11. */
+/** Waiting is only available to a signed-in customer. */
 enum class MyBookingsTab {
     Upcoming,
+    Waiting,
     Past,
 }
+
+internal data class MyWaitlistState(
+    val rows: List<MyWaitlistEntryDto> = emptyList(),
+    val selected: MyWaitlistEntryDto? = null,
+    val loading: Boolean = false,
+    val leaving: Boolean = false,
+    val message: String? = null,
+    val needsRefresh: Boolean = false,
+)
+
+/** The API returns instants. Include the date and zone at both ends for overnight or clock-change windows. */
+internal fun MyWaitlistEntryDto.detail(): String {
+    val clock = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy · h:mm a z").withZone(ZoneId.systemDefault())
+
+    fun label(value: String) = runCatching { clock.format(OffsetDateTime.parse(value)) }.getOrDefault("Time unavailable")
+
+    return buildList {
+        businessName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        desiredFrom?.let { add("From " + label(it)) }
+        desiredTo?.let { add("Finish by " + label(it)) }
+        if (desiredFrom == null && desiredTo == null) add("Any time")
+        if (serviceName.isNullOrBlank() || businessName.isNullOrBlank()) add("Joined " + label(createdAt))
+    }.joinToString("\n")
+}
+
+internal fun MyWaitlistEntryDto.label(): String = serviceName?.takeIf { it.isNotBlank() } ?: "Service name unavailable"
 
 /** Status-pill kind for a booking row (mirrors the A09 status styling). */
 enum class BookingPillKind {

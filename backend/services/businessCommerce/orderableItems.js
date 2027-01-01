@@ -57,13 +57,26 @@ async function addressPrivate(businessId) {
   return data.length > 0 && data.every((row) => toPublicBusinessLocation(row).address === null);
 }
 
+const webBase = () => String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+
+/** The address of its public page, which an item's own link starts from: null while it isn't published, undefined when that couldn't be read. */
+async function pageUrl(businessId) {
+  const [user, profile] = await Promise.all([
+    supabaseAdmin.from('User').select('username').eq('id', businessId).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', businessId).maybeSingle(),
+  ]);
+  if (user.error || profile.error) return undefined;
+  return profile.data?.is_published && user.data?.username ? `${webBase()}/b/${encodeURIComponent(user.data.username)}` : null;
+}
+
 /**
- * The settings as the team sees them, with those counts while the business takes orders (only then do they matter), and
- * what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to pay there.
+ * The settings as the team sees them, with those counts while the business takes orders (only then do they matter),
+ * `page_url`, and what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to
+ * pay there.
  */
 async function withCounts(businessId, view) {
-  const [counted, address] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId)]);
-  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }),
+  const [counted, address, page] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId), pageUrl(businessId)]);
+  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }), ...(page === undefined ? {} : { page_url: page }),
     pay_at_pickup_needs: require('../accountPhone').ready() ? 'phone_or_home' : 'home' };
 }
 
@@ -84,4 +97,48 @@ async function turnOn(businessId, itemIds) {
   return updated;
 }
 
-module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn };
+// ── Which items the shop brings itself (delivery.js) ─────────
+
+const DELIVERY = 'local_delivery';
+/** What a customer is told of how an item can be had. Delivery isn't offered to anybody yet. */
+const publicModes = (modes) => { const shown = (Array.isArray(modes) ? modes : []).filter((mode) => mode !== DELIVERY); return shown.length ? shown : ['pickup']; };
+
+/** { brought, orderable }: of the items people can order, how many the shop brings. Null when they can't be counted. */
+async function brought(businessId) {
+  const from = () => supabaseAdmin.from(TABLE).select('id', { count: 'exact', head: true }).eq('business_user_id', businessId).eq('status', 'active').eq('is_orderable', true);
+  const read = await Promise.all([from().contains('fulfillment_modes', [DELIVERY]), from()]);
+  return read.some((one) => one.error || one.count == null) ? null : { brought: read[0].count, orderable: read[1].count };
+}
+
+/**
+ * The shop brings these items from now on, or doesn't any more. How else each can be had stays as it is, also when somebody changes that at the
+ * same moment, and asking twice changes nothing more. Answers how many changed.
+ */
+async function setBrought(businessId, itemIds, on) {
+  let updated = 0;
+  for (let i = 0; i < itemIds.length; i += CHUNK) {
+    const ids = itemIds.slice(i, i + CHUNK);
+    for (let attempt = 0, left = true; left && attempt < 4; attempt += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data: rows, error } = await supabaseAdmin.from(TABLE).select('id, fulfillment_modes').eq('business_user_id', businessId).in('id', ids);
+      if (error) throw new Error(error.message);
+      const groups = new Map();
+      for (const row of rows) {
+        const now = row.fulfillment_modes || [];
+        if (now.includes(DELIVERY) !== on) groups.set(now.join(), { now, ids: [...(groups.get(now.join())?.ids || []), row.id] });
+      }
+      left = groups.size > 0;
+      for (const { now, ids: same } of groups.values()) {
+        const next = on ? [...(now.length ? now : ['pickup']), DELIVERY] : now.filter((mode) => mode !== DELIVERY);
+        // eslint-disable-next-line no-await-in-loop
+        const { data, error: failed } = await supabaseAdmin.from(TABLE).update({ fulfillment_modes: next.length ? next : ['pickup'], updated_at: new Date().toISOString() })
+          .eq('business_user_id', businessId).in('id', same).filter('fulfillment_modes', 'eq', `{${now.join()}}`).select('id');
+        if (failed) throw new Error(failed.message);
+        updated += data.length;
+      }
+    }
+  }
+  return updated;
+}
+
+module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn, publicModes, brought, setBrought };

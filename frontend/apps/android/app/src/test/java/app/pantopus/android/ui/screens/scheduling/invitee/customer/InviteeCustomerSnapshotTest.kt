@@ -130,7 +130,9 @@ class InviteeCustomerSnapshotTest {
         paparazzi.snapshot {
             Frame {
                 val withFailures =
-                    occurrences.mapIndexed { i, o -> if (i == 3 || i == 5) o.copy(status = OccurrenceStatus.Failed) else o }
+                    occurrences.mapIndexed { i, o ->
+                        o.copy(status = if (i == 3 || i == 5) OccurrenceStatus.Failed else OccurrenceStatus.Confirmed)
+                    }
                 RecurringBody(
                     config = RecurringConfig(),
                     occurrences = withFailures,

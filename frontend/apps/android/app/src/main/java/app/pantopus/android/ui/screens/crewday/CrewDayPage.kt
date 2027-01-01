@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.crewday.crew.LocalCrewDayKeptRoom
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
@@ -82,29 +85,51 @@ fun <T> CrewDayPage(
     action: ContentDetailTopBarAction? = null,
     secondaryAction: ContentDetailTopBarAction? = null,
     connection: CrewDayConnectionViewModel = hiltViewModel(),
+    /** The page itself says what no signal means here, so the strip doesn't say it again. */
+    saysOffline: Boolean = false,
+    /** Stays over the page whatever it shows: also while it can't be read. */
+    above: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     val online by connection.isOnline.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(tag)) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
-            OfflineBannerHost(isOffline = !online) {
+            OfflineBannerHost(isOffline = !online && !saysOffline) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
-                    when (state) {
-                        CrewDayUiState.Loading -> CrewDaySkeleton()
-                        is CrewDayUiState.Error ->
-                            if (state.closed) {
-                                EmptyState(
-                                    icon = PantopusIcon.Info,
-                                    headline = "You can't open this",
-                                    subcopy = state.message,
-                                    ctaTitle = "Go back",
-                                    onCta = onBack,
-                                )
-                            } else {
-                                ErrorState(message = state.message, onRetry = onRetry)
+                    // Kept work over a page that can't be read takes less room, so "Try again" fits under it; where even that doesn't
+                    // (a phone on its side, very large text) the page scrolls. It stands at one place in the tree either way, so a
+                    // sheet open over it stays open when the page can be read again.
+                    val cramped = above != null && state is CrewDayUiState.Error && !state.closed
+                    val scroll = rememberScrollState()
+                    BoxWithConstraints {
+                        val room = (maxHeight - ERROR_ROOM).coerceAtLeast(KEPT_LEAST)
+                        Column(
+                            modifier = if (cramped) Modifier.fillMaxSize().verticalScroll(scroll) else Modifier,
+                            verticalArrangement = if (cramped) Arrangement.Center else Arrangement.Top,
+                        ) {
+                            CompositionLocalProvider(LocalCrewDayKeptRoom provides room.takeIf { cramped }) { above?.invoke() }
+                            when (state) {
+                                CrewDayUiState.Loading -> CrewDaySkeleton()
+                                is CrewDayUiState.Error ->
+                                    if (state.closed) {
+                                        EmptyState(
+                                            icon = PantopusIcon.Info,
+                                            headline = "You can't open this",
+                                            subcopy = state.message,
+                                            ctaTitle = "Go back",
+                                            onCta = onBack,
+                                        )
+                                    } else {
+                                        ErrorState(
+                                            message = state.message,
+                                            onRetry = onRetry,
+                                            modifier = if (cramped) Modifier.padding(vertical = Spacing.s4) else Modifier,
+                                        )
+                                    }
+                                is CrewDayUiState.Loaded -> content(state.data)
                             }
-                        is CrewDayUiState.Loaded -> content(state.data)
+                        }
                     }
                 }
             }
@@ -112,6 +137,10 @@ fun <T> CrewDayPage(
         ToastHost(controller = toast)
     }
 }
+
+/** About what the words and "Try again" of an unreadable page stand on, and the least the work kept over them is given. */
+private val ERROR_ROOM = 300.dp
+private val KEPT_LEAST = 200.dp
 
 /**
  * A page's scrolling column, in the middle of a wide window. When [stands] changes (the visit is paid, the day is
@@ -169,6 +198,8 @@ fun CrewDaySheet(
     onDismiss: () -> Unit,
     tag: String,
     subhead: String? = null,
+    /** Stays at the sheet's foot over whatever scrolls: its one step. */
+    foot: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -177,23 +208,31 @@ fun CrewDaySheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appSurface,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = Spacing.s4)
-                    .padding(bottom = Spacing.s5)
-                    .testTag(tag),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s4),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                CrewDayHeading(title, style = PantopusTextStyle.h3)
-                subhead?.let { CrewDayQuiet(it) }
+        Column(modifier = Modifier.fillMaxWidth().imePadding().navigationBarsPadding().testTag(tag)) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Spacing.s4)
+                        .padding(bottom = Spacing.s5),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                    CrewDayHeading(title, style = PantopusTextStyle.h3)
+                    subhead?.let { CrewDayQuiet(it) }
+                }
+                content()
             }
-            content()
+            foot?.let {
+                HorizontalDivider(color = PantopusColors.appBorder)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s3),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    content = it,
+                )
+            }
         }
     }
 }

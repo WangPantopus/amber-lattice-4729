@@ -165,7 +165,8 @@ enum ClaimPagePrefill {
         if page.homeLike { page.street = "" }
         page.servesAtAddress = !page.street.isEmpty && location?.serviceAreaSuggested != true
         let addressField = preview?.first("address")
-        page.locationSource = ClaimSourceTag(addressField) ?? resultTag
+        // Nothing found, nothing to credit.
+        page.locationSource = page.city.isEmpty && page.street.isEmpty ? nil : ClaimSourceTag(addressField) ?? resultTag
     }
 
     /// A day can come with two openings (lunch and dinner): both stay, one row each, as Locations & Hours keeps them.

@@ -4,7 +4,7 @@
  * One inbox for a seller (docs/product/deal-agent/08-private-matches-contract.md, section 5): the offers on their public listings and on what only
  * people it fits can see, side by side and in the same words. It only reads. Each answer goes to the service that owns the offer, at the
  * address it always had: the listing's offers, or Dispatch, which books the pickup, holds the card and opens the address by its own rules.
- * A private offer comes from "a verified neighbor" until its pickup is booked; its owner never learns who else looked.
+ * A private offer comes from "someone with a verified home" until its pickup is booked; its owner never learns who else looked.
  */
 
 const supabaseAdmin = require('../../../../config/supabaseAdmin');
@@ -62,7 +62,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: waiting && !view.can.approve ? null : badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
+    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: waiting && !view.can.approve ? null : badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `Someone with a verified home${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -85,7 +85,7 @@ function bookedView(row, invite, dispatch, now) {
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
   const at = offers.localWindow(terms);
   return {
-    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', badge: badges.forPrivate('taken', { owner: true, status: row.status, free }), accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
+    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', badge: badges.forPrivate('taken', { owner: true, status: row.status, free }), accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'Someone with a verified home', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
     note: null, controls: [], talk: null, propose: null, note_line: null,

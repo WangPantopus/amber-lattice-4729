@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -105,6 +106,7 @@ private fun toneLook(tone: String): ToneLook =
         "good" -> ToneLook(PantopusColors.successBg, PantopusColors.success, PantopusIcon.CheckCircle, StatusChipVariant.Success)
         "info" -> ToneLook(PantopusColors.infoBg, PantopusColors.info, PantopusIcon.Info, StatusChipVariant.Info)
         "warn" -> ToneLook(PantopusColors.warningBg, PantopusColors.warning, PantopusIcon.AlertCircle, StatusChipVariant.Warning)
+        "error" -> ToneLook(PantopusColors.errorBg, PantopusColors.error, PantopusIcon.AlertCircle, StatusChipVariant.ErrorVariant)
         else ->
             ToneLook(
                 PantopusColors.appSurfaceSunken,
@@ -129,6 +131,7 @@ fun CrewDayStateCard(
     body: String?,
     modifier: Modifier = Modifier,
     deadline: String? = null,
+    icon: PantopusIcon? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val look = toneLook(tone)
@@ -142,7 +145,7 @@ fun CrewDayStateCard(
                 .testTag("crewDay.state"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        PantopusIconImage(look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
+        PantopusIconImage(icon ?: look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text(
                 title,
@@ -327,9 +330,12 @@ fun CrewDayRows(
     modifier: Modifier = Modifier,
     ink: Color = PantopusColors.appText,
     quiet: Color = PantopusColors.appTextSecondary,
+    /** A hairline between them, for an agreement or a receipt. */
+    lined: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        rows.forEach { row ->
+        rows.forEachIndexed { at, row ->
+            if (lined && at > 0) HorizontalDivider(color = PantopusColors.appBorder)
             // At the largest text sizes a long answer goes under its words, instead of a few letters a line beside them.
             val under = row.value.length > SHORT_VALUE && LocalDensity.current.fontScale >= LARGE_TEXT
             val words: @Composable (Modifier) -> Unit = {
@@ -401,7 +407,8 @@ fun CrewDayQuiet(
     align: TextAlign? = null,
 ) = Text(text, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary, textAlign = align, modifier = modifier)
 
-enum class CrewDayButtonStyle { Primary, Secondary, Quiet, Danger }
+/** [Stop]: outlined in red, for a step that has to be found at once and never pressed by habit. */
+enum class CrewDayButtonStyle { Primary, Secondary, Quiet, Danger, Stop }
 
 /** The server's `style` for an action. */
 fun crewDayButtonStyle(style: String): CrewDayButtonStyle =
@@ -413,6 +420,7 @@ fun crewDayButtonStyle(style: String): CrewDayButtonStyle =
 
 /** A button 48 dp or taller whose label wraps; the crew's screens draw it in Business Mode's violet. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun CrewDayButton(
     label: String,
     onClick: () -> Unit,
@@ -427,14 +435,21 @@ fun CrewDayButton(
         when (style) {
             CrewDayButtonStyle.Primary -> actionAccent()
             CrewDayButtonStyle.Danger -> PantopusColors.error
-            CrewDayButtonStyle.Secondary -> PantopusColors.appSurface
+            CrewDayButtonStyle.Secondary, CrewDayButtonStyle.Stop -> PantopusColors.appSurface
             CrewDayButtonStyle.Quiet -> Color.Transparent
         }
     val ink =
         when (style) {
             CrewDayButtonStyle.Secondary -> PantopusColors.appText
             CrewDayButtonStyle.Quiet -> PantopusColors.appTextSecondary
+            CrewDayButtonStyle.Stop -> PantopusColors.error
             else -> PantopusColors.appTextInverse
+        }
+    val edge =
+        when (style) {
+            CrewDayButtonStyle.Secondary -> PantopusColors.appBorderStrong
+            CrewDayButtonStyle.Stop -> PantopusColors.error
+            else -> null
         }
     val shape = RoundedCornerShape(Radii.lg)
     Row(
@@ -445,7 +460,7 @@ fun CrewDayButton(
                 .alpha(if (enabled) 1f else DISABLED)
                 .clip(shape)
                 .background(fill)
-                .then(if (style == CrewDayButtonStyle.Secondary) Modifier.border(1.dp, PantopusColors.appBorderStrong, shape) else Modifier)
+                .then(if (edge != null) Modifier.border(1.dp, edge, shape) else Modifier)
                 .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
@@ -587,6 +602,7 @@ fun CrewDayField(
             enabled = enabled,
             minLines = lines,
             cursorAtEnd = true,
+            namesTheField = true,
         )
         if (error == null) hint?.let { Text(it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
     }

@@ -314,6 +314,7 @@ export function createBlock(
     start_at: string;
     end_at: string;
     recurrence_rule?: string;
+    timezone?: string;
   },
   owner?: SchedulingOwnerRef,
 ) {
@@ -537,11 +538,12 @@ export function createBooking(
   );
 }
 
-export function approveBooking(id: string, owner?: SchedulingOwnerRef) {
+export function approveBooking(id: string, owner?: SchedulingOwnerRef, reviewed?: ReviewedBooking) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/approve`,
     {
       ...ownerParams(owner),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -550,12 +552,14 @@ export function declineBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  reviewed?: ReviewedBooking,
 ) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/decline`,
     {
       ...ownerParams(owner),
       reason,
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -566,6 +570,7 @@ export function cancelBooking(
   owner?: SchedulingOwnerRef,
   /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
   intent?: QuoteVisitCancelIntent,
+  reviewed?: ReviewedBooking,
 ) {
   // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
   return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
@@ -574,13 +579,17 @@ export function cancelBooking(
       ...ownerParams(owner),
       reason,
       ...(intent ? { intent } : {}),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
 
+/** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
+export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
 export function rescheduleBooking(
   id: string,
-  data: { start_at: string; host_user_id?: string; reason?: string },
+  data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -620,7 +629,7 @@ export function collectBookingBalance(
 
 export function reassignBooking(
   id: string,
-  data: { host_user_id: string; reason?: string },
+  data: { host_user_id: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -644,6 +653,7 @@ export function rsvpBooking(
 export function createRecurringBookings(
   data: {
     event_type_id: string;
+    client_request_id?: string;
     sessions: string[];
     invitee_name?: string;
     invitee_email?: string;
@@ -651,7 +661,11 @@ export function createRecurringBookings(
   },
   owner?: SchedulingOwnerRef,
 ) {
-  return post<{ bookings: Booking[] }>(
+  return post<{
+    recurrenceGroupId: string;
+    created: Booking[];
+    failed: { start: string; error: string; message: string }[];
+  }>(
     `${ownerBase(owner)}/bookings/recurring`,
     {
       ...ownerParams(owner),
@@ -676,7 +690,7 @@ export function nudgeBooking(
 
 export function proposeReschedule(
   id: string,
-  data: { start_at: string; host_user_id?: string },
+  data: { start_at: string; host_user_id?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -823,9 +837,43 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
 }
 
+/** Only active requests attached to this signed-in customer. No host or guest lookup. */
+export interface MyWaitlistEntry {
+  id: string;
+  service_name: string | null;
+  business_name: string | null;
+  desired_from: string | null;
+  desired_to: string | null;
+  created_at: string;
+}
+
+export function getMyWaitlist() {
+  return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
+}
+
+export function leaveMyWaitlist(id: string) {
+  return post<{ waitlist: { id: string; status: "cancelled" } }>(
+    `${BASE}/my-waitlist/${encodeURIComponent(id)}/leave`,
+    {},
+  );
+}
+
 /** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
 export function openMyBooking(id: string) {
   return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
+}
+
+/** A private shortcut to a public host choice. No customer or booking ID is needed by the picker. */
+export function sameProviderFor(id: string) {
+  return get<{ option: {
+    booking_id: string;
+    updated_at: string;
+    page_slug: string;
+    event_type_id: string;
+    service_slug: string;
+    host_id: string;
+    host_name: string;
+  } | null }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/same-provider`);
 }
 
 // ─── Home: find-a-time, who's-free ──────────────────────────
@@ -982,4 +1030,22 @@ export function getTeamAvailability(
     ...ownerParams(owner),
     ...params,
   });
+}
+
+/** Personal schedule inside one business. The server resolves the signed-in worker. */
+export function getMyDay(params: { date: string; tz: string; visit_id?: string }, businessId: string) {
+  type Interval = { start_at: string; end_at: string };
+  return get<{
+    date: string;
+    timezone: string;
+    brief?: {
+      date: string;
+      timezone: string;
+      confirmed_visits: number;
+      next: Interval | null;
+      busy: Interval[];
+    };
+    visits: (Interval & { id: string; service_name: string; where_text?: string })[];
+    busy: Interval[];
+  }>(`${BASE}/my-day`, { ...params, owner_type: "business", owner_id: businessId });
 }

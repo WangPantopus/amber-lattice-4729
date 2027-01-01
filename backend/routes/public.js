@@ -63,7 +63,7 @@ const guestAnswer = (label, handler) => async (req, res) => {
     return res.status(503).json({ error: 'UNAVAILABLE', message: 'Something went wrong. Please try again.' });
   }
 };
-router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token)));
+router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token, req.body?.guest_proof)));
 router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
 router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
 
