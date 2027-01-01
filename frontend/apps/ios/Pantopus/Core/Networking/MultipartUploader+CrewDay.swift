@@ -23,7 +23,11 @@ enum CrewDayPhotoPlace: Hashable {
 
 extension MultipartUploader {
     @MainActor
-    func uploadCrewDayPhoto(_ jpeg: Data, to place: CrewDayPhotoPlace) async throws -> String {
+    func uploadCrewDayPhoto(
+        _ jpeg: Data,
+        to place: CrewDayPhotoPlace,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) async throws -> String {
         let (path, fields): (String, [String: String]) = switch place {
         case let .price(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "request"])
         case let .report(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "problem"])
@@ -34,7 +38,9 @@ extension MultipartUploader {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
         let body = Self.buildBody(boundary: boundary, file: file, fields: fields)
-        let (data, http) = try await performUpload(to: apiBaseURL.appendingPathComponent(path), boundary: boundary, body: body)
+        let (data, http) = try await performUpload(
+            to: apiBaseURL.appendingPathComponent(path), boundary: boundary, body: body, dispatchGuard: dispatchGuard
+        )
         let text = String(data: data, encoding: .utf8)
         switch http.statusCode {
         case 200..<300: return try JSONDecoder().decode(CrewDayMadeDTO.self, from: data).path

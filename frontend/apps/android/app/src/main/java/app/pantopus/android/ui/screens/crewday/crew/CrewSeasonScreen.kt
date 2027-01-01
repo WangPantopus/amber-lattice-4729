@@ -78,7 +78,7 @@ internal fun CrewSeasonScreen(
                 choice != null -> ReviewSeason(choice, season)
                 else -> {
                     page.text?.let { CrewDayQuiet(it) }
-                    page.plans.forEach { Plan(it, season) }
+                    page.plans.forEach { Plan(it, page.location(it.locationId)?.action(), season) }
                     Months(page, season)
                     Credits(page, list.loaded?.creditDays.orEmpty(), season)
                     page.compare?.let { Compare(it) }
@@ -94,15 +94,16 @@ private fun CrewSeasonLineDto.description(): String = listOfNotNull(label, tierT
 @Composable
 private fun Plan(
     line: CrewSeasonLineDto,
+    action: CrewSeasonReview?,
     season: CrewSeasonViewModel,
 ) {
     CrewDayCard(title = line.description().ifBlank { "Season plan" }) {
         line.priceCents?.let { CrewDayHeading("${exactDollars(it)} a month") }
         CrewDayQuiet(line.text)
-        line.action()?.let { action ->
+        action?.let { choice ->
             CrewDayButton(
-                if (action.pause == true) "Pause plan" else "Start again",
-                { season.pick(action) },
+                if (choice.pause == true) "Pause plan" else "Start again",
+                { season.pick(choice) },
                 style = CrewDayButtonStyle.Secondary,
                 enabled = !season.busy,
             )
@@ -127,7 +128,7 @@ private fun Months(
                 "Open statement",
                 { season.openMonth(month.id) },
                 style = CrewDayButtonStyle.Secondary,
-                enabled = !season.busy && month.id.isNotBlank(),
+                enabled = !season.busy && page.hasMonth(month.id),
             )
         }
     }
@@ -151,7 +152,7 @@ private fun Credits(
                 CrewDayQuiet("${day.homes} set aside · ${day.taken} taken · ${day.used} used")
             }
         }
-        if (credits.canEdit && page.plans.any { it.takesCredits } && days.isNotEmpty()) {
+        if (credits.canEdit && page.plans.any { page.location(it.locationId)?.takesCredits == true } && days.isNotEmpty()) {
             CrewDayHeading("Choose a Crew Day")
             days.forEach { day ->
                 CrewDayButton(
@@ -184,19 +185,23 @@ private fun ReviewSeason(
     val day = choice.day
     val current = choice.allowance?.days?.singleOrNull { it.crewDayId == day?.id }
     var homes by remember(choice) { mutableStateOf(current?.homes?.toString().orEmpty()) }
-    val count = homes.toIntOrNull()?.takeIf { it in 0..MAX_HOMES }
+    val count = homes.toIntOrNull()?.takeIf { it in 0..choice.maximum }
     CrewDayCard(title = choice.line.description()) {
         choice.line.priceCents?.let { CrewDayHeading("${exactDollars(it)} a month") }
         choice.cycle?.let { CrewDayQuiet(it.label) }
         CrewDayQuiet(choice.text)
         if (day != null) {
             CrewDayHeading("${day.title} · ${day.dateText} · ${day.windowText}")
+            val target = requireNotNull(choice.target)
+            val each = exactDollars(requireNotNull(target.homeCents))
+            val cap = exactDollars(requireNotNull(target.capCents))
+            CrewDayQuiet("$each credit per home · $cap monthly cap")
             CrewDayField(
                 "Number of homes",
                 homes,
                 { homes = it },
                 hint = "Enter the total to set aside, including homes already covered. Enter 0 to remove unused credits.",
-                error = if (homes.isNotEmpty() && count == null) "Enter 0 to $MAX_HOMES." else null,
+                error = if (homes.isNotEmpty() && count == null) "Enter 0 to ${choice.maximum}." else null,
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Number),
                 testTag = "crewDay.season.homes",
             )

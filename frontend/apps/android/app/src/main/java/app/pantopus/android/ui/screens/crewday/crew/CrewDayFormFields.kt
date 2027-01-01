@@ -94,7 +94,11 @@ private fun WorkAndTime(
             ui.otherService?.let { CrewDayCaution(it) }
         }
     }
-    if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
+    if (ui.can("service_date")) {
+        WhereAndWhen(ui, viewModel)
+    } else if (ui.asksTeam) {
+        CrewDayCard { CrewDayFormTeam(ui, viewModel) }
+    }
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
     if (ui.can("rain_date")) RainDate(ui, viewModel)
 }
@@ -410,7 +414,7 @@ private fun HomeMinutes(
 
 /** What was refused about this very field, as long as nothing else was said since. */
 @Composable
-private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
+internal fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
     val at by refusedAt.collectAsStateWithLifecycle()
     val said by problem.collectAsStateWithLifecycle()
     return at?.takeIf { it.field == field && it.text == said }
@@ -419,7 +423,7 @@ private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedFie
 /** A place on the page that it goes to when something is refused there. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
+internal fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(refused?.press) { if (refused != null) place.bringIntoView() }
     return place
