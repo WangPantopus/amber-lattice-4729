@@ -201,7 +201,8 @@ private fun PickupCard(
                 )
             }
             (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            if (preview?.storeOpenNow == true && !ui.pickup.later && !ui.pickup.apart && place != null) {
+            val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
+            if (preview?.storeOpenNow == true && pickupIsNow && place != null) {
                 val open = ui.places.openNow[place.id]
                 if (open == null) {
                     Text(
