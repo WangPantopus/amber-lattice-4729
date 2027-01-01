@@ -361,7 +361,7 @@ struct PostGigV1UrgentToggle: View {
     }
 }
 
-/// Turning off the deadline in Insights clears a previously saved deadline.
+/// Optional `deadline`. Turning it off clears a saved one.
 struct PostGigV1DeadlineField: View {
     let deadline: Date?
     let onChange: (Date?) -> Void

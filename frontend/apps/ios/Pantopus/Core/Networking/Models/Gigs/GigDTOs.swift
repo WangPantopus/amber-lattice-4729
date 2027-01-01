@@ -952,7 +952,7 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     public let scheduleType: String?
     public let scheduledStart: String?
     public let attachments: [String]?
-    /// Absent leaves the stored value alone. A poster clearing a saved value in Insights sends null.
+    /// Absent leaves the stored value alone. Null clears it, when the poster emptied a saved one.
     private let deadlineChange: JSONValue?
     private let durationChange: JSONValue?
     public var deadline: String? {
@@ -1011,11 +1011,11 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         self.scheduleType = scheduleType
         self.scheduledStart = scheduledStart
         self.attachments = attachments
-        deadlineChange = quietEditVersion != nil && clearDeadline ? .null : deadline.map(JSONValue.string)
+        deadlineChange = clearDeadline ? .null : deadline.map(JSONValue.string)
         self.cancellationPolicy = cancellationPolicy
         self.isUrgent = isUrgent
         self.tags = tags
-        durationChange = quietEditVersion != nil && clearDuration ? .null : estimatedDuration.map(JSONValue.number)
+        durationChange = clearDuration ? .null : estimatedDuration.map(JSONValue.number)
         self.items = items
         self.location = location
         self.requirements = requirements
