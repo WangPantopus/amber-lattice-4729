@@ -88,7 +88,7 @@ internal fun CrewDayHomeSheet(
         CrewDayHomeViewModel.SCOPE -> ScopeSheet(home, viewModel, working, problem, onClose) { onStep(EXTRA_FOUND) }
         EXTRA_FOUND -> {
             val found by viewModel.found.collectAsStateWithLifecycle()
-            ExtraSheet(home, viewModel, busy == "extra", problem, onClose, found)
+            ExtraSheet(home, viewModel, busy == "extra", problem, onClose, found, checked = true)
         }
         "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
         "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, { onStep("new_time") }, onClose)

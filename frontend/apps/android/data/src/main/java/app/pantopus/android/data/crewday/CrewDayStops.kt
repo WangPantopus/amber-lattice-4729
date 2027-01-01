@@ -30,6 +30,9 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The same no a page would get, for a stop that was taken from somebody off the route. */
+private val OFF_ROUTE = NetworkError.Forbidden("""{"code":"$NOT_ON_ROUTE_TEAM"}""")
+
 /** Work somebody stopped that the server hasn't confirmed: nobody is known to have been told. No street is kept. */
 @JsonClass(generateAdapter = true)
 data class CrewDayKeptStop(
@@ -313,6 +316,8 @@ class CrewDayStops
                             issues.saving(id) { it.copy(arrived = true) }
                         }
                         sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (id to text) } }
+                        // Taken all the same, and without the home: whoever sent it is off the route.
+                        if (sent.data.stopSent != null && sent.data.home == null) offRoute(id, OFF_ROUTE)
                     }
                     true
                 }
@@ -320,7 +325,7 @@ class CrewDayStops
                     val code = sent.error.code
                     if (code != null && code !in CrewDayReports.WAIT && code < CrewDayReports.SERVER_FAULT) {
                         refused(stop, sent.error.crewDayMessage)
-                        if (sent.error.crewDayCode == NOT_ON_ROUTE_TEAM) offRoute(stop.homeId, sent.error)
+                        if (sent.error.takesAway) offRoute(stop.homeId, sent.error)
                     }
                     false
                 }

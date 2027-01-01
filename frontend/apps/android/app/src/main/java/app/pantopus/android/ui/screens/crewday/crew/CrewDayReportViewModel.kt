@@ -14,7 +14,7 @@ import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDaySentReport
-import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheck
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -63,11 +63,11 @@ sealed interface CrewDayReportPage {
     ) : CrewDayReportPage
 }
 
-/** A saved draft from an earlier app may predate the denial marker. This read does not mark messages as read. */
-private suspend fun CrewDayCrewRepository.deniesDraft(id: String): Boolean =
+/** A saved draft from an earlier app may predate the denial marker. This read does not mark messages as read. Null: not denied. */
+private suspend fun CrewDayCrewRepository.deniesDraft(id: String): NetworkError? =
     when (val reply = myStop(id)) {
-        is NetworkResult.Success -> reply.data.let { it.id == id && !it.mine && it.report == "no" }
-        is NetworkResult.Failure -> reply.error is NetworkError.Forbidden && reply.error.crewDayCode == "NOT_ON_ROUTE_TEAM"
+        is NetworkResult.Success -> NetworkError.Forbidden.takeIf { reply.data.id == id && !reply.data.mine && reply.data.report == "no" }
+        is NetworkResult.Failure -> reply.error.takeIf { it.takesAway }
     }
 
 /**
@@ -185,8 +185,9 @@ class CrewDayReportViewModel
                 if (local && draft?.closed != true && reports.routeAccess.latest(businessId, homeId) == 0) {
                     // An older draft names no day, so a refused day may have passed it by: asked about also while it is empty.
                     val recheck = draft != null && (!draft.isEmpty || draft.dayId == null) && online.value
-                    if (recheck && repository.deniesDraft(homeId)) {
-                        if (current) reports.homeRefused(homeId, NetworkError.Forbidden)
+                    val denied = if (recheck) repository.deniesDraft(homeId) else null
+                    if (denied != null) {
+                        if (current) reports.homeRefused(homeId, denied)
                         missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
                     } else {
                         verified.value = current
