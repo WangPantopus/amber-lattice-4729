@@ -220,9 +220,6 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
         case aboutText = "about_text"
-        case package, proof
-        case proofNeeded = "proof_needed"
-        case proofNote = "proof_note"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -230,6 +227,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case extraNote = "extra_note"
         case reportByText = "report_by_text"
         case reportLate = "report_late"
+        case package, proof
+        case proofNeeded = "proof_needed"
+        case proofNote = "proof_note"
         case startedText = "started_text"
         case existingDamage = "existing_damage"
         case timeText = "time_text"
