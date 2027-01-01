@@ -679,11 +679,19 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
 
 /** Ends a home that hasn't been worked on: its hold is let go, and the next home in line hears of the spot. */
 async function end(day, booking, { by, reason, note = null, actorUserId = null, status = 'cancelled', guard, fields = {} }) {
-  const ended = await transition(booking, rules.LEAVABLE, { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
+  const ending = { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
     // The reason's key, then the words that came with it.
-    cancel_reason: note ? `${reason}|${note}` : reason }, guard);
-  await money.letGo(ended);
+    cancel_reason: note ? `${reason}|${note}` : reason };
+  // If a private deadline closes the day, remember the release in the same
+  // write that ends the visit. The holds worker can finish it after a crash.
+  const short = by === 'system' && reason === 'minimum_not_met' && worthwhile.byProceeds(day);
+  const change = short ? money.withoutHold(booking, ending) : ending;
+  const marked = change !== ending;
+  const ended = await transition(booking, rules.LEAVABLE, change, marked
+    ? (q) => money.asRead(booking)(guard ? guard(q) : q) : guard);
+  if (!marked) await money.letGo(ended);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
+  if (marked) await money.finishRelease(booking, ended);
   if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
   // A home that reserved this very day goes before whoever waits on its list: it has agreed to everything already.
   if (rules.COMMITTED.includes(booking.status)) await require('./reservations').fill(day).catch((err) => logger.warn('crewDay.reservation_later', { crewDayId: day.id, error: err.message }));
