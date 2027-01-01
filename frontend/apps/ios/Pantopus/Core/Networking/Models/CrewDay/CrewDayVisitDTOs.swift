@@ -11,6 +11,9 @@ import Foundation
 /// A household's own page: the agreement as it stands, what happens next, and its private conversation.
 struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     struct When: Decodable, Hashable {
+        @KeptPart var date: String?
+        @KeptPart var windowStart: String?
+        @KeptPart var windowEnd: String?
         @Kept var text: String
         @Kept var startsAt: String
         @Kept var endsAt: String
@@ -18,7 +21,9 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @Kept var off: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case text, off
+            case text, off, date
+            case windowStart = "window_start"
+            case windowEnd = "window_end"
             case startsAt = "starts_at"
             case endsAt = "ends_at"
         }

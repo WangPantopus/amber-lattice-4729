@@ -56,7 +56,17 @@ final class CrewDayCardFlow {
     }
 
     /// Closing a sheet invalidates every response still in flight for that opening, even if the same sheet reopens.
-    private var opening = 0
+    private(set) var opening = 0
+    /// Dismissing the sheet cannot restore a refused wallet or authorize a replacement from cached terms.
+    private(set) var needsTypedReview = false
+
+    func requireTypedReview() {
+        needsTypedReview = true
+        cardOnly = true
+        saved = nil
+        walletNote = nil
+    }
+
     private var cardOnly = false
     private(set) var walletNote: String?
     private let session = AuthManager.shared.requestSessionGeneration
@@ -82,7 +92,7 @@ final class CrewDayCardFlow {
         // Closed without another one: the card chosen before stays.
         defer {
             isWorking = false
-            if started == opening, stillHere, isWanted(), before?.visitId == visitId { saved = saved ?? before }
+            if !needsTypedReview, started == opening, stillHere, isWanted(), before?.visitId == visitId { saved = saved ?? before }
         }
         do { _ = try await card(for: visitId, button: "Save this card", isWanted: isWanted) } catch {
             guard started == opening, stillHere, isWanted() else { return }
@@ -96,6 +106,7 @@ final class CrewDayCardFlow {
         visitId: String,
         isWanted: @MainActor () -> Bool,
         bank: Bank? = nil,
+        changingCard: Bool = false,
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
@@ -124,7 +135,8 @@ final class CrewDayCardFlow {
             }
             // Another card is needed: the sheet is for a new one again.
             if refusal == "WALLET_NOT_HERE" {
-                (saved, cardOnly, walletNote) = (nil, true, nil)
+                (saved, walletNote) = (nil, nil)
+                if !changingCard { cardOnly = true }
             }
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
@@ -167,10 +179,10 @@ final class CrewDayCardFlow {
             expectedSessionGeneration: session
         )
         guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
-        guard !setup.setupIntentId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard !setup.setupIntentId.isEmpty, setup.setupIntentId == setup.setupIntentId.trimmingCharacters(in: .whitespacesAndNewlines),
               !setup.clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !usedSetups.contains(setup.setupIntentId) else { throw CrewDayNotStarted.overtaken }
-        walletNote = setup.payWith?.text
+        walletNote = cardOnly ? nil : setup.payWith?.text
         let offered = setup.payWith?.use == "now" && setup.payWith?.wallets.contains("apple_pay") == true
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
