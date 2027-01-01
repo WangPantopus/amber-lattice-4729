@@ -47,6 +47,8 @@ final class OrderReminderModel {
     /// Nil until it was read; a read that failed shows nothing of this.
     private(set) var answer: OrderReminderAnswer?
     private(set) var isChoosing = false
+    // A refresh may update the card but must never authorize an older draft to overwrite it.
+    private var editVersion: String?
     var every = 7 {
         didSet {
             if every != oldValue { edited() }
@@ -125,6 +127,7 @@ final class OrderReminderModel {
     // MARK: - Choosing
 
     func choose() {
+        editVersion = answer?.version
         if let reminder {
             every = reminder.everyDays
             weekday = reminder.weekday
@@ -180,7 +183,7 @@ final class OrderReminderModel {
     }
 
     func remind() async {
-        let choice = OrderReminderChoice(everyDays: every, weekday: weekday, endsOn: chosenEnd, version: answer?.version)
+        let choice = OrderReminderChoice(everyDays: every, weekday: weekday, endsOn: chosenEnd, version: editVersion)
         await act(OrderReminderEndpoints.set(orderId: orderId, choice: choice))
     }
 
@@ -239,7 +242,10 @@ final class OrderReminderModel {
             return
         }
         // Changed somewhere else: show how it stands, and keep what was chosen.
-        if let now = refusal.details?.reminderNow { answer = now }
+        if let now = refusal.details?.reminderNow {
+            answer = now
+            if isChoosing, refusal.code == "REMINDER_CHANGED" { editVersion = now.version }
+        }
         problem = Problem(words: refusal.message ?? Self.again, code: refusal.code)
         if refusal.code == "REMINDER_LIMIT" {
             let list = try? await StorefrontAPI.send(OrderReminderEndpoints.list, as: OrderReminderList.self, api: api)

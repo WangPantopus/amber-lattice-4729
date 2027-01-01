@@ -122,11 +122,16 @@ struct OrderReminderCard: View {
             }
             .accessibilityElement(children: .combine)
             refusal
-            PrimaryButton(title: "Remind me", isLoading: model.isBusy) { await model.remind() }
+            PrimaryButton(title: saveTitle, isLoading: model.isBusy) { await model.remind() }
                 .accessibilityIdentifier("orderTracker.reminder.remind")
             link("Cancel", id: "cancel", fills: true) { model.cancel() }
             fiveList
         }
+    }
+
+    private var saveTitle: String {
+        guard model.problem?.code == "REMINDER_CHANGED" else { return "Remind me" }
+        return model.reminder == nil ? "Restart reminder" : "Apply my changes"
     }
 
     private var oftenChips: some View {
@@ -213,9 +218,13 @@ struct OrderReminderCard: View {
                 words(problem.words, color: Theme.Color.error)
                     .accessibilityIdentifier("orderTracker.reminder.problem")
                 // Over the form, "this is how it stands now" needs the lines themselves.
-                if problem.code == "REMINDER_CHANGED", model.isChoosing, let reminder = model.reminder {
-                    words(reminder.line, color: Theme.Color.appText)
-                    words(reminder.nextLine, color: Theme.Color.appText)
+                if problem.code == "REMINDER_CHANGED", model.isChoosing {
+                    if let reminder = model.reminder {
+                        words(reminder.line, color: Theme.Color.appText)
+                        words(reminder.nextLine, color: Theme.Color.appText)
+                    } else {
+                        words("This reminder has ended.", color: Theme.Color.appText)
+                    }
                 }
                 if problem.canRetry {
                     link("Try again", id: "retry") { Task { await model.tryAgain() } }
