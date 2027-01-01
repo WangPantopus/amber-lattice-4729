@@ -41,11 +41,14 @@ internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpt
 internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
 
 internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check the visit before doing anything else."
+internal const val UNNUMBERED_CARD_TEXT =
+    "We can't confirm this card change. Check the current visit status below. Please don't try the card change again."
 
 internal val CrewDayPayNote.cardChange: Boolean get() = kind == CrewDayPayTap.Card.name
 
 private const val REQUEST_TIMEOUT = 408
 private const val RATE_LIMITED = 429
+private val CARD_STATUS_CODES = setOf("CARD_STATUS_ONLY", "TRY_ASKED")
 
 private val NetworkError.missingCardReply: Boolean
     get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
@@ -54,18 +57,18 @@ private val NetworkError.missingCardReply: Boolean
 internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitResponse>): Boolean {
     if (!cardChange) return false
     val error = (answer as? NetworkResult.Failure)?.error
-    if (error?.crewDayCode == "CARD_STATUS_ONLY" || error?.missingCardReply == true) return true
+    if (error?.crewDayCode in CARD_STATUS_CODES || error?.missingCardReply == true) return true
     if (tryId == null) return false
     val mine = ofMine(answer)
     return mine?.known != true || (mine.outcome == "refused" && !mine.again)
 }
 
-/** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
+/** A status-only response cannot settle an unnumbered card change. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
     when {
         tryId != null -> ofMine(answer)?.known == true
         answer !is NetworkResult.Failure -> true
-        cardChange -> !answer.error.missingCardReply
+        cardChange -> !onlyCardStatus(answer)
         else -> !answer.error.gotNoAnswer
     }
 
