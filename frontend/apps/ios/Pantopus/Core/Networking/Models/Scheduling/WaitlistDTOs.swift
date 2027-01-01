@@ -14,10 +14,21 @@ import Foundation
 struct MyWaitlistResponse: Decodable {
     let waitlist: [Entry]
 
+    struct Provider: Decodable, Hashable {
+        let name: String?
+        let minutes: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case minutes = "duration_min"
+        }
+    }
+
     struct Entry: Decodable, Identifiable, Hashable {
         let id: String
         let serviceName: String?
         let businessName: String?
+        let provider: Provider?
         let desiredFrom: String?
         let desiredTo: String?
         let createdAt: String
@@ -26,6 +37,7 @@ struct MyWaitlistResponse: Decodable {
             case id
             case serviceName = "service_name"
             case businessName = "business_name"
+            case provider = "provider_request"
             case desiredFrom = "desired_from"
             case desiredTo = "desired_to"
             case createdAt = "created_at"

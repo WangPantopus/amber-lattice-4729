@@ -200,7 +200,7 @@ struct CustomerWaitlistRows: View {
 
     private func row(_ entry: CustomerWaitlist.Entry) -> some View {
         let service = entry.serviceName ?? "Service waitlist"
-        let times = window(entry)
+        let times = [entry.provider.map(restriction), window(entry)].compactMap { $0 }.joined(separator: "\n")
         return HStack(alignment: .top, spacing: Spacing.s3) {
             Icon(.bell, size: 18, color: Theme.Color.appTextSecondary)
                 .frame(width: 36, height: 36)
@@ -244,6 +244,13 @@ struct CustomerWaitlistRows: View {
         .padding(Spacing.s3)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
+    }
+
+    private func restriction(_ choice: MyWaitlistResponse.Provider) -> String {
+        let name = choice.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = name.isEmpty ? "Chosen provider only" : "Only \(name)"
+        guard let minutes = choice.minutes, minutes > 0 else { return label }
+        return "\(label) · \(minutes) min"
     }
 
     private func window(_ entry: CustomerWaitlist.Entry) -> String {
