@@ -172,7 +172,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
-  /** What this form started from changed on the server. What is typed stays. */ onBehind?: () => void; /** Given once that happened: starts again from what stands there now. */ onLoadNew?: () => void;
+  /** What this form started from changed on the server. What is typed stays. */ onBehind?: () => void; /** Given once that happened: starts again from what stands there now, or fails and leaves this form. */ onLoadNew?: () => Promise<void>;
   onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
@@ -227,7 +227,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const asksMinutes = Boolean(pilot || crew.teams.length);
   const [useTime, setUseTime] = useState(kept?.useTime ?? (fill || start.busy.length > 0 || (!asksMinutes && start.minutes_per_home !== null)));
   const [tax, setTax] = useState(kept?.tax ?? (start.tax_rate_bp ? String(start.tax_rate_bp / 100) : ''));
-  const [busy, setBusy] = useState<'open' | 'draft' | null>(null);
+  const [busy, setBusy] = useState<'open' | 'draft' | 'new' | null>(null);
   const [problem, setProblem] = useState('');
   // The server's sentence about one of these two, shown beside it.
   const [refused, setRefused] = useState<{ field: string; text: string } | null>(null);
@@ -601,10 +601,19 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   );
   // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
   const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
+  const loadNew = async () => {
+    if (!onLoadNew || busy) return;
+    setBusy('new');
+    try { await onLoadNew(); }
+    catch {
+      setBusy(null);
+      setProblem("We couldn't load the new version. What you typed is still here. Check your connection and try again.");
+    }
+  };
   const trouble = <>
     <Problem>{problem}</Problem>
     {onLoadNew && <div className="space-y-1.5">
-      <button type="button" className={secondaryButton} disabled={busy !== null} onClick={onLoadNew}>Load the new version</button>
+      <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void loadNew()}><Busy on={busy === 'new'}>Load the new version</Busy></button>
       {!keepAs && <p className="text-sm leading-5 text-app-text-secondary">It replaces what you typed here. Until then, changes can't be saved.</p>}
     </div>}
   </>;
