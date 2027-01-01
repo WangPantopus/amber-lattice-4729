@@ -48,9 +48,9 @@ import javax.inject.Inject
 
 /** What Stripe is asked for next: the card form, or the bank's own approval of one payment. */
 sealed interface CrewDayCardAsk {
-    data class Form(
+    class Form internal constructor(
         val setup: CrewDayCardSetupDto,
-        val ready: Boolean,
+        internal val ready: CrewWalletReady?,
         val button: String,
     ) : CrewDayCardAsk
 
@@ -877,7 +877,7 @@ class CrewDayVisitViewModel
             viewModelScope.launch {
                 val ready = wallet.ready()
                 if (pendingForm !== request) return@launch
-                val setup = repository.cardSetup(id, ready)
+                val setup = repository.cardSetup(id, ready != null)
                 if (pendingForm !== request) return@launch
                 pendingForm = null
                 when (setup) {
@@ -1001,7 +1001,7 @@ class CrewDayVisitViewModel
             viewModelScope.launch {
                 if (kept.get<Boolean>(SAVED) == true) return@launch sendCard()
                 val ready = wallet.ready()
-                when (val setup = repository.cardSetup(id, ready)) {
+                when (val setup = repository.cardSetup(id, ready != null)) {
                     is NetworkResult.Success -> {
                         kept[SETUP] = setup.data.setupIntentId
                         _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, button)
