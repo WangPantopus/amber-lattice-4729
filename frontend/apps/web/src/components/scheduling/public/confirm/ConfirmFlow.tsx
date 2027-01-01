@@ -305,7 +305,7 @@ export default function ConfirmFlow({
   const releasing = useRef(false);
   // Releasing the coupon stops being safe as soon as payment starts. The
   // checkout still belongs to the original session through every retry.
-  const paymentSession = useRef<{ token: string; bookingId: string; session: string; guest: boolean; panel: typeof panel } | null>(null);
+  const paymentSession = useRef<{ token: string; bookingId: string; session: string; guest: boolean; actor: string | null; panel: typeof panel } | null>(null);
   const paymentStarted = useRef<string | null>(null);
   const active = useRef(false);
   useEffect(() => {
@@ -343,7 +343,20 @@ export default function ConfirmFlow({
     setPanel(null);
   };
 
-  const beginPayment = () => {
+  // A cookie can change without a storage event. Check the signed-in reviewer
+  // again before using the card, and discard replies from a panel left during that read.
+  const samePayer = async () => {
+    const saved = paymentSession.current;
+    if (!saved || !currentPanel()) return false;
+    const actor = await reviewer();
+    if (saved !== paymentSession.current || !currentPanel()) return false;
+    if (actor === saved.actor) return true;
+    accountChanged();
+    return false;
+  };
+
+  const beginPayment = async () => {
+    if (releasing.current || !await samePayer()) return false;
     if (releasing.current || !currentPanel() || !paymentSession.current) return false;
     // A lost response or bank redirect can still lead to a charge. Never undo
     // that checkout on Back, even if an immediate server read says unpaid.
@@ -356,9 +369,9 @@ export default function ConfirmFlow({
     // An accepted card retries only the server check. The account can also
     // change while waiting for either the processor or the server.
     const started = paymentStarted.current;
-    if (!manageToken || !started || started !== paymentSession.current?.bookingId || !currentPanel()) return;
+    if (!manageToken || !started || started !== paymentSession.current?.bookingId || !await samePayer()) return;
     const check = await checkPayment(manageToken);
-    if (started !== paymentSession.current?.bookingId || !currentPanel()) return;
+    if (started !== paymentSession.current?.bookingId || !await samePayer()) return;
     if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       setCheckoutNotice({ title: "This time was let go", message: check.message });
@@ -382,6 +395,13 @@ export default function ConfirmFlow({
       || saved.delivery !== coupon?.deliveryId || saved.redemption !== coupon.redemptionId) return true;
     releasing.current = true;
     try {
+      const payment = paymentSession.current;
+      const actor = await reviewer();
+      if (!active.current || payment !== paymentSession.current) return false;
+      if (!actor || actor !== payment.actor || !currentPayment()) {
+        accountChanged();
+        return false;
+      }
       const result = await mailCoupons.releaseOffer(saved.delivery, saved.version);
       if (!result.released) throw new Error("Release not confirmed");
     } catch {
@@ -532,7 +552,7 @@ export default function ConfirmFlow({
         if (paidEnabled && res.clientSecret) {
           const bookingId = res.booking.id;
           const nextPanel = { secret: res.clientSecret, path: window.location.pathname + window.location.search };
-          paymentSession.current = { token: res.manageToken, bookingId, session, guest, panel: nextPanel };
+          paymentSession.current = { token: res.manageToken, bookingId, session, guest, actor, panel: nextPanel };
           // Editing details can return another manage link for the same unpaid booking.
           // Only this checkout can keep its original version through that replay.
           const version = res.coupon_reservation_version;
