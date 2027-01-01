@@ -47,7 +47,8 @@ extension CrewDayVisitModel {
         let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
         cardTerms.cardNow = nil
-        let isWanted: @MainActor () -> Bool = { self.sheet == .card }
+        let presented = visit
+        let isWanted: @MainActor () -> Bool = { self.sheet == .card && self.visit == presented && presented?.id == visitId }
         let bank = pays ? bank(isDue ? "card" : "hold") : nil
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))

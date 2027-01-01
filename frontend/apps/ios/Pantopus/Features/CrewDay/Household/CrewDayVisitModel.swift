@@ -30,7 +30,12 @@ final class CrewDayVisitModel {
     /// The card said no to the extra alone: another one can be tried until the time to answer is up.
     private(set) var extraNeedsCard = false
     var toast: ToastMessage?
-    var sheet: Sheet?
+    var sheet: Sheet? {
+        didSet {
+            if oldValue != sheet, oldValue == .reserve || oldValue == .card { card.forget() }
+        }
+    }
+
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
     var stepped = 0
     let card = CrewDayCardFlow()
@@ -301,7 +306,8 @@ final class CrewDayVisitModel {
         guard let extra = visit?.extra, isFree, unsure == nil else { return }
         let visitId = id
         (problem, caseProblem) = (nil, nil)
-        let booking = await card.run(visitId: visitId, bank: bank("approve_extra")) { setupId in
+        let wanted = { @MainActor in self.visit?.id == visitId && self.visit?.extra == extra && self.sheet == nil }
+        let booking = await card.run(visitId: visitId, isWanted: wanted, bank: bank("approve_extra")) { setupId in
             let tap = CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
             return try await self.told(APIClient.shared.request(self.noted("approve_extra", tap)))
         }
@@ -340,7 +346,8 @@ final class CrewDayVisitModel {
     /// Accepts the quote on the page, for the total it shows, with a card saved for it.
     func reserve(_ quote: CrewDayVisitDTO.Quote, mayArrange: Bool?) async {
         let visitId = id
-        let booking = await card.run(visitId: visitId) { setupId in
+        let wanted = { @MainActor in self.visit?.id == visitId && self.visit?.quote == quote && self.sheet == .reserve }
+        let booking = await card.run(visitId: visitId, isWanted: wanted) { setupId in
             try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
                 quoteNo: quote.no,
                 totalCents: quote.totalCents,

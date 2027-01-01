@@ -87,6 +87,6 @@ struct CrewDayCardSheet: View {
     }
 
     private func choose() async {
-        await model.card.choose(visitId: visit.id) { model.sheet == .card }
+        await model.card.choose(visitId: visit.id) { model.sheet == .card && model.visit == visit && model.id == visit.id }
     }
 }
