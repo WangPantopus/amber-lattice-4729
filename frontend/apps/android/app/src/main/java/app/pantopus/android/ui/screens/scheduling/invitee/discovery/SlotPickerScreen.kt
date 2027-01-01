@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.screens.scheduling._shared.slotTimeLabel
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinSheet
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistOfferChoice
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -189,6 +190,7 @@ private fun SlotPickerLoaded(
     onWaitlist: () -> Unit,
 ) {
     val accent = state.pillar.accent
+    var waiting by remember(state.offer) { mutableStateOf(false) }
     // Measure the action bar first so the scroll viewport ends above it, even with larger text.
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -201,6 +203,7 @@ private fun SlotPickerLoaded(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             SummaryHeader(state = state, onTimezoneClick = onTimezoneClick)
+            OpeningChoice(state) { waiting = it }
             if (state.hosts.isNotEmpty() || (state.selectedHostId != null && !state.slotsLoading)) {
                 HostChoice(state = state, onSelectHost = onSelectHost)
             }
@@ -240,7 +243,7 @@ private fun SlotPickerLoaded(
                 }
             }
         }
-        if (state.selectedSlotStart != null) {
+        if (state.selectedSlotStart != null && !waiting) {
             ContinueBar(
                 dayLabel = state.selectedDayHeading.orEmpty(),
                 timeLabel = state.daySlots.firstOrNull { it.start == state.selectedSlotStart }?.let(::slotTimeLabel).orEmpty(),
@@ -255,6 +258,16 @@ private fun SlotPickerLoaded(
             )
         }
     }
+}
+
+@Composable
+private fun OpeningChoice(
+    state: SlotPickerUiState.Content,
+    onWaiting: (Boolean) -> Unit,
+) {
+    val query = state.offer ?: return
+    val person = state.hosts.singleOrNull { it.id == query.providerId } ?: return
+    WaitlistOfferChoice(query, person.name, state.takenSlotStart != null, state.tzId, onWaiting)
 }
 
 /** "Who would you like?": anyone, or one of the people who share the service. Choosing one leaves only their times. */

@@ -66,3 +66,21 @@ data class WaitlistEntryDto(
 data class GetWaitlistResponse(
     val waitlist: List<WaitlistEntryDto> = emptyList(),
 )
+
+/** A public opening has no customer or request token in its URL. Only its recipient can see the private cutoff. */
+@JsonClass(generateAdapter = true)
+data class WaitlistOfferQuery(
+    @Json(name = "expected_actor_id") val actorId: String,
+    @Json(name = "event_type_id") val serviceId: String,
+    @Json(name = "requested_host_id") val providerId: String,
+    @Json(name = "start_at") val start: String,
+    @Json(name = "duration_min") val minutes: Int,
+    @Json(name = "terms_revision") val revision: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WaitlistOfferReceipt(
+    val waiting: Boolean,
+    @Json(name = "desired_from") val from: String,
+    @Json(name = "desired_to") val to: String,
+)

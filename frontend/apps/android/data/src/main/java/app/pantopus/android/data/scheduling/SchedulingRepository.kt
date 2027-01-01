@@ -107,6 +107,8 @@ import app.pantopus.android.data.api.models.scheduling.UpdateScheduleRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateSlugRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateWorkflowRequest
 import app.pantopus.android.data.api.models.scheduling.VisitResponse
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferReceipt
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -703,6 +705,17 @@ open class SchedulingRepository
         ): NetworkResult<PublicWaitlistJoinResponse> =
             safeApiCall {
                 api.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = true), current), guard)
+            }
+
+        suspend fun waitlistOffer(
+            query: WaitlistOfferQuery,
+            stay: Boolean,
+            guard: AuthenticatedDispatchGuard,
+            current: () -> Boolean,
+        ): NetworkResult<WaitlistOfferReceipt> =
+            safeApiCall {
+                val body = waitlistBody(query, current)
+                if (stay) api.continueWaitlist(body, guard) else api.readWaitlistOffer(body, guard)
             }
 
         suspend fun joinProviderWaitlist(

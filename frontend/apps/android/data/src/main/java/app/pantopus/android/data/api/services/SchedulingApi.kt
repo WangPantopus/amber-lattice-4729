@@ -96,6 +96,7 @@ import app.pantopus.android.data.api.models.scheduling.UpdateScheduleRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateSlugRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateWorkflowRequest
 import app.pantopus.android.data.api.models.scheduling.VisitResponse
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferReceipt
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.RequestBody
@@ -721,6 +722,18 @@ interface SchedulingApi {
     /** GET /api/scheduling/my-waitlist — backend/routes/scheduling.js:1914. */
     @GET("api/scheduling/my-waitlist")
     suspend fun getMyWaitlist(): MyWaitlistResponse
+
+    @POST("api/scheduling/my-waitlist/opening")
+    suspend fun readWaitlistOffer(
+        @Body body: RequestBody,
+        @Tag guard: AuthenticatedDispatchGuard,
+    ): WaitlistOfferReceipt
+
+    @POST("api/scheduling/my-waitlist/opening/stay")
+    suspend fun continueWaitlist(
+        @Body body: RequestBody,
+        @Tag guard: AuthenticatedDispatchGuard,
+    ): WaitlistOfferReceipt
 
     /** POST /api/scheduling/my-waitlist/:id/leave — backend/routes/scheduling.js:1945. */
     @POST("api/scheduling/my-waitlist/{id}/leave")

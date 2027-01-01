@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookableHostDto
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -418,6 +419,7 @@ class SlotPickerViewModel
                     selectedHostId = selectedHostId,
                     showsPlaceTimes = showsPlaceTimes(),
                     canWaitlist = canWaitlist,
+                    offer = if (slotsLoading) null else args.waitlistOffer(selectedHostId, selectedSlotStart ?: takenSlotStart),
                     waitlist =
                         if (canWaitlist && daySlots.none { it.start != takenSlotStart }) {
                             selectedDay?.let { waitlistFor(visibleMonth.atDay(it)) }
@@ -565,6 +567,7 @@ sealed interface SlotPickerUiState {
         val selectedHostId: String? = null,
         val canWaitlist: Boolean = false,
         val waitlist: WaitlistJoinArgs? = null,
+        val offer: WaitlistOfferQuery? = null,
     ) : SlotPickerUiState
 
     data class Error(
@@ -586,4 +589,19 @@ private fun providerChoice(
     if (person == null || actor.isNullOrBlank() || id.isBlank()) return null
     if (!reviewed || minutes == null || minutes !in offered) return null
     return WaitlistProvider(actor, id, person.name, minutes)
+}
+
+private fun SlotPickerArgs.waitlistOffer(
+    selected: String?,
+    selectedTime: String?,
+): WaitlistOfferQuery? {
+    val linked = opening ?: return null
+    val revision = linked.openingRevision ?: return null
+    if (selected == null || selected != linked.initialHostId || waitlistActor.isNullOrBlank()) return null
+    val sameTime = runCatching { Instant.parse(selectedTime) == Instant.parse(wantedStart) }.getOrDefault(false)
+    return if (sameTime) {
+        WaitlistOfferQuery(waitlistActor, linked.serviceId, selected, wantedStart.orEmpty(), linked.minutes, revision)
+    } else {
+        null
+    }
 }

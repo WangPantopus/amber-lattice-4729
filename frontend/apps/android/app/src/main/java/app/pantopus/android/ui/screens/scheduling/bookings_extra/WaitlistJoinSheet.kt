@@ -30,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -58,7 +60,10 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -305,3 +310,60 @@ private fun JoinedConfirmation(
         )
     }
 }
+
+private const val CLOCK_TICK_MS = 60_000L
+
+@Composable
+internal fun WaitlistOfferChoice(
+    query: WaitlistOfferQuery,
+    provider: String,
+    taken: Boolean,
+    timezone: String,
+    onWaiting: (Boolean) -> Unit,
+    viewModel: WaitlistOfferViewModel = hiltViewModel(),
+) {
+    DisposableEffect(query) {
+        viewModel.open(query)
+        onDispose { viewModel.close(query) }
+    }
+    val observed by viewModel.state.collectAsStateWithLifecycle()
+    val current = observed?.takeIf { it.request == query }
+    LaunchedEffect(current) {
+        onWaiting(current?.saving == true || current?.receipt?.waiting == true || current?.uncertain == true)
+    }
+    if (current == null) return
+    if (current.uncertain) {
+        Text("We couldn't confirm your request. Check Waiting in My bookings before trying again.")
+        return
+    }
+    val receipt = current.receipt ?: return
+    val end = Instant.parse(receipt.to)
+    val start = Instant.parse(query.start)
+    val label = DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a z").withZone(ZoneId.of(timezone))
+    var now by remember(query) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(query) {
+        while (true) {
+            delay(CLOCK_TICK_MS)
+            now = Instant.now()
+        }
+    }
+    val open = !taken && start.isAfter(now)
+    when {
+        end.isBefore(now.plusSeconds(query.minutes.toLong() * SECONDS_PER_VISIT_MINUTE)) ->
+            Text("Your waitlist window ended. Nothing was booked.")
+        receipt.waiting -> Text("You're still on the list for $provider until ${label.format(end)}.")
+        else -> {
+            val title = if (open) "An opening with $provider" else "This opening is no longer available"
+            Text(title, style = PantopusTextStyle.body, color = PantopusColors.appText)
+            Text("${label.format(start)} · ${query.minutes} min")
+            Text("You can keep waiting for $provider until ${label.format(end)}. Nothing is held or booked.")
+            GhostButton(
+                title = if (open) "No, stay on the list" else "Stay on the list",
+                onClick = { viewModel.stay(current) },
+                modifier = Modifier.fillMaxWidth().testTag("opening.stay"),
+            )
+        }
+    }
+}
+
+private const val SECONDS_PER_VISIT_MINUTE = 60L

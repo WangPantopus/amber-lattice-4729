@@ -14,6 +14,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ProviderWaitlistRequest
 import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRequest
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferReceipt
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -23,6 +25,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -346,5 +349,94 @@ class WaitlistJoinViewModel
                 reason.code == HTTP_TOO_MANY_REQUESTS -> copy(error = "Too many requests. Please try later.")
                 else -> uncertain()
             }
+        }
+    }
+
+internal data class OfferState(
+    val request: WaitlistOfferQuery,
+    val receipt: WaitlistOfferReceipt? = null,
+    val saving: Boolean = false,
+    val uncertain: Boolean = false,
+)
+
+/** One receipt per visible notification. Back and account switches discard the old window. */
+@HiltViewModel
+internal class WaitlistOfferViewModel
+    @Inject
+    constructor(
+        private val repo: SchedulingRepository,
+        private val auth: AuthRepository,
+        private val tokens: TokenStorage,
+    ) : ViewModel() {
+        private val active = MutableStateFlow<OfferState?>(null)
+        val state = active.asStateFlow()
+        private var job: Job? = null
+        private val marker = tokens.sessionMarker()
+
+        init {
+            viewModelScope.launch {
+                combine(auth.state, auth.sessionEndReason, tokens.accessTokenFlow) { _, _, _ -> active.value }
+                    .collect { current -> if (current != null && !matches(current.request)) close(current.request) }
+            }
+        }
+
+        private fun matches(query: WaitlistOfferQuery): Boolean {
+            val user = (auth.state.value as? AuthRepository.State.SignedIn)?.user
+            return user?.id == query.actorId && marker != null && marker == tokens.sessionMarker()
+        }
+
+        fun open(query: WaitlistOfferQuery) {
+            if (!matches(query)) return
+            job?.cancel()
+            val initial = OfferState(query)
+            active.value = initial
+            send(initial)
+        }
+
+        fun close(query: WaitlistOfferQuery) {
+            if (active.value?.request != query) return
+            active.value = null
+            job?.cancel()
+        }
+
+        fun stay(previous: OfferState) {
+            if (previous.saving || previous.uncertain || previous.receipt?.waiting != false) return
+            val sending = previous.copy(saving = true)
+            if (active.compareAndSet(previous, sending)) send(sending)
+        }
+
+        private fun send(current: OfferState) {
+            job =
+                viewModelScope.launch {
+                    val query = current.request
+                    val identity = runCatching { tokens.sessionIdentity() }.getOrNull()
+                    val live = { isActive && active.value === current && matches(query) }
+                    if (!live() || identity == null || identity.first != query.actorId) {
+                        active.compareAndSet(current, null)
+                        return@launch
+                    }
+                    val guard =
+                        AuthenticatedDispatchGuard { selected ->
+                            check(live() && selected != null && selected.userId == query.actorId)
+                            check(selected.sessionId == identity.second)
+                        }
+                    val result = repo.waitlistOffer(query, current.saving, guard, live)
+                    ensureActive()
+                    if (!live()) return@launch
+                    val answer = (result as? NetworkResult.Success)?.data?.takeIf { current.accepts(it) }
+                    active.value = OfferState(query, receipt = answer, uncertain = current.saving && answer == null)
+                }
+        }
+
+        private fun OfferState.accepts(answer: WaitlistOfferReceipt): Boolean {
+            val fits =
+                runCatching {
+                    val start = Instant.parse(request.start)
+                    val end = start.plus(Duration.ofMinutes(request.minutes.toLong()))
+                    !Instant.parse(answer.from).isAfter(start) && !Instant.parse(answer.to).isBefore(end)
+                }.getOrDefault(false)
+            if (!fits || !saving) return fits
+            val previous = receipt ?: return false
+            return answer.waiting && answer.from == previous.from && answer.to == previous.to
         }
     }
