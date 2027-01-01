@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -156,8 +157,8 @@ class CrewDayReportViewModel
         fun load() {
             viewModelScope.launch {
                 reports.load()
+                val draft = reports.reports.first()[homeId]
                 if (!current) return@launch
-                val draft = reports.reports.value[homeId]
                 val local = draft != null || homeId in reports.sent.value
                 if (local && draft?.closed != true && reports.routeAccess.latest(businessId, homeId) == 0) {
                     verified.value = true
