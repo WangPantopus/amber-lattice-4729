@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDaySentReport
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CREW_DAY_UNREADABLE
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -42,6 +43,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheckHost
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -123,8 +125,10 @@ fun CrewDayReportScreen(
 private fun missing(
     report: CrewDayReport,
     reading: Int,
+    unchecked: Int,
 ): String? =
     when {
+        unchecked > 0 -> "Check your new photos first. They aren't in the report yet."
         reading > 0 -> "Your photos are still being added."
         report.photos.isEmpty() -> "Add one to ${CrewDayReportViewModel.MAX_PHOTOS} photos of the finished work."
         report.agreed.any { it !in report.ticked } -> NOT_ALL
@@ -144,11 +148,16 @@ private fun Writing(
     val reading by viewModel.reading.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     var pressed by rememberSaveable { mutableStateOf(false) }
-    val missing = missing(report, reading)
+    val unchecked by viewModel.check.photos.collectAsStateWithLifecycle()
+    val unread by viewModel.check.unread.collectAsStateWithLifecycle()
+    val missing = missing(report, reading, unchecked.size)
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Where(report)
-            if (!online) {
+            if (skipped) {
+                Skipped(online)
+            } else if (!online) {
                 CrewDayStateCard(
                     "warn",
                     "No signal. You can still finish",
@@ -159,19 +168,25 @@ private fun Writing(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("Photos of the finished work", style = smallBold)
                 ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
-                AddPhotos(report, viewModel)
+                CrewDayProblem(CREW_DAY_UNREADABLE.takeIf { unread })
+                CrewDayPhotoCheckHost(viewModel.check, viewModel::useChecked)
+                if (report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS) AddPhotos(viewModel)
                 CrewDayCaution("Take photos from the ground. Never climb back up for one.")
             }
             if (report.agreed.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("What was done?", style = smallBold)
-                    report.agreed.forEach { line ->
-                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, line, multiple = true)
+                    val words by viewModel.words.collectAsStateWithLifecycle()
+                    report.agreed.forEachIndexed { at, line ->
+                        val shown = words.takeIf { it.size == report.agreed.size }?.get(at) ?: line
+                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, shown, multiple = true)
                     }
                 }
             }
+            val more by viewModel.more.collectAsStateWithLifecycle()
+            more.forEach { CrewDayQuiet(it) }
             CrewDayField(
-                label = if (report.agreed.isEmpty()) "Note for the household" else "Note for the household (optional)",
+                label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,
                 onValue = viewModel::write,
                 placeholder = "Back left downspout was slow. It drains now.",
@@ -197,22 +212,32 @@ private fun Writing(
     }
 }
 
+private fun wayInFirst(online: Boolean): String =
+    (if (online) "Say that there is a way in first." else "When you have a signal again, say that there is a way in first.") +
+        " Then your report can go."
+
+/** Said where it is written, so that nobody is surprised by the refusal. */
+@Composable
+private fun Skipped(online: Boolean) =
+    CrewDayStateCard(
+        "warn",
+        "You marked this home as skipped",
+        wayInFirst(online),
+        Modifier.testTag("crewDay.report.skipped"),
+    )
+
 @Composable
 private fun Where(report: CrewDayReport) =
     CrewDayQuiet(listOfNotNull(report.label, report.details).filter(String::isNotBlank).joinToString(", "))
 
 @Composable
-private fun AddPhotos(
-    report: CrewDayReport,
-    viewModel: CrewDayReportViewModel,
-) {
+private fun AddPhotos(viewModel: CrewDayReportViewModel) {
     val context = LocalContext.current
     val library =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(CrewDayReportViewModel.MAX_PHOTOS)) {
             viewModel.addPhotos(context, it)
         }
     val camera = rememberCrewDayCamera { viewModel.addPhotos(context, listOf(Uri.fromFile(it)), original = it) }
-    if (report.photos.size >= CrewDayReportViewModel.MAX_PHOTOS) return
     CrewDayButton(
         "Take a photo",
         camera,
@@ -238,6 +263,7 @@ private fun Waiting(
     viewModel: CrewDayReportViewModel,
 ) = CrewDayColumn(stands = "${report.stage}$sending") {
     val unsure = report.posted.isNotEmpty()
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Where(report)
     if (sending) {
         CrewDayStateCard("info", "Sending your report", "Keep the app open if you can. If it stops, it goes on by itself.")
@@ -246,10 +272,11 @@ private fun Waiting(
             "warn",
             if (unsure) "We don't know yet if it arrived" else "Saved on this phone. Not sent yet",
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
-                if (online) {
-                    "We couldn't get through, and keep trying."
-                } else {
-                    "It goes by itself once you're online, also if you close the app."
+                when {
+                    skipped -> wayInFirst(online)
+                    report.problem != null -> report.problem
+                    online -> "We couldn't get through, and keep trying."
+                    else -> "It goes by itself once you're online, also if you close the app."
                 },
             icon = PantopusIcon.Smartphone,
         ) {
@@ -312,7 +339,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty() && !report.tried) "Not yet" else "Not known yet"),
             ),
         )
     }

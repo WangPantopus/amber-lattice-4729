@@ -1,4 +1,6 @@
 const mockStripe = { paymentIntents: { retrieve: jest.fn(), cancel: jest.fn(), capture: jest.fn() }, charges: { retrieve: jest.fn() } };
+// Nobody is being booked by Pantopus itself at that moment (services/deals/spend/taskBooking.js).
+jest.mock('../services/deals/spend/taskBooking', () => ({ wish: jest.fn().mockResolvedValue(null), askedFor: jest.fn().mockResolvedValue(null) }));
 jest.mock('../stripe/getStripeClient', () => ({ getStripeClient: () => mockStripe }));
 jest.mock('../services/paymentRefundService', () => ({ create: jest.fn(), reconcile: jest.fn() }));
 const db = require('./__mocks__/supabaseAdmin');

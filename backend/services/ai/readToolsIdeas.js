@@ -37,7 +37,7 @@ const ideaReadToolDefinitions = [
     input_schema: {
       type: 'object',
       properties: {
-        words: { type: ['string', 'null'], maxLength: 80, description: 'What to look for, in one to three words from what they said: "soup". Null for anything to eat.' },
+        words: { type: ['string', 'null'], maxLength: 80, description: 'Keep the item, size and shop name they gave, e.g. "large soup at the corner deli". Do not include a private address. Null for anything to eat.' },
         by: { type: ['string', 'null'], description: 'The time today by which they want to have it, as HH:MM in 24 hours where they are ("12:30"). Null when they gave none.' },
         most_cents: { type: ['integer', 'null'], description: 'The most it may cost with tax, in cents. Null when they gave none.' },
         avoid: { type: ['array', 'null'], items: { type: 'string', maxLength: 40 }, description: 'What they said they avoid or are allergic to, a word each: "shellfish". Up to five. Null when they named nothing.' },
@@ -88,6 +88,34 @@ async function runOrder(args, ctx) {
 }
 
 const webPage = (username) => `${(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '')}/b/${username}`;
+
+// A saved suggestion is not current inventory. On reopening a conversation
+// reprice only its latest pickup suggestion, using the same read as the live
+// tool. Never swap in a different shop or choice, or extend the original time.
+// A place entered for a single answer belongs to the app, never to history.
+async function currentOrderCard(userId, call, result) {
+  const saved = result?.draft;
+  const old = saved?.idea;
+  const expires = Date.parse(old?.hide_after);
+  if (!userId || result?.draftType !== 'order' || !result.valid || saved?.want !== 'order'
+    || old?.kind !== 'order' || !old.order || !old.link || !(expires > Date.now())) return null;
+  const user = { id: userId };
+  const [ideas, orders] = await Promise.all([
+    require('../featureFlagService').isFeatureEnabled('finding_things', userId),
+    require('../ideas/orders').ordersOn(user),
+  ]);
+  if (!ideas || !orders) return null;
+  const shown = Array.isArray(call.input?.shown) ? call.input.shown.slice(0, 20) : [];
+  const answer = await oneIdea({ user, want: 'order', shown, order: wantedOrder(saved.asked || {}) });
+  const fresh = answer.idea;
+  if (answer.state !== 'idea' || fresh?.kind !== 'order' || !fresh.order
+    || fresh.id !== old.id || fresh.link !== old.link
+    || fresh.order.business.id !== old.order.business.id || fresh.order.location.id !== old.order.location.id
+    || fresh.order.total_cents !== old.order.total_cents || fresh.starts_at !== old.starts_at) return null;
+  const until = Math.min(expires, Date.parse(fresh.hide_after));
+  if (!(until > Date.now())) return null;
+  return { ...answer, idea: { ...fresh, hide_after: new Date(until).toISOString() } };
+}
 
 async function runIdeaReadTool(name, args, ctx) {
   if (name === ORDER_NAME) {
@@ -141,4 +169,4 @@ function careLineLeftOut(calls, messages, { orderCard = false } = {}) {
   return texts.length && SAYS_IT.test(texts[texts.length - 1]) ? null : line;
 }
 
-module.exports = { ideaReadToolDefinitions, runIdeaReadTool, careLineLeftOut, IDEA_TOOL_NAMES, ORDER_TOOL_NAME: ORDER_NAME };
+module.exports = { ideaReadToolDefinitions, runIdeaReadTool, currentOrderCard, careLineLeftOut, IDEA_TOOL_NAMES, ORDER_TOOL_NAME: ORDER_NAME };

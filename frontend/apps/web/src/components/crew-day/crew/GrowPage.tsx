@@ -7,6 +7,7 @@ import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
+import { useShown } from '../newest';
 import { Busy, Chip, StateCard, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
 
 /** Each step stands on the page that has it: nothing is sent from here. One this page doesn't know is left out. */
@@ -37,10 +38,10 @@ function GrowDay({ businessId, day }: { businessId: string; day: crewDays.CrewDa
 
 /** Grow my Crew Day: for each coming day, what is free, whether homes nearby want this work, what one more would leave, and what the crew can do by hand. */
 export default function GrowPage({ businessId }: { businessId: string }) {
-  const [page, setPage] = useState<crewDays.CrewDayGrow | null>(null);
+  const [page, , begin] = useShown<crewDays.CrewDayGrow | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => crewDays.readGrow(businessId).then((r) => { setPage(r); setProblem(''); }, (error) => setProblem(isServerBehind(error) ? (error as Error).message : apiError(error).message)), [businessId]);
+  const load = useCallback(() => { const turn = begin(); return crewDays.readGrow(businessId).then((r) => { if (turn.show(r)) setProblem(''); }, (error) => { if (turn.wanted()) setProblem(isServerBehind(error) ? (error as Error).message : apiError(error).message); }); }, [businessId, begin]);
   useEffect(() => {
     void load();
     const back = () => { if (document.visibilityState === 'visible') void load(); };

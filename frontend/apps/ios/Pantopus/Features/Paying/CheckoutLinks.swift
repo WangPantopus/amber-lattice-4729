@@ -86,9 +86,20 @@ enum CheckoutLinks {
         var query: [URLQueryItem] = []
         switch destination {
         case let .bookPage(slug): path = ["book", slug]
-        case let .bookService(slug, service, _, slot):
+        case let .bookService(slug, service, _, time):
             path = ["book", slug, service]
-            if let slot { query = [URLQueryItem(name: "slot", value: slot.formatted(.iso8601))] }
+            if case let .slot(start, minutes?) = time {
+                let format = ISO8601DateFormatter()
+                format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                query = [
+                    URLQueryItem(name: "opening", value: format.string(from: start)),
+                    URLQueryItem(name: "minutes", value: String(minutes))
+                ]
+            } else if case let .slot(start, _) = time {
+                query = [URLQueryItem(name: "slot", value: start.formatted(.iso8601))]
+            } else if case let .day(day) = time {
+                query = [URLQueryItem(name: "preferredDay", value: day)]
+            }
         case let .bookOnce(token): path = ["book", "o", token]
         case let .manageBooking(token): path = ["booking", token]
         default: return
@@ -112,8 +123,12 @@ enum CheckoutLinks {
             return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose))
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
-        case let .bookService(slug, service, coupon, slot):
-            if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
+        case let .bookService(slug, service, coupon, time):
+            if case let .slot(start, minutes) = time {
+                BookingSlotAsk.want(start, slug: slug, eventTypeSlug: service, minutes: minutes)
+            } else if case let .day(day) = time {
+                BookingSlotAsk.prefer(day, slug: slug, eventTypeSlug: service)
+            }
             shown.coupon = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,

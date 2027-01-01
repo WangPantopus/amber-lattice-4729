@@ -128,7 +128,9 @@ extension StorefrontCheckoutModel {
     }
 
     private func hold(_ payment: StorefrontOrderPlacedResponse.Payment, order: StorefrontOrderDTO) async {
-        let outcome = await checkout.present(PaymentIntentSheetParams(
+        // The sheet's button is the one that orders.
+        let sheet = checkout ?? CheckoutCoordinator(buttonLabel: "Place order \u{00B7} \(order.amountDueText ?? order.totalText)")
+        let outcome = await sheet.present(PaymentIntentSheetParams(
             clientSecret: payment.clientSecret,
             customer: payment.customerId,
             ephemeralKey: payment.ephemeralKey,
@@ -234,7 +236,13 @@ extension StorefrontCheckoutModel {
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text, full: failure.code == .slotFull)
-        case .validation, nil:
+        case .pickupTimeNeeded where bag?.pickup != nil:
+            // The shop moved its batch's window meanwhile.
+            loseTime(saying: read.text, full: false)
+        case .validation:
+            // Something of the bag isn't what it was: priced again, its line says which.
+            await price(saying: failure.message(or: "Couldn't place your order. Please try again."))
+        case nil:
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:
             problem = read

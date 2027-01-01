@@ -32,18 +32,29 @@ struct CrewDayFormRain: View {
                     .id("crewDay.form.rainDate")
                     if let limits = model.limits?.rainText { CrewDayWords(text: limits, isQuiet: true) }
                     CrewDayProblemNote(text: model.rainDateOutside)
+                    if let note = model.onRainDate?.rule?.note { CrewDayQuietLine(icon: .info, text: note) }
                     CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                         CrewDayTimeBox(label: "From", time: $model.draft.rainFrom)
                         CrewDayTimeBox(label: "Until", time: $model.draft.rainUntil)
                     }
                     CrewDayProblemNote(text: model.rainHoursOutside)
+                    CrewDayFormCheck(read: model.rainCheckNow, identifier: "crewDay.form.rain")
                     CrewDayQuietLine(icon: .clock, text: free)
                 } else {
                     CrewDayWords(text: "Pick the date of the visit first.", isQuiet: true)
                 }
             }
         }
-        .task(id: "\(model.draft.hasRainDate) \(model.draft.rainDate?.timeIntervalSince1970 ?? 0)") { await model.readRainJobs() }
+        .task(id: "\(model.hoursKey(rain, visit)) \(model.teamKey)") { await model.readRainDate() }
+        .task(id: model.rainAsked) { await model.readRainCheck() }
+    }
+
+    private var rain: Date? {
+        model.draft.hasRainDate ? model.draft.rainDate : nil
+    }
+
+    private var visit: Date {
+        model.draft.date ?? .distantPast
     }
 
     private var free: String {

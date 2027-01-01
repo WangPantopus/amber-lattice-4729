@@ -163,7 +163,10 @@ struct CrewDayAskView: View {
         CrewDayField(label: "What kind of work?", isGroup: true) {
             FittingColumns(minimum: 170, spacing: Spacing.s2) {
                 ForEach(CrewDayAskModel.services, id: \.key) { service in
-                    CrewDayChoice(title: service.label, isOn: model.service == service.key) { model.service = service.key }
+                    CrewDayChoice(title: service.label, isOn: model.service == service.key) {
+                        if model.service != service.key { model.fit.askAnew() }
+                        model.service = service.key
+                    }
                 }
             }
         }
@@ -173,7 +176,10 @@ struct CrewDayAskView: View {
                 CrewDayField(label: "Which street?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         ForEach(homes) { home in
-                            CrewDayChoice(title: home.line, detail: home.place, isOn: model.homeId == home.id) { model.homeId = home.id }
+                            CrewDayChoice(title: home.line, detail: home.place, isOn: model.homeId == home.id) {
+                                if model.homeId != home.id { model.fit.askAnew() }
+                                model.homeId = home.id
+                            }
                         }
                     }
                 }
@@ -228,8 +234,13 @@ struct CrewDayPills<Value: Hashable>: View {
     /// Grows with the text, so a word never breaks inside its pill.
     @ScaledMetric(relativeTo: .body) private var least: CGFloat = 104
 
+    /// "2,001 to 2,800 sq ft" stands in two across on a phone, not in three.
+    private var room: CGFloat {
+        choices.contains { $0.words.count > 13 } ? least * 1.4 : least
+    }
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: room), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
             ForEach(choices, id: \.value) { choice in
                 let on = isOn(choice.value)
                 Button { pick(choice.value) } label: {

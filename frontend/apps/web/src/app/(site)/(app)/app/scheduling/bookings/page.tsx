@@ -38,6 +38,7 @@ import {
   PRIMARY_BLUE_CLS,
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
+import MyDay from "@/components/scheduling/bookings/MyDay";
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
@@ -108,6 +109,19 @@ function bookingHref(row: Row, fromAll: boolean): string {
 }
 
 export default function BookingsInboxPage() {
+  const params = useSearchParams();
+  // A direct link to a worker's day shouldn't request the full customer list.
+  if (params.get("view") === "my-day") {
+    const scope = ownerFromQuery((key) => params.get(key));
+    if (scope.ownerType !== "business" || !scope.ownerId) {
+      return <Link href="/app/scheduling/bookings">Choose a business in Bookings</Link>;
+    }
+    return <MyDay key={scope.ownerId} businessId={scope.ownerId} />;
+  }
+  return <BookingsInbox />;
+}
+
+function BookingsInbox() {
   const {
     owners,
     loading: ownersLoading,
@@ -312,11 +326,16 @@ export default function BookingsInboxPage() {
       if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef, {
+          start_at: row.booking.start_at, host_user_id: row.booking.host_user_id ?? null,
+        });
         toast.success("Booking approved.");
         answered(row);
       } catch (err) {
-        toast.error(decodeError(err).message);
+        const d = decodeError(err);
+        toast.error(d.message);
+        // The guest moved it meanwhile: the list shows the new time before anyone says yes again.
+        if (d.kind === "error" && d.code === "BOOKING_CHANGED") setReloadKey((k) => k + 1);
       } finally {
         setBusyId(null);
       }
@@ -367,6 +386,12 @@ export default function BookingsInboxPage() {
                 : "Every booking across your spaces, organized by lifecycle."}
             </p>}
           </div>
+          {focus && (
+            <Link href={`/app/scheduling/bookings${ownerQueryString(focus.owner)}&view=my-day`}
+              className="ml-auto shrink-0 rounded-xl border border-app-border bg-app-surface px-3 py-2 text-sm font-semibold text-primary-600 hover:bg-app-hover">
+              My day
+            </Link>
+          )}
           {!lost && <button
             type="button"
             onClick={() => {

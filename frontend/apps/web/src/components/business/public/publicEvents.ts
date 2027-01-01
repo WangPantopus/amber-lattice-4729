@@ -31,8 +31,9 @@ export function takePageSource(): BusinessPageSource | null {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get('source');
   if (raw == null) return null;
-  // Pantopus's own suggestion is the storefront's to read, with the rest of its link (storefront/Storefront.tsx).
-  if (raw === 'assistant') return null;
+  // Pantopus's own suggestion, and another shop named beside something sold out, are the storefront's to read with the rest of the link
+  // (storefront/Storefront.tsx). For everything else the visit is a direct one.
+  if (raw === 'assistant' || raw === 'elsewhere') return null;
   url.searchParams.delete('source');
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);

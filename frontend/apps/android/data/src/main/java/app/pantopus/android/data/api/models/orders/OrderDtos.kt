@@ -119,6 +119,11 @@ data class BuyerOrderDto(
     @Json(name = "pickup_timezone") val pickupTimezone: String? = null,
     /** The discount is a punch-card reward, not a coupon. */
     @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
+    /**
+     * It ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the words of
+     * its notice. Null otherwise, and from an older server.
+     */
+    @Json(name = "ended_text") val endedText: String? = null,
     /** The part a gift card paid; null without one. */
     @Json(name = "gift_card") val giftCard: PaidByGiftCardDto? = null,
     /** What the buyer's card paid or will pay. */
@@ -136,7 +141,7 @@ data class BuyerOrderDto(
     val refund: OrderRefundDto? = null,
     /** Handed over with the customer's four digits, never with a tap; null from an older server. */
     @Json(name = "pickup_code_required") val pickupCodeRequired: Boolean? = null,
-    /** `code`, `none`, or `unconfirmed`: nobody typed its code for a day, so the clock closed it. */
+    /** `code`, `none`, or `unconfirmed`: nobody typed its code or marked it for a day, so the clock closed it. */
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice. */
     @Json(name = "pickup_code") val pickupCode: String? = null,
@@ -177,6 +182,8 @@ data class OrderExternalSyncDto(
     val provider: String? = null,
     @Json(name = "external_order_id") val externalOrderId: String? = null,
     val error: String? = null,
+    /** The order ended, and somebody has to cancel it in the register too. */
+    val todo: String? = null,
 )
 
 /** An order in the business's queue (`GET /api/businesses/:businessId/orders`). */
@@ -246,6 +253,8 @@ data class BusinessOrderDto(
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** The punch-card reward the customer used on it, for who may refund. A live message leaves it out. */
+    @Json(name = "reward_back") val rewardBack: RewardBackDto? = null,
     /** Its customer asks for the money back, or left a note. */
     @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
     /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
@@ -260,6 +269,17 @@ data class BusinessOrderDto(
 
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
+
+/** "Give their $5 reward back too", and what that means: for a refund of all that can still go back. */
+@JsonClass(generateAdapter = true)
+data class RewardBackDto(
+    val title: String = "",
+    val text: String = "",
+    /** False once the reward has run out. */
+    @Json(name = "can_give") val canGive: Boolean = false,
+    /** A refund of less leaves something paid, and the line out. */
+    @Json(name = "all_back_cents") val allBackCents: Int = Int.MAX_VALUE,
+)
 
 /** How many orders stand where, for the queue's tabs. */
 @JsonClass(generateAdapter = true)
@@ -343,6 +363,8 @@ data class RefundOrderRequest(
      * REFUND_STATE_CHANGED`). Left out where the order didn't say it, as in a live message: missing isn't 0.
      */
     @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
+    /** Whether the reward the customer used comes back too; left out where nobody was asked. */
+    @Json(name = "give_reward_back") val giveRewardBack: Boolean? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */
@@ -350,6 +372,16 @@ data class RefundOrderRequest(
 data class ItemStockRequest(
     @Json(name = "in_stock") val inStock: Boolean,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    val option: ItemOptionRef? = null,
+    /** The number they saw: refused (409 `COUNT_CHANGED`) when something was sold since. */
+    @Json(name = "seen_quantity") val seenQuantity: Int? = null,
+)
+
+/** One size or extra of an item, where only that is sold out or back. */
+@JsonClass(generateAdapter = true)
+data class ItemOptionRef(
+    @Json(name = "group_id") val groupId: String,
+    @Json(name = "option_id") val optionId: String,
 )
 
 /** The item as the stock switch answers it (the count is the team's only). */
@@ -361,6 +393,8 @@ data class ItemStockDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     @Json(name = "track_inventory") val trackInventory: Boolean? = null,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    /** Its choices, as they are marked now; null from an older server. */
+    val modifiers: List<CatalogModifierGroupDto>? = null,
 )
 
 /** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */

@@ -111,8 +111,11 @@ fun CommercePill(
     }
 }
 
-/** How a Wave D button looks: the violet one the screen is for, a quiet one, a green "done", or a red one. */
-enum class CommerceButtonStyle { Filled, Outline, Good, Danger }
+/**
+ * How a Wave D button looks: the violet one the screen is for, a quiet one, a green "done", or a red one. [Waits]: it says what is
+ * missing before it can be tapped, so its words stay readable.
+ */
+enum class CommerceButtonStyle { Filled, Outline, Good, Danger, Waits }
 
 /** A full-height button (48 dp) whose words wrap rather than cut at large text. */
 @Composable
@@ -134,13 +137,14 @@ fun CommerceButton(
             CommerceButtonStyle.Outline -> palette.surface to palette.text
             CommerceButtonStyle.Good -> palette.up to palette.onAccent
             CommerceButtonStyle.Danger -> bad.ground to bad.ink
+            CommerceButtonStyle.Waits -> palette.accent.copy(alpha = 0.25f) to palette.textStrong
         }
     val shape = RoundedCornerShape(Radii.lg)
     Row(
         modifier =
             modifier
                 .heightIn(min = minHeight)
-                .alpha(if (enabled) 1f else 0.45f)
+                .alpha(if (enabled || style == CommerceButtonStyle.Waits) 1f else 0.45f)
                 .clip(shape)
                 .background(ground)
                 .then(if (style == CommerceButtonStyle.Outline) Modifier.border(1.dp, palette.border, shape) else Modifier)

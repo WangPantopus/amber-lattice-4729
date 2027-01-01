@@ -51,11 +51,38 @@ enum CrewDayMoney {
 
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
-        MoneyErrorBody.message(for: error, fallback: "Something went wrong. Please try again.")
+        if let error = error as? CrewDayNotStarted { return error.words }
+        // The refusal's own words say why. What became of the tap says less, and stands in where there are none.
+        let became = CrewDayTryDTO.from(error)?.text
+        return MoneyErrorBody.message(for: error, fallback: became ?? "Something went wrong. Please try again.")
     }
 
     static func code(_ error: any Error) -> String? {
         MoneyErrorBody.from(error)?.code
+    }
+
+    /// The step the server names as the way on, where a refusal has one.
+    static func next(_ error: any Error) -> String? {
+        struct Body: Decodable { let next: String? }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
+    }
+
+    /// Whether the charge may still happen: the server couldn't say, or its answer never came.
+    static func leavesOpen(_ error: any Error) -> Bool {
+        // An answer that came and couldn't be read is none either.
+        switch error as? APIError {
+        case .server, .decoding, .invalidResponse, .retriesExhausted: true
+        case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
+        default: error is CancellationError
+        }
+    }
+
+    /// Private pages lose their contents on a definitive refusal, even when the next read fails offline.
+    static func deniesAccess(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden, .notFound, .clientError(status: 410, _): true
+        default: false
+        }
     }
 
     static func isGone(_ error: any Error) -> Bool {
@@ -191,24 +218,6 @@ struct CrewDayStateCard<Content: View>: View {
 extension CrewDayStateCard where Content == EmptyView {
     init(tone: String, title: String, words: String?, deadline: String? = nil) {
         self.init(tone: tone, title: title, words: words, deadline: deadline) { EmptyView() }
-    }
-}
-
-/// "3 of 5 homes committed", drawn.
-struct CrewDayProgress: View {
-    let committed: Int
-    let needed: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<max(needed, 0), id: \.self) { index in
-                Capsule()
-                    .fill(index < committed ? Theme.Color.success : Theme.Color.appBorderStrong)
-                    .frame(height: 8)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(min(committed, needed)) of \(needed) homes committed")
     }
 }
 
@@ -416,19 +425,23 @@ private struct CrewDayRow: View {
 /// What went wrong, where the person is looking.
 struct CrewDayProblemNote: View {
     let text: String?
+    /// Nothing went wrong: it is only good to know.
+    var isNews = false
 
     var body: some View {
         if let text, !text.isEmpty {
             HStack(alignment: .top, spacing: Spacing.s2) {
-                Icon(.alertCircle, size: 16, color: Theme.Color.error).padding(.top, 1).accessibilityHidden(true)
+                Icon(isNews ? .info : .alertCircle, size: 16, color: isNews ? Theme.Color.info : Theme.Color.error)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
                 Text(text)
                     .scaledFont(14)
-                    .foregroundStyle(Theme.Color.error)
+                    .foregroundStyle(isNews ? Theme.Color.appText : Theme.Color.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(isNews ? Theme.Color.infoBg : Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("crewDay.problem")
             // It comes up away from what VoiceOver is reading: the button that was pressed.

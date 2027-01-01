@@ -22,6 +22,7 @@ const scope = require('../scope');
 const places = require('../places');
 const takeHome = require('../takeHome');
 const work = require('../work');
+const { providerBusyIntervals } = require('../../scheduling/availabilityService');
 const words = require('../words');
 const packet = require('./packet');
 const guard = require('./guard');
@@ -67,14 +68,23 @@ function beatenBy(gig, bids, config, helperId, now, out) {
 }
 
 /** The helper's own numbers and time for one task. What Pantopus already holds for them elsewhere counts as booked. */
-async function helperFacts(rule, gig, now) {
+async function helperFacts(rule, gig, now, proposal = null) {
   const { config } = rule;
-  const [home, booked, feePct, held] = await Promise.all([
+  const minutes = Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
+  const bufferMs = require('../learn/weekend').gapMs(config);
+  // An instruction can end before a dated job. Cover both the search and the
+  // actual counteroffer, which can start later than a fixed task's estimate.
+  const span = work.spanOf(gig, proposal?.duration_minutes || minutes, config, now);
+  const start = Date.parse(proposal?.window?.start || '');
+  const end = Date.parse(proposal?.window?.end || '');
+  const firstRead = Number.isFinite(start) ? Math.min(span.opens, start) : span.opens;
+  const lastRead = Number.isFinite(end) ? Math.max(span.closes, end) : span.closes;
+  const [home, booked, feePct, held, busy] = await Promise.all([
     places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), stripeService.getEffectiveFeeRate(rule.user_id),
-    supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id').eq('claimant_id', rule.user_id).eq('kind', 'slot').neq('state', 'released').neq('subject_id', gig.id).limit(200),
+    places.heldSlots(rule.user_id, { except: gig.id, now }),
+    firstRead < lastRead ? providerBusyIntervals(rule.user_id, firstRead - bufferMs, lastRead + bufferMs) : [],
   ]);
-  if (held.error) throw new Error(`Held hours read failed: ${held.error.message}`);
-  const taken = (held.data || []).map((row) => {
+  const taken = held.map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
     // What Pantopus holds has the time between jobs in it already.
     return { from, to: row.by_hand ? to : to - (config.buffer_minutes || 0) * 60000 };
@@ -83,18 +93,20 @@ async function helperFacts(rule, gig, now) {
   const trip = { minutes: config.trip_minutes || 0, miles: straight == null ? 0 : Math.ceil(straight * 4) / 2, cents_per_mile: config.cents_per_mile || 0, other_minutes: config.other_minutes || 0 };
   const paidOut = new Map(scope.extrasFor(gig.category).map((item) => [item.key, item.cost]));
   const costsOf = (offer) => offer.extras.filter((item) => paidOut.get(item.key)).reduce((sum, item) => sum + item.amount_cents, 0);
-  const minutes = Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
   const facts = { trip, feePct, costsOf, workMinutes: minutes };
   const zone = places.gigZone(gig, config.zone);
   const opens = Date.parse(gig.time_window_start || gig.scheduled_start || '');
   const closes = Date.parse(gig.time_window_end || '');
-  const find = (from, to, length) => work.firstRoom({ opens: from, closes: to, minutes: length, windows: config.windows, booked: [...booked, ...taken], bufferMs: (config.buffer_minutes || 0) * 60000, zone: config.zone, now });
+  const occupied = [...booked, ...taken, ...busy];
+  const find = (from, to, length) => from >= firstRead && to <= lastRead
+    ? work.firstRoom({ opens: from, closes: to, minutes: length, windows: config.windows, booked: occupied, bufferMs, zone: config.zone, now }) : null;
+  const free = (window) => {
+    const [from, to] = [Date.parse(window.start), Date.parse(window.end)];
+    return to > from && find(from, to, (to - from) / 60000) === from;
+  };
   const room = (window, length) => {
     const need = length || minutes;
-    if (window) {
-      const [from, to] = [Date.parse(window.start), Date.parse(window.end)];
-      if (find(from, to, Math.round((to - from) / 60000)) === from) return window;
-    }
+    if (window && free(window)) return window;
     if (!need) return null;
     // On the half hour, and late enough to be settled first; a task with a fixed start is that start or nothing.
     const soonest = Math.ceil((now + LEAD_MS) / HALF_HOUR_MS) * HALF_HOUR_MS;
@@ -104,8 +116,9 @@ async function helperFacts(rule, gig, now) {
     const at = find(first, last, need);
     return at == null ? null : { start: new Date(at).toISOString(), end: new Date(at + need * 60000).toISOString(), zone };
   };
+  const withinBudget = guard.forHelper(config, facts);
   return {
-    allows: guard.forHelper(config, facts), room,
+    allows: (terms) => Boolean(terms.window && free(terms.window)) && withinBudget(terms), room,
     pays: (offer, perHour) => { const found = guard.helperSums(offer, facts); return found.net > 0 && takeHome.reaches(found, perHour); },
     priceFor: (offer, perHour) => takeHome.leastFor(perHour, { workMinutes: offer.duration_minutes || minutes, trip, feePct, costCents: costsOf(offer) }),
   };
@@ -188,7 +201,7 @@ async function decide(rule, ctx, now) {
     const bids = compare.shown(await gigBidList.load(gig, { whole: true }));
     return engine.forPoster({ gig, steps, strategy: posterStrategy(gig, config), allows: guard.forPoster(config, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, helperId, now, await compare.unavailable(gig, bids)) });
   }
-  return engine.forHelper({ steps, strategy: helperStrategy(config), ...(await helperFacts(rule, gig, now)) });
+  return engine.forHelper({ steps, strategy: helperStrategy(config), ...(await helperFacts(rule, gig, now, table.terms)) });
 }
 
 /** Does it. Answers the kind of refusal when something came first, else null. */
@@ -228,11 +241,12 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   // Reserved by hand for two hours at most (reserve.js): nobody else hears anything meanwhile.
   if (role === 'poster' && (await require('../reserve').liveOf(ctx.gig.id, now))) return null;
   let decision = spent ? { do: 'owner', why: 'busy' } : await decide(rule, ctx, now);
-  // The last check before anything goes out: an offer the owner's own limit doesn't allow, or whose time doesn't fit the task, is never sent.
-  if (decision.do === 'offer' && (!(await allowed(rule, ctx.gig, decision.terms, now)) || !fitsTask(ctx.gig, decision.terms))) decision = { do: 'owner', why: 'no_basis' };
-  if (!(await stillOn(rule))) return null;
   const offer = view.lastOffer(ctx.steps).terms;
   const name = await tell.firstOf(ctx.counterparty);
+  // The last check before anything goes out: an offer the owner's own limit doesn't allow, or whose time doesn't fit the task, is never sent.
+  if (decision.do === 'offer' && (!(await allowed(rule, ctx.gig, decision.terms, now)) || !fitsTask(ctx.gig, decision.terms))) decision = { do: 'owner', why: 'no_basis' };
+  if (role === 'helper' && decision.do === 'agree' && !(await allowed(rule, ctx.gig, offer, now))) decision = { do: 'owner', why: 'hours' };
+  if (!(await stillOn(rule))) return null;
   let made = ctx;
   if (decision.do !== 'owner') {
     const done = await act(rule, ctx, decision, { now });
@@ -266,7 +280,7 @@ async function stopIfChanged(rule, gig) {
   return true;
 }
 async function allowed(rule, gig, terms, now) {
-  return rule.config.role === 'poster' ? guard.forPoster(rule.config, { feeCents: compare.POSTER_FEE_CENTS })(terms) : (await helperFacts(rule, gig, now)).allows(terms);
+  return rule.config.role === 'poster' ? guard.forPoster(rule.config, { feeCents: compare.POSTER_FEE_CENTS })(terms) : (await helperFacts(rule, gig, now, terms)).allows(terms);
 }
 
 // ─── Beginning ─────────────────────────────────────────────────────────────
@@ -425,7 +439,7 @@ async function runTalks({ now = Date.now() } = {}) {
   await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
   // And what a helper allowed to be said yes to (accept.js).
   await require('../accept').runAll(now).catch((err) => logger.warn('deals.auto_work_failed', { error: err.message }));
-  // And whom a poster allowed to be reserved (autoReserve.js).
+  // And whom a poster allowed to be reserved, or booked (autoReserve.js).
   await require('../autoReserve').runAll(now).catch((err) => logger.warn('deals.auto_reserve_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   // From here, so that a busy run of the passes above leaves the answers their own time.

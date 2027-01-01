@@ -30,7 +30,7 @@ struct CrewDayFormView: View {
     private var title: String {
         if model.editing != nil { return "Edit this Crew Day" }
         return switch model.start {
-        case .remaining: "Fill my remaining schedule"
+        case .remaining: CrewDayGap.title
         case .repeating: "Repeat this route"
         case .offer: "Make an offer"
         case .blank, .request: "Create a Crew Day"
@@ -42,12 +42,16 @@ struct CrewDayFormView: View {
             return "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. "
                 + "Homes that reserved keep their prices."
         }
+        if model.pool != nil {
+            return "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several "
+                + "do, and open your day when you like. Other crews never see it."
+        }
         if model.offered != nil {
             return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
                 + "Other crews never see it."
         }
-        return model.start == .remaining
-            ? "Offer nearby homes the time you have left that day. Your existing customer stays private."
+        return model.isGap
+            ? CrewDayGap.formLine
             : "One street, one date, one invitation. Homes see the offer; each one books privately."
     }
 
@@ -74,6 +78,7 @@ struct CrewDayFormView: View {
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
         .onChange(of: model.draft) { model.problem = nil }
+        .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
     }
@@ -101,12 +106,7 @@ struct CrewDayFormView: View {
                 CrewDayFormSections(model: model, list: list)
                 if model.step == .preview { summary(list) }
                 if model.editing != nil || model.step == .prices {
-                    CrewDayWords(
-                        text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "
-                            + "charged after they've seen the work.",
-                        isQuiet: true
-                    )
-                    .padding(.horizontal, Spacing.s4)
+                    CrewDayWords(text: cardWords(list), isQuiet: true).padding(.horizontal, Spacing.s4)
                 }
                 if model.editing == nil, model.offered == nil {
                     CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
@@ -122,6 +122,15 @@ struct CrewDayFormView: View {
                 .onDisappear { isPreviewBeside = false }
         }
         .crewDayShowsPartsAtTop(press: model.asked, missing: model.missingPart)
+    }
+
+    /// When homes' cards are held and charged, for the kind of day this is. An older server leaves it to the app.
+    private func cardWords(_ list: CrewDayListDTO) -> String {
+        guard let held = model.draft.isConditional ? list.holdTexts?.conditional : list.holdTexts?.guaranteed else {
+            return "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged "
+                + "after they've seen the work."
+        }
+        return "Homes can cancel free any time before you start the work. \(held) Homes are charged after they've seen the work."
     }
 
     private func commit() {

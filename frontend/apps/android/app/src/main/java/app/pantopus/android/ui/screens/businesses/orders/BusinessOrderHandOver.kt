@@ -138,6 +138,16 @@ private fun CodeEntry(
             keyboard?.show()
         }
     }
+    // Above the box: the keypad opens again after a wrong code and can cover what stands under it.
+    if (problem != null && code.isEmpty()) {
+        Text(
+            problem,
+            color = CommerceTone.Bad.colors().ink,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.testTag("businessOrders.codeProblem").semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
     OutlinedTextField(
         value = code,
         onValueChange = { typed -> code = typed.filter { it in '0'..'9' }.take(CODE_LENGTH) },
@@ -150,15 +160,6 @@ private fun CodeEntry(
         keyboardActions = KeyboardActions(onDone = { send() }),
         modifier = Modifier.fillMaxWidth().focusRequester(field).testTag("businessOrders.code"),
     )
-    if (problem != null && code.isEmpty()) {
-        Text(
-            "$problem Nothing was handed over.",
-            color = CommerceTone.Bad.colors().ink,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.testTag("businessOrders.codeProblem").semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
     CommerceButton(
         title = "Hand over",
         onClick = send,

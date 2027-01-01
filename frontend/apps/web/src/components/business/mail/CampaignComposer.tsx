@@ -17,6 +17,7 @@ type DiscountType = mailCampaigns.CampaignDiscountType;
 type Mode = mailCampaigns.CampaignRedemptionMode;
 type Segment = mailCampaigns.CampaignAudienceSegment;
 type TargetOption = mailCampaigns.CampaignOrderTargetOption;
+type RemainingItem = mailCampaigns.RemainingItems['items'][number];
 type Target = mailCampaigns.CampaignOrderTarget;
 
 const COUNTER: Target = { type: 'business_page', id: null };
@@ -79,6 +80,13 @@ interface Form {
   heroUrl: string;
   /** What "Order on Pantopus" opens: the counter, or a service booked and paid online. */
   orderTarget: Target;
+  /** The item this mail is there to sell ("Sell what I have left"), and whether it pauses once that is sold out. */
+  sellItemId: string | null;
+  pauseSoldOut: boolean;
+  /** The headline that item brought: it goes when the item does. */
+  itemHeadline: string;
+  /** Once the draft has had one, taking it back is said too. */
+  hadItem: boolean;
   /** A postcard's or a note's button: its words and the link it opens. Both, or neither. */
   ctaLabel: string;
   ctaUrl: string;
@@ -95,7 +103,8 @@ function blankForm(business: BusinessUser, locations: BusinessLocation[]): Form 
     goal: null, format: 'coupon', name: '', discountType: 'percentage', percent: '25', amount: '5', itemLabel: '', minPurchase: '', mode: 'both',
     codePrefix: initialsOf(business.name || '').slice(0, 4), headline: '', subline: '', body: '', finePrint: '', ownFinePrint: false,
     expiry: '14', expiresOn: '', audienceMode: 'radius', locationId: primary?.id ?? null, radius: 2, zipcodes: '', segment: 'all',
-    budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER, ctaLabel: '', ctaUrl: '',
+    budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER,
+    sellItemId: null, pauseSoldOut: true, itemHeadline: '', hadItem: false, ctaLabel: '', ctaUrl: '',
   };
 }
 
@@ -137,6 +146,10 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     deliverOn: c.deliver_on || '',
     heroUrl: c.creative.hero_image_url || '',
     orderTarget: offer?.order_target ? { type: offer.order_target.type, id: offer.order_target.id ?? null } : COUNTER,
+    sellItemId: c.sell_item_id ?? null,
+    hadItem: Boolean(c.sell_item_id),
+    itemHeadline: c.item_headline ?? '',
+    pauseSoldOut: c.sell_item_id ? c.pause_when_sold_out === true : base.pauseSoldOut,
     ctaLabel: c.creative.cta?.label ?? '',
     ctaUrl: c.creative.cta?.url ?? '',
   };
@@ -220,6 +233,8 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
     }
     if (step >= 3) input.budget_total_cents = form.budgetCents;
   }
+  // Said only for mail about an item, or to take one back: a server from before it wouldn't know the words.
+  if (!note && (form.sellItemId || form.hadItem)) { input.sell_item_id = form.sellItemId; input.pause_when_sold_out = Boolean(form.sellItemId) && form.pauseSoldOut; input.item_headline = form.sellItemId ? form.itemHeadline || null : null; }
   if (form.format === 'coupon') {
     const offer: mailCampaigns.CampaignOfferInput = {
       discount_type: form.discountType, redemption_mode: form.mode,
@@ -271,7 +286,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, sellItemId = null, onOrderingSettings = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -282,6 +297,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   openOn?: mailCampaigns.CampaignDraftStep | null;
   /** What a new one starts as, when the button that opened it was for that ("Write them a free note"). */
   startAs?: Form['format'] | null;
+  /** What a new one is about, when a link said it ("Draft a mail for my squash"): an item with a count that can be ordered now. */
+  sellItemId?: string | null;
   /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
   madeFrom?: string | null;
   /** The kind of coupon a new draft starts with, when the totals page suggested one. */
@@ -327,11 +344,42 @@ export default function CampaignComposer({ businessId, business, verified, locat
     return () => { cancelled = true; };
   }, [businessId]);
   const formatLocked = Boolean(saved) && Boolean(draft);
+  const left = help?.remaining?.items.length ? help.remaining : null;
+  const [choosingLeft, setChoosingLeft] = useState(false);
+  // Once, as soon as the list is here: chosen as if tapped, and theirs to change.
+  const [takenUp, setTakenUp] = useState(false);
+  const sellItem = left?.items.find((item) => item.id === form.sellItemId) ?? null;
+  /** The mail as it starts for one item that is left: its words unless they wrote their own, and what it opens. */
+  const forItem = (f: Form, item: RemainingItem): Form => {
+    const ours = !f.headline.trim() || f.headline.trim() === f.itemHeadline;
+    return {
+      ...f, goal: 'sell_remaining', sellItemId: item.id, hadItem: true, itemHeadline: item.headline, headline: ours ? item.headline : f.headline, segment: 'all',
+      orderTarget: { type: 'catalog_item', id: item.id }, ...(f.format === 'postcard' ? { ctaLabel: 'Order now', ctaUrl: item.url } : {}),
+    };
+  };
+  const asked = !draft && !takenUp ? help?.remaining?.items.find((item) => item.id === sellItemId) : undefined;
+  if (asked) {
+    setTakenUp(true);
+    setForm((f) => (f.sellItemId ? f : forItem(f, asked)));
+  }
+  /** The mail without its item again: what choosing it brought goes with it, words of their own stay. */
+  const withoutItem = (f: Form): Form => {
+    const id = f.sellItemId;
+    if (!id) return f;
+    const brought = f.ctaUrl.includes(id);
+    return {
+      ...f, sellItemId: null, itemHeadline: '', headline: f.itemHeadline && f.headline.trim() === f.itemHeadline ? '' : f.headline,
+      orderTarget: f.orderTarget.type === 'catalog_item' && f.orderTarget.id === id ? COUNTER : f.orderTarget,
+      ...(brought ? { ctaLabel: '', ctaUrl: '' } : {}),
+    };
+  };
   /** The form in another format. "We're closed [day]" is a notice's, never a coupon's: those words don't go along. */
-  const inFormat = (f: Form, format: Format): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
-    ? { headline: '', body: '', ctaLabel: '', ctaUrl: '' } : {}) });
+  const inFormat = (was: Form, format: Format, f = format === 'customer_note' ? withoutItem(was) : was): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
+    ? { headline: '', body: '', ctaLabel: '', ctaUrl: '' } : {}),
+    ...(format === 'postcard' && f.sellItemId && sellItem ? { ctaLabel: 'Order now', ctaUrl: sellItem.url } : {}) });
   const chooseGoal = (goal: mailCampaigns.ComposerHelp['goals'][number]) => {
-    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(f, formatLocked ? f.format : goal.format), goal: goal.key, segment: goal.segment ?? 'all' }));
+    setChoosingLeft(false);
+    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(withoutItem(f), formatLocked ? f.format : goal.format), goal: goal.key, segment: goal.segment ?? 'all' }));
     setReach(null);
     setError('');
   };
@@ -462,9 +510,11 @@ export default function CampaignComposer({ businessId, business, verified, locat
     const timer = setTimeout(() => { void save(3); }, 600);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.budgetCents, form.deliverOn, step]);
+  }, [form.budgetCents, form.deliverOn, form.pauseSoldOut, step]);
 
+  const selling = choosingLeft || Boolean(form.sellItemId);
   const next = async () => {
+    if (step === 0 && selling && !form.sellItemId) { setError('Choose what you have left.'); return; }
     if (step === 0) { setStep(1); return; }
     const campaign = await save(step);
     if (!campaign) return;
@@ -604,7 +654,44 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   <button key={goal.key} type="button" aria-pressed={form.goal === goal.key} onClick={() => chooseGoal(goal)}
                     className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold ${form.goal === goal.key ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{goal.label}</button>
                 ))}
+                {left ? (
+                  <button type="button" aria-pressed={selling} onClick={() => {
+                    if (selling) { setChoosingLeft(false); setForm((f) => ({ ...withoutItem(f), goal: null })); return; }
+                    setChoosingLeft(true);
+                    setForm((f) => ({ ...inFormat(f, formatLocked || f.format !== 'customer_note' ? f.format : 'coupon'), goal: null }));
+                  }}
+                    className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold ${selling ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{left.label}</button>
+                ) : null}
               </div>
+              {help && form.sellItemId && !sellItem ? (
+                <div role="status" data-testid="composer-item-gone" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                  <p>{left ? 'The item you chose isn’t in this list now. It may be sold out or off sale. Choose another one, or go on without it.' : 'The item you chose may be sold out or off sale.'}</p>
+                  <button type="button" onClick={() => { setChoosingLeft(false); setForm((f) => ({ ...withoutItem(f), goal: null })); }} className="mt-1 min-h-11 text-left font-semibold underline">Go on without an item</button>
+                </div>
+              ) : null}
+              {selling && left ? (
+                <div className="mt-4" data-testid="composer-left">
+                  <span className={label} id="composer-left">{left.question}</span>
+                  <div className="max-h-80 divide-y divide-app-border overflow-y-auto rounded-xl border border-app-border" role="radiogroup" aria-labelledby="composer-left">
+                    {left.items.map((item) => {
+                      const on = form.sellItemId === item.id;
+                      return (
+                        <button key={item.id} type="button" role="radio" aria-checked={on} onClick={() => { setForm((f) => forItem(f, item)); setError(''); }}
+                          className={`flex w-full items-start gap-3 px-3 py-2.5 text-left ${on ? 'bg-violet-50/60 dark:bg-violet-950/25' : 'bg-app-surface hover:bg-app-hover'}`}>
+                          <span className={`mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border ${on ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border'}`}>{on ? <Check className="h-3 w-3" aria-hidden="true" /> : null}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold text-app-text">{item.name}</span>
+                            <span className="block text-xs text-app-text-secondary">{item.line}</span>
+                            {item.note ? <span className="block text-xs text-amber-800 dark:text-amber-200">{item.note}</span> : null}
+                          </span>
+                          <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-app-text">{item.price_text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-xs text-app-text-secondary">A coupon takes something off. A postcard sells it at full price.</p>
+                </div>
+              ) : null}
             </div>
           ) : null}
           {step === 0 ? (
@@ -941,6 +1028,16 @@ export default function CampaignComposer({ businessId, business, verified, locat
                     </p>
                   ) : null}
                 </div>
+              ) : null}
+
+              {!note && form.sellItemId ? (
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-app-border p-3" data-testid="pause-sold-out">
+                  <input type="checkbox" checked={form.pauseSoldOut} onChange={(e) => set('pauseSoldOut', e.target.checked)} className="mt-0.5 h-4 w-4 accent-violet-600" />
+                  <span>
+                    <span className="block text-sm font-semibold text-app-text">Pause when it’s sold out</span>
+                    <span className="block text-xs text-app-text-secondary">Within about five minutes, no more reads are charged. You can resume once you have more.</span>
+                  </span>
+                </label>
               ) : null}
 
               <div>

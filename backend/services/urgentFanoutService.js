@@ -1,219 +1,151 @@
-/**
- * Urgent Fanout Service
- *
- * When an urgent task is posted, notifies nearby available helpers
- * via push notification and Socket.IO real-time event.
- *
- * Uses PostGIS ST_DWithin via Supabase RPC to find users with homes
- * near the task location, then fans out push + in-app notifications.
- */
+'use strict';
 
-const supabaseAdmin = require('../config/supabaseAdmin');
-const logger = require('../utils/logger');
-const notificationService = require('./notificationService');
-const { skipForLaunchCut } = require('../utils/featureFlags');
-const { notEndedYet } = require('../utils/homeAccessPolicy');
+const Joi = require('joi');
+const { DateTime } = require('luxon');
+const { UUID, isUuid } = require('../utils/pagingValues');
+const { fail, unavailable, validation } = require('./dispatch/errors');
+const { PAID_HELP_CATEGORIES } = require('./dispatch/trades');
 
-const DEFAULT_RADIUS_MILES = 10;
-const METERS_PER_MILE = 1609.34;
-const MAX_RECIPIENTS = 50;
-const ACTIVE_WITHIN_DAYS = 7;
-const IN_CHUNK_SIZE = 100;
+// A saved search or a nearby Home is not consent to an urgent request.
+// A Task insert has no funded invitation claim. Do not send or count urgent notices here.
+// The ordinary schedule preset "asap" alone does not request urgent help.
+function hasOrdinaryTiming(gig) {
+  return gig.is_urgent === false && gig.starts_asap === false
+    && gig.response_window_minutes === null && gig.urgent_details === null
+    && [null, 'curated_offers', 'quotes'].includes(gig.engagement_mode);
+}
 
-function chunkArray(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
+const revision = Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER - 1).required();
+const stopWindow = Joi.object({
+  enabled: Joi.valid(false).required(),
+  expected_account_id: Joi.string().pattern(UUID).required(),
+  expected_revision: revision,
+}).unknown(false).required();
+const startWindow = Joi.object({
+  enabled: Joi.valid(true).required(),
+  expected_account_id: Joi.string().pattern(UUID).required(),
+  expected_revision: revision,
+  home_id: Joi.string().pattern(UUID).required(),
+  until: Joi.string().pattern(/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/).required(),
+  radius_miles: Joi.number().min(0.5).max(25).precision(1).required(),
+  categories: Joi.array().items(Joi.string().valid(...PAID_HELP_CATEGORIES)).min(1).max(8).unique().required(),
+  channels: Joi.array().ordered(Joi.valid('in_app').required(), Joi.valid('push')).min(1).max(2).required(),
+}).unknown(false).required();
+
+const denied = () => fail(403, 'URGENT_NOT_ELIGIBLE', 'You cannot set this availability right now.');
+const unconfirmed = () => unavailable('Could not confirm the change. Check your availability before trying again.');
+
+// This is Task eligibility, independent of ordinary dispatch pools. Only the
+// server can select the current grant. The database checks it again under lock.
+async function membershipForStart(userId, homeId, until) {
+  const db = require('../config/supabaseAdmin');
+  const eligibility = require('./gigEligibility');
+  const { urgentMembershipVersion } = require('./dispatch/helpers');
+  const [person, home, adult, payee] = await Promise.all([
+    db.from('User').select('id').eq('id', userId).eq('account_type', 'individual').maybeSingle(),
+    db.from('Home').select('id').eq('id', homeId).eq('home_status', 'active').maybeSingle(),
+    eligibility.adultRefusal(userId, 'take tasks'),
+    eligibility.payeeRefusal(userId),
+  ]);
+  if (person.error || home.error || adult?.status === 503 || payee?.status === 503) throw unconfirmed();
+  if (!person.data || !home.data || adult !== null || payee !== null) return null;
+  return urgentMembershipVersion({ userId, homeId, until });
 }
 
 /**
- * Fan out push notifications for an urgent task to nearby users.
- *
- * @param {string} gigId - ID of the newly created gig
- * @param {Object} gigData - The gig row data (title, category, exact_location, etc.)
- * @param {string} posterUserId - User who posted the task
- * @param {Object} [locationCoords] - { latitude, longitude } of the task
+ * Server only. Pass the verified session user separately from the exact choice.
+ * A saved revision grants no permission to contact a helper or accept a Task.
+ * Stopping never depends on continuing to qualify or having access to the Home.
  */
-async function fanoutUrgentTask(gigId, gigData, posterUserId, locationCoords) {
-  // Launch cut #4 (Open Gigs): no "urgent task nearby" push for the first
-  // launch. It pushes directly, so the notification-type filter can't catch it.
-  if (skipForLaunchCut('open_gigs', 'urgentFanout')) return 0;
+async function setUrgentWindow(input) {
+  const { user, body } = input || {};
+  if (!isUuid(user?.id) || user.accountType !== 'individual') throw denied();
+  const userId = user.id;
+  const schema = body?.enabled === true ? startWindow : stopWindow;
+  const { value, error } = schema.validate(body, { convert: false });
+  if (error) throw validation('window', 'Check the availability you selected.');
+
+  // A choice reviewed by another signed-in account can have the same revision.
+  // Only the authenticated user selects the row, including for Stop.
+  if (value.expected_account_id.toLowerCase() !== userId.toLowerCase()) throw denied();
+  const { enabled, expected_revision: expected, home_id: homeId, until } = value;
+  let version = null;
+  if (enabled) {
+    const remaining = DateTime.fromISO(until, { setZone: true }).toMillis() - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 120 * 60_000) {
+      throw validation('until', 'Choose an end within the next two hours.');
+    }
+    try {
+      version = await membershipForStart(userId, homeId, until);
+    } catch {
+      throw unconfirmed();
+    }
+    if (version === null) throw denied();
+    if (!isUuid(version)) throw unconfirmed();
+  }
+
+  let result;
   try {
-    if (!locationCoords || !locationCoords.latitude || !locationCoords.longitude) {
-      logger.info('Urgent fanout skipped — no location coordinates', { gigId });
-      return 0;
-    }
-
-    const { latitude, longitude } = locationCoords;
-    const radiusMiles = gigData.radius_miles || DEFAULT_RADIUS_MILES;
-    const radiusMeters = Math.round(radiusMiles * METERS_PER_MILE);
-
-    // Find users with homes near the task location who are:
-    // - Not the poster
-    // - Active in the last 7 days
-    // - Not blocked by/blocking the poster
-    const activeAfter = new Date(
-      Date.now() - ACTIVE_WITHIN_DAYS * 24 * 60 * 60 * 1000,
-    ).toISOString();
-
-    // Step 1: Find nearby home IDs using PostGIS
-    const { data: nearbyHomes, error: homeError } = await supabaseAdmin.rpc(
-      'find_homes_nearby',
-      {
-        user_lat: latitude,
-        user_lon: longitude,
-        radius_meters: radiusMeters,
-      },
-    );
-
-    if (homeError) {
-      logger.error('Urgent fanout: nearby homes query failed', {
-        gigId,
-        error: homeError.message,
-      });
-      return 0;
-    }
-
-    if (!nearbyHomes || nearbyHomes.length === 0) {
-      logger.info('Urgent fanout: no nearby homes found', { gigId, radiusMiles });
-      return 0;
-    }
-
-    const nearbyHomeIds = nearbyHomes.map((h) => h.id);
-
-    // Step 2: Find users occupying those homes (chunked to avoid PostgREST URL length limits)
-    const occupants = [];
-    for (const homeChunk of chunkArray(nearbyHomeIds, IN_CHUNK_SIZE)) {
-      const { data: chunkOccupants, error: occError } = await supabaseAdmin
-        .from('HomeOccupancy')
-        .select('user_id')
-        .in('home_id', homeChunk)
-        .eq('is_active', true).or(notEndedYet())
-        .not('user_id', 'eq', posterUserId);
-
-      if (occError) {
-        logger.error('Urgent fanout: occupant query failed', {
-          gigId,
-          error: occError.message,
-        });
-        return 0;
-      }
-      if (chunkOccupants) occupants.push(...chunkOccupants);
-    }
-
-    if (occupants.length === 0) {
-      logger.info('Urgent fanout: no nearby occupants found', { gigId });
-      return 0;
-    }
-
-    // Deduplicate user IDs (a user may occupy multiple nearby homes)
-    const candidateUserIds = [...new Set(occupants.map((o) => o.user_id))];
-
-    // Step 3: Filter by recent activity (chunked to <=100 IDs per .in() query)
-    const activeUsers = [];
-    for (const userChunk of chunkArray(candidateUserIds, IN_CHUNK_SIZE)) {
-      if (activeUsers.length >= MAX_RECIPIENTS) break;
-      const { data: chunkUsers, error: userError } = await supabaseAdmin
-        .from('User')
-        .select('id')
-        .in('id', userChunk)
-        .gte('updated_at', activeAfter)
-        .limit(MAX_RECIPIENTS - activeUsers.length);
-
-      if (userError) {
-        logger.error('Urgent fanout: active user query failed', {
-          gigId,
-          error: userError.message,
-        });
-        return 0;
-      }
-      if (chunkUsers) activeUsers.push(...chunkUsers);
-    }
-
-    if (activeUsers.length === 0) {
-      logger.info('Urgent fanout: no recently active users nearby', { gigId });
-      return 0;
-    }
-
-    // Step 4: Filter out users who have blocked the poster (or vice versa), fail closed on error
-    const { data: blocks, error: blockError } = await supabaseAdmin
-      .from('UserBlock')
-      .select('blocker_user_id, blocked_user_id')
-      .or(
-        `and(blocker_user_id.eq.${posterUserId},blocked_user_id.in.(${activeUsers.map((u) => u.id).join(',')})),` +
-        `and(blocked_user_id.eq.${posterUserId},blocker_user_id.in.(${activeUsers.map((u) => u.id).join(',')}))`
-      );
-
-    if (blockError) {
-      logger.error('Urgent fanout: block lookup failed — aborting fanout', {
-        gigId,
-        error: blockError.message,
-      });
-      return 0;
-    }
-
-    const blockedUserIds = new Set();
-    if (blocks) {
-      for (const b of blocks) {
-        blockedUserIds.add(b.blocker_user_id === posterUserId ? b.blocked_user_id : b.blocker_user_id);
-      }
-    }
-
-    const recipientIds = activeUsers
-      .map((u) => u.id)
-      .filter((id) => !blockedUserIds.has(id))
-      .slice(0, MAX_RECIPIENTS);
-
-    if (recipientIds.length === 0) {
-      logger.info('Urgent fanout: all nearby users filtered out', { gigId });
-      return 0;
-    }
-
-    // Step 5: Build notification content
-    const responseWindow = gigData.response_window_minutes || 15;
-    const title = '\u26A1 Urgent help needed nearby';
-    const body = `${gigData.title || 'Someone needs help'} — respond within ${responseWindow} min`;
-
-    // Step 6: Create in-app notifications and dispatch preference-checked pushes once
-    // (avoiding the prior double-push from calling both pushService.sendToUsers and createBulkNotifications).
-    const notifications = recipientIds.map((userId) => ({
-      userId,
-      type: 'urgent_task_nearby',
-      title,
-      body,
-      icon: '\u26A1',
-      link: `/gig/${gigId}`,
-      metadata: {
-        gig_id: gigId,
-        gigId,
-        category: gigData.category || null,
-        response_window_minutes: responseWindow,
-      },
-    }));
-
-    notificationService.createBulkNotifications(notifications).catch((err) => {
-      logger.warn('Urgent fanout: bulk notification creation failed', {
-        gigId,
-        error: err.message,
-      });
+    result = await require('../config/supabaseAdmin').rpc('set_urgent_helper_window', {
+      p_user_id: userId, p_expected_revision: expected, p_enabled: enabled,
+      p_home_id: homeId ?? null, p_membership_version: version, p_until: until ?? null,
+      p_radius_miles: value.radius_miles ?? null, p_categories: value.categories ?? null,
+      p_channels: value.channels ?? null,
     });
+  } catch {
+    throw unconfirmed();
+  }
+  if (result?.error !== null) throw unconfirmed();
+  if (result.data === null) throw fail(409, 'URGENT_WINDOW_CHANGED', 'Check your current availability before making a change.');
+  if (result.data !== expected + 1) throw unconfirmed();
+  return { revision: result.data };
+}
 
-    logger.info('Urgent fanout completed', {
-      gigId,
-      recipientCount: recipientIds.length,
-      radiusMiles,
-      responseWindow,
-    });
+// Only the signed-in helper may read their own choice. A saved window can
+// still be stopped after a lost grant. It never authorizes delivery on its own.
+async function getUrgentWindow({ user } = {}) {
+  if (!isUuid(user?.id) || user.accountType !== 'individual') throw denied();
+  const db = require('../config/supabaseAdmin');
+  const read = async () => {
+    const { data, error } = await db.from('HelperPreference')
+      .select('paused, urgent_revision, urgent_until, urgent_occupancy_id, urgent_membership_version, urgent_radius_miles, urgent_categories, urgent_channels')
+      .eq('user_id', user.id).maybeSingle();
+    if (error || (data && revision.validate(data.urgent_revision, { convert: false }).error)) throw unconfirmed();
+    return data;
+  };
+  try {
+    const row = await read();
+    const off = {
+      revision: row?.urgent_revision ?? 0, configured: !!row, paused: row?.paused === true, enabled: false, active: false,
+    };
+    if (!row || row.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
 
-    return recipientIds.length;
-  } catch (err) {
-    // Never let fanout errors bubble up — this is fire-and-forget
-    logger.error('Urgent fanout unexpected error', {
-      gigId,
-      error: err.message,
-    });
-    return 0;
+    let homeId;
+    let eligibilityUnknown = false;
+    try {
+      const { data: home, error } = await db.from('HomeOccupancy').select('home_id')
+        .eq('id', row.urgent_occupancy_id).eq('user_id', user.id)
+        .eq('membership_version', row.urgent_membership_version).eq('is_active', true).maybeSingle();
+      if (error) throw unconfirmed();
+      const version = home && await membershipForStart(user.id, home.home_id, row.urgent_until);
+      if (version && version === row.urgent_membership_version) homeId = home.home_id;
+    } catch {
+      // A temporary eligibility failure cannot certify a window or prevent Stop.
+      eligibilityUnknown = true;
+    }
+    // A simultaneous stop or replacement must not leave an active badge on a stale read.
+    const latest = await read();
+    if (latest?.urgent_revision !== row.urgent_revision) throw unconfirmed();
+    if (latest.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
+    if (eligibilityUnknown) return { ...off, enabled: true, eligibility_unknown: true };
+    if (!homeId) return { ...off, enabled: true };
+    return {
+      ...off, enabled: true, active: true, home_id: homeId, until: row.urgent_until,
+      radius_miles: row.urgent_radius_miles, categories: row.urgent_categories, channels: row.urgent_channels,
+    };
+  } catch {
+    throw unavailable('Could not check your urgent availability. Please try again.');
   }
 }
 
-module.exports = { fanoutUrgentTask };
+module.exports = { hasOrdinaryTiming, getUrgentWindow, setUrgentWindow };

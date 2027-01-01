@@ -46,6 +46,8 @@ struct CrewDayProblemSheet: View {
     private let onClose: @MainActor () -> Void
     private let onPick: @MainActor (CrewDayHomeOpening) -> Void
     private let reports = CrewDayReports.shared
+    @State private var reader = CrewDayReports.shared.asked
+    private let dayId: String?
     @State private var place: CrewDayStopPlace?
     @State private var reason: CrewDayStopReason?
     @State private var note = ""
@@ -61,6 +63,7 @@ struct CrewDayProblemSheet: View {
         self.home = home
         // An older server takes no stop, and then nothing here speaks of one.
         places = home.offers("stop") ? [CrewDayStopPlace(home, dayId: dayId)] : []
+        self.dayId = dayId
         self.onClose = onClose
         self.onPick = onPick
         _place = State(initialValue: places.first)
@@ -70,6 +73,8 @@ struct CrewDayProblemSheet: View {
     init(places: [CrewDayStopPlace], onClose: @escaping @MainActor () -> Void) {
         home = nil
         self.places = places
+        // Several days today, each with its own manager: the number comes once a home is chosen.
+        dayId = Set(places.map(\.dayId)).count == 1 ? places.first?.dayId : nil
         self.onClose = onClose
         onPick = { _ in }
         _place = State(initialValue: places.count == 1 ? places.first : nil)
@@ -107,9 +112,14 @@ struct CrewDayProblemSheet: View {
         } + [Way(key: "messages", opening: .messages, title: "Message this home", icon: .messageCircle)]
     }
 
+    private var unsaved: CrewDayKeptStop? {
+        guard isSent, let place, let stop = reports.stops.stop(of: place.homeId),
+              reports.stops.issue(for: stop) != nil else { return nil }
+        return stop
+    }
+
     private var reasons: [CrewDayStopReason] {
-        guard let place else { return [] }
-        return CrewDayStopReason.allCases.filter { $0.isEarly || place.isStarted }
+        place?.reasons ?? []
     }
 
     var body: some View {
@@ -123,9 +133,12 @@ struct CrewDayProblemSheet: View {
             onClose: onClose
         ) {
             CrewDayEmergency(isNow: reason == .hurt)
+            CrewDayCallManager(dayId: place?.dayId ?? dayId)
             if let reason { about(reason) } else if home == nil, place == nil { which } else { choices }
         } dock: {
-            if let reason {
+            if let unsaved, let issue = reports.stops.issue(for: unsaved) {
+                CrewDayStopSaveWarning(stop: unsaved, issue: issue)
+            } else if let reason {
                 CrewDayProblemNote(text: problem)
                 if reason == .hurt {
                     CrewDayIconButton(title: "Tell Pantopus and my manager", icon: .send, isBusy: isSent) { stop(reason) }
@@ -138,13 +151,17 @@ struct CrewDayProblemSheet: View {
             }
         }
         .environment(\.mainButtonKind, .business)
+        .onChange(of: reports.asked) { _, _ in
+            if let dayId, !reports.mayWork(on: dayId, since: reader) { return onClose() }
+            if places.contains(where: { !reports.mayWork(on: $0.dayId, since: reader) }) { onClose() }
+        }
         // With signal the page behind can say who was told, so this waits for it, a few seconds at most: without an answer
         // that page says that nobody is known to have been told.
-        .onChange(of: isSent && reports.stops.sending != place?.homeId) { _, isOver in if isOver { onClose() } }
-        .task(id: isSent) {
-            guard isSent else { return }
+        .onChange(of: isSent && unsaved == nil && reports.stops.sending != place?.homeId) { _, isOver in if isOver { onClose() } }
+        .task(id: isSent && unsaved == nil) {
+            guard isSent, unsaved == nil else { return }
             try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { onClose() }
+            if !Task.isCancelled, unsaved == nil { onClose() }
         }
     }
 
@@ -246,7 +263,8 @@ struct CrewDayProblemSheet: View {
     private func stop(_ reason: CrewDayStopReason) {
         // Typed for another reason first, it isn't sent with one that asks for no words.
         let words = [.hurt, .wrongHome].contains(reason) ? "" : note
-        guard let place, reports.stop(place, reason: reason, note: words) else {
+        guard let place, reports.mayWork(on: place.dayId, since: reader) else { return onClose() }
+        guard reports.stop(place, reason: reason, note: words) else {
             problem = "Not sent. Call your manager. You're signed out on this device."
             return
         }
@@ -301,6 +319,26 @@ struct CrewDayCall911: View {
 
     private func call() {
         if let url = URL(string: "tel:911") { openURL(url) { cantCall = !$0 } }
+    }
+}
+
+/// The manager, after 911 and never instead of it. Without a number there is no button, and the words around it say "Call your
+/// manager." as they do everywhere.
+struct CrewDayCallManager: View {
+    let dayId: String?
+    /// The number that lies with an unsent stop: the route it was read with may be gone.
+    var kept: CrewDayPhoneDTO?
+    /// A stop's own card asks for the call, so where no number is left it says so, and nobody looks for one.
+    var saysWhenNone = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let phone = CrewDayReports.shared.manager(of: dayId) ?? kept, let url = URL(string: "tel:\(phone.number)") {
+            CrewDayIconButton(title: "Call your manager, \(phone.text)", icon: .phone) { openURL(url) }
+                .accessibilityIdentifier("crewDay.callManager")
+        } else if saysWhenNone {
+            CrewDayWords(text: "No number for them is kept here. Call them the way you usually do.")
+        }
     }
 }
 

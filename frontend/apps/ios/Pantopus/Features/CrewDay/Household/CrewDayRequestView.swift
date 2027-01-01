@@ -36,7 +36,7 @@ struct CrewDayRequestView: View {
             case let .mine(request):
                 CrewDayColumns(onRefresh: model.load) { sections(request) }
             case let .nearby(request):
-                CrewDayColumns(onRefresh: model.load) { CrewDayNearbyInterest(request: request, model: model) }
+                CrewDayNearbyInterest(request: request, model: model)
             case nil:
                 CrewDayPhaseNote(phase: model.phase, gone: "This request isn't open any more") { await model.load() }
             }
@@ -60,13 +60,32 @@ struct CrewDayRequestView: View {
                 .scaledFont(24, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            CrewDayWords(text: "\(request.streetLabel). Interested, not booked.", isQuiet: true)
+            // Where a day opened this home may have reserved already.
+            CrewDayWords(
+                text: request.openDays.isEmpty ? "\(request.streetLabel). Interested, not booked." : request.streetLabel,
+                isQuiet: true
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
         state(request).crewDaySection(.leading, 1)
+        if let no = request.lastNo, !no.text.isEmpty {
+            CrewDayPanel(identifier: "crewDay.request.lastNo") {
+                CrewDayWords(text: no.text)
+                if let note = no.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}", isQuiet: true) }
+            }
+            .crewDaySection(.leading, 1)
+        }
         next(request).crewDaySection(.leading, 2)
+        if !request.otherWays.isEmpty {
+            CrewDayOtherWays(request: request, model: model, open: open).crewDaySection(.leading, 2)
+        }
+        if let word = request.nextWord, !word.text.isEmpty {
+            CrewDayQuietLine(icon: .clock, text: word.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .crewDaySection(.leading, 2)
+        }
         if !request.steps.isEmpty {
             CrewDayPanel(title: "What happened", identifier: "crewDay.steps") { CrewDayStepList(steps: request.steps) }
                 .crewDaySection(.trailing, 3)
@@ -76,8 +95,31 @@ struct CrewDayRequestView: View {
     }
 
     private func state(_ request: CrewDayRequestDTO) -> some View {
-        let tone = request.offer != nil || !live(request).isEmpty ? "good" : request.status == "no_crew" ? "neutral" : "info"
-        return CrewDayStateCard(tone: tone, title: request.statusText, words: request.answerNote ?? "", deadline: request.endsText)
+        let isGood = request.offer != nil || !live(request).isEmpty || !request.openDays.isEmpty
+        let said = pooled(request) ?? (request.statusText, request.answerNote ?? "")
+        return CrewDayStateCard(
+            tone: isGood ? "good" : request.status == "no_crew" ? "neutral" : "info",
+            title: said.title,
+            words: said.words,
+            deadline: request.endsText
+        )
+    }
+
+    /// Where the street shares its offers: this home's visit first, then a day that opened, then what it can say.
+    private func pooled(_ request: CrewDayRequestDTO) -> (title: String, words: String)? {
+        guard request.pool != nil else { return nil }
+        let days = request.openDays
+        if let visit = days.first(where: { $0.openDay?.bookingId != nil }) {
+            return ("You've reserved", "\(visit.crew?.name ?? "The crew"), \(visit.dateText). Your visit has its own page.")
+        }
+        if let day = days.first {
+            return (
+                days.count == 1 ? "\(day.crew?.name ?? "A crew") opened \(day.dateText)" : "\(days.count) days are open",
+                "Check the work and the total, and reserve if you like."
+            )
+        }
+        guard request.offers.contains(where: { $0.can?.works == true }) else { return nil }
+        return (request.statusText, "Say which days work for you, as many as you like.")
     }
 
     private func live(_ request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
@@ -90,12 +132,23 @@ struct CrewDayRequestView: View {
         let live = live(request)
         VStack(spacing: Spacing.s3) {
             CrewDayProblemNote(text: model.problem)
-            if let day = request.offer {
-                PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code))) }
+            if let visit = request.offer?.bookingId {
+                // Reserved on the day that opened: the page leads to the visit, not to a price.
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+            } else if let day = request.offer {
+                PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
-            } else if !request.offers.isEmpty {
-                PrimaryButton(title: offersTitle(live.count)) { open(.crewDay(.offers(requestId: request.id))) }
+            } else if let visit = request.reservedVisit {
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+                GhostButton(title: "See the days on your street") { open(.crewDay(.offers(requestId: request.id))) }
                     .accessibilityIdentifier("crewDay.request.offers")
+            } else if !request.offers.isEmpty {
+                PrimaryButton(title: request.openDaysTitle ?? offersTitle(live.count)) {
+                    open(.crewDay(.offers(requestId: request.id)))
+                }
+                .accessibilityIdentifier("crewDay.request.offers")
             }
             if request.can?.stillRight == true {
                 PrimaryButton(title: "It's still right", isLoading: model.busy == "still_right") {
@@ -109,7 +162,7 @@ struct CrewDayRequestView: View {
                 }
                 .accessibilityIdentifier("crewDay.request.renew")
             }
-            if request.can?.askOthers == true {
+            if request.can?.askOthers == true, !request.offersWay(.askOthers) {
                 PrimaryButton(title: "Ask other local crews too", isLoading: model.busy == "ask_others") {
                     await model.change("ask_others", .init(askOthers: true))
                 }
@@ -195,8 +248,43 @@ private struct CrewDayNearbyInterest: View {
     let model: CrewDayRequestModel
     /// Homes of theirs that don't join.
     @State private var left: Set<String> = []
+    /// What each home says about itself: two of theirs needn't be alike.
+    @State private var fits: [String: CrewDayFit] = [:]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Joining stays one tap: none of the questions above it has to be answered. At the accessibility text sizes it ends the
+    /// page, which it would half cover.
+    private var docks: Bool {
+        request.myHomes.contains { !$0.joined } && !typeSize.isAccessibilitySize
+    }
 
     var body: some View {
+        VStack(spacing: Spacing.s0) {
+            CrewDayColumns(onRefresh: model.load) { sections }
+            if docks {
+                CrewDayDock {
+                    CrewDayProblemNote(text: model.problem)
+                    join
+                }
+            }
+        }
+        .hidesTabBar(docks)
+    }
+
+    /// Together: once one is in, the server shows this page as theirs, without the others.
+    @ViewBuilder private var join: some View {
+        if request.myHomes.count > 1 {
+            PrimaryButton(title: "Count me in", isLoading: model.busy == "join", isEnabled: !joining.isEmpty) {
+                await model.join(joining, fit: fit)
+            }
+            .accessibilityIdentifier("crewDay.interest.join")
+        } else if let home = asked.first {
+            PrimaryButton(title: "Count me in", isLoading: model.busy == home.id) { await toggle(home) }
+                .accessibilityIdentifier("crewDay.interest.join")
+        }
+    }
+
+    @ViewBuilder private var sections: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayStreetPicture(street: request.areaText)
             Text(request.title)
@@ -208,9 +296,8 @@ private struct CrewDayNearbyInterest: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
-        CrewDayPanel(identifier: "crewDay.interest") {
-            CrewDayProblemNote(text: model.problem)
-            if request.myHomes.count > 1 {
+        if request.myHomes.count > 1 {
+            CrewDayPanel(identifier: "crewDay.interest.homes") {
                 CrewDayWords(text: "Which of your homes?", isQuiet: true)
                 ForEach(request.myHomes) { home in
                     let isOn = !left.contains(home.id)
@@ -220,20 +307,23 @@ private struct CrewDayNearbyInterest: View {
                     .disabled(model.busy != nil)
                     .accessibilityIdentifier("crewDay.interest.home")
                 }
-                // Together: once one is in, the server shows this page as theirs, without the others.
-                PrimaryButton(title: "Count me in", isLoading: model.busy == "join", isEnabled: !joining.isEmpty) {
-                    await model.join(joining)
-                }
-                .accessibilityIdentifier("crewDay.interest.join")
-            } else if let home = request.myHomes.first {
-                if home.joined {
-                    CrewDayQuietButton(title: "Leave this", isBusy: model.busy == home.id) { Task { await toggle(home) } }
-                        .accessibilityIdentifier("crewDay.interest.leave")
-                } else {
-                    PrimaryButton(title: "Count me in", isLoading: model.busy == home.id) { await toggle(home) }
-                        .accessibilityIdentifier("crewDay.interest.join")
-                }
             }
+            .crewDaySection(.leading, 1)
+        }
+        ForEach(asked) { home in
+            CrewDayPanel(title: request.myHomes.count > 1 ? home.line : "About your home", identifier: "crewDay.interest.fit") {
+                CrewDayFitQuestions(service: request.service, fit: Binding(get: { fit(home.id) }, set: { fits[home.id] = $0 }))
+            }
+            .disabled(model.busy != nil)
+            .crewDaySection(.leading, 2)
+        }
+        CrewDayPanel(identifier: "crewDay.interest") {
+            if !docks { CrewDayProblemNote(text: model.problem) }
+            if request.myHomes.count == 1, let home = request.myHomes.first, home.joined {
+                CrewDayQuietButton(title: "Leave this", isBusy: model.busy == home.id) { Task { await toggle(home) } }
+                    .accessibilityIdentifier("crewDay.interest.leave")
+            }
+            if !docks { join }
             if !request.joined {
                 CrewDayQuietButton(title: "Not interested", isBusy: model.busy == "dismiss") {
                     Task { await model.end("dismiss", CrewDayEndpoints.notInterested(request: request.id)) }
@@ -242,24 +332,34 @@ private struct CrewDayNearbyInterest: View {
                 .accessibilityIdentifier("crewDay.interest.dismiss")
             }
         }
-        .crewDaySection(.leading, 1)
+        .crewDaySection(.leading, 3)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayQuietLine(icon: .eyeOff, text: "You never see which homes, and they never see yours.")
             CrewDayQuietLine(icon: .info, text: "Interest isn't a reservation. No card, no fee.")
             CrewDayQuietLine(icon: .mapPin, text: "Crews see the street, never your address.")
         }
-        .crewDaySection(.trailing, 2)
+        .crewDaySection(.trailing, 4)
+    }
+
+    /// The homes that would join now; one that is in has said its part.
+    private var asked: [CrewDayNearbyRequestDTO.Home] {
+        request.myHomes.filter { !$0.joined && !left.contains($0.id) }
+    }
+
+    private func fit(_ home: String) -> CrewDayFit {
+        fits[home] ?? CrewDayFit()
     }
 
     private var joining: [String] {
-        request.myHomes.map(\.id).filter { !left.contains($0) }
+        asked.map(\.id)
     }
 
     private func toggle(_ home: CrewDayNearbyRequestDTO.Home) async {
         if home.joined {
             await model.leave(homeId: home.id)
         } else {
-            await model.run(home.id, CrewDayEndpoints.join(request: request.id, homeId: home.id), done: "You're in. Nothing is booked.")
+            let step = CrewDayEndpoints.join(request: request.id, homeId: home.id, fit: fit(home.id))
+            await model.run(home.id, step, done: "You're in. Nothing is booked.")
         }
     }
 }

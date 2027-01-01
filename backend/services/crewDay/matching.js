@@ -264,11 +264,12 @@ async function tellHomes(requestId, operatorId, body = {}) {
 /** The clock's run: homes whose next word is due and whom nobody at Pantopus told. Answers how many streets heard. */
 async function keepWord(now = new Date()) {
   if (!promises()) return { homes_told: 0 };
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').is('fulfilled_by', null).order('created_at').limit(500);
-  if (error) throw store.unavailable('request_words', error);
-  const awake = (data || []).filter((r) => { const { hour } = DateTime.fromJSDate(now).setZone(r.timezone); return requests.active(r) && hour >= WORD.from && hour < WORD.to; });
+  // Every open request, however many there are: the newest is owed its word as well.
+  const open = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').is('fulfilled_by', null), 'request_words');
+  const awake = open.filter((r) => { const { hour } = DateTime.fromJSDate(now).setZone(r.timezone); return requests.active(r) && hour >= WORD.from && hour < WORD.to; });
   const due = await nextUpdates(awake);
-  const ready = awake.filter((r) => { const next = due.get(String(r.id)); return next && Date.parse(next.due_at) - now.getTime() <= SEND_BEFORE_MS; });
+  const ready = awake.filter((r) => { const next = due.get(String(r.id)); return next && Date.parse(next.due_at) - now.getTime() <= SEND_BEFORE_MS; })
+    .sort((a, b) => Date.parse(due.get(String(a.id)).due_at) - Date.parse(due.get(String(b.id)).due_at));
   let told = 0;
   for (const request of ready.slice(0, AT_ONCE)) {
     /* eslint-disable no-await-in-loop -- one street after the other */

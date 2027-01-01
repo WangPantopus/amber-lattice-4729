@@ -320,4 +320,6 @@ async function pushOrder(accessToken, row, ticket) {
 module.exports = {
   key: KEY, SCOPES, usesOAuth: true, configured, webhooksConfigured, authorizeUrl, exchange, refresh, revoke, profile, registerWebhooks,
   snapshot, verifyWebhook, readWebhook, pushOrder,
+  // Its idempotency key: the same order sent twice is made once.
+  pushesOnce: true,
 };

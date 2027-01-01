@@ -20,6 +20,7 @@ export const ASSISTANT_PATH = '/app/chat/ai-assistant';
 
 // Screens that are one fixed page.
 const FIXED: Record<string, string> = {
+  pickup: '/pickup',
   today: '/app/today',
   place: '/app/place',
   // Pulse is the feed; `nearby` has been "Verified homes nearby" since November 7.

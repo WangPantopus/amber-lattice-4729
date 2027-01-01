@@ -20,8 +20,11 @@ const { checkBusinessPermission } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { hidesAddress } = require('../businessLocations');
+const { keepSoldOut } = require('../businessCommerce/storefront');
+const { saveImported } = require('../businessCommerce/itemSaves');
 const serviceBooking = require('../scheduling/serviceBooking');
 const { schedulingOn } = require('../scheduling/schedulingShared');
+const { keepOwn } = require('../businessCommerce/batch');
 const { existingItems, matcher } = require('./duplicates');
 const { startRehost, imageUrlHash } = require('./imageRehost');
 const { canOrder, canBook, missesChoices, modeOf, nameKey } = require('./normalize');
@@ -89,7 +92,7 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
     price_unit: price.price_unit,
     currency: price === existing ? existing.currency : 'USD',
     duration_minutes: kept('duration_minutes', line.duration_minutes),
-    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? line.modifiers : existing?.modifiers || [],
+    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? keepSoldOut(line.modifiers, existing?.modifiers) : existing?.modifiers || [],
     image_url: photo.url,
     image_file_id: photo.file ?? null,
     // One its owner is hiding stays hidden.
@@ -117,8 +120,11 @@ async function attachLate(businessId, rows, results) {
   for (const row of rows) {
     const image = results.get(row.id);
     if (!image?.url) continue;
+    // Its batch as it is by now (services/businessCommerce/batch.js). One that can't be read leaves the other photos be.
+    const [own] = await keepOwn(businessId, [row]).catch(() => []);
+    if (!own) { logger.warn('Catalog photo not attached', { businessId, itemId: row.id, error: 'item unread' }); continue; }
     let query = supabaseAdmin.from('BusinessCatalogItem')
-      .update({ image_url: image.url, image_file_id: null, details: { ...row.details, external_image_hash: image.hash }, updated_at: new Date().toISOString() })
+      .update({ image_url: image.url, image_file_id: null, details: { ...own.details, external_image_hash: image.hash }, updated_at: new Date().toISOString() })
       .eq('id', row.id).eq('business_user_id', businessId);
     query = row.image_url ? query.eq('image_url', row.image_url) : query.is('image_url', null);
     const { error } = await query;
@@ -259,8 +265,8 @@ async function publishCatalog({ job, businessId, actorUserId, categories, items,
     });
   });
   if (rows.length) {
-    const { error } = await supabaseAdmin.from('BusinessCatalogItem').upsert(rows, { onConflict: 'id' });
-    if (error) throw error;
+    // The items were read before their photos were copied: a batch, or a size marked sold out, stays as it is by now.
+    await saveImported(businessId, rows);
   }
   // From here on the catalog is live: what follows is reported, never undone.
   const late = wanted.filter(({ id }) => !copied.has(id));

@@ -156,11 +156,13 @@ export default function RescheduleReassignSheet({
     setError(null);
     setConflict(null);
     const hostArg = hostChanged ? host! : undefined;
+    // What this sheet shows as the booking now: the yes is for that one only.
+    const reviewed = { start_at: booking.start_at, host_user_id: booking.host_user_id ?? null };
     try {
       if (selected) {
         const moved = await api.scheduling.rescheduleBooking(
           booking.id,
-          { start_at: selected.start, host_user_id: hostArg },
+          { start_at: selected.start, host_user_id: hostArg, reviewed },
           owner,
         );
         // A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
@@ -170,7 +172,10 @@ export default function RescheduleReassignSheet({
           try {
             await api.scheduling.reassignBooking(
               booking.id,
-              { host_user_id: hostArg },
+              {
+                host_user_id: hostArg,
+                reviewed: { start_at: moved.booking.start_at, host_user_id: moved.booking.host_user_id ?? null },
+              },
               owner,
             );
           } catch {
@@ -185,7 +190,7 @@ export default function RescheduleReassignSheet({
       } else {
         await api.scheduling.reassignBooking(
           booking.id,
-          { host_user_id: host! },
+          { host_user_id: host!, reviewed },
           owner,
         );
         toast.success("Booking reassigned.");
@@ -194,6 +199,13 @@ export default function RescheduleReassignSheet({
       onClose();
     } catch (err) {
       const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
+        // Someone else changed it first: back to the booking, read again.
+        toast.error(d.message);
+        onDone();
+        onClose();
+        return;
+      }
       if (d.kind === "conflict") setConflict(d.conflict);
       else setError(d.message);
       setSubmitting(false);

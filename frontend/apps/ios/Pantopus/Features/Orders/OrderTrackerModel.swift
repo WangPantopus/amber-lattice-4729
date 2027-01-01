@@ -23,6 +23,7 @@ final class OrderTrackerModel {
     private(set) var state: State
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
+    private(set) var isRenewingCode = false
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
@@ -155,6 +156,24 @@ final class OrderTrackerModel {
         } catch {}
     }
 
+    /// A new pickup code: the one before stops working at once.
+    func renewCode() async {
+        guard !isRenewingCode else { return }
+        isRenewingCode = true
+        defer { isRenewingCode = false }
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.newPickupCode(orderId: orderId),
+                api: api
+            )
+            answered(answer.order)
+            toast = ToastMessage(text: "Your new code is ready. The one before no longer works.", kind: .success)
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't get a new code. Try again."), kind: .error)
+            await read()
+        } catch {}
+    }
+
     /// The business's own chat, over the order.
     func message() async {
         guard let order, !isOpeningChat else { return }
@@ -235,7 +254,7 @@ enum StorefrontReorder {
 enum StorefrontOpening {
     enum Wanted: Equatable {
         case bag
-        case item(String)
+        case item(String, at: String? = nil)
         case link(StorefrontLink)
         case again([StorefrontBagLine])
     }
@@ -251,6 +270,7 @@ enum StorefrontOpening {
 
     static func want(_ what: Wanted, businessId: String) {
         wanted = Asked(business: businessId.lowercased(), what: what)
+        NotificationCenter.default.post(name: .storefrontOpens, object: nil)
     }
 
     /// `/b/:username?…` was opened: where it came from is the page's source, and the rest waits for its storefront.
@@ -266,4 +286,9 @@ enum StorefrontOpening {
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }
+}
+
+extension Notification.Name {
+    /// A business's page was asked for: an item's sheet or the bag that is still open closes, or it would lie over it.
+    static let storefrontOpens = Notification.Name("storefrontOpens")
 }

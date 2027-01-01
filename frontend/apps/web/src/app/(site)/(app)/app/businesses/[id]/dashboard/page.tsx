@@ -28,6 +28,7 @@ import BusinessCommandCenter from '@/components/business/home/BusinessCommandCen
 import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
 import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
+import { PayoutHelpForTeam } from '@/components/business/tabs/PaymentsTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
@@ -88,6 +89,7 @@ export default function BusinessDashboardPage() {
     features,
     commerceSettings: readSettings,
     pendingOrders,
+    pickupWaiting,
     tableRequests,
     crewDayRequests,
     refundAsks,
@@ -142,18 +144,25 @@ export default function BusinessDashboardPage() {
   const tabAllowed = tabs.some((t) => t.key === tab);
   // Wave D: orders as they come in, whichever tab is open. Somewhere else on the dashboard, a new one says so.
   const onOrders = tab === 'orders';
+  // The new-order socket count doesn't include handovers. Re-read them when returning to Home.
+  const lastOrders = useRef<string | null>(null);
+  useEffect(() => {
+    const returning = lastOrders.current === businessId && section.key === 'home';
+    lastOrders.current = onOrders ? businessId : null;
+    if (returning) void refresh();
+  }, [businessId, onOrders, section.key, refresh]);
   const orderArrived = useCallback((order: { id: string; order_number: string; customer: { first_name: string | null } }) => {
     if (onOrders) return;
     toast.info(`New order ${order.order_number}${order.customer?.first_name ? ` from ${order.customer.first_name}` : ''}.`, 10_000,
       { label: 'Open', onClick: () => router.push(businessTabHref(businessId, 'orders')) });
   }, [onOrders, router, businessId]);
-  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived);
+  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived, refresh);
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
   const asked = useBusinessWaiting(businessId, {
     drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
-  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
+  const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
@@ -408,6 +417,7 @@ export default function BusinessDashboardPage() {
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || (!loyaltySetup.isLoading && !loyaltyOff)) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
+        {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
         {tabAllowed && tab === 'overview' && business && (
           <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />

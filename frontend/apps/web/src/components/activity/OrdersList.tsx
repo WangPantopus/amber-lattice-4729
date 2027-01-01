@@ -38,7 +38,7 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
         </span>
         <span className="max-w-[7.5rem] shrink-0 text-right sm:max-w-none">
           <span className="block text-sm font-bold tabular-nums text-app-text">{(order.amount_text || order.total_text).replace(' refunded', '\u00a0refunded')}</span>
-          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{shortStatus(order.status)}</span>
+          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : shortStatus(order.status)}</span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
       </Link>

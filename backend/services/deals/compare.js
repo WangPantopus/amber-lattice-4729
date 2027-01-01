@@ -8,6 +8,7 @@
 
 const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGig } = require('../gigSides');
 const gigBidList = require('../gigBidList');
 const gigPriceRules = require('../gigPriceRules');
 const gigEligibility = require('../gigEligibility');
@@ -139,20 +140,21 @@ function proposeFrom(gig, bid) {
   return { label: 'Suggest a change', form: view.formFor(gig, offer, 'poster'), can_ask: view.askable(gig, offer) };
 }
 
-function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false, reserving = null, why: chosen = null }) {
+function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false, reserving = null, asking = null, why: chosen = null }) {
   const total = words.dollars(totalOf(bid));
-  const why = whyNot(gig, bid, now, paying) || reserving?.blocks(bid) || null;
+  const why = (asking ? `I’m booking ${asking.name} right now.` : null) || whyNot(gig, bid, now, paying) || reserving?.blocks(bid) || null;
   const outdated = scope.isOutdated(gig, bid);
   const { from, to } = words.taskTimes(gig, zone);
   const start = bid.starts_at ? words.at(bid.starts_at, zone) : null;
   const day = start || from;
   const answered = Array.isArray(gig.requirements);
   return {
-    id: bid.id, user_id: bid.user_id, status: bid.status,
+    // The one that Pantopus is booking isn't a payment that they could finish (spend/taskBooking.js, asListed).
+    id: bid.id, user_id: bid.user_id, status: asking?.bid_id === bid.id ? 'checking' : bid.status, ...(asking?.bid_id === bid.id ? { being_booked: true } : {}),
     // What it shows first (card.js), beside the person's portrait and reviews in `person`.
     card: cards.ofBid({ cents: totalOf(bid), from: start || from, to: start ? words.at(bid.ends_at, zone) : to, now, scopeState: outdated ? 'unknown' : scope.scopeState(gig, bid), why: chosen }),
     // The one that is reserved says so; what it says beside the button is its own line.
-    badge: reserving?.reservation?.bid_id === bid.id ? reserving.reservation.badge : badges.forBid(gig, bid, { reader: 'poster', outdated, now: now.toMillis() }), updated_at: bid.updated_at, amount_cents: centsOf(bid),
+    badge: reserving?.reservation?.bid_id === bid.id ? reserving.reservation.badge : asking?.bid_id === bid.id ? badges.CHECKING : badges.forBid(gig, bid, { reader: 'poster', outdated, now: now.toMillis() }), updated_at: bid.updated_at, amount_cents: centsOf(bid),
     person: person(bid, hired),
     // Said as in a discussion: nobody should think a person wrote it.
     ...(bid.by_pantopus ? { by_pantopus: true, by_line: `Pantopus, for ${firstName(bid)}` } : {}),
@@ -172,7 +174,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     }).filter(Boolean),
     fee_line: { label: `Total with ${words.dollars(POSTER_FEE_CENTS)} poster fee`, value: total },
     message: bid.message || null,
-    review: { label: `${bid.status === 'pending_payment' ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
+    review: { label: `${bid.status === 'pending_payment' && asking?.bid_id !== bid.id ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
     // Keeping one for two hours before paying (reserve.js); null when there is nothing to reserve.
     ...(reserving ? { reserve: why ? null : reserving.offer(bid) } : {}),
     counter: canCounter && bid.status === 'pending' && !why ? { label: 'Ask for a change' } : null,
@@ -269,7 +271,7 @@ function recommendationWords(gig, { bid, others, live, prefer }, terms) {
     else if (totalOf(bid) > Math.min(...others.map(totalOf)) && worthOf(gig, bid, terms)) parts.push(worthLine(gig, bid, terms));
     else if (prefer) parts.push(`Another ${word} costs the same. You prefer the ${prefer}, so I’d take this one.`);
   }
-  parts.push(`You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.`);
+  parts.push(POSTER_FEE_CENTS ? `You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.` : `You pay ${words.dollars(totalOf(bid))}.`);
   // A cheaper bid that isn't the pick says why, so the list explains itself.
   const cheaper = live.filter((one) => totalOf(one) < totalOf(bid) && one.id !== bid.id).sort((a, b) => totalOf(a) - totalOf(b))[0];
   const missing = cheaper && scope.asked(gig).filter((item) => must.includes(item.key) && !['included', 'poster'].includes(scope.answerOf(cheaper, item.key)));
@@ -310,7 +312,7 @@ const countWords = (gig, count, now, zone) => {
 };
 
 async function readGig(gigId) {
-  const { data: gig, error } = await supabaseAdmin.from('Gig').select(GIG_FIELDS).eq('id', gigId).maybeSingle();
+  const { data: gig, error } = await releasedGig(gigId, GIG_FIELDS);
   if (error && error.code !== '22P02') throw new Error(`Task read failed: ${error.message}`);
   if (!gig) throw new DealError(404, 'GIG_NOT_FOUND', 'Gig not found');
   return gig;
@@ -342,7 +344,9 @@ function bookedWords(gig, bids, now, zone) {
  * GET /api/gigs/:id/compare. The caller has checked that this person may manage the task.
  * @param {{ limit_cents?: number, must?: string[], priority?: string, until?: string }|null} terms  The poster's instruction, or null
  */
-async function page(gig, { terms = null, deal = null, discussing = false, reserving: canReserve = false, viewer = null, prefer = null, now: at = new Date() } = {}) {
+async function page(gig, { terms = null, deal = null, discussing = false, reserving: canReserve = false, viewer = null, prefer = null, booking = {}, now: at = new Date() } = {}) {
+  // While Pantopus asks the poster's bank for one of them (spend/taskHold.js), nobody else can be booked, and there is no payment of theirs to finish.
+  const { asking = null, ...allowed } = booking;
   if (gigPriceRules.priceStyle(gig) === 'need_now') throw new DealError(409, 'NOT_COMPARABLE', 'The first person who accepts gets this one, so there is nothing to compare.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
@@ -364,14 +368,16 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
   const { from } = words.taskTimes(gig, zone);
   const due = open ? reviewBy(gig, bids.filter((bid) => LIVE.includes(bid.status)), { until: terms?.until, now: at.getTime() }) : null;
   const count = bids.length;
-  const booked = open ? null : bookedWords(gig, everyBid, now, zone);
+  const byHand = open ? null : bookedWords(gig, everyBid, now, zone);
+  // Whom Pantopus booked was booked by nobody's hand: an app that knows only these words says so too.
+  const booked = byHand && allowed.automatic_booking ? { ...byHand, title: allowed.automatic_booking.title } : byHand;
   return {
     as_of: at.toISOString(),
     gig_id: gig.id,
     title: booked && !count ? booked.title : count ? countWords(gig, count, now, zone) : gone.length ? `${words.capital(scope.offerWord(gig))}s that expired` : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
     count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
-    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, why: why?.bid_id === bid.id ? why.line : null })),
+    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, asking, why: why?.bid_id === bid.id ? why.line : null })),
     // The one that is reserved, with its end and what happens then, or for a day what became of the last one; each null when there is none.
     ...(reserving ? { reservation: reserving.reservation, ended_reservation: reserving.ended } : {}),
     // People who suggested terms without a bid yet.
@@ -383,6 +389,8 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
     review_line: due ? `Review by ${words.dueWhen(words.at(due, zone), now)}.` : null,
     review_by: due ? new Date(due).toISOString() : null,
     profiles_label: count === 1 ? 'See their profile' : count === 2 ? 'See both profiles' : count ? `See all ${count} profiles` : null,
+    // Whom Pantopus booked by itself, and what that waits for (spend/taskBooking.js): only for whoever may allow it.
+    ...allowed,
     // Somebody was booked: that is what this page is about now.
     booked,
     empty: count || gone.length || booked ? null : !open ? { title: 'This task is closed', line: 'Nobody can bid on it any more.' } : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },

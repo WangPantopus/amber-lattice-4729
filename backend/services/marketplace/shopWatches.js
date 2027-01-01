@@ -9,6 +9,7 @@
  * What could be had when the watch began, and what was told since, is kept with it (watchMemory.js), so an item is told once,
  * whatever becomes of the notice, and one that was sold out or a draft then is news when it can be had. Nobody is told in
  * their quiet hours: the first look after them tells of what can still be had. No notice says what it is about.
+ * Nobody is told of anything while they have paused everything ("Pause all", ai/pauses.js), nor afterwards of what came meanwhile.
  *
  * The same job looks after the watches on one exact item (exactWatches.js), which are claimed, told and settled here too.
  */
@@ -16,6 +17,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
+const byChoice = require('../businessDiscovery/byChoice');
 const { haversineMiles } = require('../../utils/geo');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { createBulkNotifications } = require('../notificationService');
@@ -25,6 +27,7 @@ const { readByIds } = require('../businessMoney/shared');
 const { MOST_WATCH_DAYS, hasEnded } = require('./savedSearchWords');
 const { changeExactly } = require('./watchPlaces');
 const { markOf, marksOf, hasLooked, knownTo, remembering } = require('./watchMemory');
+const pauses = require('../ai/pauses');
 
 const TYPE = 'saved_search_match';
 // One watch tells of something new at most this often, as a saved search does.
@@ -38,6 +41,7 @@ const MOST_ANSWERS = 2000;
 // A notice being made this long ago isn't being made any more.
 const TELLING_MS = 2 * 60 * 1000;
 const AT_ONCE = 5;
+const OWNERS_AT_ONCE = 100;
 // The job's lock is held for ten minutes: a run stops before that, and the next one goes on where it stopped.
 const RUN_MS = 8 * 60 * 1000;
 // A shop that keeps its address private is shown up to 6 km from where it is (find_businesses_nearby).
@@ -71,11 +75,12 @@ function changesReader(now) {
       .select('business_user_id, location').in('business_user_id', ids).eq('is_primary', true).eq('is_active', true));
     for (const row of rows) points.set(row.business_user_id, parsePostGISPoint(row.location));
   };
-  const read = async (words) => {
+  const pages = async (columns, words, withChoices = false) => {
     const rows = [];
     // Every one of them, page after page: the one near somebody may be the oldest.
     for (let after = null; ;) {
-      let query = changedItems('id, business_user_id, created_at', now).textSearch('search_tsv', words, { type: 'websearch', config: 'english' });
+      let query = changedItems(columns, now).textSearch('search_tsv', words, { type: 'websearch', config: 'english' });
+      if (withChoices) query = query.neq('modifiers', '[]');
       if (after) query = query.gt('id', after);
       const { data, error } = await query.order('id').limit(READ_SIZE);
       if (error) throw new Error(`Failed to read new items: ${error.message}`);
@@ -83,12 +88,25 @@ function changesReader(now) {
       if ((data || []).length < READ_SIZE) break;
       after = data[data.length - 1].id;
     }
+    return rows;
+  };
+  const read = async (words, thing) => {
+    // "Red shirt medium": a shirt that comes in Medium has the size among its choices, which the index doesn't have.
+    const any = byChoice.wordsFor(thing);
+    const [named, chosen] = await Promise.all([
+      pages('id, business_user_id, created_at', words),
+      any ? pages('id, business_user_id, created_at, name, description, tags, modifiers', any, true) : [],
+    ]);
+    const have = new Set(named.map((row) => row.id));
+    const rows = [...named, ...chosen.filter((item) => !have.has(item.id) && byChoice.answers(item, thing))
+      .map(({ id, business_user_id, created_at }) => ({ id, business_user_id, created_at }))];
     await readPoints(rows.map((row) => row.business_user_id));
     return rows.map((row) => ({ ...row, point: points.get(row.business_user_id) })).filter((item) => item.point);
   };
   return (query) => {
-    const words = storefrontItems.lookFor(String(query).toLowerCase());
-    if (!byWords.has(words)) byWords.set(words, read(words));
+    const said = String(query).toLowerCase();
+    const words = storefrontItems.lookFor(said);
+    if (!byWords.has(words)) byWords.set(words, read(words, storefrontItems.soughtIn(said)));
     return byWords.get(words);
   };
 }
@@ -118,6 +136,30 @@ const changeIfSame = async (watch, change, now = Date.now()) => (hasEnded(watch,
 async function isQuietFor(watch, now) {
   const zone = watch.filters.exact?.tz || timezoneFromCoordinates(watch.latitude, watch.longitude, 'America/Los_Angeles');
   return inQuietHours(await quietHoursOf(watch.user_id, zone), new Date(now));
+}
+
+/**
+ * May its owner be told now: not in their quiet hours, and not while they have paused everything. Asked right before a notice.
+ * Throws when that can't be read: then it is looked at next time.
+ */
+const mayTell = async (watch, now) => !(await pauses.isPaused(watch.user_id)) && !(await isQuietFor(watch, now));
+
+/** Who of the owners of these watches has paused everything. */
+async function pausedOwners(watches) {
+  const ids = [...new Set(watches.map((watch) => String(watch.user_id)))];
+  const paused = new Set();
+  for (let i = 0; i < ids.length; i += OWNERS_AT_ONCE) for (const id of await pauses.pausedAmong(ids.slice(i, i + OWNERS_AT_ONCE))) paused.add(id);
+  return paused;
+}
+
+/**
+ * The owner has paused everything: the watch rests. `look` keeps that and since when, so once they go on, what can be had by then
+ * is no news (tellOne and exactWatches.tell). Its days go on, as with a pause of its own.
+ */
+async function rest(read) {
+  const watch = await settled(read);
+  if (watch && !watch.filters.look?.paused) await changeExactly(watch, { filters: { look: { paused: new Date().toISOString() } } });
+  return false;
 }
 
 /**
@@ -197,7 +239,8 @@ async function tellOne(read, changes, clock) {
     haversineMiles(watch.latitude, watch.longitude, point.latitude, point.longitude) <= reach));
   if (!hasLooked(watch.filters) || watch.filters.look) {
     // What was there when it began, or went on, couldn't be read then: all but what was put up since.
-    const since = Date.parse(watch.filters.since || watch.created_at);
+    // After a rest nothing is excepted: what was put up while everything was paused isn't told of.
+    const since = watch.filters.look?.paused ? Infinity : Date.parse(watch.filters.since || watch.created_at);
     await begin(watch, new Set(changed.filter((item) => Date.parse(item.created_at) > since).map((item) => String(item.id))));
     return false;
   }
@@ -210,7 +253,7 @@ async function tellOne(read, changes, clock) {
 
   // Looked at again at the last moment: the search takes a while, and a long run may reach the evening.
   const now = clock();
-  if (await isQuietFor(watch, now)) return false;
+  if (!await mayTell(watch, now)) return false;
   const items = found.map((item) => item.id);
   const claimed = await claim(watch, now, items);
   if (!claimed) return false;
@@ -258,14 +301,16 @@ async function lookAtAll({ now, clock, until, from, exact, ofPage }) {
   for (let after = from; ;) {
     const { page, last, end } = await runningWatches(now, after, exact);
     let look;
+    let paused = new Set();
     try {
+      paused = await pausedOwners(page);
       look = page.length ? await ofPage(page) : null;
     } catch (err) {
       look = () => Promise.reject(err);
     }
     for (let i = 0; i < page.length; i += AT_ONCE) {
       const some = page.slice(i, i + AT_ONCE);
-      const done = await Promise.allSettled(some.map((watch) => look(watch, clock)));
+      const done = await Promise.allSettled(some.map((watch) => (paused.has(String(watch.user_id)) ? rest(watch) : look(watch, clock))));
       answer.watches += some.length;
       answer.told += done.filter((one) => one.value === true).length;
       const failed = done.filter((one) => one.status === 'rejected');
@@ -318,4 +363,4 @@ async function tellOfNewItems(now = Date.now(), { runMs = RUN_MS } = {}) {
   return answer;
 }
 
-module.exports = { NOTICE, begin, claim, settle, send, isQuietFor, lastLooked, tellOfNewItems };
+module.exports = { NOTICE, begin, claim, settle, send, isQuietFor, mayTell, lastLooked, tellOfNewItems };

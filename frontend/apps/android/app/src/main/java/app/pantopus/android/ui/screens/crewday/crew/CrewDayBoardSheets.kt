@@ -75,8 +75,12 @@ internal fun CrewDayBoardSheets(
                 }
             }
         CrewDayBoardSheet.Message -> MessageSheet(busy, problem, viewModel::messageAll, onClose)
-        CrewDayBoardSheet.Late -> LateSheet(busy, problem, { viewModel.runningLate(it, route?.date ?: day.serviceDate) }, onClose)
+        CrewDayBoardSheet.Late -> {
+            val date = route?.date ?: day.serviceDate
+            LateSheet(day.runningLate?.choices.orEmpty(), busy, problem, { viewModel.runningLate(it, date) }, onClose)
+        }
         CrewDayBoardSheet.Team -> TeamSheet(day, viewModel, busy, problem, onClose)
+        CrewDayBoardSheet.Past -> PastCustomersSheet(viewModel, busy, problem, onClose)
         CrewDayBoardSheet.Cancel -> CancelSheet(day, busy, problem, viewModel::cancel, onClose)
     }
 }
@@ -157,30 +161,6 @@ private fun MessageSheet(
         CrewDayField("Message", text, { text = it }, lines = 4, max = 1000)
         CrewDayProblem(problem)
         CrewDayButton("Send", { onSend(text) }, busy = busy == CrewDayBoardViewModel.MESSAGE, enabled = text.isNotBlank())
-    }
-}
-
-private val LATE = listOf(15, 30, 60, 90)
-
-@Composable
-private fun LateSheet(
-    busy: String?,
-    problem: String?,
-    onLate: (Int) -> Unit,
-    onClose: () -> Unit,
-) {
-    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears the new time.") {
-        LATE.forEach { minutes ->
-            val key = "${CrewDayBoardViewModel.LATE}$minutes"
-            CrewDayButton(
-                "$minutes minutes",
-                { onLate(minutes) },
-                style = CrewDayButtonStyle.Secondary,
-                busy = busy == key,
-                enabled = busy == null || busy == key,
-            )
-        }
-        CrewDayProblem(problem)
     }
 }
 

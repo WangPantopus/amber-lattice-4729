@@ -41,6 +41,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -80,23 +84,30 @@ data class CrewDayBoardActions(
     /** The invitation as homes will see it, before the day opens. */
     val onPreview: () -> Unit,
     val onOpenInvitation: (code: String) -> Unit,
+    /** Every dollar of this day, by home. */
+    val onStatement: () -> Unit,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
 )
 
-enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Cancel }
+enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
+private val ASKABLE = setOf("open", "in_progress")
 
 @Composable
 @Suppress("CyclomaticComplexMethod", "LongMethod")
 fun CrewDayBoardScreen(
     actions: CrewDayBoardActions,
+    /** What the page was opened for; null: the day itself. */
+    first: CrewDayBoardSheet? = null,
     viewModel: CrewDayBoardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    var sheet by rememberSaveable { mutableStateOf<CrewDayBoardSheet?>(null) }
+    var sheet by rememberSaveable { mutableStateOf(first) }
     var routeDate by rememberSaveable { mutableStateOf<String?>(null) }
     val day = state.loaded
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
@@ -151,6 +162,7 @@ fun CrewDayBoardScreen(
             BoardHead(page)
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
+            OutOfReach(page, viewModel, actions)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
             if (onDay && route != null && route.total + route.offRoute.size > 0) {
@@ -169,19 +181,65 @@ fun CrewDayBoardScreen(
                     group.homes.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
                 }
             }
-            if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            if (page.groups.all { it.homes.isEmpty() } && page.status == "open" && page.stands) {
+                NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            }
+            route?.let { RouteTime(it, severalDates = page.routes.size > 1) }
             // A day called off before any work has nothing to project.
-            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
-            ThisDay(page)
-            BoardMore(page, busy, actions, viewModel, ::open)
+            page.money?.takeUnless { page.calledOff && page.committed == 0 }?.let {
+                Money(it, page.confirmed)
+                if (it.homes > 0) {
+                    CrewDayButton(
+                        "See every dollar",
+                        actions.onStatement,
+                        Modifier.testTag("crewDay.statement.open"),
+                        CrewDayButtonStyle.Secondary,
+                    )
+                }
+            }
+            val picked = page.assignedUserIds.orEmpty()
+            val team by viewModel.team.collectAsStateWithLifecycle()
+            LaunchedEffect(picked) { if (page.canEdit && picked.isNotEmpty()) viewModel.loadTeam(asked = false) }
+            val route =
+                when {
+                    !page.canEdit -> null
+                    picked.isEmpty() -> "Nobody picked"
+                    else -> team?.filter { it.id in picked }?.joinToString { it.name }?.ifEmpty { null }
+                }
+            ThisDay(page, route)
+            if (page.status in ASKABLE) {
+                // Whether it is worth it only for whoever sees money here.
+                val question = if (page.money != null) "What's missing, and is it worth it?" else "What is this day waiting for?"
+                CrewDayAskLine(CrewDayAskSurface.Day, page.id, ABOUT_THIS_DAY, question, actions.onAskPantopus)
+            }
+            WalkUps(page, busy, problem, viewModel::setWalkUps)
+            BoardMore(page, actions, ::open)
         }
     }
     if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
 }
 
+private const val CALLED_OFF = "called_off"
+private val UNSURE = setOf(CALLED_OFF, "unsure", "moving")
+
+/** Off for good: by the crew, or by Pantopus, whose day keeps its status a little longer. */
+internal val CrewDayDetailDto.calledOff: Boolean get() = status == "cancelled" || state.key == CALLED_OFF
+
+/** Its date is sure: nothing beside the server's words says so while they say otherwise. */
+private val CrewDayDetailDto.stands: Boolean get() = status != "cancelled" && status != "done" && state.key !in UNSURE
+
 /** The route is up: on the day, and from the evening before, when the addresses open. */
 private val CrewDayDetailDto.onTheDay: Boolean
     get() = status == "in_progress" || routes.any { route -> route.stops.any { it.address != null } }
+
+/** Read before the first address is opened: whoever opens one leaves a note. */
+@Composable
+internal fun AddressNote(day: CrewDayDetailDto) {
+    // Only for whoever can open one: its planners and the people on the route, not somebody who only sees its money.
+    day.addressNoteText?.takeIf { day.canEdit || day.onRoute }?.let {
+        CrewDayIconLine(PantopusIcon.Lock, it, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+    }
+}
 
 @Composable
 private fun BoardHead(day: CrewDayDetailDto) {
@@ -189,6 +247,7 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayHeading(day.title, style = PantopusTextStyle.h2)
         CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
         CrewDayChip(day.state.label, day.state.tone)
+        AddressNote(day)
     }
     val needed = day.minHomes?.takeIf { day.state.key == "forming" }
     CrewDayStateCard(
@@ -264,6 +323,7 @@ internal fun HomeRow(
             val line = home.state.line.orEmpty()
             CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
             if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            home.aboutText?.let { about -> home.minutes?.let { CrewDayQuiet("$about, $it minutes") } }
             Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayChip(home.state.label, home.state.tone)
                 if (home.unread) CrewDayChip("New message", "info")
@@ -460,34 +520,38 @@ private fun Money(
     }
 }
 
-/** What is over (called off, or done) no longer says whether it goes ahead or when booking closes. */
+/** A day that is over, called off or not sure doesn't say that it goes ahead or when booking closes. */
 @Composable
-private fun ThisDay(day: CrewDayDetailDto) {
+private fun ThisDay(
+    day: CrewDayDetailDto,
+    route: String?,
+) {
     // Without a minimum the crew comes whoever books, also before the day opens.
     val sure = day.confirmed || day.commitment == "guaranteed"
     val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
-    val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
             listOfNotNull(
-                CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
-                CrewDayRowText("Goes ahead", ahead).takeUnless { over },
-                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
-                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
+                CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled").takeUnless { day.calledOff },
+                CrewDayRowText("Goes ahead", ahead).takeIf { day.stands },
+                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeIf { day.stands },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeIf { day.stands },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
+                route?.let { CrewDayRowText("Works the route", it) },
             ),
         )
         day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
+        day.places?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+        SavingsWaiting(day.priceOptions.orEmpty())
     }
+    day.team?.let { CrewDayDayTeam(it) }
 }
 
 @Composable
 private fun BoardMore(
     day: CrewDayDetailDto,
-    busy: String?,
     actions: CrewDayBoardActions,
-    viewModel: CrewDayBoardViewModel,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     val can = day.can
@@ -515,11 +579,11 @@ private fun BoardMore(
         }
         if (day.pastCustomers > 0) {
             CrewDayButton(
-                "Invite ${day.pastCustomers} past ${if (day.pastCustomers == 1) "customer" else "customers"} nearby",
-                viewModel::invitePast,
-                style = second,
-                icon = PantopusIcon.UserPlus,
-                busy = busy == CrewDayBoardViewModel.PAST,
+                "Invite past customers nearby (${day.pastCustomers})",
+                { onSheet(CrewDayBoardSheet.Past) },
+                Modifier.testTag("crewDay.past.open"),
+                second,
+                PantopusIcon.UserPlus,
             )
         }
         if (can.repeat) {

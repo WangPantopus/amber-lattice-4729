@@ -29,9 +29,17 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     @Kept var pausedCents: Int
     @Kept var refundedCents: Int
     @Kept var cardProblemCents: Int
+    /// Counted in `homes` and in no sum: their work stopped, and no price for it is agreed yet.
+    @Kept var stoppedHomes: Int
+    /// Homes that moved to another date are in no sum until their work is done; nil where there is none.
+    @KeptPart var moved: Moved?
+
+    struct Moved: Decodable, Hashable {
+        @KeptPart var text: String?
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case homes, rates
+        case homes, rates, moved
         case feePct = "fee_pct"
         case feeMixed = "fee_mixed"
         case customerTotalCents = "customer_total_cents"
@@ -46,5 +54,26 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
         case pausedCents = "paused_cents"
         case refundedCents = "refunded_cents"
         case cardProblemCents = "card_problem_cents"
+        case stoppedHomes = "stopped_homes"
     }
+}
+
+/// Going ahead before the minimum: what the button and its sheet say of the homes that are sure, and the number
+/// that goes back with the tap. The day's `committed` also counts a spot whose card was refused.
+struct CrewDayConfirmWithDTO: Decodable, Hashable {
+    let homes: Int
+    let button: String
+    let title: String
+    /// Homes still fixing a card, in words; nil with none.
+    @KeptPart var fixingText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case homes, button, title
+        case fixingText = "fixing_text"
+    }
+}
+
+struct CrewDayPoint: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
 }

@@ -26,8 +26,8 @@ struct CrewDayDamageSheet: View {
         CrewDaySheet(
             title: "Damage already here",
             line: "Note it before you go on. The household can read it.",
-            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
-            isBusy: model.busy != nil || tray.isBusy,
+            holdsWork: !words.isEmpty || !tray.isEmpty,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

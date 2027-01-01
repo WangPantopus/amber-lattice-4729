@@ -38,6 +38,7 @@ struct CrewDayPageSheet: View {
         case .message: message
         case .late: late
         case .team: team
+        case .past: CrewDayPastSheet(day: day, model: model)
         case .cancel: cancel
         }
     }
@@ -52,20 +53,21 @@ struct CrewDayPageSheet: View {
     }
 
     private var confirm: some View {
-        page("Go ahead with \(CrewDayCount.homes(day.card.committed))?") {
-            CrewDayWords(
-                text: "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. "
-                    + "New homes can still join."
-            )
+        let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
+        return page(day.confirmWith?.title ?? title) {
+            CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
             if let money = day.money {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])
                 }
             }
+            if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing) }
             CrewDayProblemNote(text: model.problem)
-            main("Confirm the day", "confirm") {
-                await model.run("confirm", CrewDayCrewEndpoints.confirm(day: day.id)) { _ in "Confirmed. We told every home." }
+            if let homes = day.confirmHomes, model.canAskToConfirm {
+                main("Confirm the day", "confirm") {
+                    await model.confirm(day, homes: homes)
+                }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }
         }
@@ -129,21 +131,12 @@ struct CrewDayPageSheet: View {
     }
 
     private var late: some View {
-        page("Running late", line: "Every home still waiting on this route hears the new time.") {
-            FittingColumns(minimum: 130, spacing: Spacing.s2) {
-                ForEach([15, 30, 60, 90], id: \.self) { minutes in
-                    GhostButton(title: "\(minutes) minutes", isLoading: model.busy == "late\(minutes)", isEnabled: model.busy == nil) {
-                        let date = model.route?.date ?? day.offer.serviceDate
-                        await model.run(
-                            "late\(minutes)",
-                            CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date)
-                        ) { result in "\(CrewDayCount.homes(result?.moved ?? 0)) told." }
-                    }
-                    .accessibilityIdentifier("crewDay.late.\(minutes)")
-                }
-            }
-            CrewDayProblemNote(text: model.problem)
-        }
+        page(
+            "Running late",
+            line: day.runningLate == nil
+                ? "Every home still waiting on this route hears the new time."
+                : "Within the hours it agreed to a home hears the new time. Outside them it is asked first."
+        ) { CrewDayLateForm(day: day, model: model) }
     }
 
     private var team: some View {

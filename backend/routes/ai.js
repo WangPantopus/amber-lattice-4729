@@ -183,6 +183,8 @@ const pulseSchema = Joi.object({
 router.get('/health', (req, res) => {
   res.json({
     status: 'ok',
+    // Protocol support only. Each read checks identity and current access.
+    crew_day_reads: 1,
     models: {
       chat: CHAT_MODEL,
       draft: DRAFT_MODEL,
@@ -1001,38 +1003,40 @@ router.delete('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
 }));
 
 // "Reserve one match for me", and one automatic hold (docs/product/deal-agent/13-spending-rules.md, section 5). Only for the people of its switch.
-const holdPermission = () => require('../services/deals/spend/permission');
+// A poster's, for booking a helper (21-hiring-hold-contract.md), has the same addresses and words of its own. Without its switch there is no trace of it; what was given can be taken back all the same.
+const taskPermission = () => require('../services/deals/spend/taskPermission');
+const holdPermission = async (req, opts) => ((await taskPermission().isTask(req.user, req.params.id, opts)) ? taskPermission() : require('../services/deals/spend/permission'));
 const { giveSchema: holdPermissionSchema, hoursSchema: holdHoursSchema } = require('../services/deals/spend/permission');
 router.get('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
-  res.json(await holdPermission().sheet(req.user, req.params.id));
+  res.json(await (await holdPermission(req)).sheet(req.user, req.params.id));
 }));
 router.post('/deals/:id/hold-permission/preview', verifyToken, validate(holdPermissionSchema), dealsRoute(async (req, res) => {
-  res.json(await holdPermission().preview(req.user, req.params.id, req.body));
+  res.json(await (await holdPermission(req)).preview(req.user, req.params.id, req.body));
 }));
 // The switch before the proof: nobody is asked who they are for something that isn't there, and no proof is used up for it.
-const holdSwitch = (req, res, next) => require('../services/deals/switches').autoHoldOn(req.user).then((on) => (on ? next() : res.status(404).json({ error: 'Not found', code: 'ITEMS_OFF' })), next);
+const holdSwitch = (req, res, next) => Promise.all([require('../services/deals/switches').autoHoldOn(req.user), taskPermission().isTask(req.user, req.params.id)]).then((ways) => ways.some(Boolean)).then((on) => (on ? next() : res.status(404).json({ error: 'Not found', code: 'ITEMS_OFF' })), next);
 router.post('/deals/:id/hold-permission', verifyToken, holdSwitch, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
-  res.status(201).json(await holdPermission().give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
+  res.status(201).json(await (await holdPermission(req)).give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
 }));
 // Other hours for the one that stands (docs/product/deal-agent/20-hold-hours-contract.md, section 3): read, then proved, as when they allowed it.
 router.get('/deals/:id/hold-permission/hours', verifyToken, dealsRoute(async (req, res) => {
-  res.json(await holdPermission().hoursSheet(req.user, req.params.id));
+  res.json(await (await holdPermission(req)).hoursSheet(req.user, req.params.id));
 }));
 router.post('/deals/:id/hold-permission/hours/preview', verifyToken, validate(holdHoursSchema), dealsRoute(async (req, res) => {
-  res.json(await holdPermission().previewHours(req.user, req.params.id, req.body));
+  res.json(await (await holdPermission(req)).previewHours(req.user, req.params.id, req.body));
 }));
 router.post('/deals/:id/hold-permission/hours', verifyToken, holdSwitch, validate(holdHoursSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
-  res.json(await holdPermission().changeHours(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
+  res.json(await (await holdPermission(req)).changeHours(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
 }));
 // What somebody allowed and what became of it stays readable for them, whatever is switched off since. Without one there is no trace of it.
 router.get('/hold-receipts/:offerId', verifyToken, dealRoute(async () => true, OFF.deals, async (req, res) => {
-  try { res.json(await holdPermission().receipt(req.user, req.params.offerId)); } catch (err) {
+  try { res.json(await require('../services/deals/spend/permission').receipt(req.user, req.params.offerId)); } catch (err) {
     if (err.code === 'RECEIPT_NOT_FOUND' && !(await dealsOn(req.user) || await itemDealsOn(req.user))) throw OFF.deals();
     throw err;
   }
 }));
 router.delete('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
-  res.json(await holdPermission().takeBack(req.user, req.params.id));
+  res.json(await (await holdPermission(req, { given: true })).takeBack(req.user, req.params.id));
 }));
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {

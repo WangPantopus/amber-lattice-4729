@@ -18,5 +18,6 @@ export function useRegisters(businessId: string, said: PosConnectionSummary[] | 
   if (!data) return said ?? [];
   return data.filter((row) => row.connected).map((row) => ({
     provider: row.provider, status: row.status ?? null, last_synced_at: row.last_synced_at ?? null, synced_items_count: row.synced_items_count ?? null,
+    ...(row.place?.problem ? { place_problem: row.place.problem } : {}),
   }));
 }
