@@ -25,7 +25,7 @@ import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, nobod
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
-import WalkUpState, { APPROVE_SOON, HOLD_GOES, NothingToReserve, canReserve } from './WalkUp';
+import WalkUpState, { APPROVE_SOON, HOLD_GOES, NothingToReserve, canReserve, packageRepriced } from './WalkUp';
 import WhereUpdatesGo from './WhereUpdatesGo';
 import { goneLink, type GoneLink } from './LinkAgain';
 import SeasonReminder from './SeasonReminder';
@@ -154,7 +154,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   key.current = who;
   const asking = useRef(false);
   const reservable = useRef(false);
-  reservable.current = !statusOnly && canReserve(visit);
+  const repriced = packageRepriced(visit);
+  reservable.current = !statusOnly && canReserve(visit) && !repriced;
   asking.current = bankStands;
 
   // Discard this setup. Keep just the tap and its status across reloads, never card details or server text.
@@ -671,7 +672,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
   useEffect(() => {
     if (window.location.hash !== '#reserve') return;
-    if (reservable.current && canReserve(first)) setSheet('reserve');
+    if (reservable.current && canReserve(first) && !packageRepriced(first)) setSheet('reserve');
     else window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [first]);
   // The review is a step of its own: the browser's Back leads from it to the visit.
@@ -781,9 +782,9 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   };
   // Joining on the day itself. Once the crew is on its way or at work, or the visit went to another date, it is like any other.
   const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && (state.key !== 'ready' || !visit.walk_up.title)) ? visit.walk_up : null;
-  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
+  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) && !repriced ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
   const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !canReserve(visit));
-  const actions = [...(bankWaits ? [] : hold), ...visit.actions.filter((action) => !(bankWaits && ['looks_good', 'fix_card', 'approve_extra', 'reserve'].includes(action.key)) && doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : action))];
+  const actions = [...(bankWaits ? [] : hold), ...visit.actions.filter((action) => !(bankWaits && ['looks_good', 'fix_card', 'approve_extra', 'reserve'].includes(action.key)) && doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).filter((action) => !(repriced && action.key === 'reserve')).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : repriced && action.key === 'edit_details' ? { ...action, label: "See today's price", style: 'primary' as const } : action))];
   const button = (action: crewDays.CrewDayAction) => (
     <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === action.key}>{action.label}</Busy></button>
   );
@@ -945,7 +946,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
               </Card>
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : reconciling ? (
               <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
-            ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : repriced ? <StateCard tone="warn" title="The crew changed its price" body="The price you had can't be reserved anymore. Nothing was reserved or charged. See today's price before you decide." /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!who && !visit.is_guest && debit && <Card title="Bank payment">
               <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
                 ? 'Waiting for the visit to confirm payment.' : debit.text}</p>
