@@ -128,6 +128,9 @@ There is no switch: once merged and released it is available, and it does nothin
    What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
    one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
    asked the same (`services/crewDay/paymentYes.js`, `does`).
+   So is a move to another open day of the same crew, still switched off: the page has a yes for each of those days, about that
+   day, its hours, whether it is certain, the total and what happens with the card (`anotherDay.js`).
+   Its hold stays only where 42 hours are left after the visit, as for any new date, and staff see from that moment on how much it has to spare.
    Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
    all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
    missing is written then, or that yes is shut out for good. It never counts as done because it had begun.

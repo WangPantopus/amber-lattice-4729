@@ -3,7 +3,8 @@
 /**
  * A home moves to another open day of the same crew (docs/product/crew-day/README.md). It stays the same visit all the time: counted once, with one hold at most.
  *
- *  - Only with the home's own yes, to the exact day, hours and total it was shown, and to what happens with its card. The crew names nothing and moves nobody.
+ *  - Only with the home's own yes, to the exact day, hours and total it was shown, and to what happens with its card: the one yes that every way has which asks a card
+ *    (./paymentYes.js, `instead`). The crew names nothing and moves nobody.
  *  - Only for the same work at the same total. The database moves a visit with the price it has (crew_day_booking_move), so a day where this work costs
  *    something else isn't offered.
  *  - The order: the bank's side has to be known; the yes is written down; the visit moves, or nothing does; only then the old hold is let go, and only once it
@@ -30,13 +31,11 @@ const { CrewDayError } = rules;
 const bookings = () => require('./bookings');
 const paidRoutes = () => require('./paidRoutes');
 const places = () => require('./places');
-const KINDS = { agreed: 'other_day_agreed', moved: 'other_day_moved', hidden: 'other_day_hidden' };
+const KINDS = { moved: 'other_day_moved', hidden: 'other_day_hidden' };
 const MOST = { shown: 3, looked: 20 };
-// How long a hold has to last after the visit to be kept: the day the home has to look, and half a day more.
-const KEEPS_HOURS = 36;
 const OPEN_HOLDS = ['authorized', 'authorize_pending', 'capture_pending'];
 // What belongs to the day a visit leaves: dates it was offered, its question about another one, a late crew's question, and how that day's route went.
-const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route'];
+const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route', 'other_day'];
 
 const m = (cents) => rules.formatReceipt(cents);
 const isOn = () => switches.on('another_day');
@@ -111,10 +110,8 @@ const asksSoon = (there, rows) => rules.holdsCards(there) && (Boolean(there.conf
 const soon = (there) => rules.hoursUntil(there.service_date, there.window_start, there.timezone) <= rules.holdHours(there);
 /** What becomes of its hold on that day: `kept`, `again`, `now` (none stands, and the day is near) or `later`. */
 function holdOn(b, there, rows, now = Date.now()) {
-  if (b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now) {
-    const until = rules.localInstant(there.service_date, there.window_end, there.timezone).plus({ hours: KEEPS_HOURS }).toMillis();
-    return Date.parse(b.hold_expires_at) >= until ? 'kept' : 'again';
-  }
+  // Kept by the same rule as for a new date (./money.js, moveVisit).
+  if (b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now) return money.covers({ ...b, service_date: there.service_date, window_start: there.window_start, window_end: there.window_end }, there, { spare: rules.MOVED_SPARE_HOURS }) ? 'kept' : 'again';
   return asksSoon(there, rows) ? 'now' : 'later';
 }
 /** Whether moving asks the bank for a hold right away. */
@@ -149,28 +146,36 @@ function certainText(there) {
   if (rules.byHeldCards(there)) return `This day isn't certain yet. It goes ahead if ${there.min_homes} homes' cards hold by ${rules.formatDeadline(there.decide_by, there.timezone)}. If not, you pay nothing, but you have no visit.`;
   return `This day isn't certain yet. It needs ${there.min_homes} ${there.min_homes === 1 ? 'home' : 'homes'} by ${rules.formatDeadline(there.decide_by, there.timezone)}. If it falls short, you pay nothing, but you have no visit.`;
 }
-/** What the home reads and agrees to: exactly this comes back with its yes. */
+/** What the home reads and agrees to. */
 function view(b, there, rows) {
   const hold = holdOn(b, there, rows);
-  const asks = hold === 'again';
   return { code: there.share_code, date: there.service_date, date_text: rules.formatDay(there.service_date, { long: true }), window_start: rules.hhmm(there.window_start), window_end: rules.hhmm(there.window_end),
     window_text: rules.formatWindow(there.window_start, there.window_end), total_cents: b.price_cents, price_text: `The same ${m(b.price_cents)}`, same_price: true, hold, card_text: cardText(b, there, rows, hold),
-    // A yes of its own, for this sum on this card: a new hold in the place of one that stands.
-    card_ok: asks ? { total_cents: b.price_cents, card_last4: b.card_last4 } : null,
     text: `${certainText(there)} Same work, same total.` };
 }
+/** That day as its yes names it, and keeps it on record. */
+const dayOf = (there) => ({ day_id: there.id, date: there.service_date, window_start: rules.hhmm(there.window_start), window_end: rules.hhmm(there.window_end), certain: certainText(there) });
+/** For ./paymentYes.js: what a yes to that day asks this visit's card for, or null while the visit can't go there. `about`: whatever of it the home read and the visit itself doesn't have. */
+function forCard(b, here, { there, rows }) {
+  if (String(b.crew_day_id) !== String(here.id) || !mayMove(b, here) || whyNot(b, here, there, rows)) return null;
+  const { hold, card_text: text } = view(b, there, rows);
+  return { does: 'move', cents: b.price_cents, text, about: [here.id, there.id, hold, text, certainText(there)] };
+}
 
-/** What the household's page shows: at most three days, [] when there is none or this visit can't move. */
+/** What the household's page shows: at most three days, each with its `yes` (./paymentYes.js), [] when there is none or this visit can't move. */
 async function offered({ booking, day }) {
   if (!isOn() || !mayMove(booking, day) || !(await paidRoutes().mayMove())) return [];
   const days = await openDays(day);
   if (!days.length) return [];
-  const [rows, hidden] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom([booking.id])]);
+  const paymentYes = require('./paymentYes');
+  const [rows, hidden, { yeses, full }] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom([booking.id]), paymentYes.together(booking.id)]);
   const out = [];
+  if (full) return out;
   for (const there of days) {
     const homes = rows.get(String(there.id)) || [];
+    const yes = hidden.has(`${booking.id} ${there.id}`) ? null : paymentYes.offer('instead', booking, day, yeses.length, dayOf(there), { there, rows: homes });
     // eslint-disable-next-line no-await-in-loop -- three at most are asked about places that are kept
-    if (!hidden.has(`${booking.id} ${there.id}`) && !whyNot(booking, day, there, homes) && await hasRoom(there, homes)) out.push(view(booking, there, homes));
+    if (yes && await hasRoom(there, homes)) out.push({ ...view(booking, there, homes), yes });
     if (out.length === MOST.shown) break;
   }
   return out;
@@ -220,36 +225,17 @@ async function bankIsKnown(b) {
   return b.hold_state === 'placed' ? open.length === 1 && open[0].payment_status === 'authorized' && open[0].invoice === String(b.invoice_id) : open.length === 0;
 }
 
-/** What came with the home's tap against what is true now. An app that doesn't say what it showed about the card has only said yes to a hold later on. */
-function mustAgree(b, there, rows, consent, cardOk) {
-  const shown = view(b, there, rows);
-  const same = consent && consent.date === shown.date && consent.window_start === shown.window_start && consent.window_end === shown.window_end && consent.total_cents === shown.total_cents;
-  if (!same) throw GONE('QUOTE_CHANGED', 'The day, the hours or the total changed, so nothing moved. Look at them again.');
-  const cardChanged = () => GONE('QUOTE_CHANGED', 'What happens with your card changed, so nothing moved. Look at that day again.');
-  if (consent.hold && consent.hold !== shown.hold) throw cardChanged();
-  if (shown.card_ok && (cardOk?.total_cents !== shown.card_ok.total_cents || String(cardOk?.card_last4 ?? '') !== String(shown.card_ok.card_last4 ?? ''))) {
-    throw new CrewDayError(409, 'CARD_YES_NEEDED', `Nothing moved, and your visit stays as it is. To move it we need your yes for the card: ${shown.card_text}`);
-  }
-  if (consent.card_text ? consent.card_text !== shown.card_text : asksNow(there, rows, shown.hold) && consent.hold !== 'now') throw cardChanged();
-  return shown;
-}
-
-/** The home's yes, kept before anything happens: without it nothing moves. */
-async function writeYes(b, here, there, who, shown) {
-  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: here.id, booking_id: b.id, actor_user_id: who.userId || null, actor_role: 'household', kind: KINDS.agreed, visible_to: 'operator',
-    data: { from_day_id: here.id, to_day_id: there.id, date: shown.date, window_start: shown.window_start, window_end: shown.window_end, total_cents: shown.total_cents, hold: shown.hold, card_text: shown.card_text, card_ok: Boolean(shown.card_ok) } });
-  if (error) throw store.unavailable(KINDS.agreed, error);
-}
-
 const without = (proposal, keys) => {
   const rest = Object.fromEntries(Object.entries(proposal || {}).filter(([key]) => !keys.includes(key)));
   return Object.keys(rest).length ? rest : null;
 };
-/** What the visit takes along, and, where its hold doesn't last, that it is to be let go. */
-const takenAlong = (b, plan) => ({ ...without(b.proposal, OF_THE_DAY), ...(plan === 'again' ? { letting_go: { invoice_id: b.invoice_id, since: new Date().toISOString() } } : {}) });
+/** Whether the visit is where the home moved it itself, to another open day. The mark lasts as long as it is there: for whoever looks whether its hold does (./proof.js). */
+const movedHere = (b) => Boolean(b.proposal?.other_day) && String(b.proposal.other_day.day_id) === String(b.crew_day_id) && b.proposal.other_day.date === b.service_date;
+/** What the visit takes along, that it came to this day by its home's own move, and, where its hold doesn't last, that it is to be let go. */
+const takenAlong = (b, plan, there) => ({ ...without(b.proposal, OF_THE_DAY), other_day: { day_id: there.id, date: there.service_date, at: new Date().toISOString() }, ...(plan === 'again' ? { letting_go: { invoice_id: b.invoice_id, since: new Date().toISOString() } } : {}) });
 
 /** The hold after the move: { booking, hold, approve }. The visit has its place by now, so nothing here takes that back, and nothing is asked before the old hold is gone. */
-async function afterwards(moved, there) {
+async function afterwards(moved, there, agreed) {
   let now = moved;
   if (now.proposal?.letting_go) {
     const free = await money.letGoForSure(now).catch((err) => { logger.warn('crewDay.other_day_letting_go', { bookingId: moved.id, error: err.message }); return null; });
@@ -258,7 +244,7 @@ async function afterwards(moved, there) {
   }
   if (now.hold_state === 'placed') return { booking: now, hold: 'kept', approve: null };
   if (!soon(there) || !await money.enoughHomes(there)) return { booking: now, hold: 'later', approve: null };
-  const held = await money.placeHold(now, there, { quiet: true });
+  const held = await money.placeHold(now, there, { quiet: true, yes: agreed });
   if (held.hold_state === 'placed') return { booking: held, hold: 'placed', approve: null };
   if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
     const { booking, approve } = await money.approval(held, there);
@@ -269,9 +255,9 @@ async function afterwards(moved, there) {
 
 /**
  * The home's own yes to that day: { booking, day, hold, approve, moved }. `booking` and `day` as they were just read for this household; `to`: the other day's code;
- * `consent` { date, window_start, window_end, total_cents } and `card_ok` { total_cents, card_last4 }: what `offered` showed. The same tap twice moves it once.
+ * `yes` { shown, total_cents }: as `offered` showed it with that day. The same tap twice moves it once.
  */
-async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) {
+async function move({ booking, day, to, yes, who }) {
   if (!isOn()) throw NOT_NOW();
   let there = await store.getDayByCode(String(to || ''));
   if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that day.');
@@ -286,15 +272,24 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   if (why && rows.some((one) => one.id === booking.id)) return { booking: await money.readBooking(booking.id), day: there, hold: 'later', approve: null, moved: false };
   if (why === 'full') throw GONE('DAY_FULL', 'That day filled up. Your visit stays as it is.');
   if (why) throw GONE('DAY_CLOSED', 'That day doesn\'t take this visit any more. Your visit stays as it is.');
-  const shown = mustAgree(booking, there, rows, consent, cardOk);
   // Which attempt of its card was read has to be known: a missing one is never taken for none.
   if (!Number.isInteger(booking.hold_attempts)) throw CHANGED();
   if (!(await bankIsKnown(booking))) throw UNSURE();
   // Last, and also where that day was insured when it opened: a policy can end meanwhile. The home reads that the day isn't possible, never why.
   await require('./insured').mustStillReach(there, there.service_date, 'Your visit stays as it is.');
-  await writeYes(booking, day, there, who, shown);
+  let moved = null;
+  const agreed = await require('./paymentYes').take('instead', { booking, day, who, body: { yes }, to: dayOf(there), on: { there, rows } }).catch((err) => {
+    // The same tap once more, and the first one has moved it by now.
+    if (err.now && String(err.now.crew_day_id) === String(there.id)) { moved = err.now; return null; }
+    if (err.code === 'QUOTE_CHANGED' && !err.extra?.card_changed) throw Object.assign(GONE('QUOTE_CHANGED', 'That day, the total or what happens with your card changed, so nothing moved. Look at them again.'), { now: err.now });
+    throw err;
+  });
+  if (moved) return { booking: moved, day: there, hold: 'later', approve: null, moved: false };
+  // From here on the visit as its yes found it.
+  const visit = agreed.booking;
+  const shown = view(visit, there, rows);
 
-  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_hold_attempts: booking.hold_attempts, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
+  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: visit.id, p_updated_at: visit.updated_at, p_hold_attempts: visit.hold_attempts, p_to: there.id, p_proposal: takenAlong(visit, shown.hold, there) });
   if (error) {
     // It may have moved and only the answer is lost: the row says it.
     const now = await money.readBooking(booking.id);
@@ -304,10 +299,10 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   else if (answer !== 'moved') throw CHANGED();
 
   // From here on it has moved, and no error may say that it hasn't.
-  const work = sameWork(booking, there);
+  const work = sameWork(visit, there);
   const on = await money.patch(booking.id, work, (q) => q.eq('crew_day_id', there.id)).catch((err) => { logger.error('crewDay.other_day_work', { bookingId: booking.id, error: err.message }); return null; }) || await money.readBooking(booking.id);
   const today = await store.getDay(there.id) || there;
-  const after = await afterwards(on, today).catch((err) => { logger.warn('crewDay.other_day_hold_later', { bookingId: booking.id, error: err.message }); return { booking: on, hold: on.proposal?.letting_go ? 'letting_go' : 'later', approve: null }; });
+  const after = await afterwards(on, today, agreed).catch((err) => { logger.warn('crewDay.other_day_hold_later', { bookingId: booking.id, error: err.message }); return { booking: on, hold: on.proposal?.letting_go ? 'letting_go' : 'later', approve: null }; });
   const data = { from: { day_id: day.id, date: booking.service_date }, to: { day_id: there.id, date: there.service_date, window_start: shown.window_start, window_end: shown.window_end } };
   await store.addEvent({ day, actorRole: 'household', kind: KINDS.moved, data, visibleTo: 'crew' });
   await store.addEvent({ day: today, booking: after.booking, actorUserId: who.userId || null, actorRole: 'household', kind: KINDS.moved, data, visibleTo: 'both' });
@@ -319,4 +314,4 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   return { ...after, day: today, moved: true };
 }
 
-module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, offered, hide, couldGo, move };
+module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, movedHere, forCard, offered, hide, couldGo, move };

@@ -182,7 +182,7 @@ tap('new-date', 'new_date', changes.answerDate);
 // Another open day of the same crew, with the home's own yes (services/crewDay/anotherDay.js). 409 while it is off.
 tap('instead', 'instead', async (id, who, body) => {
   const { booking, day } = await own(id, who);
-  const done = await anotherDay.move({ booking, day, to: body.code, consent: body.consent, card_ok: body.card_ok, who });
+  const done = await anotherDay.move({ booking, day, to: body.code, yes: body.yes, who });
   if (done.moved) await notices.otherDay(day, done.day, done.booking).catch(() => {});
   return { booking: done.booking, approve: done.approve };
 });
