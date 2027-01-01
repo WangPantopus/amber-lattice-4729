@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetailsForm
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
+import app.pantopus.android.ui.screens.crewday.CrewDayPackageCard
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -68,7 +70,14 @@ internal fun CrewDayVisitSheets(
     val proposal = visit.proposal
     when (sheet) {
         null -> Unit
-        CrewDayVisitSheet.Reserve -> if (quote != null) ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Reserve ->
+            if (quote != null) {
+                if (visit.packagePrice) {
+                    key(visit.address, visit.pack, quote) { ReserveSheet(visit, quote, viewModel, busy, problem, onClose) }
+                } else {
+                    ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
+                }
+            }
         CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
@@ -98,7 +107,7 @@ private fun ReserveSheet(
     // What was ticked, not that something was: another price, or other words for the hold, is agreed to again.
     val today = visit.walkUp?.takeIf { it.state == "price" }
     val consentText = today?.consentText ?: quote.consentText
-    val terms = "${quote.no}|${quote.totalCents}|$consentText"
+    val terms = "${quote.no}|${quote.totalCents}|$consentText" + quote.packageRevision?.let { "|$it" }.orEmpty()
     var agreedTo by rememberSaveable { mutableStateOf<String?>(null) }
     var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
     var mayArrange by rememberSaveable { mutableStateOf(false) }
@@ -124,7 +133,7 @@ private fun ReserveSheet(
                 {
                     if (missing == null) {
                         viewModel.useCard(
-                            quote,
+                            visit,
                             button,
                             mayArrange.takeIf { quote.permissionText != null },
                         )
@@ -149,6 +158,7 @@ private fun ReserveSheet(
             )
             TaxInside(quote)
         }
+        CrewDayPackageCard(visit.pack)
         quote.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayChecks(day.included)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

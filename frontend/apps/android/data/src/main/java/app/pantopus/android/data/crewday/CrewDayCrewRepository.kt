@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
@@ -31,7 +32,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -40,6 +43,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
@@ -52,6 +56,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -80,6 +85,12 @@ open class CrewDayCrewRepository
         open suspend fun myStops(businessId: String): NetworkResult<CrewDayMyStopsDto?> = crewDayCall { api.myStops(businessId).myStops }
 
         open suspend fun myStop(homeId: String): NetworkResult<CrewDayMyStopAnswerDto> = crewDayCall { api.myStop(homeId) }
+
+        /** The crew's packages of one kind of work; `on` false: it names its own prices. */
+        open suspend fun packages(
+            businessId: String,
+            service: String,
+        ): NetworkResult<CrewDayPackagesDto> = crewDayCall { api.packages(businessId, service) }
 
         /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
         open suspend fun jobs(
@@ -240,7 +251,11 @@ open class CrewDayCrewRepository
             notTaxed: Boolean = false,
         ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed })) }
 
-        open suspend fun confirm(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId) }
+        /** [homes]: how many the page said are sure; null where the server didn't say. */
+        open suspend fun confirm(
+            dayId: String,
+            homes: Int? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId, CrewDayConfirmBody(homes)) }
 
         open suspend fun cancel(
             dayId: String,
@@ -287,6 +302,12 @@ open class CrewDayCrewRepository
 
         open suspend fun home(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.home(homeId) }
 
+        /** What the answers the crew found give; "Not sure" is an explicit null. */
+        open suspend fun checkScope(
+            homeId: String,
+            answers: Map<String, Any?>,
+        ): NetworkResult<CrewDayScopeDto> = crewDayCall { api.checkScope(homeId, JSONObject().answers(answers).body()) }
+
         open suspend fun messageHome(
             homeId: String,
             text: String,
@@ -296,7 +317,8 @@ open class CrewDayCrewRepository
             homeId: String,
             totalCents: Int,
             scope: String,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope)) }
+            minutes: Int? = null,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope, minutes)) }
 
         open suspend fun declineHome(
             homeId: String,
@@ -307,6 +329,13 @@ open class CrewDayCrewRepository
             homeId: String,
             note: String,
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.releaseHome(homeId, CrewDayNoteBody(note)) }
+
+        /** Takes one photo out of a sent report; [instead] names the one that takes its place, where it was the only one. */
+        open suspend fun takePhotoOut(
+            homeId: String,
+            path: String,
+            instead: List<String>,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead)) }
 
         open suspend fun proposeExtra(
             homeId: String,
@@ -396,15 +425,22 @@ open class CrewDayCrewRepository
             photoPaths: List<String>,
             summary: String,
             capturedAt: String? = null,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt)) }
+            guard: AuthenticatedDispatchGuard? = null,
+            proof: Map<String, List<String>>? = null,
+            proofNote: String? = null,
+        ): NetworkResult<CrewDayHomeDto> =
+            homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt, proof, proofNote), guard) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,
             jpeg: ByteArray,
             /** `done`, `extra` for something found on the way, or `answer` to a problem. */
             purpose: String = "done",
+            guard: AuthenticatedDispatchGuard? = null,
         ): NetworkResult<String> =
-            crewDayCall { api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg)).path }
+            crewDayCall {
+                api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg), guard).path
+            }
 
         private suspend inline fun stepOf(crossinline call: suspend () -> CrewDayStepResponse): NetworkResult<CrewDayStep> =
             crewDayCall {

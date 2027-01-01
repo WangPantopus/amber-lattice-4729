@@ -182,11 +182,12 @@ fun CrewDayStateCard(
 fun CrewDayProgress(
     progress: CrewDayProgressDto,
     modifier: Modifier = Modifier,
+    label: String = "${progress.committed} of ${progress.needed} homes committed",
 ) {
     Row(
         modifier =
             modifier.fillMaxWidth().clearAndSetSemantics {
-                contentDescription = "${progress.committed} of ${progress.needed} homes committed"
+                contentDescription = label
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
@@ -43,8 +44,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -61,6 +64,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
@@ -78,6 +82,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -92,6 +97,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /** The count of openings, for the crew: sent without the account or this phone's id, since it is nothing about who. */
 interface CrewDayOpenedApi {
@@ -120,6 +126,27 @@ interface CrewDaysApi {
         @Path("code") code: String,
         @Body body: CrewDayQuoteBody,
     ): CrewDayQuoteResponse
+
+    /** [quote], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/quote")
+    suspend fun quoteAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayQuoteResponse
+
+    /** [start], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/start")
+    suspend fun startAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
+
+    /** [setDetails], with answers to the crew's questions. */
+    @POST("api/crew-days/visits/{id}/details")
+    suspend fun setDetailsAnswered(
+        @Path("id") bookingId: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
 
     /** The open days a crew chose to be found by, on its page. Route backend/routes/crewDays.js:42 */
     @GET("api/crew-days/public/business/{businessId}")
@@ -484,6 +511,13 @@ interface CrewDayCrewApi {
         @Path("businessId") businessId: String,
     ): CrewDayListDto
 
+    /** The crew's packages of one kind of work, if it offers any. Route backend/routes/crewDays.js (packages) */
+    @GET("api/crew-days/business/{businessId}/packages/{service}")
+    suspend fun packages(
+        @Path("businessId") businessId: String,
+        @Path("service") service: String,
+    ): CrewDayPackagesDto
+
     /** The crew's other work on a date, as hours. Route backend/routes/crewDays.js:134 */
     @GET("api/crew-days/business/{businessId}/jobs")
     suspend fun jobs(
@@ -544,6 +578,7 @@ interface CrewDayCrewApi {
     @POST("api/crew-days/{id}/confirm")
     suspend fun confirm(
         @Path("id") dayId: String,
+        @Body body: CrewDayConfirmBody,
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:145 */
@@ -654,6 +689,13 @@ interface CrewDayCrewApi {
         @Body body: CrewDayDeclineBody,
     ): ResponseBody
 
+    /** The package by what the crew finds there: nothing is written. Route backend/routes/crewDays.js (scope) */
+    @POST("api/crew-days/homes/{id}/scope")
+    suspend fun checkScope(
+        @Path("id") homeId: String,
+        @Body body: RequestBody,
+    ): CrewDayScopeDto
+
     /** One home, and its conversation read. Route backend/routes/crewDays.js:156 */
     @GET("api/crew-days/homes/{id}")
     suspend fun home(
@@ -679,6 +721,13 @@ interface CrewDayCrewApi {
     suspend fun declineHome(
         @Path("id") homeId: String,
         @Body body: CrewDayNoteBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js (`/homes/:id/photos/take-out`): one photo of a sent report is taken out. */
+    @POST("api/crew-days/homes/{id}/photos/take-out")
+    suspend fun takePhotoOut(
+        @Path("id") homeId: String,
+        @Body body: CrewDayPhotoOutBody,
     ): CrewDayHomeResponse
 
     /** Route backend/routes/crewDays.js:163 */
@@ -810,6 +859,8 @@ interface CrewDayCrewApi {
     suspend fun reportDone(
         @Path("id") homeId: String,
         @Body body: CrewDayDoneBody,
+        /** Asked again at every attempt, also after the client renewed the sign-in. */
+        @Tag guard: AuthenticatedDispatchGuard? = null,
     ): CrewDayHomeResponse
 
     /** One photo, `purpose` `done`, `extra` or `answer`. Route backend/routes/crewDays.js:171 */
@@ -819,5 +870,6 @@ interface CrewDayCrewApi {
         @Path("id") homeId: String,
         @Part("purpose") purpose: RequestBody,
         @Part photo: MultipartBody.Part,
+        @Tag guard: AuthenticatedDispatchGuard? = null,
     ): CrewDayUploadResponse
 }

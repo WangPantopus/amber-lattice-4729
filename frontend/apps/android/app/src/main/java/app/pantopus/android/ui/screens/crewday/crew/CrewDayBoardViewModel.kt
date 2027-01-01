@@ -80,7 +80,29 @@ class CrewDayBoardViewModel
         fun openDay(notTaxed: Boolean = false) =
             act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
-        fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
+        /** Check the displayed count once more in case a read arrived between composition and the tap. */
+        fun confirm(shown: CrewDayDetailDto) {
+            val now = state.value.loaded ?: return
+            val changed = shown.confirmWith != now.confirmWith || shown.committed != now.committed
+            if (!now.can.confirmEarly || changed || shown.money?.projectedNetCents != now.money?.projectedNetCents) {
+                return say("The day changed. Check it again before confirming.")
+            }
+            step(CONFIRM, "Day confirmed.") {
+                when (val result = repository.confirm(dayId, shown.confirmWith?.homes)) {
+                    is NetworkResult.Success -> NetworkResult.Success(result.data.day)
+                    is NetworkResult.Failure -> {
+                        // Refusals already trigger a refresh. A lost reply may hide a committed decision.
+                        if (result.error.code in REFUSALS) return@step result
+                        val latest = read()
+                        if (latest is NetworkResult.Success) {
+                            if (latest.data.confirmed) return@step latest
+                            show(latest.data)
+                        }
+                        result
+                    }
+                }
+            }
+        }
 
         fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
 

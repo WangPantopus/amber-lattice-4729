@@ -94,7 +94,11 @@ private fun WorkAndTime(
             ui.otherService?.let { CrewDayCaution(it) }
         }
     }
-    if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
+    if (ui.can("service_date")) {
+        WhereAndWhen(ui, viewModel)
+    } else if (ui.asksTeam) {
+        CrewDayCard { CrewDayFormTeam(ui, viewModel) }
+    }
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
     if (ui.can("rain_date")) RainDate(ui, viewModel)
 }
@@ -364,7 +368,7 @@ private fun OtherWork(
         CrewDayIconLine(PantopusIcon.Users, "Other teams then: $each. That time stays open for this one.")
     }
     form.busy.forEachIndexed { at, job ->
-        Framed {
+        CrewDayFramed {
             CrewDayHeading("Other job ${at + 1}", style = smallBold)
             CrewDayHours(job.start, job.end) { start, end ->
                 viewModel.change { it.copy(busy = it.busy.mapIndexed { i, b -> if (i == at) CrewDayBusyDto(start, end) else b }) }
@@ -410,7 +414,7 @@ private fun HomeMinutes(
 
 /** What was refused about this very field, as long as nothing else was said since. */
 @Composable
-private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
+internal fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
     val at by refusedAt.collectAsStateWithLifecycle()
     val said by problem.collectAsStateWithLifecycle()
     return at?.takeIf { it.field == field && it.text == said }
@@ -419,7 +423,7 @@ private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedFie
 /** A place on the page that it goes to when something is refused there. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
+internal fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(refused?.press) { if (refused != null) place.bringIntoView() }
     return place
@@ -517,11 +521,23 @@ private fun Prices(
                 multiple = true,
             )
         }
-        CrewDayHeading("Kinds of homes", style = smallBold)
-        ui.homes.forEachIndexed { at, line ->
-            PriceRow(ui, line, "Home", at, viewModel::setHome, onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 })
+        val packs = ui.packs
+        if (packs != null) {
+            CrewDayPackageRows(packs, ui.packNames, viewModel::setPacks)
+        } else {
+            CrewDayHeading("Kinds of homes", style = smallBold)
+            ui.homes.forEachIndexed { at, line ->
+                PriceRow(
+                    ui,
+                    line,
+                    "Home",
+                    at,
+                    viewModel::setHome,
+                    onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 },
+                )
+            }
+            if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         }
-        if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         CrewDayHeading("Extras", style = smallBold)
         ui.extras.forEachIndexed { at, line -> PriceRow(ui, line, "Extra", at, viewModel::setExtra) { viewModel.removeLine(line.key) } }
         if (ui.extras.size < MOST_EXTRAS) Add("Add an extra", viewModel::addExtra)
@@ -547,7 +563,7 @@ private fun PriceRow(
     onLine: (CrewDayPriceLine) -> Unit,
     onRemove: (() -> Unit)?,
 ) {
-    Framed {
+    CrewDayFramed {
         CrewDayField(
             label = "$kind ${at + 1}",
             value = line.label,
@@ -674,7 +690,7 @@ private fun Lines(
 }
 
 @Composable
-private fun Framed(content: @Composable () -> Unit) {
+internal fun CrewDayFramed(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)).padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),

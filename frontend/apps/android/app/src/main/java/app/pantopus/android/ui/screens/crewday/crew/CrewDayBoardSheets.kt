@@ -122,21 +122,38 @@ private fun ConfirmSheet(
     day: CrewDayDetailDto,
     busy: String?,
     problem: String?,
-    onConfirm: () -> Unit,
+    onConfirm: (CrewDayDetailDto) -> Unit,
     onClose: () -> Unit,
 ) {
-    CrewDaySheet("Go ahead with ${homes(day.committed)}?", onClose, "crewDay.confirmSheet") {
+    // A quiet refresh may change the count or projection underneath the open sheet.
+    val count = day.confirmWith?.homes ?: day.committed
+    val shown = rememberSaveable(day.id) { count }
+    val projected by rememberSaveable(day.id) { mutableStateOf(day.money?.projectedNetCents) }
+    val changed = count != shown || projected != day.money?.projectedNetCents
+    val title =
+        when {
+            day.confirmed -> "Day confirmed"
+            !day.can.confirmEarly -> "Confirmation unavailable"
+            changed -> "The day changed"
+            else -> day.confirmWith?.title ?: "Go ahead with ${homes(count)}?"
+        }
+    CrewDaySheet(title, onClose, "crewDay.confirmSheet") {
+        if (!day.can.confirmEarly || changed || problem != null) {
+            CrewDayProblem(problem)
+            if (problem == null) CrewDayQuiet(if (changed) "Check the day again before confirming." else day.state.title)
+            CrewDayButton("Back to the day", onClose)
+            return@CrewDaySheet
+        }
         Text(
-            "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. " +
-                "New homes can still join.",
+            "Each home keeps its agreed price. We'll tell the homes the day is on. It stays on even if one cancels.",
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextStrong,
         )
         day.money?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it.projectedNetCents), strong = true))) }
-        CrewDayProblem(problem)
+        day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
         CrewDayButton(
             "Confirm the day",
-            onConfirm,
+            { onConfirm(day) },
             Modifier.testTag("crewDay.confirm.button"),
             busy = busy == CrewDayBoardViewModel.CONFIRM,
         )
