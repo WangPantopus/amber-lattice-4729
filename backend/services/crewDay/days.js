@@ -712,18 +712,41 @@ async function confirmEarly(dayId, userId, body = {}) {
   return now;
 }
 
-/**
- * The one decision about a day whose minimum is counted in cards that hold, a day before its first visit. The database counts
- * and decides in one step (crew_day_decide_held). True when something was decided.
- */
+// The private decision has its own RPC. Never fall back to a count or a
+// direct update. The short-lived revision also fences writes without a stamp.
+async function decideWorth(id, money) {
+  const { data: revision, error } = await supabaseAdmin.rpc('crew_day_worth_revision', { p_day_id: id });
+  if (error) return { error };
+  if (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) return {};
+  const current = await store.getDay(id, { kind: 'offer' });
+  const due = Date.parse(current?.decide_by);
+  if (!current || !worthwhile.byProceeds(current) || !rules.byHeldCards(current) || !(due <= Date.now()) ||
+      current.status !== 'open' || current.confirmed_at || require('./pilot').unsure(current, current.service_date)) return {};
+  const verify = async () => {
+    try {
+      return await money.checkedHomes(current, { placed: true });
+    } catch (err) {
+      // A changed accepted agreement is a refusal. An outage is indeterminate.
+      return err.code === 'QUOTE_CHANGED' ? false : null;
+    }
+  };
+  const verified = await verify();
+  if (verified === false) {
+    if (Date.now() < due + 30 * 60000 || await verify() !== false) return {};
+  } else if (verified !== true || !switches.on('least_proceeds')) return {};
+  return supabaseAdmin.rpc('crew_day_decide_worth', {
+    p_day_id: id, p_review_hours: rules.CHARGE_DELAY_HOURS, p_revision: revision, p_verified: verified,
+  });
+}
+
+/** True only when the database decided this day in this attempt. */
 async function decide(day) {
   const proceeds = worthwhile.byProceeds(day);
-  if (proceeds && (!switches.on('least_proceeds') || !rules.byHeldCards(day) || !(Date.parse(day.decide_by) <= Date.now()))) return false;
-  // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
+  if (proceeds && (!rules.byHeldCards(day) || !(Date.parse(day.decide_by) <= Date.now()))) return false;
   const money = require('./money');
-  await money.holdDay(day);
-  if (proceeds && !await money.checkedHomes(day, { placed: true }).catch(() => false)) return false;
-  const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
+  if (!proceeds || (switches.on('least_proceeds') && Date.now() < Date.parse(day.decide_by) + 30 * 60000)) await money.holdDay(day);
+  const { data: outcome, error } = proceeds ? await decideWorth(day.id, money)
+    : await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {
     logger.info('crewDay.decision_later', { crewDayId: day.id });

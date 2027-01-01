@@ -85,12 +85,19 @@ async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus', visit 
 const invoicesOf = (b) => [b.invoice_id, ...rules.extraHolds(b).map((h) => h.invoice_id)].filter(Boolean);
 
 /** The payments of these homes' invoices, by booking id: the visit's own first, then each extra's. */
-async function paymentsOf(rows) {
+async function paymentsOf(rows, { decision = null } = {}) {
   const ids = rows.flatMap(invoicesOf);
   if (!ids.length) return new Map();
   // In parts: a crew's whole history doesn't fit into one address.
-  const { data: invoices, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(*)').in('id', some));
+  const fields = decision
+    ? 'id,business_user_id,crew_day_booking_id,recipient_user_id,guest_token_hash,guest_email,stripe_payment_intent_id,payment:payment_id(*)'
+    : 'id, payment:payment_id(*)';
+  const { data: invoices, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessInvoice').select(fields).in('id', some));
   if (error) throw store.unavailable('money_payments', error);
+  if (decision) {
+    const byInvoice = new Map((invoices || []).map(i => [i.id, i]));
+    if (rows.some(b => !samePayer(decision, b, byInvoice.get(b.invoice_id)))) return new Map();
+  }
   const paymentOf = new Map((invoices || []).map((i) => [i.id, i.payment]));
   return new Map(rows.map((b) => [String(b.id), invoicesOf(b).map((id) => paymentOf.get(id)).filter(Boolean)]));
 }
@@ -1488,40 +1495,75 @@ const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) >
 // Only the verified visit writer binds the payer and fee at authorization.
 // Both bearers use the same provisional estimate. Only the crew's own cost
 // reduces its share. A reported fee belongs to settlement, never this decision.
-function matchesAuthorization(b, quote, payment) {
-  const meta = payment?.metadata;
-  if (meta?.visit_fee_check !== 1 || meta.card_fee_source !== 'estimate' || meta.card_fee_reported_at != null ||
-      !['business', 'pantopus'].includes(quote.cardFeeBorneBy) || !Number.isSafeInteger(b.price_cents) || b.price_cents <= 0) return false;
+function markedEstimate(b, payment) {
+  const meta = payment.metadata;
   const processing = stripeService().estimateCardFeeCents(b.price_cents);
-  const business = quote.cardFeeBorneBy === 'business' ? processing : 0;
-  return payment.payment_status === 'authorized' && payment.sold_type === 'invoice' && payment.sold_id === b.invoice_id &&
-    meta.crew_day_booking_id === b.id && meta.invoice_id === b.invoice_id && meta.card_fee_by === quote.cardFeeBorneBy &&
-    meta.card_fee_cents === processing && meta.business_card_fee_cents === business &&
-    quote.wholeCardFeeCents === processing && quote.businessCardFeeCents === business &&
-    payment.amount_total === b.price_cents && payment.amount_processing_fee === processing &&
+  return meta?.visit_fee_check === 1 && meta.card_fee_source === 'estimate' && meta.card_fee_reported_at == null &&
+    ['business', 'pantopus'].includes(meta.card_fee_by) && payment.amount_processing_fee === processing &&
+    meta.card_fee_cents === processing && meta.business_card_fee_cents === (meta.card_fee_by === 'business' ? processing : 0);
+}
+
+// Refuse to act on a different seller, household or card, including a
+// guest who has since joined. An unreadable link isn't a refused payment.
+function samePayer(day, b, invoice) {
+  const p = invoice?.payment;
+  if (!p || !day.business_user_id || b.crew_day_id !== day.id || invoice.crew_day_booking_id !== b.id ||
+      invoice.business_user_id !== day.business_user_id || p.payee_id !== day.business_user_id ||
+      !p.stripe_payment_intent_id || invoice.stripe_payment_intent_id !== p.stripe_payment_intent_id ||
+      !b.payment_method_id || p.stripe_payment_method_id !== b.payment_method_id || !p.stripe_customer_id) return false;
+  if (b.card_customer_id) {
+    return p.is_guest === true && p.stripe_customer_id === b.card_customer_id && p.payer_id === null &&
+      invoice.recipient_user_id === null && invoice.guest_token_hash && p.metadata?.guest_ref === invoice.guest_token_hash.slice(0, 32) &&
+      b.contact_email && invoice.guest_email?.toLowerCase() === b.contact_email.toLowerCase();
+  }
+  return b.household_user_id && p.is_guest === false && p.payer_id === b.household_user_id &&
+    invoice.recipient_user_id === b.household_user_id && invoice.guest_token_hash === null && p.metadata?.guest_ref == null;
+}
+
+function linkedHold(b, payment) {
+  return Boolean(b.invoice_id && Number.isSafeInteger(b.price_cents) && b.price_cents > 0 &&
+    payment?.payment_status === 'authorized' && payment.sold_type === 'invoice' && payment.sold_id === b.invoice_id &&
+    payment.metadata?.crew_day_booking_id === b.id && payment.metadata.invoice_id === b.invoice_id &&
+    payment.amount_total === b.price_cents && !payment.captured_at && !payment.refunded_amount && !payment.dispute_id);
+}
+
+function matchesAuthorization(b, quote, payment) {
+  return linkedHold(b, payment) && markedEstimate(b, payment) && payment.metadata.card_fee_by === quote.cardFeeBorneBy &&
+    quote.wholeCardFeeCents === payment.amount_processing_fee && quote.businessCardFeeCents === payment.metadata.business_card_fee_cents &&
     payment.amount_platform_fee === quote.platformFeeCents && payment.amount_to_payee === quote.amountToPayeeCents &&
-    payment.amount_to_payee >= 0 && payment.amount_to_payee === b.price_cents - quote.platformFeeCents - business - quote.withheldTaxCents;
+    payment.amount_to_payee >= 0 && payment.amount_to_payee === b.price_cents - quote.platformFeeCents - quote.businessCardFeeCents - quote.withheldTaxCents;
 }
 
 // Before asking for holds, project only the exact accepted terms. A projection
 // never counts as an authorization. At decision time check the current external
 // terms again for every placed card. The locked RPC alone counts actual holds.
 async function checkedHomes(day, { placed = false } = {}) {
-  if (!rules.byHeldCards(day) || !require('./switches').on('least_proceeds') || day.status !== 'open' || day.confirmed_at) return false;
+  // A failed read or a disabled switch is not evidence against a trip.
+  // Only an already placed, linked authorization can prove a bad fee while
+  // closed. Never ask for a new card or authorize a positive in that mode.
+  const enabled = require('./switches').on('least_proceeds');
+  if (!rules.byHeldCards(day) || !worthwhile.byProceeds(day) || day.status !== 'open' || day.confirmed_at) return null;
+  if (!placed && !enabled) return false;
+  const { data, count, error } = await supabaseAdmin.from('CrewDayBooking').select('*', { count: 'exact' })
+    .eq('crew_day_id', day.id).eq('status', 'booked').order('id');
+  if (error || !data || count !== data.length) return null;
+  const rows = data.filter((b) => placed ? b.hold_state === 'placed' : !rules.cardRefused(b));
+  const packages = require('./packages');
+  const payments = placed ? await paymentsOf(rows, { decision: day }) : null;
+  if (placed) {
+    if (data.some(b => claimLive(b.hold_claimed_at) || claimLive(b.charge_claimed_at) || b.proposal?.letting_go ||
+        b.proposal?.late_holds || rules.extraHolds(b).length || b.started_at)) return null;
+    if (rows.some(b => {
+      const held = payments.get(String(b.id));
+      return held?.length !== 1 || !linkedHold(b, held[0]);
+    })) return null;
+    if (rows.some(b => !markedEstimate(b, payments.get(String(b.id))[0]))) return false;
+    if (!enabled) return null;
+  }
   const room = require('./tripGroups').roomOf(day);
-  if (!room) return false;
-  const read = () => {
-    const booked = supabaseAdmin.from('CrewDayBooking').select('*', { count: 'exact' })
-      .eq('crew_day_id', day.id).eq('status', 'booked').order('id');
-    return placed ? booked.eq('hold_state', 'placed') : booked;
-  };
-  const { data, count, error } = await read();
-  if (error || !data || count !== data.length || count > room) return false;
-  const rows = placed ? data : data.filter((b) => !rules.cardRefused(b));
+  if (!room || rows.length > room) return false;
   const keys = new Set(rows.map((b) => b.address_key?.trim()));
   if (!placed && (keys.size !== rows.length || keys.size < (day.min_homes ?? 1))) return false;
-  const packages = require('./packages');
-  const payments = placed ? await paymentsOf(rows) : null;
   const homes = await Promise.all(rows.map(async (b) => {
     if (!b.address_key?.trim() || !b.payment_method_id || b.service_date !== day.service_date ||
         b.line_items?.length !== 1 || b.line_items[0].kind !== 'option' || b.line_items[0].id !== b.option_id ||
@@ -1544,13 +1586,8 @@ async function checkedHomes(day, { placed = false } = {}) {
     return net !== null && net === quote.amountToPayeeCents - (tax.tax_collected_by === 'crew' ? b.tax_cents : 0) ? home : null;
   }));
   if (homes.includes(null)) return false;
-  if (!placed) return worthwhile.reached({ worth: day.worth, min_homes: day.min_homes, homes }).enough;
-
-  // A hold may have arrived or changed during those lookups. Retry the
-  // complete set instead of handing a different set to the decision.
-  const [latest, today] = await Promise.all([read(), store.getDay(day.id)]);
-  return !latest.error && latest.count === count && latest.data?.length === count &&
-    today?.updated_at === day.updated_at && latest.data.every((b, i) => b.id === data[i].id && b.updated_at === data[i].updated_at);
+  // The revision taken by the worker fences the entire set under SQL locks.
+  return placed || worthwhile.reached({ worth: day.worth, min_homes: day.min_homes, homes }).enough;
 }
 
 /**
