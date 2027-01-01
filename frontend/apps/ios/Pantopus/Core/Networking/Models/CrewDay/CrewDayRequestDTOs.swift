@@ -207,6 +207,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     }
 
     @Kept var id: String
+    @Kept var requestId: String
     @Kept var status: String
     @KeptPart var crew: CrewDayCrewDTO?
     @Kept var dateText: String
@@ -261,6 +262,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, crew, included, excluded, note, can, title, text, works
+        case requestId = "request_id"
         case bookingOpen = "booking_open"
         case bookingText = "booking_text"
         case openDay = "open_day"

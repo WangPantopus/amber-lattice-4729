@@ -375,17 +375,22 @@ enum CrewDayCrewEndpoints {
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
-    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil) -> Endpoint {
+    static func confirm(
+        offer id: String,
+        discoverable: Bool,
+        teamId: String? = nil,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
         let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId)
-        return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
+        return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45, dispatchGuard: dispatchGuard)
     }
 
-    static func decline(offer id: String, note: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/offers/\(id)/decline", body: ["note": note])
+    static func decline(offer id: String, note: String, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/decline", body: ["note": note], dispatchGuard: dispatchGuard)
     }
 
-    static func withdraw(offer id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/offers/\(id)/withdraw", body: [String: String]())
+    static func withdraw(offer id: String, dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/withdraw", body: [String: String](), dispatchGuard: dispatchGuard)
     }
 
     /// Replaces the whole template of one kind of work.

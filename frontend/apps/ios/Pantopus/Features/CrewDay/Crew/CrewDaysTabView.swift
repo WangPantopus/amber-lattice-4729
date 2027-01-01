@@ -41,9 +41,9 @@ struct CrewDaysTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clear() }
-        .onChange(of: model.phase.value == nil) { _, closed in
-            if closed {
-                declining = nil
+        .onChange(of: model.phase.value) { _, list in
+            if let declining, list?.canEdit != true || list?.requests.contains(declining) != true { self.declining = nil }
+            if list == nil {
                 writing = nil
                 isStopping = false
             }
@@ -127,7 +127,7 @@ struct CrewDaysTabView: View {
 
     @ViewBuilder
     private func needsYou(_ list: CrewDayListDTO, canMake: Bool) -> some View {
-        let ready = list.requests.filter { isReady($0.myOffer) }
+        let ready = list.requests.filter { list.canEdit && isReady($0.myOffer) }
         if !ready.isEmpty || !list.needsYou.isEmpty {
             group("Needs you") {
                 ForEach(ready) { street($0, canMake: canMake, missing: missing(list)) }
@@ -141,7 +141,7 @@ struct CrewDaysTabView: View {
 
     @ViewBuilder
     private func streets(_ list: CrewDayListDTO, canMake: Bool) -> some View {
-        let waiting = list.requests.filter { !isReady($0.myOffer) }
+        let waiting = list.requests.filter { list.canEdit && !isReady($0.myOffer) }
         if !waiting.isEmpty {
             group("Streets that want a crew") { ForEach(waiting) { street($0, canMake: canMake, missing: missing(list)) } }
                 .crewDaySection(.trailing, 5)
@@ -226,7 +226,9 @@ struct CrewDaysTabView: View {
                 if let fit = street.fitText, !fit.isEmpty { CrewDayWords(text: fit, isQuiet: true) }
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
+            if let offer = street.myOffer, offer.requestId == street.id, !street.id.isEmpty {
+                mine(offer, askedAgain: street.askedAgain)
+            }
             let offers = canMake && street.canOffer && missing == nil
             // A shared street takes offers of a crew that can't be paid yet, too.
             if offers || (street.pool != nil && street.canOffer && isOnlyUnpaid) {

@@ -26,6 +26,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         @KeptPart var setupNote: String?
         /// This crew's own offer to it, wherever that stands.
         @KeptPart var myOffer: CrewDayProposalDTO?
+        @KeptList var myOffers: [CrewDayProposalDTO]
         /// Its homes share all offers, each says what works for it, and an offer stands for days.
         @KeptPart var pool: Pool?
         /// A home asks whether the crew is still free: a new offer says yes.
@@ -46,6 +47,7 @@ struct CrewDayListDTO: Decodable, Hashable {
             case fitText = "fit_text"
             case setupNote = "setup_note"
             case myOffer = "my_offer"
+            case myOffers = "my_offers"
             case askedAgain = "asked_again"
             case canOffer = "can_offer"
             case serviceLabel = "service_label"

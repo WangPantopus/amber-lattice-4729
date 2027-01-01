@@ -122,15 +122,31 @@ final class CrewDaysTabModel {
         }
     }
 
+    private func mayWithdraw(_ offer: CrewDayProposalDTO, on list: CrewDayListDTO?) -> Bool {
+        guard let list, list.canEdit, !offer.id.isEmpty, !offer.requestId.isEmpty, offer.can?.withdraw == true else { return false }
+        return list.requests.contains { $0.id == offer.requestId && $0.myOffer == offer }
+    }
+
     func withdraw(_ offer: CrewDayProposalDTO) async {
-        guard withdrawing == nil, reader.current,
-              phase.value?.requests.contains(where: { $0.myOffer == offer }) == true else { return }
+        guard withdrawing == nil, reader.current, mayWithdraw(offer, on: phase.value) else { return }
+        let turn = reader.turn
         withdrawing = offer.id
         defer { withdrawing = nil }
         do {
-            let _: CrewDayProposalAnswer = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.withdraw(offer: offer.id), expectedSessionGeneration: reader.session
+            let check: CrewDayCalendarCheckDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.calendar(offer: offer.id), expectedSessionGeneration: reader.session
             )
+            guard reader.holds(turn) else { return }
+            let list: CrewDayListDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: reader.session
+            )
+            guard check.belongs(to: businessId, offerId: offer.id, on: list), check.offer.requestId == offer.requestId,
+                  check.hasReadableTerms, check.offer.can?.withdraw == true, mayWithdraw(offer, on: list) else { throw APIError.notFound }
+            let endpoint = CrewDayCrewEndpoints.withdraw(offer: offer.id) { [weak self] in
+                guard let self, reader.holds(turn), mayWithdraw(offer, on: phase.value) else { throw CancellationError() }
+            }
+            let _: CrewDayProposalAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+            guard reader.holds(turn) else { return }
             toast = ToastMessage(text: "Taken back.", kind: .success)
         } catch {
             if CrewDayErrors.deniesAccess(error) { return clear(error) }
@@ -140,7 +156,8 @@ final class CrewDaysTabModel {
     }
 
     func decline(_ street: CrewDayListDTO.Street, note: String) async -> Bool {
-        guard !isDeclining, reader.current, phase.value?.requests.contains(street) == true else { return false }
+        guard !isDeclining, reader.current, phase.value?.canEdit == true,
+              phase.value?.requests.contains(street) == true else { return false }
         isDeclining = true
         problem = nil
         defer { isDeclining = false }
