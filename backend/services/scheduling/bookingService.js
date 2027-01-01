@@ -138,6 +138,9 @@ function eventTypeFor(booking, eventType) {
   // current minimum too, even when the appointment length was retired.
   return {
     ...service, default_duration: minutes, durations: [minutes],
+    // A seat booked exclusively stays exclusive on a move, even after
+    // the instructor opens more seats. Only offer an empty class.
+    ...(eventType.assignment_mode === 'group' && booking.enforce_exclusive === true ? { seat_cap: 1 } : {}),
     buffer_before_min: Math.max(booking.buffer_before_min || 0, eventType.buffer_before_min || 0),
     buffer_after_min: Math.max(booking.buffer_after_min || 0, eventType.buffer_after_min || 0),
   };
