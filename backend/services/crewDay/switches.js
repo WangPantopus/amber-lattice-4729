@@ -13,6 +13,7 @@
 const pilot = require('./pilot');
 
 const isOn = (name) => String(process.env[name] || '').trim() === 'on';
+// Before this ends: read what stands at `routes_at_once`.
 const RULES = { in_pilot: true };
 const PARTS = {
   paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },
@@ -23,7 +24,7 @@ const PARTS = {
   pool: { setting: 'CREW_DAY_POOL', name: 'A street\'s shared pool and "Works for me"', pilot: true, text: 'Free. Its areas and crews are settings of their own.' },
   offer_reasons: { setting: 'CREW_DAY_OFFER_REASONS', name: 'Why an offer fits, and orders to choose', pilot: true, text: 'Words and orders for a home that compares. It changes no offer.' },
   match_watch: { setting: 'CREW_DAY_MATCH_WATCH', name: 'The matcher watching', pilot: true, text: 'Made-up or approved past examples only. It changes nothing, and never runs in production.' },
-  another_day: { setting: 'CREW_DAY_ANOTHER_DAY', name: 'Another open day of the same crew', pilot: true, text: 'Only with the home\'s own yes, at the same total, and within the pilot\'s days.' },
+  another_day: { setting: 'CREW_DAY_ANOTHER_DAY', name: 'Another open day of the same crew', pilot: false, text: 'Only with the home\'s own yes, and at the same total.' },
   reserve_first: { setting: 'CREW_DAY_RESERVE_FIRST', name: 'Reserving before the crew\'s yes', pilot: false },
   match_me: { setting: 'CREW_DAY_MATCH_ME', name: '"Let Pantopus match me"', pilot: false },
   groups: { setting: 'CREW_DAY_GROUPS', name: 'Several days from one street', pilot: false },
@@ -41,7 +42,9 @@ const PARTS = {
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, text: 'To end one, stop its budget: with this off, promised credits wait too.' },
   pay_wallets: { setting: 'CREW_DAY_PAY_WALLETS', name: 'Apple Pay and Google Pay', pilot: false, text: 'Only those that were seen working, by a setting of their own. Off, the card form is as it always was.' },
   pay_bank: { setting: 'CREW_DAY_PAY_BANK', name: 'Paying from a bank account', pilot: false, text: 'Returning homes on trips that go ahead in any case, with a card held as cover. Off, what is under way still goes on.' },
-  routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false },
+  // 20261231130050 and 20261231130150 with their reader (./busy.js) are in dev before the pilot ends here in the code or any day gets a team:
+  // without 130150 the database lets a team's route grow into an appointment that is there already.
+  routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false, text: 'Only once the database has 20261231130050 and 20261231130150, and the server reads them.' },
 };
 
 /** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */

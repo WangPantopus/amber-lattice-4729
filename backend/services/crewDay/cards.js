@@ -44,7 +44,7 @@ async function setupFor(customer, about) {
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
 
 /** The card the household chose: { payment_method_id, card_brand, card_last4 } to keep on the booking. */
-async function chosen(booking, body = {}) {
+async function chosen(booking, body = {}, { readRepeat = false } = {}) {
   if (body.setup_intent_id) {
     if (!/^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id))) throw notSaved();
     let intent;
@@ -57,7 +57,15 @@ async function chosen(booking, body = {}) {
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
-    return { payment_method_id: intent.payment_method.id, card_brand: require('./wallets').named(card, intent.metadata.wallets), card_last4: card?.last4 || null };
+    if (!card) throw notSaved();
+    let walletSetup;
+    // Only once wallets are on. Until then a wallet in the form is a card like any other, as it always was.
+    if (readRepeat && card.wallet && body.yes && require('./switches').on('pay_wallets')) {
+      walletSetup = await require('./paymentYes').walletAttempt(booking, body);
+      if (!walletSetup) return { statusOnly: true };
+    }
+    const brand = await require('./wallets').named(card, intent, booking);
+    return { payment_method_id: intent.payment_method.id, card_brand: brand, card_last4: card.last4 || null, ...(walletSetup ? { walletSetup } : {}) };
   }
   if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
     const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
@@ -79,7 +87,11 @@ async function chosenFor(userId, about, body = {}) {
     const intent = /^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id)) ? await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] }).catch(() => null) : null;
     const theirs = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id;
     if (!intent || theirs !== customer || Object.entries(about).some(([key, value]) => intent.metadata?.[key] !== String(value)) || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
-    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: intent.payment_method.card?.brand || 'card', card_last4: intent.payment_method.card?.last4 || null };
+    // An advance reservation has no visit wallet offer.
+    const { card } = intent.payment_method;
+    if (!card) throw notSaved();
+    const brand = await require('./wallets').named(card, intent);
+    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: brand, card_last4: card.last4 || null };
   }
   const saved = body.payment_method_id ? await store.savedCard(userId, String(body.payment_method_id)) : null;
   if (!saved) throw notSaved();
@@ -93,6 +105,7 @@ const openFor = async (userId, about) => setupFor(await stripeService().getOrCre
  */
 async function paidParts(booking) {
   booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
+  if (!booking) return [];
   const extras = rules.extraHolds(booking);
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
@@ -118,6 +131,7 @@ async function paidParts(booking) {
 /** Beside "Paid with": the card, or each card with its sum, and what it paid for where the card alone doesn't tell them apart. */
 async function paidWith(booking) {
   const parts = await paidParts(booking);
+  if (!parts.length) return 'Payment method private';
   if (parts.length === 1 && parts[0].label) return parts[0].label;
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');

@@ -86,8 +86,8 @@ router.post('/public/:code/quote', previewLimiter, optionalAuth, answer('quote',
 router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req, res) => { res.set('Cache-Control', 'no-store'); return { days: await reads.forBusiness(req.params.businessId, req.user?.id) }; }));
 
 /** What a household gets back: its page; a guest's comes with its private link's token. */
-async function page(booking, { withToken = false } = {}) {
-  const body = await reads.householdPage(booking);
+async function page(booking, { withToken = false, who = null } = {}) {
+  const body = await reads.householdPage(booking, null, who);
   return { booking: body, ...(withToken && !booking.household_user_id ? { token: guests.tokenFor(booking) } : {}) };
 }
 
@@ -95,7 +95,7 @@ async function page(booking, { withToken = false } = {}) {
 router.post('/public/:code/start', startLimiter, optionalAuth, answer('start', async (req, res) => {
   if (!req.user && req.authUnavailable) return res.status(503).json({ error: "We couldn't check your sign-in. Please try again in a moment.", code: 'UNAVAILABLE' });
   const { booking, code_sent: codeSent } = await bookings.start(req.params.code, req.user, req.body || {});
-  return codeSent ? { code_sent: codeSent } : page(booking);
+  return codeSent ? { code_sent: codeSent } : page(booking, { who: { userId: req.user?.id } });
 }));
 router.post('/starts/:id/resend', startLimiter, answer('resend', (req) => bookings.resend(req.params.id)));
 router.post('/starts/:id/verify', codeLimiter, answer('verify', async (req) => {
@@ -119,7 +119,7 @@ router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (r
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
   await messages.markRead(booking, 'household');
-  return page(await seen(booking));
+  return page(await seen(booking), { who: req.who });
 }));
 router.get('/mine', verifyToken, answer('mine', (req) => reads.mine(req.user.id)));
 router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.id)));
@@ -128,11 +128,11 @@ router.use('/visits/:id', privateLimiter, asHousehold);
 const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
   // A card that came too late: the refusal has the visit as it is now, with the card it has.
   const done = await fn(req.params.id, req.who, req.body || {}, req).catch(async (err) => {
-    if (err.now) err.extra = { ...err.extra, ...await page(err.now).catch(() => ({})) };
+    if (err.now) err.extra = { ...err.extra, ...await page(err.now, { who: req.who }).catch(() => ({})) };
     throw err;
   });
   const booking = done?.booking || done;
-  return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}), ...(done?.try ? { try: done.try } : {}) };
+  return { ...await page(booking, { who: req.who }), ...(done?.approve !== undefined ? { approve: done.approve } : {}), ...(done?.try ? { try: done.try } : {}) };
 });
 /** The same for a tap that takes money: with a number of the app's own it is done once, however often it comes (../services/crewDay/tries.js). */
 const tap = (way, where, fn) => router.post(`/visits/:id/${way}`, visit(where, (id, who, body) => tries.run(way, { bookingId: id, who, body }, (said) => fn(id, who, said))));
@@ -141,7 +141,7 @@ const own = async (id, who) => bookings.householdBooking(id, who);
 router.get('/visits/:id', answer('visit', async (req) => {
   const { booking } = await own(req.params.id, req.who);
   await messages.markRead(booking, 'household');
-  return page(await seen(booking));
+  return page(await seen(booking), { who: req.who });
 }));
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
@@ -163,9 +163,9 @@ router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', as
 }));
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => { const { booking, day } = await own(req.params.id, req.who); return require('../services/crewDay/wallets').setup(booking, day, req.body || {}); }));
 // Paying from a bank account in place of the card that is held (../services/crewDay/debits.js). 404 until its switch is on.
-router.post('/visits/:id/bank-setup', answer('visit_bank_setup', async (req) => { const { booking, day } = await own(req.params.id, req.who); return debits.setup(booking, day); }));
+router.post('/visits/:id/bank-setup', answer('visit_bank_setup', async (req) => { const { booking, day } = await own(req.params.id, req.who); return debits.setup(booking, day, req.who); }));
 router.post('/visits/:id/bank', visit('bank', async (id, who, body) => { const { booking, day } = await own(id, who); return debits.choose(booking, day, who, body); }));
-router.post('/visits/:id/bank-off', visit('bank_off', async (id, who) => { const { booking, day } = await own(id, who); return debits.off(booking, day, who); }));
+router.post('/visits/:id/bank-off', visit('bank_off', async (id, who, body) => { const { booking, day } = await own(id, who); return debits.off(booking, day, who, body); }));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
 tap('card', 'card', bookings.useCard);
 tap('pay', 'pay', bookings.payAgain);
@@ -195,7 +195,7 @@ tap('looks-good', 'looks_good', async (id, who, body) => {
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
 tap('problem-answer', 'problem_answer', cases.answer);
 // "Check again" after an answer that got lost: what became of that very tap. A number that never arrived is closed by it.
-router.post('/visits/:id/tries/:tryId/settle', answer('visit_try', async (req) => { const { booking, try: became } = await tries.settle(req.params.id, req.who, req.params.tryId); return { ...await page(booking), try: became }; }));
+router.post('/visits/:id/tries/:tryId/settle', answer('visit_try', async (req) => { const { booking, try: became } = await tries.settle(req.params.id, req.who, req.params.tryId); return { ...await page(booking, { who: req.who }), try: became }; }));
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));

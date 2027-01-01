@@ -216,7 +216,7 @@ async function readiness(businessUserId) {
  * `pricing`: also one they are still proving, which their own list of homes shows them already. Only its place is used,
  * as a typed address is, and `trusted: false` keeps the home itself off the booking.
  */
-async function myHomes(userId, { pricing = false } = {}) {
+async function myHomes(userId, { pricing = false, strictPoint = false } = {}) {
   const homeColumns = 'id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng';
   const [occupancies, owned] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select(`verification_status, verification_source, home:home_id (${homeColumns})`)
@@ -230,8 +230,9 @@ async function myHomes(userId, { pricing = false } = {}) {
   const add = (home, trusted = true) => {
     if (!home || homes.has(String(home.id))) return;
     const point = parsePostGISPoint(home.location);
-    const latitude = Number(point?.latitude ?? home.map_center_lat);
-    const longitude = Number(point?.longitude ?? home.map_center_lng);
+    // Missing map coordinates are not a point at zero for a live match.
+    const latitude = Number(point?.latitude ?? home.map_center_lat ?? (strictPoint ? NaN : null));
+    const longitude = Number(point?.longitude ?? home.map_center_lng ?? (strictPoint ? NaN : null));
     homes.set(String(home.id), {
       id: home.id, trusted, line: home.address2 ? `${home.address}, ${home.address2}` : home.address, city: home.city,
       state: home.state, zip: home.zipcode,

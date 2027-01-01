@@ -27,54 +27,97 @@ const mine = (one, credit) => one.metadata?.purpose === PURPOSE && one.metadata?
 const about = (credit) => ({ purpose: PURPOSE, credit_id: credit.id, fund_id: credit.fund_id });
 const group = (credit) => `${PURPOSE}_${credit.id}`;
 
-/** What the bank has of a credit, also where its answer never came: { home, crew }, each an id or null. */
-async function look(credit, payment) {
-  const stripe = bank();
-  const [refunds, transfers] = await Promise.all([payment ? stripe.refunds.list({ payment_intent: payment.stripe_payment_intent_id, limit: TRIED }) : { data: [] }, stripe.transfers.list({ transfer_group: group(credit), limit: TRIED })]);
-  return { home: refunds.data.find((one) => mine(one, credit) && !['failed', 'canceled'].includes(one.status))?.id || null, crew: transfers.data.find((one) => mine(one, credit))?.id || null };
+const uncertain = () => Object.assign(new Error('The credit needs another check before anything can be sent.'), { code: 'CREDIT_UNCERTAIN' });
+// Its refund is on the way: neither sent nor not sent, until its bank answers.
+const onItsWay = () => Object.assign(new Error('The refund of this credit is still on its way.'), { code: 'CREDIT_PENDING' });
+// Nothing was sent, and no payment of the visit has as much left.
+const noRoom = () => Object.assign(new Error('No payment has enough left for this credit.'), { code: 'CREDIT_NO_ROOM' });
+const idOf = value => typeof value === 'string' ? value : value?.id;
+
+// An incomplete page, a mismatched result or two results never mean "nothing
+// sent". Reject these before either sending again or crediting a return.
+function history(page, credit, part, destination) {
+  if (page?.has_more !== false || !Array.isArray(page.data)) throw uncertain();
+  const rows = page.data.filter(row => row?.metadata?.credit_id === credit.id || row?.id === credit[part + '_ref']);
+  if (rows.length > 1) throw uncertain();
+  return rows.length ? checked(rows[0], credit, part, destination) : null;
+}
+function checked(row, credit, part, destination) {
+  if (!row?.id || !mine(row, credit) || row.metadata.fund_id !== credit.fund_id || row.currency !== 'usd' ||
+      row.amount !== credit[part + '_cents'] || (credit[part + '_ref'] && row.id !== credit[part + '_ref'])) throw uncertain();
+  if (part === 'home') {
+    if (destination && idOf(row.payment_intent) !== destination) throw uncertain();
+    if (!['failed', 'canceled', 'pending', 'requires_action', 'succeeded'].includes(row.status)) throw uncertain();
+  } else if (row.transfer_group !== group(credit) || !idOf(row.destination) ||
+      (destination && idOf(row.destination) !== destination)) throw uncertain();
+  return row;
+}
+const failed = row => ['failed', 'canceled'].includes(row.status);
+
+// A different invoice can have the largest remaining amount after a refund.
+// Reconcile every original payment before choosing one again.
+async function priorRefund(credit, payments) {
+  if (!payments.length || payments.some(p => !p.stripe_payment_intent_id)) throw uncertain();
+  const rows = await Promise.all(payments.map(async p => {
+    const intent = p.stripe_payment_intent_id;
+    return history(await bank().refunds.list({ payment_intent: intent, limit: TRIED }), credit, 'home', intent);
+  }));
+  const matches = rows.filter(Boolean);
+  if (matches.length > 1 || (!matches.length && credit.home_ref)) throw uncertain();
+  return matches[0] || null;
 }
 
-/**
- * Back to the card that paid the visit: the refund's id, or null where the card doesn't take it. Once one refund to a card has failed, the bank turns down every later one
- * of the same payment, so the first failure is the last word: a person settles it.
- */
-async function toHome(credit, payment) {
-  const stripe = bank();
-  const { data } = await stripe.refunds.list({ payment_intent: payment.stripe_payment_intent_id, limit: TRIED });
-  const asked = data.filter((one) => mine(one, credit));
-  const there = asked.find((one) => !['failed', 'canceled'].includes(one.status));
-  if (there) return there.id;
-  if (asked.length) return null;
+async function priorTransfer(credit, accountId) {
+  const page = await bank().transfers.list({ transfer_group: group(credit), limit: TRIED });
+  const row = history(page, credit, 'crew', accountId);
+  if (!row && credit.crew_ref) throw uncertain();
+  return row;
+}
+
+/** Only a completed refund counts when reversing a credit. */
+async function look(credit, payments) {
+  const [home, crew] = await Promise.all([priorRefund(credit, payments), credit.crew_cents ? priorTransfer(credit) : null]);
+  if (home && !failed(home) && home.status !== 'succeeded') throw onItsWay();
+  return { home: home?.status === 'succeeded' ? home.id : null, crew: crew?.id || null };
+}
+
+async function toHome(credit, payment, payments) {
+  const there = await priorRefund(credit, payments);
+  if (there) return failed(there) ? null : there.id;
+  if (!payment) throw noRoom();
+  const intent = payment.stripe_payment_intent_id;
   try {
-    const made = await stripe.refunds.create({ payment_intent: payment.stripe_payment_intent_id, amount: credit.home_cents, metadata: about(credit) }, { idempotencyKey: `${group(credit)}_home` });
-    return ['failed', 'canceled'].includes(made.status) ? null : made.id;
+    const result = await bank().refunds.create({ payment_intent: intent, amount: credit.home_cents, metadata: about(credit) }, { idempotencyKey: `${group(credit)}_home` });
+    const made = checked(result, credit, 'home', intent);
+    return failed(made) ? null : made.id;
   } catch (err) {
-    // Turned down without a refund to show for it, also because another refund of this payment failed before. It would be the same every time.
     if (refused(err) && !LATER.includes(err.code)) return null;
     throw err;
   }
 }
 
-/** How a refund that was asked for stands: 'arrived', 'waits' (to a bank account it takes days), or false where the bank refused it, which it can do days after a yes. */
-async function stands(refundId) {
-  const { status } = await bank().refunds.retrieve(refundId);
-  if (['failed', 'canceled'].includes(status)) return false;
-  return status === 'succeeded' ? 'arrived' : 'waits';
+async function stands(credit, refundId) {
+  const result = await bank().refunds.retrieve(refundId);
+  const row = checked(result, credit, 'home');
+  if (row.id !== refundId) throw uncertain();
+  if (failed(row)) return false;
+  return row.status === 'succeeded' ? 'arrived' : 'waits';
 }
 
-/** To the crew's payout account: the transfer's id. */
 async function toCrew(credit, accountId) {
-  const stripe = bank();
-  const { data } = await stripe.transfers.list({ transfer_group: group(credit), limit: TRIED });
-  const there = data.find((one) => mine(one, credit));
-  if (there) return there.id;
-  return (await stripe.transfers.create({ amount: credit.crew_cents, currency: 'usd', destination: accountId, transfer_group: group(credit), metadata: about(credit) }, { idempotencyKey: `${group(credit)}_crew` })).id;
+  const there = await priorTransfer(credit, accountId);
+  if (there) {
+    if (there.reversed || there.amount_reversed) throw uncertain();
+    return there.id;
+  }
+  const made = await bank().transfers.create({ amount: credit.crew_cents, currency: 'usd', destination: accountId, transfer_group: group(credit), metadata: about(credit) }, { idempotencyKey: `${group(credit)}_crew` });
+  return checked(made, credit, 'crew', accountId).id;
 }
 
 /** Takes a bonus back. Answers how much of it is back: nothing where the crew's account doesn't have it. The bank would take it all the same and leave the crew below zero, so its balance is read first. */
 async function fromCrew(credit) {
   const stripe = bank();
-  const sent = await stripe.transfers.retrieve(credit.crew_ref);
+  const sent = checked(await stripe.transfers.retrieve(credit.crew_ref), credit, 'crew');
   if (sent.amount_reversed > 0) return Math.min(sent.amount_reversed, credit.crew_cents);
   const has = await stripe.balance.retrieve({}, { stripeAccount: typeof sent.destination === 'string' ? sent.destination : sent.destination.id });
   if ((has.available || []).filter((one) => one.currency === 'usd').reduce((sum, one) => sum + one.amount, 0) < credit.crew_cents) return 0;
@@ -86,4 +129,4 @@ async function fromCrew(credit) {
   }
 }
 
-module.exports = { RULES, PURPOSE, refused, look, toHome, stands, toCrew, fromCrew };
+module.exports = { RULES, PURPOSE, refused, history, look, toHome, stands, toCrew, fromCrew };

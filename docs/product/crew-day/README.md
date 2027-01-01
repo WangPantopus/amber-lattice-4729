@@ -130,6 +130,8 @@ There is no switch: once merged and released it is available, and it does nothin
    asked the same (`services/crewDay/paymentYes.js`, `does`).
    So is a move to another open day of the same crew, still switched off: the page has a yes for each of those days, about that
    day, its hours, whether it is certain, the total and what happens with the card (`anotherDay.js`).
+   A visit with a credit stays on its day, for which the money was put aside. One that a bank account pays moves only to a day
+   that goes ahead whoever else books.
    Its hold stays only where 42 hours are left after the visit, as for any new date, and staff see from that moment on how much it has to spare.
    Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
    all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
