@@ -216,6 +216,16 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
     }
 
+    /// `POST /visits/:id/instead`: the household's yes to another open day. The old hold goes before a new one is asked for.
+    static func move(visit id: String, to day: CrewDayInsteadDTO) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/instead", body: CrewDayInsteadBody(day), timeout: 60)
+    }
+
+    /// `POST /visits/:id/instead-no`: that day isn't shown again. It answers nothing else.
+    static func notInstead(visit id: String, code: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/instead-no", body: ["code": code])
+    }
+
     /// `POST /visits/:id/ask-end`: the household takes its question back.
     static func endAsk(visit id: String, ask: String) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/ask-end", body: ["id": ask])

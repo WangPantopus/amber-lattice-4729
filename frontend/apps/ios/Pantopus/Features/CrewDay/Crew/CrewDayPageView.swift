@@ -287,7 +287,10 @@ struct CrewDayPageView: View {
                         CrewDayChip(text: "\(rain.declined) declined")
                     }
                     CrewDayWords(text: "Homes answer by \(rain.deadlineText). No answer releases that spot, free.", isQuiet: true)
+                    if let go = day.couldGo, !go.text.isEmpty { CrewDayQuietLine(icon: .calendar, text: go.text) }
                 }
+            } else if let go = day.couldGo, !go.text.isEmpty {
+                CrewDayPanel(title: "Homes that need another day", identifier: "crewDay.day.couldGo") { CrewDayWords(text: go.text) }
             }
         }
     }

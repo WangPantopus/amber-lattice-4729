@@ -51,6 +51,7 @@ final class CrewDayVisitModel {
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
     var stepped = 0
     let card = CrewDayCardFlow()
+    let moving = CrewDayMoving()
     /// A tap that takes money without a clear answer (`unsure`), and the server's own sentence for it or what the last look brought.
     var pending: CrewDayUnsure?
     var pendingWords: String?
@@ -121,6 +122,8 @@ final class CrewDayVisitModel {
         guard identity.isCurrent, visit.id == id else { return clearVisit() }
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
+        // What was said about moving is over once the visit is on another day.
+        if let before = self.visit?.visit.date, before != visit.visit.date { moving.problem = nil }
         phase = .loaded(visit)
         termsAreOld = false
         // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
@@ -350,6 +353,16 @@ final class CrewDayVisitModel {
         return true
     }
 
+    /// One step of another file's: nothing else begins meanwhile.
+    func whileBusy(_ key: String, _ step: () async -> Void) async {
+        guard mayRun(key), unsure == nil else { return }
+        turn += 1
+        busy = key
+        (problem, caseProblem, failedAsk) = (nil, nil, nil)
+        defer { busy = nil }
+        await step()
+    }
+
     func took(_ visit: CrewDayVisitDTO, done: String?) {
         guard self.visit != nil, identity.isCurrent else { return }
         turn += 1
@@ -436,6 +449,7 @@ extension CrewDayVisitModel {
         termsAreOld = true
         cardTerms = CrewDayCardTerms()
         card.forget()
+        moving.forget()
         problem = nil
         caseProblem = nil
     }

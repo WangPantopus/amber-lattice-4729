@@ -324,6 +324,13 @@ private struct CrewDayPickDateSheet: View {
                 }
                 .accessibilityIdentifier("crewDay.dates.book")
             }
+            if !model.otherDays.isEmpty {
+                GhostButton(title: "See \(visit.day.crew?.name ?? "the crew")'s other days", isEnabled: model.isFree) {
+                    model.close()
+                    model.moving.led += 1
+                }
+                .accessibilityIdentifier("crewDay.dates.instead")
+            }
         }
     }
 }

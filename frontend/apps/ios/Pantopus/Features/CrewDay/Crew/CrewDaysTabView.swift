@@ -350,11 +350,18 @@ struct CrewDaysTabView: View {
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
         // Enough homes said yes: that is the news, no longer that the offer was sent.
         let enough = isReady(offer) ? offer.worksText : nil
+        // Homes that reserved and wait for this crew's yes come before everything else.
+        let group = askedAgain ? nil : offer.group
         return CrewDayStateCard(
-            tone: isReady(offer) ? "good" : offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+            tone: group != nil ? (group?.state == "short" ? "warn" : "info") : isReady(offer) ? "good" : offer.status == "chosen" && !offer
+                .waitsForPantopus ? "warn" : [
+                    "pending",
+                    "chosen"
+                ]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
-            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+            title: askedAgain ? "They ask if you're still free" : group?.title ?? enough ?? offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : group?.text ?? offer.text ?? "",
+            deadline: group.flatMap { $0.short?.untilText ?? $0.answerByText }
         ) {
             let team = offer.teamId.flatMap { model.teamNames?[$0] }
             CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
@@ -365,9 +372,10 @@ struct CrewDaysTabView: View {
                 // Why it can't be opened; where it can, the button says enough.
                 if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             }
+            if let reserved = offer.reserved.text, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
-            if offer.can?.confirm == true || isReady(offer) {
-                PrimaryButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
+            if group != nil || offer.can?.confirm == true || isReady(offer) {
+                PrimaryButton(title: offer.canOpen && group == nil ? "Open this day" : "Check your calendar") { check() }
                     .accessibilityIdentifier("crewDay.street.check")
             } else if offer.canOpen || (offer.waitsForPantopus && offer.can?.decline == true) {
                 // Fewer than it needs said yes so far. Or its yes comes later, but its calendar and a no are there already.
