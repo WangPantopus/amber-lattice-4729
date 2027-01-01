@@ -34,6 +34,8 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   const client = useQueryClient();
   const read = useQuery({ queryKey: key, queryFn: () => asMyself(() => storefrontOrders.getReorderReminder(orderId)), staleTime: 0, refetchOnWindowFocus: true, retry: 1 });
   const [open, setOpen] = useState(false);
+  // A focus refetch changes the card, never the version the person started editing.
+  const [editVersion, setEditVersion] = useState<string | null>(null);
   const [every, setEvery] = useState<ReorderChoice['every_days']>(7);
   const [weekday, setWeekday] = useState(() => weekdayOf(pickedUpAt, zone));
   /** Empty: as late as it may be. */
@@ -77,6 +79,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
       if (code === 'REMINDER_CHANGED' && now) {
         await client.cancelQueries({ queryKey: key });
         client.setQueryData(key, now);
+        if (open) setEditVersion(now.version);
       }
       if (code === 'NOT_FOUND') void client.resetQueries({ queryKey: key });
       if (status === 401) setProblem({ code: 'SIGN_IN', words: 'Sign in again to change your reminder.' });
@@ -87,6 +90,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   };
 
   const change = () => {
+    setEditVersion(version);
     if (reminder) {
       setEvery(reminder.every_days);
       setWeekday(reminder.weekday);
@@ -112,7 +116,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   // "Try again" sends what was asked before, so it goes away once the choice is another.
   const edited = () => setProblem((now) => (now?.retry ? null : now));
   const remind = () => {
-    const choice = { every_days: every, weekday, ends_on: ends, version };
+    const choice = { every_days: every, weekday, ends_on: ends, version: editVersion };
     void act(() => storefrontOrders.setReorderReminder(orderId, choice));
   };
   const skip = () => {
@@ -137,7 +141,9 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
       <div role="alert" className="text-sm text-red-600" data-testid="reorder-problem">
         <p>{problem.words}</p>
         {/* Over the form, "this is how it stands now" needs the lines themselves. */}
-        {problem.code === 'REMINDER_CHANGED' && open && reminder && <p className="mt-1 text-app-text">{reminder.line}<br />{reminder.next_line}</p>}
+        {problem.code === 'REMINDER_CHANGED' && open && (
+          <p className="mt-1 text-app-text">{reminder ? <>{reminder.line}<br />{reminder.next_line}</> : 'This reminder has ended.'}</p>
+        )}
         {problem.retry && <button type="button" onClick={problem.retry} disabled={busy} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline disabled:opacity-50">Try again</button>}
         {problem.code === 'SIGN_IN' && <Link href={authPageHref('/login', `/order/${orderId}`)} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline">Sign in</Link>}
       </div>
@@ -228,7 +234,9 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
           </div>
           {refused}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy} data-testid="reorder-remind" className={`${primary} flex-1 sm:flex-none`}>Remind me</button>
+            <button type="submit" disabled={busy} data-testid="reorder-remind" className={`${primary} flex-1 sm:flex-none`}>
+              {problem?.code !== 'REMINDER_CHANGED' ? 'Remind me' : reminder ? 'Apply my changes' : 'Restart reminder'}
+            </button>
             <button type="button" onClick={close} className="inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Cancel</button>
           </div>
           {fiveList}
