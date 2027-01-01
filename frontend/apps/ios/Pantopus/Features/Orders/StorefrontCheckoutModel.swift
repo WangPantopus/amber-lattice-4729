@@ -426,7 +426,7 @@ extension StorefrontCheckoutModel {
         guard let problem, !problem.short.isEmpty else { return }
         // As many as there are stay in; what there is none of leaves.
         for line in bag?.lines ?? [] {
-            guard let left = problem.short[line.itemId] else { continue }
+            guard let left = problem.left(of: line) else { continue }
             bags.setQuantity(min(left, line.quantity), of: line.id, businessId: businessId)
         }
         changed()

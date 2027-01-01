@@ -140,6 +140,8 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let inStock: Bool?
     public let trackInventory: Bool?
     public let stockQuantity: Int?
+    /// Only when each size is counted.
+    public let optionCounts: CatalogOptionCounts?
     public let prepMinutes: Int?
     /// What it is made with or in: sizes, milks, extras.
     public let modifiers: [StorefrontModifierGroupDTO]?
@@ -200,6 +202,7 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
         case inStock = "in_stock"
         case trackInventory = "track_inventory"
         case stockQuantity = "stock_quantity"
+        case optionCounts = "option_counts"
         case externalProvider = "external_provider"
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"
@@ -287,18 +290,29 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             }
         }
 
+        /// A count for each size (`option_counts`).
+        public enum Sizes: Sendable, Hashable {
+            /// As they are: nothing about them changed.
+            case unchanged
+            /// Back to one count for the item.
+            case ended
+            case counted(group: String, counts: [CatalogSizeCount])
+        }
+
         public let isOrderable: Bool
         public let stock: Stock
         /// The count the editor opened with, sent beside a changed one; nil where nobody counted.
         public let seen: Int?
         /// Nil leaves both as they are.
         public let making: Making?
+        public let sizes: Sizes
 
-        public init(isOrderable: Bool, stock: Stock, seen: Int? = nil, making: Making? = nil) {
+        public init(isOrderable: Bool, stock: Stock, seen: Int? = nil, making: Making? = nil, sizes: Sizes = .unchanged) {
             self.isOrderable = isOrderable
             self.stock = stock
             self.seen = seen
             self.making = making
+            self.sizes = sizes
         }
     }
 
@@ -367,6 +381,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case trackInventory = "track_inventory"
         case stockQuantity = "stock_quantity"
         case seenQuantity = "seen_quantity"
+        case optionCounts = "option_counts"
         case prepMinutes = "prep_minutes"
         case modifiers
         case soldAt = "available_at_location_ids"
@@ -416,6 +431,16 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             case let .counted(count):
                 try container.encode(true, forKey: .trackInventory)
                 try container.encode(count, forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
+            }
+            switch ordering.sizes {
+            case .unchanged:
+                break
+            case .ended:
+                try container.encodeNil(forKey: .optionCounts)
+            case let .counted(group, counts):
+                try container.encode(CatalogSizeCountsBody(groupId: group, counts: counts), forKey: .optionCounts)
+                // Asked where they are counted for the first time: what was sold meanwhile isn't counted back in.
                 try container.encode(ordering.seen, forKey: .seenQuantity)
             }
         }

@@ -425,7 +425,7 @@ extension StorefrontCheckoutSheet {
     }
 
     func lineRow(_ line: StorefrontBagLine) -> some View {
-        let left = model.problem?.short[line.itemId]
+        let left = model.problem?.left(of: line)
         return HStack(alignment: .center, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.name)

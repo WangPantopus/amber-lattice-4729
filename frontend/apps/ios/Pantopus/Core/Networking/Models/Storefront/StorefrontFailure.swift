@@ -117,10 +117,24 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         public let available: Int?
         /// "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over.
         public let closed: String?
+        /// Where one size is short and not the whole item: the first one, and each of them.
+        public let optionId: String?
+        public let options: [Short]?
+
+        public struct Short: Decodable, Sendable, Hashable {
+            public let optionId: String?
+            public let available: Int?
+
+            private enum CodingKeys: String, CodingKey {
+                case available
+                case optionId = "option_id"
+            }
+        }
 
         private enum CodingKeys: String, CodingKey {
-            case name, available, closed
+            case name, available, closed, options
             case catalogItemId = "catalog_item_id"
+            case optionId = "option_id"
         }
     }
 

@@ -360,13 +360,18 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
         public let id: String
         public let inStock: Bool
         public let stockQuantity: Int?
+        public let trackInventory: Bool?
         /// Its choices, as they are marked now; nil from an older server.
         public let modifiers: [StorefrontModifierGroupDTO]?
+        /// Only when each size is counted.
+        public let optionCounts: CatalogOptionCounts?
 
         private enum CodingKeys: String, CodingKey {
             case id, modifiers
             case inStock = "in_stock"
             case stockQuantity = "stock_quantity"
+            case trackInventory = "track_inventory"
+            case optionCounts = "option_counts"
         }
     }
 }
