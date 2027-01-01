@@ -16,6 +16,7 @@
     "smoke:ai": "node scripts/ai-smoke.js",
     "p0-2:send-emails": "node scripts/p0-2-send-display-name-migration-emails.js",
     "p0-2:send-emails:dry-run": "node scripts/p0-2-send-display-name-migration-emails.js --dry-run",
+    "ci:check-undefined": "eslint --no-inline-config .",
     "ci:check-creator-select": "node scripts/ci/check-creator-select.js",
     "ci:check-legacy-identity-aliases": "node scripts/ci/check-legacy-identity-aliases.js",
     "ci:check-legacy-ui-terms": "node scripts/ci/check-legacy-ui-terms.js",
@@ -82,6 +83,8 @@
     "ws": "^8.22.0"
   },
   "devDependencies": {
+    "eslint": "^9.18.0",
+    "globals": "^16.4.0",
     "jest": "^30.2.0",
     "nodemon": "^3.1.10",
     "socket.io-client": "4",

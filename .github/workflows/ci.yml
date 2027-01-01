@@ -134,6 +134,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check for undefined names
+        working-directory: backend
+        run: pnpm run ci:check-undefined
+
       # P0.7 — Privacy gates (Audience Profile design v2 §13 + §16):
       # serializer forbidden-keys contract, notification cross-context
       # harness, and the source-level grep guards. Separate step so a
