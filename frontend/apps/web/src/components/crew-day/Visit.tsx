@@ -378,10 +378,20 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     return !left.current.signal.aborted && key.current === who && openedBy.current === who && mine() && page.sheet === 'card'
       && page.visit.id === id && page.visit === page.cardFor && !doubt.current && (lostTap(id, who)?.id ?? null) === own;
   }, [id, who, mine]);
-  // Read after the direct wallet refusal, and again when the household submits the replacement.
+  // A sheet can be dismissed or fail to open. Keep the restriction and used setup IDs on this
+  // household's visit, in memory only. Even a dismissed setup cannot be offered a second time.
+  const retired = useRef(new Set<string>());
+  const claimSetup = useCallback((setupId: string) => {
+    if (!cardReady() || typeof setupId !== 'string' || !setupId || setupId.trim() !== setupId || retired.current.has(setupId)) return false;
+    retired.current.add(setupId);
+    return true;
+  }, [cardReady]);
+  const [restriction, setRestriction] = useState<{ id: string; who: crewDays.CrewDayHousehold; text: string } | null>(null);
+  const typedOnly = restriction?.id === id && restriction.who === who ? restriction.text : '';
+  // Read after the direct refusal, before each replacement setup and again before consent.
   // Never reuse the page attached to an error or authorize a new setup from a settlement.
-  const reviewEntry = async (own?: SentTap) => {
-    const current = () => cardReady(own?.id) && cardPage.current.visit === visit && cardPage.current.cardFor === cardFor;
+  const reviewEntry = async (own?: SentTap, active?: () => boolean) => {
+    const current = () => (!active || active()) && cardReady(own?.id) && cardPage.current.visit === visit && cardPage.current.cardFor === cardFor;
     const turn = begin();
     let failure: unknown;
     try {
@@ -502,9 +512,12 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       }
       if (way === 'card' && apiError(error).code === 'WALLET_NOT_HERE') {
         const { status, message } = apiError(error);
-        if (status !== 422 || !tap.numbered || became?.id !== tap.id || became.outcome !== 'refused'
+        if (typedOnly || status !== 422 || !tap.numbered || became?.id !== tap.id || became.outcome !== 'refused'
           || became.known !== true || became.again !== true) throw await currentCardStatus(null, CARD_STATUS, true);
-        if (await reviewEntry(tap)) throw new UseTypedCard(message);
+        if (await reviewEntry(tap)) {
+          setRestriction({ id, who, text: typeof message === 'string' && message.trim() ? message : 'Type your card details to continue.' });
+          throw new UseTypedCard();
+        }
         throw new NotKnown();
       }
       if (tap.numbered && pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
@@ -1052,7 +1065,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         <BankChoice key={bankReview(visit)} onReload={onReload} visit={visit} mine={mine} onBusy={onCardBusy} onDone={(now) => { setVisit(now); setSheet(null); setBank(null); showStanding(); }} />
       </BottomSheet>}
       {sheet === 'card' && !unsure && <BottomSheet open onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
-        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet((open) => open === 'card' ? null : open)} cardReady={cardReady} checkTyped={reviewEntry} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
+        <div className="pb-4"><CardForm key={typedOnly ? 'typed' : 'original'} bookingId={id} who={who} typedOnly={typedOnly} claimSetup={claimSetup} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet((open) => open === 'card' ? null : open)} cardReady={cardReady} checkTyped={(active) => reviewEntry(undefined, active)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
       </BottomSheet>}
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={closeCard} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>
         {visit.extra && <div className="space-y-4 pb-4"><TimeLeft expiresAt={visit.extra.expires_at} serverNow={visit.extra.server_now} expiresText={visit.extra.expires_text} onOver={() => { setSheet(null); void ours(() => crewDays.readVisit(id, who)).then((r) => setVisit(r.booking)).catch(() => {}); }} />
