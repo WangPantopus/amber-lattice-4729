@@ -8,19 +8,11 @@
 import SwiftUI
 
 struct CrewDayStatementView: View {
-    private struct File: Equatable {
-        let url: URL
-    }
-
     let businessId: String
     let dayId: String
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayStatementDTO>.loading
-    @State private var isExporting = false
-    @State private var file: File?
-    @State private var problem: String?
-
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Statement", onBack: onBack, action: nil, scalesType: true)
@@ -144,6 +136,35 @@ struct CrewDayStatementView: View {
 
     private var more: some View {
         VStack(spacing: Spacing.s2) {
+            CrewDayStatementCSV(endpoint: CrewDayCrewEndpoints.statementFile(day: dayId), onDenied: denied)
+            CrewDayIconButton(title: "What's left after your costs", icon: .barChart3) {
+                open(.crewDay(.results(businessId: businessId, dayId: dayId)))
+            }
+            .accessibilityIdentifier("crewDay.statement.results")
+        }
+    }
+
+    private func denied() {
+        phase = .gone
+    }
+}
+
+/// The same protected file and share sheet for a day or a month.
+struct CrewDayStatementCSV: View {
+    private struct File: Equatable {
+        let url: URL
+    }
+
+    let endpoint: Endpoint
+    let onDenied: @MainActor () -> Void
+    @State private var session = AuthManager.shared.requestSessionGeneration
+    @State private var visible = false
+    @State private var isExporting = false
+    @State private var file: File?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
             CrewDayProblemNote(text: problem)
             CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
                 .disabled(isExporting)
@@ -153,27 +174,37 @@ struct CrewDayStatementView: View {
                     onCompleted: { [file] in if let file { Self.discard(file.url) } },
                     items: { [file?.url].compactMap { $0 } }
                 )
-            CrewDayIconButton(title: "What's left after your costs", icon: .barChart3) {
-                open(.crewDay(.results(businessId: businessId, dayId: dayId)))
-            }
-            .accessibilityIdentifier("crewDay.statement.results")
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in
+            if let file { Self.discard(file.url) }
+            file = nil
         }
     }
 
     /// The file is this phone's own while it is shared, and goes after.
     private func export() async {
-        guard !isExporting else { return }
+        guard !isExporting, session == AuthManager.shared.requestSessionGeneration else { return }
         isExporting = true
         problem = nil
         defer { isExporting = false }
         do {
-            let data = try await APIClient.shared.requestData(CrewDayCrewEndpoints.statementFile(day: dayId))
+            let answer = try await APIClient.shared.requestDataResponse(endpoint)
+            guard visible, !Task.isCancelled, session == AuthManager.shared.requestSessionGeneration else { return }
+            guard answer.response.mimeType == "text/csv", !answer.data.isEmpty else {
+                problem = "Couldn't download the statement."
+                return
+            }
+            let data = answer.data
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statements-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("crew-day-statement.csv")
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             file = File(url: url)
         } catch {
+            if case .forbidden = error as? APIError { return onDenied() }
+            if CrewDayErrors.isGone(error) { return onDenied() }
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't download the statement.")
         }
     }
