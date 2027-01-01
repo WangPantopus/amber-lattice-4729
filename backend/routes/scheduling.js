@@ -1656,9 +1656,14 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 // INVOICES (reuse BusinessInvoice — business owner only). A business's team reads them with finance.view and sends
 // them with finance.manage, as on its Money screens.
 // ============================================================
-// What nobody reads from these routes: the pay-link's secret (the Money screens hand out its URL instead) and who is at
-// its checkout.
-function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkout_hold_until: _hold, ...invoice }) {
+// Keep pay-link secrets, checkout state and the visit's internal pricing record out of both invoice views.
+function invoiceRow({
+  pay_link_token: _token,
+  checkout_payer_id: _payer,
+  checkout_hold_until: _hold,
+  crew_visit_terms: _terms,
+  ...invoice
+}) {
   return invoice;
 }
 // A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
