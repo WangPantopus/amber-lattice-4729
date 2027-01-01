@@ -1,5 +1,6 @@
 'use client';
 
+import { useCalendarCheck } from './CalendarCheck';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -46,9 +47,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
   const team = useRouteTeam(businessId, { team_id: now?.offer.team_id ?? undefined }, true);
-  const confirm = () => team.assignment.team_id
-    ? crewDays.confirmOfferWithTeam(offerId, found, team.assignment.team_id)
-    : crewDays.confirmOffer(offerId, found);
+  const calendar = useCalendarCheck(businessId + ':' + offerId + ':' + (now?.offer.group ? groupKey(now.offer.group) : ''));
+  const confirm = () => calendar.check((checked) => crewDays.confirmOfferWithTeam(offerId, found, team.assignment.team_id, checked));
   const [note, setNote] = useState('');
   // The group this crew has read. The page looks again by itself, and another group must not slip under its yes.
   const [seen, setSeen] = useState<crewDays.CrewDayGroup | null>(null);
@@ -136,7 +136,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
               {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. {seen && inShort(seen) !== inShort(group) ? `Before: ${inShort(seen)}. Now: ${inShort(group)}.` : 'Read how it stands now before you answer.'}</p> : !stuck && !waits && !now.clash && <p className="text-sm leading-5 text-app-text-strong"><span className="font-semibold text-app-text">{inShort(group)}.</span>{!group.can.accept && ' Saying yes means you come, even if another home leaves.'}</p>}
               <Problem>{problem}</Problem>
               {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(group); setResting(true); setTimeout(() => setResting(false), 900); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
-              {!changed && !stuck && !waits && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
+              {!changed && !stuck && !waits && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await calendar.check((checked) => crewDays.confirmOffer(offerId, found, { ...checked, stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) })); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
               {!changed && group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy) || resting} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
             </div>
           )}
@@ -166,6 +166,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('back', async () => { await crewDays.withdrawOffer(offerId); setSheet(null); load(); })}><Busy on={busy === 'back'}>Take it back</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>Keep it</button></div>
       </BottomSheet>
+      {calendar.prompt}
     </div>
   );
 }

@@ -578,7 +578,8 @@ export interface CrewDayForm extends CrewDayAssignment {
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[];
   rain_date?: { date: string; window_start?: string; window_end?: string } | null;
 }
-export interface CrewDayDatesInput { dates: { date: string; window_start?: string; window_end?: string }[]; note?: string }
+export interface CrewCalendarCheck { calendar_checked?: true }
+export interface CrewDayDatesInput extends CrewCalendarCheck { dates: { date: string; window_start?: string; window_end?: string }[]; note?: string }
 type Day = { crew_day: CrewDayDetail };
 type Home = { home: CrewDayHomePage };
 const day = (dayId: string) => `${base}/${id(dayId)}`;
@@ -614,7 +615,7 @@ export const removeTemplate = (businessId: string, service: string) => del<unkno
 /** A day and its prices, sent to a street that asked. Good for a day at most; it blocks nothing. */
 export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' | 'street_label' | 'city' | 'state' | 'center' | 'discoverable'> & { business_id: string; note?: string; hours?: number; /** In a pool, in place of hours. */ days?: number }) => post<{ offer: CrewDayMyOffer }>(`${request(requestId)}/offers`, data);
 export const checkOffer = (offerId: string) => get<CrewDayOfferCheck>(`${offer(offerId)}/calendar`);
-export const confirmOffer = (offerId: string, discoverable: boolean, group?: { stops: number; total_cents?: number; version?: string; guarantee?: true }) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...group });
+export const confirmOffer = (offerId: string, discoverable: boolean, group?: CrewCalendarCheck & { stops: number; total_cents?: number; version?: string; guarantee?: true }) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...group });
 export const declineOffer = (offerId: string, note: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/decline`, note ? { note } : {});
 export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/withdraw`, {});
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
@@ -679,14 +680,14 @@ interface CrewTeamResources {
 }
 export type CrewResource = keyof CrewTeamResources;
 const teamPath = (businessId: string, kind: CrewResource) => `${base}/business/${id(businessId)}/${kind}`;
-export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId: string) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, team_id: teamId });
+export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId?: string, check: CrewCalendarCheck = {}) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...(teamId ? { team_id: teamId } : {}), ...check });
 export const readTeams = (businessId: string) => get<CrewTeams | { on: false }>(teamPath(businessId, 'teams'));
 export const teamSchedule = (businessId: string, from: string, days = 7) => get<CrewSchedule>(`${base}/business/${id(businessId)}/schedule`, { from, days });
 export const addTeamResource = <K extends CrewResource>(businessId: string, kind: K, data: CrewTeamResources[K] & { id: string }) => post<CrewTeams>(teamPath(businessId, kind), data);
 export const editTeamResource = <K extends CrewResource>(businessId: string, kind: K, resourceId: string, data: Partial<CrewTeamResources[K]> & { updated_at?: string }) => patch<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`, data);
 export const removeTeamResource = (businessId: string, kind: CrewResource, resourceId: string) => del<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`);
 
-export interface CrewJob { id: string; what: string; start: string; end: string; time_text: string; team_name?: string | null; other_team?: boolean }
+export interface CrewJob { calendar?: boolean; id: string; what: string; start: string; end: string; time_text: string; team_name?: string | null; other_team?: boolean }
 export interface CrewJobQuery extends CrewDayAssignment {
   day?: string | null; rainFor?: string | null; start?: string; end?: string;
   service?: string; latitude?: number; longitude?: number; radius_m?: number;
@@ -705,10 +706,10 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
     ...(people ? { team: people.join(',') } : {}), ...(equipment ? { equipment_ids: equipment.join(',') } : {}),
   });
 };
-export const createDay = (data: CrewDayForm & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
+export const createDay = (data: CrewDayForm & CrewCalendarCheck & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
-export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
-export const openDay = (dayId: string, data: { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
+export const editDay = (dayId: string, data: Partial<CrewDayForm> & CrewCalendarCheck & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
+export const openDay = (dayId: string, data: CrewCalendarCheck & { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
 export const setWalkUps = (dayId: string, data: { on: boolean; spare_minutes?: number }) => put<Day>(`${day(dayId)}/walk-ups`, data);
 /** `homes`: `confirm_with.homes` as it was shown; refused (HOMES_CHANGED) when fewer are sure by now. */
 export const confirmDay = (dayId: string, homes?: number) => post<Day>(`${day(dayId)}/confirm`, homes === undefined ? {} : { homes });
@@ -744,7 +745,7 @@ export const quoteHome = (homeId: string, totalCents: number, scope: string, min
 /** Asks the household for one more photo or for its address, and takes that back. */
 export const askHome = (homeId: string, data: { kind: 'photo' | 'address'; note?: string }) => post<Home>(`${home(homeId)}/ask`, data);
 export const endAsk = (homeId: string, askId: string) => post<Home>(`${home(homeId)}/ask-end`, { id: askId });
-export const answerDateAsk = (homeId: string, data: { id: string; date: string; window_start: string; window_end: string; note?: string } | { id: string; no: true; note?: string }) => post<Home>(`${home(homeId)}/ask-date-answer`, data);
+export const answerDateAsk = (homeId: string, data: CrewCalendarCheck & { id: string; date: string; window_start: string; window_end: string; note?: string } | { id: string; no: true; note?: string }) => post<Home>(`${home(homeId)}/ask-date-answer`, data);
 export const declineHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/decline`, { note });
 export const releaseHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/release`, { note });
 export const proposeExtra = (homeId: string, data: { description: string; amount_cents: number; minutes?: number; photo_paths?: string[] }) => post<Home>(`${home(homeId)}/extra`, data);
@@ -1093,3 +1094,26 @@ export interface CrewDayDayCredit { kind: 'season' | 'sponsor'; payer_name: stri
 export interface CrewDayInvitation { credit?: CrewDayCredit | null }
 export interface CrewDayVisit { credit?: CrewDayCredit | null }
 export interface CrewDayDetail { credits?: CrewDayDayCredit[] }
+// A business calendar contains busy times only. Its connections are separate from the personal calendar.
+export type CrewCalendarProvider = 'google' | 'outlook';
+export interface CrewCalendar {
+  id: string; provider: CrewCalendarProvider; label: string;
+  for: { kind: 'team' | 'person'; id: string; name: string }; mine: boolean;
+  state: 'current' | 'stale' | 'expired'; title: string; text: string;
+  read_at: string | null; read_text: string;
+  can: { refresh: boolean; connect_again: boolean; disconnect: boolean };
+}
+export interface CrewCalendars {
+  on: true; can_edit: boolean; business_id: string;
+  providers: { key: CrewCalendarProvider; label: string; open: boolean; text: string }[];
+  calendars: CrewCalendar[];
+  may_connect: { myself: boolean; teams: CrewNamedResource[] };
+  privacy_text: string;
+}
+export type CrewCalendarRequest = { provider: CrewCalendarProvider; for: { kind: 'person' } | { kind: 'team'; id: string } } | { calendar_id: string };
+const calendarsOf = (businessId: string) => `${base}/business/${id(businessId)}/calendars`;
+export const crewCalendars = (businessId: string) => get<CrewCalendars | { on: false }>(calendarsOf(businessId));
+export const connectCrewCalendar = (businessId: string, data: CrewCalendarRequest) => post<{ authorize_url: string; expires_at: string }>(calendarsOf(businessId), { ...data, return_to: 'web' });
+export const finishCrewCalendar = (data: { state: string; code: string }) => post<CrewCalendars & { return_to: 'web' | 'app' }>(`${base}/calendars/finish`, data);
+export const refreshCrewCalendar = (businessId: string, calendarId: string) => post<CrewCalendars>(`${calendarsOf(businessId)}/${id(calendarId)}/refresh`, {});
+export const disconnectCrewCalendar = (businessId: string, calendarId: string) => del<CrewCalendars>(`${calendarsOf(businessId)}/${id(calendarId)}`);

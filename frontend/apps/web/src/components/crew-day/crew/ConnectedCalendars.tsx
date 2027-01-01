@@ -1,0 +1,113 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { crewDays } from '@pantopus/api';
+import BottomSheet from '@/components/ui/BottomSheet';
+import { apiError } from '@/components/money/money';
+import { isPerson, personOf } from '../lostTap';
+import { Busy, Card, Field, Problem, inputClass, quietButton, secondaryButton } from '../parts';
+
+// The currently available providers only support the local stand-in.
+function authorization(raw: string, provider: crewDays.CrewCalendarProvider) {
+  const target = new URL(raw);
+  const paths = { google: '/google/o/oauth2/v2/auth', outlook: '/outlook/common/oauth2/v2.0/authorize' };
+  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)
+    || target.username || target.password || target.pathname !== paths[provider]) throw new Error('Calendar connection unavailable.');
+  return target.href;
+}
+
+export default function ConnectedCalendars({ businessId, updated }: { businessId: string; updated?: () => void }) {
+  const [page, setPage] = useState<crewDays.CrewCalendars | null>(null);
+  const owner = useRef<string | null>(null);
+  const [target, setTarget] = useState('');
+  const [removing, setRemoving] = useState<crewDays.CrewCalendar | null>(null);
+  const [busy, setBusy] = useState('');
+  const [problem, setProblem] = useState('');
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const person = personOf(null);
+    const forget = () => { if (live) { owner.current = null; setPage(null); setRemoving(null); setTarget(''); } };
+    const verify = () => { if (!isPerson(null, person)) forget(); };
+    window.addEventListener('storage', verify);
+    document.addEventListener('visibilitychange', verify);
+    owner.current = person;
+    crewDays.crewCalendars(businessId).then((result) => {
+      if (live && isPerson(null, person) && result.on === true && result.business_id === businessId) setPage(result);
+      else forget();
+    }).catch(forget);
+    return () => {
+      live = false;
+      owner.current = null;
+      window.removeEventListener('storage', verify);
+      document.removeEventListener('visibilitychange', verify);
+    };
+  }, [businessId, round]);
+  if (!page || page.business_id !== businessId) return null;
+  const run = async (key: string, action: () => Promise<crewDays.CrewCalendars | { url: string }>) => {
+    if (busy) return;
+    const person = owner.current;
+    if (!isPerson(null, person)) { setPage(null); return; }
+    setBusy(key);
+    setProblem('');
+    try {
+      const response = await action();
+      if (owner.current !== person || !isPerson(null, person)) { setPage(null); return; }
+      if ('url' in response) { window.location.assign(response.url); return; }
+      setPage(response.on && response.business_id === businessId ? response : null);
+      setRemoving(null);
+      updated?.();
+    } catch (error) {
+      const { message, status } = apiError(error);
+      if (!isPerson(null, person) || status === 403 || status === 404) { setPage(null); return; }
+      setRemoving(null);
+      setProblem(message);
+      setRound((n) => n + 1);
+    } finally { setBusy(''); }
+  };
+  const begin = (provider: crewDays.CrewCalendarProvider, calendar?: crewDays.CrewCalendar) => {
+    if (!page.providers.some((one) => one.key === provider && one.open) || !page.privacy_text) return;
+    const request: crewDays.CrewCalendarRequest = calendar ? { calendar_id: calendar.id }
+      : { provider, for: target ? { kind: 'team', id: target } : { kind: 'person' } };
+    void run(calendar?.id ?? provider, async () => {
+      const { authorize_url: url } = await crewDays.connectCrewCalendar(businessId, request);
+      return { url: authorization(url, provider) };
+    });
+  };
+  const teams = page.may_connect.teams;
+  const permitted = target ? teams.some((one) => one.id === target) : page.may_connect.myself;
+  const visible = page.calendars.filter((item) => item.mine || page.can_edit);
+  return <Card title="Connected calendars">
+    <div className="space-y-4">
+      <p className="text-sm text-app-text-secondary">{page.privacy_text}</p>
+      {visible.map((one) => <section key={one.id} className="space-y-1 rounded-xl border border-app-border p-3 text-sm">
+        <h3 className="font-semibold text-app-text">{one.label} · {one.for.name}</h3>
+        <p className="font-semibold text-app-text">{one.title}</p><p className="text-app-text-secondary">{one.text}</p>
+        {one.read_text && <p className="text-app-text-secondary">{one.read_text}</p>}
+        <div className="flex flex-wrap gap-2">
+          {one.can.refresh && <button className={quietButton} disabled={Boolean(busy)} onClick={() => void run(one.id, () => crewDays.refreshCrewCalendar(businessId, one.id))}>
+            <Busy on={busy === one.id}>{one.state === 'stale' ? 'Try again' : 'Refresh'}</Busy>
+          </button>}
+          {one.mine && one.can.connect_again && page.providers.some((p) => p.open && p.key === one.provider) &&
+            <button className={quietButton} disabled={Boolean(busy)} onClick={() => begin(one.provider, one)}>Connect again</button>}
+          {one.can.disconnect && <button className={quietButton} disabled={Boolean(busy)} onClick={() => setRemoving(one)}>Disconnect</button>}
+        </div>
+      </section>)}
+      {teams.length > 0 && <Field label="Whose time does this calendar cover?">{(p) => <select {...p} className={inputClass} value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option disabled={!page.may_connect.myself} value="">{page.may_connect.myself ? 'My time' : 'Choose a team'}</option>
+        {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+      </select>}</Field>}
+      {page.providers.map((provider) => provider.open && page.privacy_text
+        ? <button type="button" key={provider.key} className={secondaryButton} disabled={Boolean(busy) || !permitted} onClick={() => begin(provider.key)}><Busy on={busy === provider.key}>{provider.text}</Busy></button>
+        : <p key={provider.key} className="text-sm text-app-text-secondary">{provider.text}</p>)}
+      <Problem>{problem}</Problem>
+    </div>
+    <BottomSheet open={Boolean(removing)} onClose={() => { if (!busy) setRemoving(null); }} title="Disconnect this calendar?">
+      {removing && <div className="space-y-3 pb-4">
+        <p className="text-sm text-app-text">{removing.label} · {removing.for.name}. Pantopus will delete the busy times it read from this calendar.</p>
+        <button className={secondaryButton} disabled={Boolean(busy)} onClick={() => setRemoving(null)}>Keep it</button>
+        <button className={secondaryButton + ' !text-app-error'} disabled={Boolean(busy)} onClick={() => void run('remove', () => crewDays.disconnectCrewCalendar(businessId, removing.id))}>Disconnect</button>
+      </div>}
+    </BottomSheet>
+  </Card>;
+}
