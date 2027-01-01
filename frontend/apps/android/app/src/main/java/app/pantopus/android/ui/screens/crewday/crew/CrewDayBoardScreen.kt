@@ -40,6 +40,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStateDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
 import app.pantopus.android.ui.screens.crewday.AskPantopus
@@ -62,6 +63,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -156,11 +158,12 @@ fun CrewDayBoardScreen(
         toast = toast,
         crew = true,
         above = {
-            if (!viewModel.routeAvailable) return@CrewDayPage
-            CrewDayUnsentReports(guarded.onReport, viewModel.businessId)
-            val unread by viewModel.unread.collectAsStateWithLifecycle()
-            val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
-            CrewDayWithoutSignal(unread, guarded.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+            if (viewModel.routeAvailable && (state as? CrewDayUiState.Error)?.closed != true) {
+                CrewDayUnsentReports(guarded.onReport, viewModel.businessId)
+                val unread by viewModel.unread.collectAsStateWithLifecycle()
+                val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
+                CrewDayWithoutSignal(unread, guarded.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+            }
         },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
@@ -181,7 +184,7 @@ fun CrewDayBoardScreen(
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, guarded)
-            BoardFirst(page, busy, guarded, ::open)
+            BoardFirst(page, busy, guarded, viewModel, ::open)
             val onDay = page.onTheDay
             if (onDay && route != null && route.total + route.offRoute.size > 0) {
                 Route(page, route, busy, guarded, viewModel, onDate = { routeDate = it }, ::open)
@@ -206,7 +209,7 @@ fun CrewDayBoardScreen(
             // A day called off before any work has nothing to project.
             page.money?.takeUnless { page.calledOff && page.committed == 0 }?.let {
                 Money(it, page.confirmed)
-                if (it.homes > 0) {
+                if (it.homes > 0 || it.moved != null) {
                     CrewDayButton(
                         "See every dollar",
                         guarded.onStatement,
@@ -261,6 +264,25 @@ internal fun AddressNote(day: CrewDayDetailDto) {
     }
 }
 
+/** Only servers predating confirm_with used the number of occupied spots. */
+internal val CrewDayDetailDto.confirmHomes: Int?
+    get() {
+        if (!canEdit || !can.confirmEarly || hasTripConditions) return null
+        if (status != "open" || confirmed) return null
+        val offer = confirmWith?.takeUnless { it.legacy && "worth" in editableFields } ?: return null
+        return (if (offer.legacy) committed else offer.homes).takeIf { it > 0 }
+    }
+
+/** Only fall back to filled spots when an older server sends no count for the title. */
+internal fun CrewDayStateDto.formingProgress(
+    committed: Int,
+    minimum: Int?,
+): CrewDayProgressDto? {
+    if (key != "forming") return null
+    progress?.takeIf { it.of > 0 }?.let { return CrewDayProgressDto(it.done.coerceIn(0, it.of), it.of) }
+    return minimum?.let { CrewDayProgressDto(minOf(committed, it), it) }
+}
+
 @Composable
 private fun BoardHead(day: CrewDayDetailDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -269,13 +291,13 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayChip(day.state.label, day.state.tone)
         AddressNote(day)
     }
-    val needed = day.minHomes?.takeIf { day.state.key == "forming" }
+    val progress = if (day.hasTripConditions) null else day.state.formingProgress(day.confirmHomes ?: day.committed, day.publicMinimum)
     CrewDayStateCard(
         day.state.tone,
         day.state.title,
         day.state.body,
         deadline = day.state.deadlineLine,
-        content = needed?.let { { CrewDayProgress(CrewDayProgressDto(minOf(day.committed, it), it)) } },
+        content = progress?.let { { CrewDayProgress(it, label = day.state.title) } },
     )
 }
 
@@ -285,6 +307,7 @@ private fun BoardFirst(
     day: CrewDayDetailDto,
     busy: String?,
     actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     if (day.can.open) {
@@ -295,8 +318,15 @@ private fun BoardFirst(
             enabled = busy == null,
         )
     }
-    if (day.can.confirmEarly) {
-        CrewDayButton("Confirm with ${homes(day.committed)}", { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+    day.confirmHomes?.let { count ->
+        val needsCount by viewModel.needsCount.collectAsStateWithLifecycle()
+        if (needsCount) {
+            CheckCountButton(viewModel, busy)
+        } else {
+            val words = day.confirmWith?.button?.takeIf(String::isNotBlank) ?: "Confirm with ${homes(count)}"
+            CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"), enabled = busy == null)
+            day.confirmWith?.fixingText?.takeUnless { it in day.state.body.orEmpty() }?.let { CrewDayQuiet(it) }
+        }
     }
     day.rain?.let { rain ->
         CrewDayCard(title = "Answers to the new dates") {
@@ -343,6 +373,7 @@ internal fun HomeRow(
             val line = home.state.line.orEmpty()
             CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
             if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            home.movedText?.takeUnless { it == home.state.label }?.let { CrewDayQuiet(it) }
             home.aboutText?.let { about -> home.minutes?.let { CrewDayQuiet("$about, $it minutes") } }
             Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayChip(home.state.label, home.state.tone)
@@ -527,6 +558,7 @@ private fun Money(
         )
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
+        money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(
@@ -546,9 +578,20 @@ private fun ThisDay(
     day: CrewDayDetailDto,
     route: String?,
 ) {
-    // Without a minimum the crew comes whoever books, also before the day opens.
-    val sure = day.confirmed || day.commitment == "guaranteed"
-    val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    val ahead =
+        when {
+            day.confirmed -> "Yes"
+            day.hasTripConditions -> day.publicCondition
+            day.commitment == "guaranteed" -> "Guaranteed"
+            else ->
+                day.publicMinimum?.let {
+                    "With $it homes" +
+                        day.decideByText?.let {
+                                by ->
+                            ", by $by"
+                        }.orEmpty()
+                } ?: day.publicCondition
+        }
     CrewDayCard(title = "This day") {
         CrewDayRows(
             listOfNotNull(

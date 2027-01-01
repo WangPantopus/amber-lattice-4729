@@ -22,7 +22,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
-import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -553,9 +552,8 @@ private fun DayRow(
             CrewDayChip(day.state.label, day.state.tone)
             if (day.needsReply > 0) CrewDayChip("${day.needsReply} ${if (day.needsReply == 1) "needs" else "need"} a reply", "warn")
         }
-        val minimum = day.minHomes
-        if (day.state.key == "forming" && minimum != null) {
-            CrewDayProgress(CrewDayProgressDto(minOf(day.committed, minimum), minimum), Modifier.padding(top = Spacing.s2))
+        day.state.formingProgress(day.committed, day.minHomes)?.let {
+            CrewDayProgress(it, Modifier.padding(top = Spacing.s2), label = day.state.title)
         }
     }
 }
