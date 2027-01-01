@@ -66,7 +66,7 @@ data class CrewSeasonAllowanceDto(
     @Json(name = "location_id") val locationId: String = "",
     @Json(name = "home_cents") val homeCents: Int? = null,
     @Json(name = "cap_cents") val capCents: Int? = null,
-    @Json(name = "homes_left") val homesLeft: Int = 0,
+    @Json(name = "homes_left") val homesLeft: Int? = null,
     @Json(name = "ends_on") val endsOn: String = "",
     val text: String? = null,
     val days: List<CrewSeasonDayDto> = emptyList(),
@@ -87,6 +87,9 @@ data class CrewSeasonTargetDto(
     @Json(name = "crew_day_id") val crewDayId: String = "",
     @Json(name = "location_id") val locationId: String = "",
     @Json(name = "cycle_id") val cycleId: String = "",
+    @Json(name = "credit_revision") val creditRevision: String? = null,
+    @Json(name = "home_cents") val homeCents: Int? = null,
+    @Json(name = "cap_cents") val capCents: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -146,4 +149,7 @@ data class CrewSeasonCreditBody(
     @Json(name = "price_cents") val priceCents: Int,
     @Json(name = "plan_revision") val planRevision: String,
     val homes: Int,
+    @Json(name = "credit_revision") val creditRevision: String,
+    @Json(name = "home_cents") val homeCents: Int,
+    @Json(name = "cap_cents") val capCents: Int,
 )
