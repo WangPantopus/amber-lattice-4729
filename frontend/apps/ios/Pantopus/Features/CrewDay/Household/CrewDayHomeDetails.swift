@@ -261,9 +261,11 @@ final class CrewDayHomeDetailsModel {
     private func ask() {
         asking?.cancel()
         problem = nil
-        answer = nil
+        // An answer about a package was for the answers before. The crew's own prices stay until the new one is there.
+        if usesPackages { answer = nil }
         let option = optionId.isEmpty ? options.first?.id ?? "" : optionId
         guard usesPackages ? packages != nil : !option.isEmpty, homeId != nil || address?.latitude != nil else {
+            answer = nil
             isAsking = false
             return
         }

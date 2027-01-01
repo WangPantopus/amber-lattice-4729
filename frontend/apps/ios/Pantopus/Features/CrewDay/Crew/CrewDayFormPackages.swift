@@ -64,7 +64,8 @@ extension CrewDayFormModel {
             packageChoices = page
         } catch {
             guard !Task.isCancelled, draft.service == service else { return }
-            packageReadFailed = (error as? APIError)?.isPlainNo != true
+            // Nobody hears of packages that this form doesn't use: the server may not have them at all.
+            packageReadFailed = usesPackages && (error as? APIError)?.isPlainNo != true
         }
     }
 

@@ -43,6 +43,7 @@ struct CrewDayCalendarsView: View {
             request = UUID()
             phase = .gone
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.calendars")
     }
 
@@ -157,7 +158,8 @@ extension CrewDayCalendarsView {
     }
 
     private func failure(_ error: any Error) {
-        if (error as? APIError)?.isPlainNo == true {
+        // Any other refusal says why, like a permission that took too long. The page stays.
+        if CrewDayErrors.deniesAccess(error) {
             phase = .gone
         } else {
             problem = CrewDayErrors.message(error)
@@ -260,8 +262,14 @@ extension CrewDaysTabModel {
         }
         let endpoint = CrewDayCalendarEndpoints.list(businessId)
         let seen = CrewDayReports.shared.asked
-        let page: CrewDayCalendarsDTO? = try? await APIClient.shared.request(endpoint, expectedSessionGeneration: seen.session)
-        guard seen == CrewDayReports.shared.asked else { return }
-        showsCalendars = page?.showsCalendars(for: businessId) == true
+        do {
+            let page: CrewDayCalendarsDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: seen.session)
+            guard seen == CrewDayReports.shared.asked else { return }
+            showsCalendars = page.showsCalendars(for: businessId)
+        } catch {
+            // A lost answer changes nothing. A refusal, or a server without calendars, takes the button away.
+            guard seen == CrewDayReports.shared.asked, (error as? APIError)?.isPlainNo == true else { return }
+            showsCalendars = false
+        }
     }
 }
