@@ -403,13 +403,7 @@ export interface CrewDayRouteTime {
   from_text: string; to_text: string; total_minutes: number; spans: { kind: 'stop' | 'busy' | 'free'; home_id: string | null; label: string | null; minutes: number; from_text: string }[];
   /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
 }
-export interface CrewDayProof {
-  proof?: (CrewDayProofKind & { photos: CrewDayPhoto[] })[];
-  proof_note?: string | null;
-}
-export interface CrewDayHome extends CrewDayProof {
-  package?: (CrewDayPackage & { questions: CrewDayQuestion[] }) | null;
-  proof_needed?: CrewDayProofKind[];
+export interface CrewDayHome {
   /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
@@ -417,6 +411,8 @@ export interface CrewDayHome extends CrewDayProof {
   /** When a closed address, and closed access instructions, open for this reader, in the server's words. Both null: they won't as things stand. */
   address_opens_at?: string | null; address_opens_text?: string | null; access_opens_at?: string | null; access_opens_text?: string | null;
   address_role?: 'planner' | 'worker' | 'none'; gets_access?: boolean; address_shared?: boolean;
+  package?: (CrewDayPackage & { questions: CrewDayQuestion[] }) | null;
+  proof_needed?: CrewDayProofKind[];
   extra: CrewDayExtra | null; extra_last?: CrewDayExtraLast | null;
   /** The same proposal for someone who may not see amounts. */
   extra_waiting?: { id: string; description: string; minutes: number | null; expires_at: string; expires_text: string; server_now: string } | null;
@@ -431,6 +427,8 @@ export interface CrewDayHome extends CrewDayProof {
 }
 export interface CrewDayHomePage extends CrewDayHome {
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
+  proof?: CrewDayProof['proof'];
+  proof_note?: string | null;
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
 /** What of one home's total isn't the crew's, and why it is that much. */
@@ -443,6 +441,10 @@ export interface CrewDayMoney {
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
 export type CrewDayPackageName = 'standard' | 'extended' | 'other';
+export interface CrewDayProof {
+  proof?: (CrewDayProofKind & { photos: CrewDayPhoto[] })[];
+  proof_note?: string | null;
+}
 export interface CrewDayProofKind { key: string; label: string }
 export type CrewDayPackages = { on: false } | {
   on: true;
