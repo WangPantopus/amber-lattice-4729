@@ -15,6 +15,8 @@ import SwiftUI
 struct DiscoverySlotPickerView: View {
     @State private var viewModel: DiscoverySlotPickerViewModel
     @State private var showTimezoneSheet = false
+    @State private var waitlist: WaitlistJoinViewModel?
+    @State private var requests = WaitlistRequests()
 
     init(viewModel: DiscoverySlotPickerViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -29,6 +31,9 @@ struct DiscoverySlotPickerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .animation(.spring(response: 0.35, dampingFraction: 0.78), value: viewModel.slotJustTaken)
             }
+        }
+        .sheet(item: $waitlist) { model in
+            WaitlistJoinSheet(viewModel: model, accent: viewModel.accent) { waitlist = nil }
         }
         .background(Theme.Color.appBg)
         .navigationTitle("Pick a time")
@@ -130,11 +135,32 @@ struct DiscoverySlotPickerView: View {
                     onTapTimeZone: { showTimezoneSheet = true },
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
+                if viewModel.waitlistAvailable {
+                    waitlistChoice.schedulingSection(.trailing, order: 9)
+                }
             }
             .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
         .wideColumnsScreen()
+    }
+
+    @ViewBuilder private var waitlistChoice: some View {
+        if viewModel.host != nil {
+            Text("To join the waitlist for any provider, choose Anyone. Your current choice keeps the search with this person.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        } else if let model = viewModel.makeWaitlist(requests: requests) {
+            if model.currentSession {
+                let title = model.showsResult ? "View waitlist request" : "Join the waitlist"
+                ExtrasGhostButton(title: title, icon: .bell, foreground: viewModel.accent) {
+                    if model.currentSession { waitlist = model }
+                }
+                .accessibilityIdentifier("scheduling.slotPicker.waitlist")
+            } else {
+                ExtrasInlineError(message: "Check your sign-in before joining the waitlist.")
+            }
+        }
     }
 
     private var placeTimesLine: some View {
@@ -275,6 +301,64 @@ struct DiscoverySlotPickerView: View {
 }
 
 extension DiscoverySlotPickerViewModel {
+    /// The times stand in the place's clock, and it isn't the one here.
+    var showsPlaceTimes: Bool {
+        guard let place = placeTimezoneId, place == timezoneId, let zone = TimeZone(identifier: place) else { return false }
+        return zone.secondsFromGMT(for: selectedDate) != TimeZone.current.secondsFromGMT(for: selectedDate)
+    }
+
+    /// The host pillar accent (sky / green / violet) for today/selected.
+    var accent: Color {
+        DiscoveryTheme.accent(forOwnerType: ownerType)
+    }
+
+    /// The lightest pillar tint for the summary icon tile.
+    var accentBg: Color {
+        DiscoveryTheme.accentBg(forOwnerType: ownerType)
+    }
+
+    // MARK: - Derived
+
+    var timezoneLabel: String {
+        DiscoveryTimeZone.abbreviation(for: timezoneId)
+    }
+
+    var availableDays: Set<Date> {
+        DiscoveryCalendar.availableDays(offeredSlots, tz: timezoneId)
+    }
+
+    var daySlots: [SlotDTO] {
+        DiscoveryCalendar.slots(offeredSlots, on: selectedDate, tz: timezoneId)
+    }
+
+    /// The times of whoever is picked; everyone's for anyone.
+    var offeredSlots: [SlotDTO] {
+        guard let host else { return rangeSlots }
+        guard missingHost == nil else { return [] }
+        return rangeSlots.filter { $0.hostIds?.contains(host.id) == true }
+    }
+
+    var dstHint: String? {
+        DiscoveryCalendar.dstHint(monthAnchor: monthAnchor, tz: timezoneId)
+    }
+
+    /// `true` while a slot-taken race condition is active (Frame 6 toast is visible).
+    var slotJustTaken: Bool {
+        takenSlotStart != nil
+    }
+
+    var slotPickerState: SlotPicker.LoadState {
+        switch phase {
+        case .loading:
+            return .loading
+        case .error, .paused, .expiredOpening:
+            return .noAvailability
+        case .ready:
+            if availableDays.isEmpty { return .noAvailability }
+            return daySlots.isEmpty ? .dayFull : .loaded
+        }
+    }
+
     var summaryDetail: String? {
         guard let eventType else { return nil }
         let minutes = oneOffToken == nil ? openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first : nil
