@@ -130,7 +130,7 @@ async function sharesOf(day, rows) {
   return { payments, recoveries, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], recoveries)]))) };
 }
 
-/** A day's money, projected and real kept apart. `rates`: one line for each rate its homes pay. */
+/** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone. `rates`: one line for each rate its homes pay. */
 async function summary(day, rows, known = null) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
@@ -139,6 +139,7 @@ async function summary(day, rows, known = null) {
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
+    if (rules.cardRefused(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
     const paid = payments.get(String(b.id)) || [];
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
@@ -164,7 +165,6 @@ async function summary(day, rows, known = null) {
     }
     // One that waits for its household's yes isn't charged yet either. That is all the crew reads of it.
     if (['done', 'payment_failed'].includes(b.status)) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
-    if (b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
   }
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
   if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;

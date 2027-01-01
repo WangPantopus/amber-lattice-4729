@@ -243,7 +243,7 @@ function draftOf(businessId, body) {
     price_options: (Array.isArray(body.price_options) ? body.price_options : []).slice(0, 6).map((raw, i) => ({ id: raw?.id ? String(raw.id) : null, label: String(raw?.label || require('./packages').labelOf(body.service, raw?.package) || '').slice(0, 60) || `Price ${i + 1}`, needs_look: Boolean(raw?.needs_look) || raw?.package === 'other', price_cents: whole(raw?.price_cents, 100, 1000000), ...(whole(raw?.minutes, 10, 600) ? { minutes: raw.minutes } : {}),
       usual_item_id: raw?.usual_item_id ? String(raw.usual_item_id) : null, ...(raw?.same_work ? { same_work: { tax: raw.same_work.tax } } : {}), ...(raw?.usual?.tax && raw.same_work === undefined ? { same: { tax: raw.usual.tax } } : {}), ...tripOf(raw, null, `price_options.${i}.trip`) })) };
 }
-const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length;
+const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter(rules.sure).length;
 
 /** POST /business/:id/worth { …the form, crew_day_id? }: works it out and keeps nothing. */
 async function ofForm(businessId, userId, body = {}) {
