@@ -205,7 +205,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const [askTeam, setAskTeam] = useState(false);
   const assigning = !pantopus && (!editable || Boolean(offering) || askTeam);
   const crew = useRouteTeam(assigning ? businessId : null, initialTeam, Boolean(offering));
-  const selected = JSON.stringify(crew.assignment);
+  // While teams are off on the server, the form asks and sends nothing about who goes. The day's own page still does.
+  const choosing = assigning && !crew.loading && Boolean(crew.page || crew.why);
+  const assignment = choosing ? crew.assignment : {};
+  const selected = JSON.stringify(assignment);
   const query = useMemo<crewDays.CrewJobQuery>(() => ({
     ...JSON.parse(selected) as crewDays.CrewDayAssignment,
     ...(assigning ? { service: form.service, radius_m: form.radius_m, ...(form.street_label ? form.center : {}) } : {}),
@@ -367,7 +370,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     setTimeout(() => toFirstMissing(box.current), 0);
   };
   const onSubmit: typeof save = async (data, open, note) => {
-    try { await save({ ...data, ...crew.assignment }, open, note); }
+    try { await save({ ...data, ...assignment }, open, note); }
     catch (error) {
       const { status } = apiError(error);
       if (status === 401 || status === 403) onDenied?.();
@@ -494,7 +497,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {(p) => <AddressAutocomplete id={p.id} value={typed} streetOnly quietUntilTyped hintText={null} inputClassName={inputClass} placeholder="1410 Maple Street" onChange={(v) => { setTyped(v); }}
               onSelectNormalized={(n) => { setTyped(n.address); set({ street_label: n.address.replace(/^\s*\d+\S*\s+/, '').split(',')[0], city: n.city, state: n.state, center: { latitude: n.latitude ?? 0, longitude: n.longitude ?? 0 } }); }} />}
           </Field></div>}
-          {assigning && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
+          {choosing && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
           {otherTeams.length > 0 && <div className="text-sm text-app-text-muted">
             <p>Other teams on this date</p>
             {otherTeams.map((job) => <p key={job.id}>{job.team_name ?? job.what}, {job.time_text}</p>)}
@@ -587,7 +590,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     return (
       <form ref={box} noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); press(); }}>
         {serviceField && <Card title="The work">{serviceField}</Card>}
-        {assigning && !can('service_date') && <Card title="Who goes"><RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} /></Card>}
+        {choosing && !can('service_date') && <Card title="Who goes"><RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} /></Card>}
         {can('service_date') && <Card title="Where and when"><div className="space-y-4">{tripFields}</div></Card>}
         {commitment}
         {minimum}
@@ -655,7 +658,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
                 <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{form.street_label}, {form.city}. {form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}.` : ''}</p>
                 <p className="mt-1 text-sm leading-5 text-app-text-secondary">{service?.label}. {REACH.find(([m]) => m === form.radius_m)?.[1] ?? `${form.radius_m} meters`}.{fitsText && ` ${fitsText}`}</p>
 <div className="mt-3 space-y-2 empty:hidden"><DateLook query={query} businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} /></div>
-                {assigning && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
+                {choosing && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
                 <button type="button" className={`${quietButton} -ml-3 mt-1 !text-app-business`} onClick={() => fold('trip')}><Pencil className="h-4 w-4" aria-hidden />Edit</button>
               </Card>
             )}
