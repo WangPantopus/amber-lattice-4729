@@ -579,9 +579,12 @@ export function cancelBooking(
   );
 }
 
+/** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
+export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
 export function rescheduleBooking(
   id: string,
-  data: { start_at: string; host_user_id?: string; reason?: string },
+  data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -621,7 +624,7 @@ export function collectBookingBalance(
 
 export function reassignBooking(
   id: string,
-  data: { host_user_id: string; reason?: string },
+  data: { host_user_id: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -682,7 +685,7 @@ export function nudgeBooking(
 
 export function proposeReschedule(
   id: string,
-  data: { start_at: string; host_user_id?: string },
+  data: { start_at: string; host_user_id?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
