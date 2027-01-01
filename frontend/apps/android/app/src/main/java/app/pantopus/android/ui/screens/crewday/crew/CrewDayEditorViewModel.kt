@@ -390,6 +390,7 @@ class CrewDayEditorViewModel
         }
 
         private fun closeEditor(error: NetworkError) {
+            dayRead++
             kept[STEP_KEY] = WORK
             _state.value = CrewDayUiState.Error(error)
         }
@@ -470,15 +471,26 @@ class CrewDayEditorViewModel
             return (if (ui.form.conditional) from.conditional else from.guaranteed)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         }
 
+        private fun stillLoading(
+            turn: Int,
+            asked: CrewDayReadTicket,
+        ): Boolean {
+            if (turn != dayRead) return false
+            val now = reports.beforeReading()
+            val signedIn = now.account != null && now.account == asked.account && now.session == asked.session
+            if (signedIn && reports.routeAccess.latest(businessId, "", dayId ?: repeatOf) <= asked.losses) return true
+            closeEditor(NetworkError.Forbidden)
+            return false
+        }
+
         private suspend fun readDay(
             id: String,
             turn: Int,
             asked: CrewDayReadTicket,
         ): NetworkResult<CrewDayDetailDto> {
             val day = repository.day(id)
-            val now = reports.beforeReading()
             val denied = NetworkResult.Failure(NetworkError.Forbidden)
-            if (turn != dayRead || now.account != asked.account || now.session != asked.session) return denied
+            if (!stillLoading(turn, asked)) return denied
             reports.observeEditorDay(id, businessId, asked, day)
             if (day is NetworkResult.Success && (day.data.id != id || !day.data.canEdit)) return denied
             return day
@@ -490,15 +502,19 @@ class CrewDayEditorViewModel
             _state.value = CrewDayUiState.Loading
             viewModelScope.launch {
                 val list = repository.list(businessId)
-                val from = dayId ?: repeatOf
-                val day = from?.let { readDay(it, turn, asked) }
-                if (turn != dayRead) return@launch
-                val refused = (list as? NetworkResult.Failure)?.error ?: (day as? NetworkResult.Failure)?.error
-                if (refused != null) {
-                    _state.value = CrewDayUiState.Error(refused)
+                if (!stillLoading(turn, asked)) return@launch
+                if (list is NetworkResult.Failure) {
+                    _state.value = CrewDayUiState.Error(list.error)
                 } else if (list is NetworkResult.Success) {
                     if (!list.data.canEdit) return@launch closeEditor(NetworkError.Forbidden)
+                    val day = (dayId ?: repeatOf)?.let { readDay(it, turn, asked) }
+                    if (!stillLoading(turn, asked)) return@launch
+                    if (day is NetworkResult.Failure) {
+                        _state.value = CrewDayUiState.Error(day.error)
+                        return@launch
+                    }
                     val teams = crews.teams(businessId)
+                    if (!stillLoading(turn, asked)) return@launch
                     if (teams is NetworkResult.Failure && teams.error is NetworkError.Forbidden) return@launch closeEditor(teams.error)
                     val page = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
                     start(list.data, (day as? NetworkResult.Success)?.data, page)
