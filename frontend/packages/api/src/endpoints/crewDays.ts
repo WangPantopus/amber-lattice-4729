@@ -634,7 +634,7 @@ export interface CrewDayOfferCheck { offer: CrewDayMyOffer & CrewDayPrivateTrip;
 export const packagePrices = (businessId: string, service: string) => get<CrewDayPackages>(`${base}/business/${id(businessId)}/packages/${id(service)}`);
 const templates = (businessId: string) => `${base}/business/${id(businessId)}/templates`;
 export const listTemplates = (businessId: string) => get<{ templates: CrewDayTemplate[] }>(templates(businessId));
-export const saveTemplate = (businessId: string, service: string, data: CrewDayTemplateInput) => put<{ template: CrewDayTemplate }>(`${templates(businessId)}/${id(service)}`, data);
+export const saveTemplate = (businessId: string, service: string, data: CrewDayTemplateInput & { worth?: CrewDayTripConditions | null }) => put<{ template: CrewDayTemplate }>(`${templates(businessId)}/${id(service)}`, data);
 export const removeTemplate = (businessId: string, service: string) => del<unknown>(`${templates(businessId)}/${id(service)}`);
 /** A day and its prices, sent to a street that asked. Good for a day at most; it blocks nothing. */
 export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' | 'street_label' | 'city' | 'state' | 'center' | 'discoverable'> & { business_id: string; note?: string; hours?: number; /** In a pool, in place of hours. */ days?: number }) => post<{ offer: CrewDayMyOffer }>(`${request(requestId)}/offers`, data);
