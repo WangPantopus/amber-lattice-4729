@@ -121,6 +121,10 @@ internal fun CrewDayVisitDto.standsAs(before: CrewDayVisitDto): Boolean =
  */
 internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null && !isPaid && cardTerms?.shown == about
 
+/** It still asks for the very card and sum the bank said yes to: neither paid nor held, and no other card given since. */
+internal fun CrewDayVisitDto.waitsOn(approved: CrewDayApproved): Boolean =
+    offersPaying && asksFor(approved.about) && cardTerms?.totalCents == approved.cents
+
 /** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
 internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
     val card = cardTerms?.takeUnless { isPaid } ?: return null

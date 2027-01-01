@@ -15,6 +15,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.theme.Spacing
 
 /** Every step that takes money, and the no beside extra work: after a yes that got no answer it would be a second one. */
@@ -68,6 +69,39 @@ internal fun PayUnknown(
         )
     }
     CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
+}
+
+/** The bank said yes, and nobody knows what came of it. The button may take the money, so it says so, and how much. */
+@Composable
+internal fun ApprovedByBank(
+    approved: CrewDayApproved,
+    /** The work is done: it is paid now. Else the card is held for a visit still ahead. */
+    pays: Boolean,
+    asking: Boolean,
+    enabled: Boolean,
+    onFinish: () -> Unit,
+) = Column(
+    modifier = Modifier.testTag("crewDay.bank.approved").semantics { liveRegion = LiveRegionMode.Polite },
+    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+) {
+    val sum = crewDollars(approved.cents)
+    if (asking || approved.answered) {
+        CrewDayQuiet("Your ${if (pays) "payment" else "card"} is being checked. This can take a few minutes.")
+    }
+    CrewDayQuiet(
+        if (pays) {
+            "Your bank approved $sum. This may take the payment now."
+        } else {
+            "Your bank approved this card for $sum. This may hold it now."
+        },
+    )
+    CrewDayButton(
+        if (pays) "Finish the approved payment" else "Finish approving the card",
+        onFinish,
+        Modifier.testTag("crewDay.bank.finish"),
+        busy = asking,
+        enabled = enabled,
+    )
 }
 
 private fun openWords(kind: String?): String =

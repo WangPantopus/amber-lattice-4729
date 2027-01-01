@@ -140,6 +140,7 @@ fun CrewDayVisitScreen(
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
     val strictCard = payNote?.strictCard == true
+    val approved by viewModel.approved.collectAsStateWithLifecycle()
     val cardStatus = statusOnly || (strictCard && payNote?.known == false)
 
     fun open(next: CrewDayVisitSheet?) {
@@ -229,6 +230,10 @@ fun CrewDayVisitScreen(
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
                     PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, strictCard)
+                }
+                approved?.takeIf { !unknown && read.waitsOn(it) }?.let {
+                    val asking = busy == CrewDayVisitViewModel.CHECK
+                    ApprovedByBank(it, read.status == "payment_failed", asking, enabled = busy == null, viewModel::finishApproved)
                 }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->

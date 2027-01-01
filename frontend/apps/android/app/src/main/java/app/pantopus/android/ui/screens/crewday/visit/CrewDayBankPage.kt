@@ -2,8 +2,22 @@ package app.pantopus.android.ui.screens.crewday.visit
 
 import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.crewday.CrewDayPayNote
 import app.pantopus.android.data.crewday.CrewDayPayNotes
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * The bank's page closed with a yes, and the word about it, which took no number, hasn't ended it. [about]: the server's code for the card,
+ * [cents] the sum it was asked for. [answered]: the server did answer, and the visit still waits for that card.
+ */
+internal data class CrewDayApproved(
+    val about: String,
+    val cents: Int,
+    val answered: Boolean = false,
+)
 
 /**
  * What the bank's own page was opened for: whose tap, by which note, and for which card. [kept] also over a restart. Another view may have
@@ -32,10 +46,43 @@ internal class CrewDayBankPage(
     /** The same person, and no tap at all is noted. */
     val nothingStands: Boolean get() = kept.get<String>(WHO).let { it != null && it == notes.person() } && notes.of(visitId) == null
 
+    private val _approved = MutableStateFlow(restored())
+    val approved: StateFlow<CrewDayApproved?> = _approved.asStateFlow()
+
+    private fun restored(): CrewDayApproved? {
+        val code = about ?: return null
+        val cents = kept.get<Int>(CENTS) ?: return null
+        return kept.get<Boolean>(ANSWERED)?.let { CrewDayApproved(code, cents, it) }
+    }
+
+    /** The bank said yes, and its word goes out or went out. Without a code or a sum nobody could tell later what it was for. */
+    fun said(answered: Boolean) {
+        kept[ANSWERED] = answered
+        _approved.value = restored()
+    }
+
+    /** Its word has ended, or the visit doesn't wait for that card any more. */
+    fun settled() {
+        kept[ANSWERED] = null
+        _approved.value = null
+    }
+
+    fun follow(now: CrewDayVisitDto) {
+        if (_approved.value?.let(now::waitsOn) == false) settled()
+    }
+
+    /** Somebody else is signed in: what the bank said is none of theirs. */
+    fun followPerson(person: String?) {
+        if (person != null && person != kept.get<String>(WHO)) settled()
+    }
+
     fun opened(
         note: CrewDayPayNote?,
         about: String?,
+        cents: Int?,
     ) {
+        settled()
+        kept[CENTS] = cents
         kept[OPEN] = true
         kept[NOTE] = note?.id
         kept[WHO] = notes.person()
@@ -70,5 +117,7 @@ internal class CrewDayBankPage(
         const val NOTE = "crewDay.card.bankNote"
         const val WHO = "crewDay.card.bankWho"
         const val ABOUT = "crewDay.card.bankFor"
+        const val CENTS = "crewDay.card.bankCents"
+        const val ANSWERED = "crewDay.card.bankAnswered"
     }
 }

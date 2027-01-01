@@ -116,6 +116,9 @@ class CrewDayVisitViewModel
         val cardTerms = CrewDayCardTerms(kept)
 
         private val bank = CrewDayBankPage(kept, notes, id)
+
+        /** What the bank said yes to, while nobody knows what came of it; see [finishApproved]. */
+        internal val approved: StateFlow<CrewDayApproved?> get() = bank.approved
         internal val wallet = CrewDayWallet()
         internal val debit = CrewDayDebit(this, repository, notes, id)
 
@@ -171,7 +174,10 @@ class CrewDayVisitViewModel
             checkReplacement(review, result)
             if (note?.strictCard == true || cardTerms.statusOnly.value) cardReadDenied(payer, result)?.let { return it }
             if (result is NetworkResult.Success) {
-                if (mayRefresh) debit.read(payer, result.data)
+                if (mayRefresh) {
+                    debit.read(payer, result.data)
+                    bank.follow(result.data)
+                }
                 paidMeanwhile(result.data, note)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
@@ -238,11 +244,14 @@ class CrewDayVisitViewModel
         private suspend fun wordOfBank(
             about: String?,
             number: String?,
+            /** It went out before: paid or held by now, or another sum, and nothing is sent. */
+            again: CrewDayApproved? = null,
             stands: () -> Boolean,
         ): NetworkResult<CrewDayVisitResponse>? {
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
             if (!stands()) return null
-            if (about != null && now.asksFor(about)) return repository.checkCard(id, about, number)
+            val waits = again == null || now.waitsOn(again)
+            if (about != null && waits && now.asksFor(about)) return repository.checkCard(id, about, number)
             return if (number == null) NetworkResult.Success(CrewDayVisitResponse(now)) else repository.settleTry(id, number)
         }
 
@@ -772,7 +781,7 @@ class CrewDayVisitViewModel
         private fun openBank(ask: CrewDayBankPage.Ask) {
             // Under way again from here to the bank's answer, so that nothing asks what became of it meanwhile.
             ask.note?.let(notes::leaves)
-            bank.opened(ask.note, ask.about)
+            bank.opened(ask.note, ask.about, visit?.cardTerms?.totalCents)
             ready = ask
             _cardAsk.value = CrewDayCardAsk.Bank(ask.approve)
         }
@@ -1284,6 +1293,7 @@ class CrewDayVisitViewModel
         init {
             viewModelScope.launch {
                 notes.people().collect { payer ->
+                    bank.followPerson(payer)
                     if (sentBy != payer) reviewVersion++
                     if (refusedWallet?.let { it.payer != payer } == true) {
                         refusedWallet = null
@@ -1589,19 +1599,48 @@ class CrewDayVisitViewModel
             if (more && note.neverChecked(answer)) checkOnceMore(note, more = false)
         }
 
-        /** The same on a server that takes no number for it. */
+        /** The same on a server that takes no number for it. While its answer is lost the page offers [finishApproved], and sends nothing itself. */
         private suspend fun approvedUnnumbered() {
+            bank.said(answered = false)
             if (busy.value != null) return
             clearProblem()
             working(CHECK)
-            val answer = wordOfBank(bank.about, number = null) { bank.nothingStands }
+            heardOfBank(wordOfBank(bank.about, number = null) { bank.nothingStands })
+        }
+
+        /**
+         * The bank said yes, and the answer to that word got lost. Nobody can ask for it by a number, and it can take the payment or hold the
+         * card. So it goes out again only on a press, one at a time, and only where the visit, read anew, still waits for that very card and sum.
+         */
+        fun finishApproved() {
+            val again = bank.approved.value ?: return
+            if (busy.value != null || _payNote.value != null) return
+            clearProblem()
+            working(CHECK)
+            viewModelScope.launch {
+                val answer = wordOfBank(again.about, number = null, again) { bank.nothingStands }
+                heardOfBank(answer)
+                if (answer == null && bank.nothingStands) say(NOT_ASKED)
+            }
+        }
+
+        private suspend fun heardOfBank(answer: NetworkResult<CrewDayVisitResponse>?) {
             working(null)
             when (answer) {
                 is NetworkResult.Success -> {
                     answer.data.booking?.let(::show)
-                    finish(CHECK)
+                    // Still asked for: that isn't a no. It is being checked.
+                    val open = bank.approved.value?.let { visit?.waitsOn(it) } == true
+                    if (open) bank.said(answered = true) else bank.settled()
+                    if (!open) finish(CHECK)
                 }
-                is NetworkResult.Failure -> refused(answer.error)
+                is NetworkResult.Failure ->
+                    if (answer.error.missingCardReply) {
+                        refresh()
+                    } else {
+                        bank.settled()
+                        refused(answer.error)
+                    }
                 null -> look()
             }
         }
@@ -1696,7 +1735,7 @@ class CrewDayVisitViewModel
                 "This couldn't start, because your phone couldn't save it first. Nothing was sent. Free up some space, then try again."
             private const val CHANGED = 409
             private const val CHECKED = "checked"
-            private const val CHECK = "card_check"
+            const val CHECK = "card_check"
 
             /** The website's words for the same. */
             private const val NOT_ASKED = "We couldn't read your visit, so your bank wasn't asked. Please try again."
