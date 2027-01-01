@@ -102,9 +102,7 @@ class CrewDayStopStore
             }
         }
 
-        fun remove(stop: CrewDayKeptStop) {
-            file(stop).delete()
-        }
+        fun remove(stop: CrewDayKeptStop): Boolean = file(stop).let { !it.exists() || it.delete() }
 
         fun clear() {
             root.deleteRecursively()
@@ -130,6 +128,21 @@ class CrewDayStopStore
         }
     }
 
+/** A live warning, separate from the existing encrypted record. Never infer a saved draft from a Stop reply. */
+data class CrewDayStopSaving(
+    val stopFailed: Boolean = false,
+    val draftFailed: Boolean = false,
+    val arrived: Boolean = false,
+)
+
+private fun MutableStateFlow<Map<String, CrewDayStopSaving>>.saving(
+    id: String,
+    change: (CrewDayStopSaving) -> CrewDayStopSaving,
+) = update { issues ->
+    val next = change(issues[id] ?: CrewDayStopSaving())
+    if (next == CrewDayStopSaving()) issues - id else issues + (id to next)
+}
+
 /**
  * The stops this phone still has to send. [CrewDayReports] owns when: it sends a home's stop before anything else about
  * that home, and lets go of them at a sign-out by the same rules as the reports.
@@ -143,6 +156,14 @@ class CrewDayStops
     ) {
         /** The disk, one at a time. */
         private val disk = Mutex()
+        private val issues = MutableStateFlow<Map<String, CrewDayStopSaving>>(emptyMap())
+        val saving = issues.asStateFlow()
+
+        internal fun draftSaved(
+            id: String,
+            saved: Boolean,
+        ) = issues.saving(id) { it.copy(draftFailed = !saved) }
+
         private val _kept = MutableStateFlow<Map<String, CrewDayKeptStop>>(emptyMap())
 
         /** By home. */
@@ -171,7 +192,7 @@ class CrewDayStops
             homeId: String,
             keeping: suspend () -> Unit,
         ) {
-            pressed += homeId
+            if (!pressed.add(homeId)) return
             try {
                 keeping()
             } finally {
@@ -226,8 +247,21 @@ class CrewDayStops
         private suspend fun write(stop: CrewDayKeptStop) {
             val kept = stop.asOf(Instant.now()).let { if (isLost(it.homeId, it.businessId)) it.copy(manager = null) else it }
             _kept.update { it + (kept.homeId to kept) }
-            withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
-                .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
+            val result = withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
+            result.onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
+            issues.saving(kept.homeId) { it.copy(stopFailed = result.isFailure) }
+        }
+
+        internal suspend fun retrySaving(
+            stop: CrewDayKeptStop,
+            current: () -> Boolean,
+        ) {
+            val issue = issues.value[stop.homeId]
+            if (issue?.arrived == true) {
+                if (!issue.draftFailed) remove(stop.homeId) { current() && it == stop }
+            } else {
+                keep(stop, current)
+            }
         }
 
         internal suspend fun remove(
@@ -236,8 +270,13 @@ class CrewDayStops
         ): Boolean =
             disk.withLock {
                 val stop = _kept.value[homeId]?.takeIf(allowed) ?: return@withLock false
+                val gone = withContext(Dispatchers.IO) { runCatching { store.remove(stop) }.getOrDefault(false) }
+                if (!gone) {
+                    issues.saving(homeId) { it.copy(stopFailed = true) }
+                    return@withLock false
+                }
                 _kept.update { it - homeId }
-                withContext(Dispatchers.IO) { store.remove(stop) }
+                issues.update { it - homeId }
                 true
             }
 
@@ -246,6 +285,7 @@ class CrewDayStops
             disk.withLock {
                 _kept.value = emptyMap()
                 _heard.value = emptyMap()
+                issues.value = emptyMap()
                 lost.clear()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
             }
@@ -260,8 +300,13 @@ class CrewDayStops
             val body = CrewDayStopBody(stop.reason, stop.note.trim().ifEmpty { null }, Instant.ofEpochMilli(stop.pressedAt).toString())
             return when (val sent = repository.stopWork(stop.homeId, body)) {
                 is NetworkResult.Success -> {
-                    remove(stop.homeId)
-                    sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (stop.homeId to text) } }
+                    val id = stop.homeId
+                    if (_kept.value[id]?.let { it.accountId == stop.accountId && it.pressedAt == stop.pressedAt } == true) {
+                        if (issues.value[id]?.draftFailed == true || !remove(id) { it == stop }) {
+                            issues.saving(id) { it.copy(arrived = true) }
+                        }
+                        sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (id to text) } }
+                    }
                     true
                 }
                 is NetworkResult.Failure -> {

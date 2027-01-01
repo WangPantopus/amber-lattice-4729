@@ -239,7 +239,17 @@ class CrewDayReportViewModel
 
         fun send() {
             _problem.value = null
-            viewModelScope.launch { if (available() && !reports.send(homeId)) _problem.value = FULL }
+            if (!available()) return
+            val reviewed = kept() ?: return
+            viewModelScope.launch {
+                if (!available()) return@launch
+                _problem.value =
+                    when (reports.send(reviewed)) {
+                        null -> "Check the stop and review this report before sending it again."
+                        false -> FULL
+                        true -> null
+                    }
+            }
         }
 
         fun tryNow() {
@@ -314,6 +324,10 @@ class CrewDayUnsentReportsViewModel
         fun acknowledgeStop(stop: CrewDayKeptStop) {
             if (stop.problem != null) reports.dismissStop(stop)
         }
+
+        val saving = reports.stopSaving
+
+        fun retrySaving(stop: CrewDayKeptStop) = reports.retrySaving(stop)
 
         val heard: StateFlow<Map<String, String>> = reports.heardStops
 
