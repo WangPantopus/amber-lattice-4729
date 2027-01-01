@@ -1,10 +1,6 @@
-//
-//  CrewDayCrewDTOs.swift
-//  Pantopus
-//
-//  A crew's side of Crew Day (`backend/services/crewDay/reads.js`): its list, one day with its homes, route and money,
-//  and one home. An address and an access note come only while the server opens them.
-//
+//  CrewDayCrewDTOs.swift · Pantopus
+//  The crew's days, homes, routes and money from backend/services/crewDay/reads.js.
+//  A home's address and access note come only while the server opens them.
 
 import Foundation
 
