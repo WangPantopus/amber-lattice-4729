@@ -49,7 +49,7 @@ function canonicalGigCategory(value) {
 const VALID_PAY_TYPES = ['fixed', 'hourly', 'offers'];
 const VALID_SCHEDULE_TYPES = ['asap', 'today', 'scheduled', 'flexible'];
 const VALID_LOCATION_MODES = ['home', 'current', 'address', 'map_pin'];
-const VALID_PRIVACY_LEVELS = ['approx', 'exact_after_accept', 'exact_immediately'];
+const VALID_PRIVACY_LEVELS = ['approx', 'exact_after_accept'];
 const VALID_ARCHETYPES = [
   'quick_help', 'delivery_errand', 'home_service', 'pro_service_quote',
   'care_task', 'event_shift', 'remote_task', 'recurring_service', 'general',
@@ -127,7 +127,7 @@ JSON SCHEMA
   "time_window_end": ISO datetime string | null,
   "location_mode": "home" | "current" | "address" | "map_pin",
   "location_text": string | null (any specific address/place the user named),
-  "privacy_level": "approx" | "exact_after_accept" | "exact_immediately",
+  "privacy_level": "approx" | "exact_after_accept",
   "attachments_suggested": boolean,
   "task_archetype": "quick_help" | "delivery_errand" | "home_service" | "pro_service_quote" | "care_task" | "event_shift" | "remote_task" | "recurring_service" | "general",
   "is_urgent": boolean,

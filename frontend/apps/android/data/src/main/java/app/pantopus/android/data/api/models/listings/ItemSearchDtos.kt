@@ -16,6 +16,8 @@ data class ItemSearchFiltersDto(
     @Json(name = "max_price") val maxPrice: Double? = null,
     /** How far it looks. Only on a row of Saved, which opens the search. */
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
+    /** "Watch for this": what shops sell too, for 30 days. */
+    val shops: Boolean? = null,
 )
 
 /** One saved search for items (`backend/services/marketplace/savedSearchService.js`). */
@@ -29,6 +31,9 @@ data class SavedItemSearchDto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
+    @Json(name = "created_at") val createdAt: String? = null,
+    /** When a shop watch ends; its owner may have chosen more than 30 days. */
+    @Json(name = "ends_at") val endsAt: String? = null,
 )
 
 /** `GET /api/marketplace/saved-searches`. */
@@ -42,8 +47,9 @@ data class SavedItemSearchesResponse(
 data class SaveItemSearchBody(
     val query: String,
     val filters: ItemSearchFiltersDto,
-    val latitude: Double,
-    val longitude: Double,
+    /** Only a shop watch may leave its point out: it is around the person's home then. */
+    val latitude: Double?,
+    val longitude: Double?,
     @Json(name = "radius_miles") val radiusMiles: Double,
     val notify: Boolean,
 )

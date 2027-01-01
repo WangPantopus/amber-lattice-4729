@@ -11,12 +11,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.crewday.CrewDayDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRainCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRainDateDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
@@ -24,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
@@ -50,22 +57,64 @@ internal fun CrewDayBoardSheets(
                 "crewDay.moveSheet",
                 subhead = "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
             ) {
-                CrewDayDatesForm(
-                    min = 2,
-                    windowStart = day.windowStart,
-                    windowEnd = day.windowEnd,
-                    words = "Rain is in the forecast.",
-                    submitLabel = "Send new dates",
-                    busy = busy == CrewDayBoardViewModel.MOVE,
-                    problem = problem,
-                    onSubmit = viewModel::move,
-                )
+                val rain = day.onlyRainDate
+                if (rain != null) {
+                    RainMove(rain, day.rainCheck, busy == CrewDayBoardViewModel.MOVE, problem, viewModel::move)
+                } else {
+                    // A day from before the pilot can still move to other dates.
+                    CrewDayDatesForm(
+                        min = 2,
+                        windowStart = day.windowStart,
+                        windowEnd = day.windowEnd,
+                        words = RAIN_NOTE,
+                        submitLabel = "Send new dates",
+                        busy = busy == CrewDayBoardViewModel.MOVE,
+                        problem = problem,
+                        onSubmit = viewModel::move,
+                    )
+                }
             }
         CrewDayBoardSheet.Message -> MessageSheet(busy, problem, viewModel::messageAll, onClose)
-        CrewDayBoardSheet.Late -> LateSheet(busy, problem, { viewModel.runningLate(it, route?.date ?: day.serviceDate) }, onClose)
+        CrewDayBoardSheet.Late -> {
+            val date = route?.date ?: day.serviceDate
+            LateSheet(day.runningLate?.choices.orEmpty(), busy, problem, { viewModel.runningLate(it, date) }, onClose)
+        }
         CrewDayBoardSheet.Team -> TeamSheet(day, viewModel, busy, problem, onClose)
+        CrewDayBoardSheet.Past -> PastCustomersSheet(viewModel, busy, problem, onClose)
         CrewDayBoardSheet.Cancel -> CancelSheet(day, busy, problem, viewModel::cancel, onClose)
     }
+}
+
+private const val RAIN_NOTE = "Rain is in the forecast."
+
+/** Rain moves a day only to the rain date it had when it opened: nothing to choose, one line to add. */
+@Composable
+private fun RainMove(
+    rain: CrewDayRainDateDto,
+    check: CrewDayRainCheckDto?,
+    busy: Boolean,
+    problem: String?,
+    onSend: (CrewDayDatesBody) -> Unit,
+) {
+    var note by rememberSaveable { mutableStateOf(RAIN_NOTE) }
+    CrewDayIconLine(PantopusIcon.CalendarDays, "${rain.dateText}, ${rain.windowText}")
+    Text(
+        "Each home says yes to this date by itself, or cancels free. Whoever doesn't answer isn't moved and owes nothing.",
+        style = PantopusTextStyle.small,
+        color = PantopusColors.appTextStrong,
+    )
+    check?.takeUnless { it.free }?.text?.let { CrewDayCaution(it) }
+    CrewDayField("A short note (optional)", note, { note = it }, lines = 2, max = 300)
+    CrewDayProblem(problem)
+    CrewDayButton(
+        "Ask every home",
+        {
+            val date = CrewDayDateBody(rain.date, rain.windowStart, rain.windowEnd)
+            onSend(CrewDayDatesBody(listOf(date), note.trim().ifEmpty { null }))
+        },
+        Modifier.testTag("crewDay.move.send"),
+        busy = busy,
+    )
 }
 
 @Composable
@@ -112,30 +161,6 @@ private fun MessageSheet(
         CrewDayField("Message", text, { text = it }, lines = 4, max = 1000)
         CrewDayProblem(problem)
         CrewDayButton("Send", { onSend(text) }, busy = busy == CrewDayBoardViewModel.MESSAGE, enabled = text.isNotBlank())
-    }
-}
-
-private val LATE = listOf(15, 30, 60, 90)
-
-@Composable
-private fun LateSheet(
-    busy: String?,
-    problem: String?,
-    onLate: (Int) -> Unit,
-    onClose: () -> Unit,
-) {
-    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears the new time.") {
-        LATE.forEach { minutes ->
-            val key = "${CrewDayBoardViewModel.LATE}$minutes"
-            CrewDayButton(
-                "$minutes minutes",
-                { onLate(minutes) },
-                style = CrewDayButtonStyle.Secondary,
-                busy = busy == key,
-                enabled = busy == null || busy == key,
-            )
-        }
-        CrewDayProblem(problem)
     }
 }
 

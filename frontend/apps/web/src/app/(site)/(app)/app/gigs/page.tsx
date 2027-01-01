@@ -16,6 +16,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import { ShimmerLine, ShimmerBlock } from '@/components/ui/Shimmer';
 import { TaskRow, FilterChipBar, BrowseFeed, CategoryRail, SaveTaskSearch, SupportTrainRow } from '@/components/gig-browse';
 import MapTaskDrawer from '@/components/gig-browse/MapTaskDrawer';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import SmartSearch from '@/components/gig-browse/SmartSearch';
 import NewTasksBanner from '@/components/gig-browse/NewTasksBanner';
 import { useSocketEvent } from '@/hooks/useSocket';
@@ -243,6 +244,16 @@ export default function GigsBrowsePage() {
   }, []);
 
   // ── Determine feed mode ──
+  // Guard both values while the old search is still waiting for the debounce.
+  const directory = clinicalDirectoryMessage(searchQuery) ?? clinicalDirectoryMessage(debouncedSearch);
+  const directoryNotice = directory && (
+    <div id="task-feed" role="status" className="mx-auto max-w-xl rounded-xl border border-app-border bg-app-surface p-5 text-sm">
+      <p>{directory}</p>
+      <button type="button" onClick={() => setSearchQuery('')} className="mt-3 font-semibold text-primary-600">
+        Clear search
+      </button>
+    </div>
+  );
   const filtersActive = hasActiveFilters(filters, debouncedSearch);
   const showSectionFeed = !filtersActive && !forceFlatList && userLat != null && userLng != null;
 
@@ -316,6 +327,7 @@ export default function GigsBrowsePage() {
   const fetchGigs = useCallback(
     async (pageNum = 1, append = false): Promise<boolean> => {
       const mine = ++newestFetch.current;
+      if (directory) return false;
       try {
         setFetchError(null);
         setAppendFailed(false);
@@ -355,16 +367,17 @@ export default function GigsBrowsePage() {
       }
       return true;
     },
-    [filters, debouncedSearch, sortOption, userLat, userLng, radiusMiles]
+    [filters, debouncedSearch, directory, sortOption, userLat, userLng, radiusMiles]
   );
 
   // Fetch flat list when NOT in section mode
   useEffect(() => {
-    if (showSectionFeed) return;
+    if (directory || showSectionFeed) return;
     setLoading(true);
     resetNewGigCount();
     void fetchGigs(1, false).then((newest) => { if (newest) setLoading(false); });
-  }, [fetchGigs, showSectionFeed, resetNewGigCount]);
+    return () => { newestFetch.current += 1; };
+  }, [fetchGigs, directory, showSectionFeed, resetNewGigCount]);
 
   // Load more
   const onLoadMore = useCallback(async () => {
@@ -455,6 +468,7 @@ export default function GigsBrowsePage() {
     {
       enabled:
         isListView &&
+        !directory &&
         feedKind === 'tasks' &&
         !filtersActive &&
         !loading &&
@@ -557,6 +571,7 @@ export default function GigsBrowsePage() {
 
   // ── Map view ──
   if (isMapView) {
+    if (directory) return <>{headerBar}{directoryNotice}</>;
     return (
       <div className="relative min-h-screen bg-app">
         {headerBar}
@@ -664,18 +679,20 @@ export default function GigsBrowsePage() {
                         categories={[...GIG_BROWSE_CATEGORIES]}
                       />
                     </div>
-                    <SaveTaskSearch
-                      words={debouncedSearch}
-                      filters={filters}
-                      place={place}
-                      radiusMiles={radiusMiles}
-                      findPlace={findChosenArea}
-                    />
+                    {!directory && searchQuery === debouncedSearch && (
+                      <SaveTaskSearch
+                        words={debouncedSearch}
+                        filters={filters}
+                        place={place}
+                        radiusMiles={radiusMiles}
+                        findPlace={findChosenArea}
+                      />
+                    )}
                   </div>
                 )}
 
                 {/* ── New Tasks Banner ── */}
-                {newGigCount > 0 && (
+                {!directory && newGigCount > 0 && (
                   <div className="mb-4 flex justify-center">
                     <NewTasksBanner
                       count={newGigCount}
@@ -685,7 +702,7 @@ export default function GigsBrowsePage() {
                   </div>
                 )}
 
-                {feedKind === 'tasks' && radiusSuggestion.suggestion && (
+                {feedKind === 'tasks' && !directory && radiusSuggestion.suggestion && (
                   <div className="mb-4 flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100">
                     {radiusSuggestion.suggestion.direction === 'expand' ? (
                       <Maximize2 className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
@@ -769,7 +786,7 @@ export default function GigsBrowsePage() {
                       </>
                     )}
                   </div>
-                ) : showSectionFeed ? (
+                ) : directory ? directoryNotice : showSectionFeed ? (
                   <BrowseFeed
                     lat={userLat}
                     lng={userLng}

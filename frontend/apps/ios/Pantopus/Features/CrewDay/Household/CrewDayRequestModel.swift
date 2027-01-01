@@ -1,0 +1,126 @@
+//
+//  CrewDayRequestModel.swift
+//  Pantopus
+//
+//  One street's request, as whoever opens it reads it, and what they do with it and with the crews' offers.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class CrewDayRequestModel {
+    let id: String
+    private(set) var phase = CrewDayPhase<CrewDayRequestPageDTO>.loading
+    private(set) var busy: String?
+    var problem: String?
+    var toast: ToastMessage?
+    /// Taken back, left or hidden: the page has nothing more to show.
+    private(set) var isOver = false
+
+    init(id: String) {
+        self.id = id
+    }
+
+    var request: CrewDayRequestDTO? {
+        if case let .mine(request) = phase.value?.page { return request }
+        return nil
+    }
+
+    /// Pulled to read anew: what a tap was refused for was read, and doesn't stand over what is true now.
+    func refresh() async {
+        problem = nil
+        await load()
+    }
+
+    func load() async {
+        guard busy == nil else { return }
+        do {
+            let page: CrewDayRequestPageDTO = try await APIClient.shared.request(CrewDayEndpoints.request(id))
+            if busy == nil { phase = .loaded(page) }
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+    }
+
+    /// One step that answers with the whole request.
+    @discardableResult
+    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async -> Bool {
+        guard busy == nil else { return false }
+        busy = key
+        problem = nil
+        do {
+            phase = try await .loaded(APIClient.shared.request(endpoint))
+            busy = nil
+            if let done { toast = ToastMessage(text: done, kind: .success) }
+            changed()
+            return true
+        } catch {
+            busy = nil
+            problem = CrewDayErrors.message(error)
+            // Somebody else moved first: what is true now shows under the reason.
+            await load()
+            return false
+        }
+    }
+
+    func change(_ key: String, _ change: CrewDayRequestChange, done: String? = nil) async {
+        await run(key, CrewDayEndpoints.change(request: id, change), done: done)
+    }
+
+    /// A step after which this person isn't part of it any more.
+    func end(_ key: String, _ endpoint: Endpoint) async {
+        guard busy == nil else { return }
+        busy = key
+        problem = nil
+        defer { busy = nil }
+        do {
+            _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)
+            changed()
+            isOver = true
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+    }
+
+    /// One join for each home, and the page only after the last: the first answer already hides the other homes.
+    func join(_ homes: [String], fit: (String) -> CrewDayFit) async {
+        guard busy == nil, !homes.isEmpty else { return }
+        busy = "join"
+        problem = nil
+        do {
+            for home in homes {
+                let step = CrewDayEndpoints.join(request: id, homeId: home, fit: fit(home))
+                _ = try await APIClient.shared.request(step, as: CrewDayRequestPageDTO.self)
+            }
+            toast = ToastMessage(text: "You're in. Nothing is booked.", kind: .success)
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+        busy = nil
+        changed()
+        await load()
+    }
+
+    /// One home out, others of theirs still in.
+    func leave(homeId: String) async {
+        guard busy == nil else { return }
+        busy = homeId
+        problem = nil
+        do {
+            _ = try await APIClient.shared.request(CrewDayEndpoints.leave(request: id, homeId: homeId), as: EmptyResponse.self)
+            changed()
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+        busy = nil
+        await load()
+    }
+
+    private func changed() {
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}

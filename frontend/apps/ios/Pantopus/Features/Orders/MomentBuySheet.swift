@@ -47,7 +47,7 @@ struct MomentBuySheet: View {
         Group {
             if let checkout {
                 StorefrontCheckoutSheet(target: checkout) { dismiss() }
-            } else if let content, let item = content.storefront?.item(purchase.item.id), item.canOrder, item.inStock {
+            } else if let content, let item = content.storefront?.item(purchase.item.id), item.canOrder, item.whyNot == nil {
                 StorefrontItemSheet(
                     item: item,
                     // The item and then the bag are one sheet here: its size is chosen once, below.

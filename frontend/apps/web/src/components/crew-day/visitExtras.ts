@@ -23,6 +23,11 @@ export function keepClaim(token: string): void {
   try { window.localStorage.setItem(KEY, JSON.stringify({ token, at: Date.now() })); } catch { /* The link in the email still works. */ }
 }
 
+/** The visit got another link while it waited here. */
+export function moveClaim(from: string, to: string): void {
+  try { if ((JSON.parse(window.localStorage.getItem(KEY) || 'null') as { token?: string } | null)?.token === from) keepClaim(to); } catch { /* Nothing was waiting. */ }
+}
+
 /** The visit waiting to be saved, taken once. */
 export function takeClaim(): string | null {
   try {
@@ -37,6 +42,18 @@ export function takeClaim(): string | null {
 const DRAFT = 'pantopus.crew-day-draft.';
 const HOUR_MS = 60 * 60 * 1000;
 export interface InvitationDraft { draft: HomeDraft; person: { name: string; email: string }; message: string; sent: SentCode | null }
+
+const VIAS: crewDays.CrewDayVia[] = ['crew', 'neighbor', 'nearby', 'request', 'invite', 'search'];
+const viaKey = (code: string) => `crew-day-via:${code}`;
+/** What led to an invitation, from the mark in its link. Kept in this tab: signing in or a reload comes back without the mark. */
+export function rememberVia(code: string): void {
+  const via = new URLSearchParams(window.location.search).get('via');
+  if (!VIAS.some((one) => one === via)) return;
+  try { window.sessionStorage.setItem(viaKey(code), String(via)); } catch { /* Without it nobody can tell, and nothing is guessed. */ }
+}
+export function viaOf(code: string): crewDays.CrewDayVia | undefined {
+  try { const kept = window.sessionStorage.getItem(viaKey(code)); return VIAS.find((one) => one === kept); } catch { return undefined; }
+}
 
 export function keepDraft(code: string, kept: InvitationDraft): void {
   try { window.sessionStorage.setItem(DRAFT + code, JSON.stringify({ ...kept, at: Date.now() })); } catch { /* They type it again. */ }

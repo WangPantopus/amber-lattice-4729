@@ -61,8 +61,10 @@ export interface OfferRedemptionView {
   /** Pass this as `offer_redemption_id` to a business checkout. */
   id: string;
   status: 'clipped' | 'reserved' | 'redeemed' | 'expired' | 'cancelled';
-  /** While a checkout holds it (ten minutes); null otherwise. */
+  /** Until when a checkout holds it. Null when nothing does, and while an order that was sent has it: then nobody knows until when. */
   reserved_until: string | null;
+  /** Names the hold as it stands. Sent back by "Cancel that checkout", so that a newer checkout is never cancelled for it. */
+  reservation_version?: string | null;
   redeemed_at: string | null;
   discount_applied_cents: number | null;
   order_total_cents: number | null;
@@ -233,10 +235,12 @@ export const getOfferQr = (deliveryId: string) => get<OfferQr>(`/api/mailbox/v2/
 /**
  * Calls off the checkout holding the coupon (the payer backed out): its unfinished payment is let go and the coupon is
  * usable again. `released` is false when nothing held it. 409 COUPON_IN_USE (another household member's checkout),
- * 409 PAYMENT_IN_PROGRESS (the payment is already being taken).
+ * 409 PAYMENT_IN_PROGRESS (the payment is already being taken). With `expectedVersion`, the hold on screen: 409
+ * COUPON_HOLD_CHANGED when it is another by now. Read the offer again then; never send it again by itself.
  */
-export const releaseOffer = (deliveryId: string) =>
-  post<{ released: boolean; redemption: OfferRedemptionView }>(`/api/mailbox/v2/offers/${deliveryId}/release`, {});
+export const releaseOffer = (deliveryId: string, expectedVersion?: string) =>
+  post<{ released: boolean; redemption: OfferRedemptionView }>(`/api/mailbox/v2/offers/${deliveryId}/release`,
+    expectedVersion ? { expected_reservation_version: expectedVersion } : {});
 
 export interface OfferPreview {
   /** Pass this as `offer_redemption_id` to the checkout. */

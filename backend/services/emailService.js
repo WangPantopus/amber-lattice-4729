@@ -2193,7 +2193,23 @@ async function sendCrewDayCodeEmail({ toEmail, code, title, minutes }) {
   return sendEmail({ to: toEmail, subject, html, text });
 }
 
+/** The six digits that open an order placed without an account (services/guestProof.js). */
+async function sendGuestOrderCodeEmail({ toEmail, code, businessName, minutes }) {
+  const subject = `${code} opens your ${businessName} order`;
+  const after = "If you didn't ask for this, you can ignore this email. Nobody can open the order without these digits, so don't pass them on.";
+  const text = [`Your six digits are ${code}.`, '', `Type them on your order's page within ${minutes} minutes to see your order from ${businessName}.`, '', after].join('\n');
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px 32px;border:1px solid #e5e7eb;">
+    <p style="font-size:15px;color:#374151;margin:0 0 12px;">Your six digits:</p>
+    <p style="font-size:34px;font-weight:700;letter-spacing:8px;color:#111827;margin:0 0 16px;">${escapeHtml(code)}</p>
+    <p style="font-size:14px;color:#374151;margin:0 0 16px;">Type them on your order's page within ${minutes} minutes to see your order from ${escapeHtml(businessName)}.</p>
+    <p style="font-size:12px;color:#6b7280;margin:0;">${escapeHtml(after)}</p>
+  </div></body></html>`;
+  return sendEmail({ to: toEmail, subject, html, text });
+}
+
 module.exports = {
+  sendGuestOrderCodeEmail,
   sendCrewDayEmail,
   sendCrewDayCodeEmail,
   sendReceiptEmail,

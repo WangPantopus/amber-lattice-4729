@@ -13,7 +13,7 @@
  *    processing included. Someone who had bought from the crew before is its own customer, at its own rate, as anywhere
  *    else. A house pays the same price either way.
  *  - The crew is told the price and what Pantopus keeps when the link is made, before anyone pays.
- *  - It takes new payments only while Crew Days take paid commitments (crewDay/paidRoutes), however long it has been out.
+ *  - It takes no new payments any more (crewDay/paidRoutes.olderWay), however long it has been out.
  *    That is asked when a payment starts and again right before a card is charged, so a page left open, or a card held
  *    earlier, charges nothing: the hold is let go. What was paid stays paid, with its receipt, its refund and its payout.
  *  - Its public answers are a pay-link's own, so an app made before this one pays it too, without asking for the house.
@@ -77,15 +77,13 @@ const zoneOf = (business) => (business?.timezone !== 'UTC' && validTimezone(busi
 const today = (business) => DateTime.now().setZone(zoneOf(business)).toISODate();
 const lastDayOf = (link) => (link.due_date ? String(link.due_date).slice(0, 10) : null);
 
-/** Refuses a new payment of `cents` while Crew Days take none, or when it would pass their limits. One that can't be told counts as closed. */
-async function mustTakePayments(cents) {
-  try {
-    await paidRoutes().mustBeOpen('household', { cents });
-  } catch (err) {
-    if (err.code === 'PAID_ROUTES_PAUSED') throw fail(409, 'PAID_ROUTES_PAUSED', PAUSED_TEXT);
-    logger.warn('crewDayLinks.limits_unread', { error: err.message });
-    throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't check this street's payments just now. Please try again in a moment.");
-  }
+/** This older way takes nothing new: no link, and no payment on one that is out. */
+function refuseNew(reader) {
+  const { status, code, message } = paidRoutes().olderWay(reader);
+  throw fail(status, code, reader === 'crew' ? message : PAUSED_TEXT);
+}
+async function mustTakePayments() {
+  refuseNew('household');
 }
 
 /** What a held card on a street's link that is refused hears. Every app made so far knows this code as "nothing was taken". */
@@ -129,7 +127,7 @@ async function mayCapture(row) {
 
 /** Why a payment whose hold is gone (`canceled`, so never charged) was let go, for whoever asks afterwards. Null when it wasn't this. */
 async function whyLetGo() {
-  return (await paidRoutes().view('household')).open ? null : notTaken();
+  return notTaken();
 }
 
 /** Why nobody can pay it now: 'stopped', 'ended' (its last day has passed), 'crew' (the crew can't be paid) or 'paused' (Crew Days take no payments). Null while they can. */
@@ -137,7 +135,7 @@ async function closedBy(link, business) {
   if (link.status !== 'draft') return 'stopped';
   if (lastDayOf(link) && lastDayOf(link) < today(business)) return 'ended';
   if (!business || !await payLinks.counterOpen(link.business_user_id, business)) return 'crew';
-  return (await paidRoutes().view('household')).open ? null : 'paused';
+  return 'paused';
 }
 
 /** What still has to happen before the crew can be paid by link, as the admin page says it; null when nothing. */
@@ -189,23 +187,27 @@ async function preview(link, viewer = null) {
  * same day, so it doesn't count. When it can't be told, the crew's own rate: nobody is charged more on a guess.
  */
 async function basisFor(row, viewer) {
-  const crewId = row.business_user_id;
-  const before = (payer) => payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
-    .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
-    .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
   try {
-    const accounts = viewer.id ? [viewer.id] : (await findAccounts(viewer.guest.email)).map((account) => account.id);
-    const counts = await Promise.all([
-      ...(accounts.length ? [before((query) => query.in('payer_id', accounts))] : []),
-      ...(viewer.guest ? [before((query) => query.eq('is_guest', true).eq('metadata->>guest_email_hash', guestCheckout.sha256(viewer.guest.email)))] : []),
-    ]);
-    const failed = counts.find((answer) => answer.error);
-    if (failed) throw new Error(failed.error.message);
-    return counts.some((answer) => answer.count > 0) ? 'own' : 'pantopus';
+    return await paidBefore(row, viewer) ? 'own' : 'pantopus';
   } catch (err) {
     logger.warn('crewDayLinks.basis_unread', { linkId: row.crew_day_link_id, error: err.message });
     return 'own';
   }
+}
+/** The question itself. Throws when it can't be read. */
+async function paidBefore(row, viewer) {
+  const crewId = row.business_user_id;
+  const before = (payer) => payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
+    .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
+    .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
+  const accounts = viewer.id ? [viewer.id] : (await findAccounts(viewer.guest.email)).map((account) => account.id);
+  const counts = await Promise.all([
+    ...(accounts.length ? [before((query) => query.in('payer_id', accounts))] : []),
+    ...(viewer.guest ? [before((query) => query.eq('is_guest', true).eq('metadata->>guest_email_hash', guestCheckout.sha256(viewer.guest.email)))] : []),
+  ]);
+  const failed = counts.find((answer) => answer.error);
+  if (failed) throw new Error(failed.error.message);
+  return counts.some((answer) => answer.count > 0);
 }
 
 const rowId = (link, payer) => crypto.createHash('sha256').update(`pantopus:crew-day-pay:v1:${link.id}:${payer}`.toLowerCase()).digest('hex').slice(0, 32);
@@ -275,7 +277,7 @@ async function makeLink(crew, body, adminId) {
   const item = clean(what, WORDS_MAX);
   if (!item) throw invalid('Say what each house pays for.', 'what');
   // No new street is charged while Crew Days take no paid commitments.
-  await paidRoutes().mustBeOpen('crew').catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+  refuseNew('crew');
   const business = await payLinks.publicBusiness(crew.id);
   const missing = await missingFor(crew.id, business);
   if (missing) throw fail(409, 'CREW_NOT_READY', missing);
@@ -374,4 +376,4 @@ async function linksOf(crewId) {
   return { links: views, missing };
 }
 
-module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
+module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, paidBefore, rowToConfirm, makeLink, stopLink, linksOf };

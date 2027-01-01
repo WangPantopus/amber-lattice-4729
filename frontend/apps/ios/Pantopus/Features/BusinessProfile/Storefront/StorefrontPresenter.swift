@@ -17,12 +17,14 @@ final class StorefrontPresenter {
     var booking: BusinessServiceBooking?
     /// The bag opens once the item's sheet has closed.
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
-    /// What Pantopus suggested, while the person's own bag holds something else.
+    /// What a link brought to order, while the person's own bag holds something else.
     var replacing: SuggestedBag?
     /// When this page was opened (`StorefrontOpening.take`).
     @ObservationIgnored private let openedAt = Date()
     /// The page was opened by a suggestion: a bag begun on this visit says so.
     @ObservationIgnored var isSuggested = false
+    /// The page was opened from beside something sold out at another shop: a bag begun on this visit says so.
+    @ObservationIgnored var isElsewhere = false
     @ObservationIgnored var suggested: Suggested?
     /// The place "Order from them" was about: a bag that begins on this visit starts there, where it sells that.
     @ObservationIgnored var suggestedPlace: String?
@@ -42,6 +44,7 @@ final class StorefrontPresenter {
         StorefrontActions(
             onAdd: { self.add(StorefrontBagLine(one: $0), to: page, viewModel: viewModel) },
             onOpen: { self.item = $0 },
+            onReload: { Task { await viewModel.refresh() } },
             canBuy: !page.viewerOnTeam,
             marked: marked,
             further: further
@@ -51,11 +54,17 @@ final class StorefrontPresenter {
     func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         let bags = StorefrontBags.shared
         let isFirst = bags.bag(page.businessId) == nil
+        // A batch has one place of its own: a time chosen before it went in was another place's, where that isn't the bag's. At the same
+        // place the time stays, and the server says when it doesn't fit.
+        if !isFirst, let menu = menu ?? page.storefront, let item = menu.item(line.itemId), item.batch != nil, let soldAt = item.soldAt,
+           let place = bags.bag(page.businessId)?.locationId ?? menu.places.first?.id, !soldAt.contains(place) {
+            bags.setPickup(nil, businessId: page.businessId)
+        }
         bags.add(
             line,
             businessId: page.businessId,
             businessName: page.header.displayName,
-            wayIn: isSuggested ? StorefrontWayIn.suggested : viewModel.storefrontWayIn
+            wayIn: isSuggested ? StorefrontWayIn.suggested : isElsewhere ? StorefrontLink.elsewhere : viewModel.storefrontWayIn
         )
         if isFirst, let place = suggestedPlace, let menu = menu ?? page.storefront,
            menu.item(line.itemId)?.soldAt?.contains(place) ?? true {
@@ -69,7 +78,7 @@ final class StorefrontPresenter {
 
     /// "View bag"; nil for the business's own team, which buys nothing here.
     func bagAction(for page: BusinessProfileContent) -> (@MainActor () -> Void)? {
-        guard !page.viewerOnTeam else { return nil }
+        guard !page.viewerOnTeam, page.storefront?.isUnread != true else { return nil }
         return { self.openBag(page) }
     }
 
@@ -95,14 +104,21 @@ final class StorefrontPresenter {
             marksNext = nil
             return mark(itemId, on: page, viewModel: viewModel)
         }
-        guard !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        guard let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        // Its own team buys nothing here: a link to one item shows them where a customer finds it.
+        if page.viewerOnTeam {
+            if case let .link(link) = wanted, let itemId = link.itemId { mark(itemId, on: page, viewModel: viewModel) }
+            return
+        }
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
+        case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
-            if let suggestion = link.suggestion {
-                Task { await openSuggested(link, suggestion, on: page, viewModel: viewModel) }
+            // Also for a link to one thing, which `openHanded` never sees.
+            isElsewhere = link.isElsewhere
+            if link.suggestion != nil || !link.entries.isEmpty {
+                Task { await openHanded(link, on: page, viewModel: viewModel) }
             } else {
                 open(link, on: page, viewModel: viewModel)
             }
@@ -114,7 +130,7 @@ final class StorefrontPresenter {
     }
 
     private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        if let found = page.storefront?.item(itemId), found.canOrder, found.inStock {
+        if let found = page.storefront?.item(itemId), found.canOrder {
             item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
@@ -122,31 +138,30 @@ final class StorefrontPresenter {
         }
     }
 
-    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for.
+    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for,
+    /// and one that isn't sold now is said to be gone, not passed over.
     private func mark(_ itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         guard !page.services.contains(where: { $0.id == itemId }) else {
             marked = itemId
             return
         }
         Task {
-            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []), !more.isEmpty else { return }
+            // Unread, or not known to be gone: the page is there.
+            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []) else { return }
+            guard !more.isEmpty else {
+                viewModel.toastSeconds = 6
+                viewModel.toastMessage = page.services.isEmpty
+                    ? "That item isn't for sale right now."
+                    : "That item isn't for sale right now. Here's what \(page.header.displayName) has."
+                return
+            }
             further = more
             marked = itemId
         }
     }
 
     private func open(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        let lines = page.storefront.map(link.lines) ?? []
-        if !lines.isEmpty {
-            // As "Order again" does: the bag is what the link says, and the order says where it came from.
-            StorefrontBags.shared.replace(
-                lines,
-                businessId: page.businessId,
-                businessName: page.header.displayName,
-                wayIn: link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
-            )
-            openBag(page, pickupAt: link.pickupAt)
-        } else if let itemId = link.itemId {
+        if let itemId = link.itemId {
             open(itemId: itemId, on: page, viewModel: viewModel)
         } else if link.opensBag {
             openBagIfAny(page)
@@ -166,7 +181,7 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                StorefrontItemSheet(item: item) { line in
+                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
                     if let page { presenter.add(line, to: page, viewModel: viewModel) }
                 }
             })
@@ -174,6 +189,7 @@ struct StorefrontSheets: ViewModifier {
                 StorefrontCheckoutSheet(target: $0)
             })
             .modifier(ReplacesBag(presenter: presenter))
+            .onReceive(NotificationCenter.default.publisher(for: .storefrontOpens)) { _ in presenter.item = nil }
             .task(id: page?.hasPublicPage == true) {
                 guard let page, page.hasPublicPage else { return }
                 // Whatever the app was showing over the last screen closes first.

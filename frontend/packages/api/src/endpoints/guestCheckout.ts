@@ -114,9 +114,10 @@ export interface ClaimPreview {
   kind: GuestPurchaseKind;
   /** Null once the business has left Pantopus. */
   business: { name: string; username: string | null; logo_url: string | null } | null;
-  amount_text: string;
-  paid_text: string;
-  title: string;
+  /** These three are null for an order that is saved already: only its account sees what it was. */
+  amount_text: string | null;
+  paid_text: string | null;
+  title: string | null;
 }
 /** What a "Save to Pantopus" link is for, before signing in. */
 export const previewClaim = (claimToken: string) => post<ClaimPreview>('/api/public/guest-claim/preview', { claim_token: claimToken }, PUBLIC_PAGE);

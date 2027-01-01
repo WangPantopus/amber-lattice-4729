@@ -22,6 +22,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
+const batches = require('./batch');
+const stockCheck = require('./stockCheck');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -33,18 +35,19 @@ const TIP_FLOOR_MAX = 2000;
 const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
-const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct', 'assistant']);
+const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
-  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids';
+  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
-const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const invalid = (field, error, extra = {}) => fail(400, 'VALIDATION', error, { field, ...extra });
 const loyalty = () => require('./loyalty');
 const tender = () => require('./orderTender');
 
+/** The shop's own page when the app says nothing, or `direct`: the iPhone's word for the same. The two carry the same fee. */
 function wayInOf(value) {
-  return WAYS_IN.has(value) ? value : 'direct';
+  return WAYS_IN.has(value) ? value : 'business_page';
 }
 
 /** The bag as sent, checked for shape only: [{ catalog_item_id, quantity, modifier_option_ids, item_note }]. */
@@ -70,12 +73,15 @@ function bagFrom(items) {
 
 /**
  * The options chosen for one item: each id is an option's id (or "group:option" where two groups share an id), every
- * required group has one, no group has more than its max. Answers { selected, cents } or throws 400.
+ * required group has one, no group has more than its max, none is sold out (`soldOutToo`: it may be, for somebody who waits for it).
+ * Answers { selected, cents } or throws 400.
  */
-function chosenOptions(item, optionIds) {
+function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
   const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
   const picked = new Map(groups.map((g) => [String(g.id), []]));
-  const bad = () => invalid('items', `Choose the options for ${item.name} again.`);
+  // Which line of the bag it is, so an app can offer to choose again right there.
+  const line = { details: { choose_again: { catalog_item_id: item.id, modifier_option_ids: optionIds } } };
+  const bad = () => invalid('items', `Choose the options for ${item.name} again.`, line);
   for (const raw of optionIds) {
     const [maybeGroup, maybeOption] = raw.includes(':') ? [raw.slice(0, raw.indexOf(':')), raw.slice(raw.indexOf(':') + 1)] : [null, raw];
     const full = (g) => !(picked.get(String(g.id)).length < Math.max(1, Number(g.max_select) || 1));
@@ -88,13 +94,17 @@ function chosenOptions(item, optionIds) {
     const option = has(group, optionId);
     const list = picked.get(String(group.id));
     if (full(group) || list.some((o) => String(o.id) === optionId)) throw bad();
+    if (option.sold_out === true && !soldOutToo) {
+      throw invalid('items', `${String(option.name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
+        { details: { ...line.details, option_sold_out: String(option.name || ''), sold_out_option_id: optionId } });
+    }
     list.push(option);
   }
   const selected = [];
   let cents = 0;
   for (const group of groups) {
     const list = picked.get(String(group.id));
-    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`);
+    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`, line);
     for (const option of list) {
       const delta = Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0;
       cents += delta;
@@ -161,7 +171,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
 /**
  * Prices a bag for a business. Reads the catalog rows as they are now; throws 400 VALIDATION for a bag that can never
  * be ordered (an unknown item, one not for ordering, options that don't exist). An item that is only out of stock is
- * priced and listed in `outOfStock`, so the buyer sees which.
+ * priced and listed in `outOfStock`, so the buyer sees which. So is one whose batch is over (batch.js), with `closed`, a sentence that says so.
+ * `window`: the pickup window that the batches in the bag share (batch.sharedWindow); null for a bag without one, as nearly all are.
  *
  * @param {{ businessUserId: string, settings: object, body: object, viewer: { id: string|null, guest?: object }|null,
  *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null, locationId?: string|null }} input
@@ -171,6 +182,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  */
 async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true }) {
   const bag = bagFrom(body.items);
+  // One moment for all that is asked of a batch: over, it is never taken for an item without one.
+  const nowMs = Date.now();
   // One discount an order: a reward asked for beside a coupon is refused before anything is read.
   loyalty().assertOneSource(body);
   const ids = [...new Set(bag.map((line) => line.catalog_item_id))];
@@ -200,10 +213,12 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     }
     const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
-    const available = item.in_stock === false ? 0 : tracked ? item.stock_quantity : null;
+    const closed = batches.overWords(item, nowMs);
+    if (batches.stateOf(item, nowMs) === 'open' && locationId && batches.batchOf(item).place_id !== locationId) throw invalid('items', `${item.name} isn't sold at this pickup location.`);
+    const available = item.in_stock === false || closed || batches.isUncounted(item, nowMs) ? 0 : tracked ? item.stock_quantity : null;
     const inStock = available === null || available >= wanted.get(line.catalog_item_id);
     if (!inStock && !outOfStock.some((o) => o.catalog_item_id === item.id)) {
-      outOfStock.push({ catalog_item_id: item.id, name: item.name, available: available || 0 });
+      outOfStock.push({ catalog_item_id: item.id, name: item.name, available: available || 0, ...(closed ? { closed } : {}) });
     }
     if (Number.isSafeInteger(item.prep_minutes) && item.prep_minutes > 0) prep = Math.max(prep || 0, item.prep_minutes);
     lines.push({
@@ -232,13 +247,16 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
-  const wayIn = wayInOf(body.way_in);
+  // `elsewhere` is only what a link says: the business's own page, unless the server's own mark shows it named this shop to this person.
+  const wayIn = body.way_in === 'elsewhere' && require('./saleOrigin').shownElsewhere(body.origin_mark, { businessId: businessUserId, userId: viewer?.id || null, locationId })
+    ? 'search' : wayInOf(body.way_in);
   return {
-    lines, outOfStock, coupon, wayIn,
+    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
     loyalty: reward, giftCard, dueCents: due,
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
+    stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
   };
 }
 

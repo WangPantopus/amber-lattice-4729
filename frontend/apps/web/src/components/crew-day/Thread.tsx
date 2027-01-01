@@ -11,8 +11,8 @@ const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'shor
  * The private conversation of one home with its crew: the messages, each quote as it was sent, and what happened. A
  * message never changes a price; the box says so.
  */
-export default function Thread({ items, side, other, canWrite, onSend, startOpen = false }: {
-  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean;
+export default function Thread({ items, side, other, canWrite, onSend, startOpen = false, plainQuotes = false }: {
+  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
                 <div className="flex items-center justify-between gap-3"><span className="text-sm font-semibold text-app-text">{item.quote.listed ? 'Listed price' : mine ? 'Your quote' : `Quote from ${other}`}</span><span className="text-lg font-bold tabular-nums text-app-text">{dollars(item.quote.total_cents)}</span></div>
                 {item.text && <p className="mt-1 text-sm leading-5 text-app-text-strong">{item.text}</p>}
                 <div className="mt-2 flex items-center justify-between gap-3 text-xs text-app-text-secondary"><span>{when(item.at)}{item.quote.tax_cents > 0 ? ', tax included' : ''}</span>
-                  <Chip tone={item.quote.accepted_at ? 'good' : item.quote.current ? 'info' : 'neutral'}>{item.quote.accepted_at ? 'Accepted' : item.quote.current ? (side === 'crew' ? 'Waiting' : 'Yours to accept') : 'Replaced'}</Chip></div>
+                  {!(plainQuotes && !item.quote.accepted_at) && <Chip tone={item.quote.accepted_at ? 'good' : item.quote.current ? 'info' : 'neutral'}>{item.quote.accepted_at ? 'Accepted' : item.quote.current ? (side === 'crew' ? 'Waiting' : 'Yours to accept') : 'Replaced'}</Chip>}</div>
               </li>
             );
           }

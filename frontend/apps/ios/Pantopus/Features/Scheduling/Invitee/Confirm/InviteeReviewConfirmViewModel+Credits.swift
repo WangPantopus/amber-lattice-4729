@@ -25,7 +25,7 @@ extension InviteeReviewConfirmViewModel {
     /// Whether a package could pay for this. Not for a service that costs nothing, signed out, or with a coupon
     /// attached (the server takes one or the other).
     var mayHaveCredits: Bool {
-        guard BookingPlace.isSignedIn, let event = eventType else { return false }
+        guard attempt.current, attempt.signedIn, !otherRecipient, let event = eventType else { return false }
         // What it costs counts, not only what is paid now: a service paid after the visit uses a session too.
         return ((event.payNowCents ?? event.priceCents ?? 0) > 0 || event.priceText != nil)
             && BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug) == nil

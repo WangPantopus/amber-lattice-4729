@@ -17,6 +17,7 @@ const { setListingSaved } = require('../services/saved/listingSaves');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
+const tradeService = require('../services/marketplace/tradeService');
 const listingPhotos = require('../services/marketplace/listingPhotos');
 const { LISTING_LIST } = require('../utils/columns');
 const { budgetOf, withBudget } = require('../utils/wantedBudget');
@@ -1834,12 +1835,15 @@ async function releaseListingSlot(listing, context) {
   if (error) logger.warn('marketplace.slot_release_error', { error: error.message, listingId: listing.id, context });
 }
 
-/** Whether an item is on hold for an accepted offer. Unread counts as no: a slot is then claimed, as for any other. */
-async function heldByOffer(listing) {
+/** Whether an item is on hold for an accepted offer or trade: then it still has its Home's slot. Unread counts as no: a slot is then claimed, as for any other. */
+async function heldForSomeone(listing) {
   if (listing.status !== 'pending_pickup') return false;
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listing.id).eq('status', 'accepted').limit(1);
-  if (error) logger.warn('marketplace.status.held_read_error', { error: error.message, listingId: listing.id });
-  return Boolean(data?.length);
+  const reads = await Promise.all([
+    supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listing.id).eq('status', 'accepted').limit(1),
+    supabaseAdmin.from('ListingTrade').select('id').eq('status', 'accepted').or(`target_listing_id.eq.${listing.id},offered_listing_ids.cs.{${listing.id}}`).limit(1),
+  ]);
+  for (const { error } of reads) if (error) logger.warn('marketplace.status.held_read_error', { error: error.message, listingId: listing.id });
+  return reads.some(({ data }) => data?.length);
 }
 /**
  * takeListingBack, answered as the update beside it is: { data: listing or null when it changed meanwhile, error }. An `error` with a `status` is a
@@ -1847,6 +1851,7 @@ async function heldByOffer(listing) {
  */
 async function takeBack(existing, status) {
   try {
+    await tradeService.endTradesOf(existing, status);
     const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
     return { data: done?.listing || null, error: null };
   } catch (error) {
@@ -1873,7 +1878,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
+      .select('id, user_id, title, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1903,8 +1908,10 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // An address-attached listing holds one of its Home's inventory slots while
     // it is active: going back to active claims one (within the cap), and
     // leaving active gives it back, as the expiry job already does.
-    // Held for an accepted offer it never gave the slot back, so there is none to claim.
-    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing) && !(await heldByOffer(existing));
+    // Held for an accepted offer or trade it never gave the slot back: there is none to claim, and it goes back once the item is put away or sold to
+    // somebody else.
+    const held = isAddressAttachedListing(existing) && await heldForSomeone(existing);
+    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing) && !held;
     if (reclaimsSlot) {
       const maxCount = INVENTORY_CAPS[existing.layer] || 10;
       const { data: claimed, error: claimErr } = await supabaseAdmin.rpc(
@@ -1955,7 +1962,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
       return res.status(500).json({ error: 'Failed to update listing status' });
     }
-    if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
+    if ((existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) || (held && !soldToBuyer && !['active', 'pending_pickup'].includes(status))) {
       await releaseListingSlot(existing, 'status_change');
     }
     if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
@@ -1989,10 +1996,12 @@ router.delete('/:id', verifyToken, async (req, res) => {
 
     // Deleting it deletes its offers. A sale that is being paid is settled first, and every offer that was accepted for it ends before it is gone, with
     // what its buyer had begun to pay: it is put away in that step, so that nothing new begins meanwhile.
+    const held = isAddressAttachedListing(existing) && await heldForSomeone(existing);
     await listingOfferService.keepSales(id);
+    if (existing.status !== 'sold') await tradeService.endTradesOf(existing, 'gone');
     const closed = existing.status === 'sold' || await listingOfferService.takeListingBack({ listingId: id, sellerId: userId, from: existing.status, to: 'gone' });
-    // It is put away now, whatever comes of the delete below: an active one gives its Home's inventory slot back here, as a second try finds it archived.
-    if (closed && existing.status === 'active' && isAddressAttachedListing(existing)) {
+    // It is put away now, whatever comes of the delete below: one that was on sale or held gives its Home's inventory slot back here, as a second try finds it archived.
+    if (closed && (held || (existing.status === 'active' && isAddressAttachedListing(existing)))) {
       await releaseListingSlot(existing, 'delete');
     }
     const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };

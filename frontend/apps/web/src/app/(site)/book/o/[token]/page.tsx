@@ -30,7 +30,7 @@ export default async function OneOffBookingPage({
   const result = await fetchPublicOneOff(token);
   const data = result.data as PublicOneOff | null;
 
-  if (!data && readFailed(result.status)) return <PublicErrorState />;
+  if (!data && readFailed(result.status)) return <PublicErrorState status={result.status} />;
 
   // Invalid / expired / consumed single-use link → first-class expired state.
   if (!data || data.status === "expired" || data.error || !data.eventType) {

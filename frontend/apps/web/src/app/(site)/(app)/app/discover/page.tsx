@@ -99,6 +99,7 @@ function DiscoverBusinessesPage() {
     handleMapBusinessSelect,
     handleMapGigSelect,
     openBusinessMap,
+    areaChanged,
 
     // Derived
     showBusinessUI,
@@ -186,6 +187,8 @@ function DiscoverBusinessesPage() {
           showUniversalUI={showUniversalUI}
           noLocation={noLocation}
           useMyLocation={useMyLocation}
+          areaLabel={areaLabel}
+          areaChanged={areaChanged}
           center={homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null}
           homeLoading={homeLoading}
           hasHome={hasHome}

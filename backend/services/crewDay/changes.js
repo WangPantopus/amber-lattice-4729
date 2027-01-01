@@ -13,11 +13,11 @@ const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const blockService = require('../blockService');
 const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const notices = require('./notices');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const bookings = () => require('./bookings');
@@ -40,7 +40,8 @@ function parseDates(day, body, min) {
   const last = DateTime.fromISO(today).plus({ days: MAX_AHEAD_DAYS }).toISODate();
   const dates = list.map((d, i) => {
     const date = String(d?.date || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today || date > last) {
+    // The rain date a day has had from the start is taken however far ahead it is: the homes agreed to the day knowing it.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today || (date > last && date !== day.pilot?.rain_date?.date)) {
       throw invalid(`Pick dates in the next ${MAX_AHEAD_DAYS} days, after today.`, `dates.${i}.date`);
     }
     const start = parseTime(d.window_start ?? day.window_start, `dates.${i}.window_start`);
@@ -65,15 +66,41 @@ function deadlineFor(day, dates, asked) {
   return (usual > now.plus({ hours: 12 }) ? usual : now.plus({ milliseconds: first.diff(now).as('milliseconds') / 2 })).toUTC().toISO();
 }
 
-/** One home is offered new dates; its hold for the old one is let go. Null when it changed meanwhile. */
-async function offerHome(day, booking, proposal) {
-  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...(booking.proposal?.case ? { case: booking.proposal.case } : {}) }, new_date_choice: null, eta_start: null, eta_end: null,
-    gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null)).catch((err) => {
-    logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
-    return null;
-  });
+/**
+ * The case of a home that moves to another date. A stop before any work ends with its visit; one that support hasn't
+ * answered yet stays open as what happened, and no longer as stopped work. Words of the household always stay.
+ */
+function caseMoves(booking) {
+  const { case: theirs, stop } = booking.proposal || {};
+  if (!theirs?.stopped) return theirs ? { kept: { case: theirs } } : { kept: {} };
+  const { stopped: _stopped, ...rest } = theirs;
+  if (booking.problem_note || !stop?.cleared_at) return { kept: { case: { ...rest, incident: stop?.reason || 'other' } } };
+  return { kept: {}, closed: { problem_status: null, problem_kind: null, problem_opened_at: null, problem_due_at: null } };
+}
+
+/** One home is offered new dates; its hold for the old one is let go in the same write. Null when it changed meanwhile. */
+async function offerHome(day, given, proposal) {
+  let booking = given;
+  let moved = null;
+  for (let attempt = 0; !moved && attempt < 3; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
+    if (attempt) booking = await bookings().loadBooking(given.id);
+    const { kept, closed = {} } = caseMoves(booking);
+    // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
+    const { letting_go: asked } = booking.proposal || {};
+    if (asked) kept.letting_go = { ...asked, lost: true };
+    try {
+      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], money.withoutHold(booking, { status: 'new_dates', hold_attempts: (booking.hold_attempts || 0) + 1, proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
+        gate_ready_at: null, reminder_sent_at: null, route_position: null }), (q) => money.asRead(booking)(q.is('started_at', null)));
+    } catch (err) {
+      if (err.code === 'CHANGED' && attempt < 2) continue;
+      logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
+      return null;
+    }
+    /* eslint-enable no-await-in-loop */
+  }
   if (!moved) return null;
-  await money.letGo(moved);
+  await money.finishRelease(booking, moved);
   await store.addEvent({ day, booking: moved, actorRole: 'crew', kind: 'dates_offered', data: { id: proposal.id, reason: proposal.reason, dates: proposal.dates, deadline_at: proposal.deadline_at, note: proposal.note }, visibleTo: 'both' });
   await notices.newDates(day, moved).catch(() => {});
   return moved;
@@ -83,7 +110,7 @@ const proposalOf = (day, dates, body, reason) => ({ id: crypto.randomUUID(), rea
   note: bookings().text(body.note, 300), sent_at: nowIso() });
 
 /**
- * POST /:id/propose-dates { dates (2–3, or the day's own rain date alone), deadline_at?, note? }: rain. The rain date was never
+ * POST /:id/propose-dates { dates (in the pilot the day's own rain date, alone; one to three for a day from before), deadline_at?, note? }: rain. The rain date was never
  * held, so the crew's calendar is read again before it is offered alone. The visit is off for every
  * reserved home until it picks a date.
  */
@@ -94,13 +121,25 @@ async function proposeDates(dayId, userId, body = {}) {
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', "This day hasn't been confirmed yet. Confirm it first, or cancel it.");
   const rain = day.pilot?.rain_date;
   const alone = Boolean(rain) && Array.isArray(body.dates) && body.dates.length === 1 && body.dates[0]?.date === rain.date;
-  if (alone) {
-    const [clash] = await days().rainClashes(day);
-    if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Pick another time.`);
-  }
+  const bound = pilot.binds(day);
+  // In the pilot a day moves for rain to its own rain date and to no other, and each home says yes to it by itself.
+  if (bound && !alone) throw new CrewDayError(409, 'PILOT_HOURS', rain ? `In the pilot, rain moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'In the pilot, rain moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.');
   const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
-  const proposal = proposalOf(day, parseDates(day, asked, alone ? 1 : 2), body, 'rain');
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
+  const dates = parseDates(day, asked, 1);
+  if (alone) {
+    pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
+    await require('./insured').mustToMove(day, dates[0].date);
+    if (bound) await require('./duty').mayMove(day, dates[0].date, 'crew', 'rain');
+    if (bound) await require('./pilotWeek').takeForRain(day);
+    const [clash] = await days().rainClashes(day, dates[0]);
+    if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
+  }
+  await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
+  const proposal = proposalOf(day, dates, body, 'rain');
+  // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
+  // may move again: its homes go with it from wherever the last rain put them.
+  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b));
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // Nobody new joins the day that is off.
   const updated = await days().update(day, { proposed_dates: { ...proposal, homes: homes.length }, booking_closes_at: DateTime.min(DateTime.fromISO(day.booking_closes_at), DateTime.now()).toUTC().toISO() });
@@ -114,34 +153,57 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const { booking, day } = await bookings().crewBooking(bookingId, userId);
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) || booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', "This home's visit can't be moved now.");
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
-  const moved = await offerHome(day, booking, proposalOf(day, parseDates(day, body, 1), body, reason));
+  const dates = parseDates(day, body, 1);
+  dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
+  await require('./insured').mustToMove(day, dates.map((to) => to.date));
+  if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
+  await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
+  const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
 }
 
-/** POST /bookings/:id/new-date { proposal_id, choice: a date or "cancel" } */
+/** Whether these are still the dates its home may answer, or why not. */
+function mustAnswer(b, body) {
+  if (b.status !== 'new_dates' || !b.proposal) throw new CrewDayError(409, 'NO_PROPOSAL', 'There are no new dates to answer.');
+  if (body.proposal_id !== b.proposal.id) throw new CrewDayError(409, 'CHANGED', 'The crew changed the dates. Refresh and pick again.');
+  if (Date.now() >= Date.parse(b.proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', `The time to pick a new date has passed. ${require('./again').nothing(b)}`);
+}
+/** POST /bookings/:id/new-date { proposal_id, choice: a date or "cancel", yes } */
 async function answerDate(bookingId, who, body = {}) {
   const { booking, day } = await bookings().householdBooking(bookingId, who);
   const { proposal } = booking;
   if (booking.new_date_choice?.proposal_id === body.proposal_id && booking.new_date_choice?.date === body.choice) return booking;
-  if (booking.status !== 'new_dates' || !proposal) throw new CrewDayError(409, 'NO_PROPOSAL', 'There are no new dates to answer.');
-  if (body.proposal_id !== proposal.id) throw new CrewDayError(409, 'CHANGED', 'The crew changed the dates. Refresh and pick again.');
-  if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', 'The time to pick a new date has passed. Nothing was charged.');
+  mustAnswer(booking, body);
   const answer = { proposal_id: proposal.id, date: body.choice, answered_at: nowIso() };
   if (body.choice === 'cancel') {
-    const left = await bookings().end(day, booking, { by: 'household', reason: 'new_dates_declined', actorUserId: who.userId, fields: { new_date_choice: answer },
+    const left = await bookings().end(day, booking, { by: 'household', reason: proposal.dates.length ? 'new_dates_declined' : 'day_off', actorUserId: who.userId, fields: { new_date_choice: answer },
       guard: (q) => q.eq('proposal->>id', proposal.id) });
     await notices.dateAnswered(day, left).catch(() => {});
     return left;
   }
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
-  const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
-    new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
+  pilot.mustFit(day, pick, { field: 'choice' });
+  if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
+  await require('./paidRoutes').mustNotBeStopped('picking');
+  await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
+  // The pick is also the yes to hold the card for that date.
+  // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
+  const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });
+  // An offer lets the hold go by itself (offerHome). One from an older server that stopped halfway may still have it: where the home agreed that it goes first, it goes with this answer.
+  const goes = agreed.does === 'replace';
+  const answered = { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
+    hold_attempts: agreed.booking.hold_attempts + 1, new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null };
+  let updated = await bookings().transition(agreed.booking, ['new_dates'], goes ? money.withoutHold(agreed.booking, answered) : answered, (q) => money.asRead(agreed.booking)(q.eq('proposal->>id', proposal.id)));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
-  // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day).catch(() => null)) || updated;
+  if (goes) {
+    await money.finishRelease(agreed.booking, updated);
+    updated = await money.readBooking(updated.id);
+  }
+  // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
+  if (await money.holdsNow(updated, day).catch(() => false)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
   return updated;
 }
 
@@ -189,36 +251,4 @@ async function cancelDay(dayId, actorId, { reason, byOperator }) {
   return cancelled;
 }
 
-/** Accounts this crew served within this day's area in the last 400 days and hasn't told of this day, the latest first. */
-async function pastCustomers(day) {
-  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date, day:crew_day_id!inner(business_user_id)')
-    .eq('day.business_user_id', day.business_user_id).neq('crew_day_id', day.id).eq('status', 'paid')
-    .not('household_user_id', 'is', null).gte('service_date', DateTime.now().minus({ days: 400 }).toISODate()).order('service_date', { ascending: false });
-  if (error) throw store.unavailable('past_customers', error);
-  const { data: sent } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', day.id).eq('kind', 'invited_past');
-  const here = new Set([...(await store.bookingsByDay([day.id])).get(String(day.id)).map((b) => b.household_user_id), ...(sent || []).flatMap((e) => e.data?.household_user_ids || [])].map(String));
-  const seen = new Map();
-  for (const row of rows || []) {
-    const id = String(row.household_user_id);
-    if (!here.has(id) && !seen.has(id) && rules.inArea(day, row)) seen.set(id, row);
-  }
-  return [...seen.values()];
-}
-
-/** POST /:id/invite-past: each past customer near here is told once. */
-async function invitePast(dayId, userId) {
-  const day = await store.getDay(dayId, { kind: 'offer' });
-  await days().requireCrew(day, userId, 'profile.edit');
-  if (!bookings().isTaking(day)) throw new CrewDayError(409, 'DAY_NOT_OPEN', 'Invite past customers while the Crew Day is open.');
-  const invited = [];
-  for (const past of await pastCustomers(day)) {
-    const id = String(past.household_user_id);
-    if (await blockService.isBlocked(id, day.business_user_id)) continue; // eslint-disable-line no-await-in-loop
-    await notices.invite(day, id).catch(() => {}); // eslint-disable-line no-await-in-loop
-    invited.push(id);
-  }
-  if (invited.length) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'invited_past', data: { household_user_ids: invited, count: invited.length }, visibleTo: 'operator' });
-  return { invited: invited.length };
-}
-
-module.exports = { proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay, pastCustomers, invitePast };
+module.exports = { offerHome, deadlineFor, parseDates, proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay };

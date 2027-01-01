@@ -36,6 +36,9 @@ export interface ServiceBooking {
   blocked: { code: string; text: string; fix: 'hours' | 'location' | 'payouts' | 'service' | 'booking_page' | null } | null;
   pay: string;
   pay_choices: ServicePayChoice[];
+  /** Preview only. The public booking page checks the selected time and checkout again. */
+  fixed_price_text?: string | null;
+  guest_payments_available?: boolean;
   deposit_cents?: number | null;
   deposit_text?: string | null;
   pay_text: string | null;
@@ -46,12 +49,16 @@ export interface ServiceBooking {
   requires_approval: boolean;
   /** Empty: whoever runs it. */
   staff_user_ids: string[];
+  /** Nobody originally selected can still take bookings. Pick a replacement before saving. */
+  staff_required?: boolean;
   hours_text: string | null;
   /** At the business or at the customer's; null: by phone or video. Absent from older servers. */
   where?: string | null;
   where_choices?: ServiceChoice[];
   location_id: string | null;
   book_url: string | null;
+  page_slug?: string | null;
+  event_type_slug?: string | null;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }

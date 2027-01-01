@@ -47,9 +47,10 @@ async function load(pageSlug, eventTypeSlug) {
   if (ownerError || profileError) throw new Error((ownerError || profileError).message);
   if (!owner || !profile) throw notFound();
   const { data: eventType, error: typeError } = await supabaseAdmin.from('EventType').select('*')
-    .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).eq('visibility', 'public').maybeSingle();
+    .eq('page_id', page.id).eq('owner_type', 'business').eq('owner_id', page.owner_id)
+    .ilike('slug', eventTypeSlug).eq('is_active', true).eq('visibility', 'public').maybeSingle();
   if (typeError) throw new Error(typeError.message);
-  if (!eventType || eventType.owner_type !== 'business') throw notFound();
+  if (!eventType) throw notFound();
   return { page, owner, eventType };
 }
 

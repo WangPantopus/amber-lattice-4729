@@ -5,7 +5,8 @@
  * will read it. The receipt stays private either way. What is written: the service, the date, what was agreed and the crew;
  * the price only when they tick it. Never photos, notes, tips, a report or access instructions.
  *
- * It takes a verified adult of that home who may edit its maintenance record, asked again at the moment of saving.
+ * It takes a verified adult of that home who may read and edit its maintenance record. That is asked first, and again as the
+ * last thing before anything is told or kept: whoever lost their place in the home meanwhile reads nothing and leaves nothing.
  */
 
 const crypto = require('crypto');
@@ -52,16 +53,24 @@ async function ownersOf(homeId) {
   return data.map((person) => ({ user_id: person.id, person }));
 }
 
+const NOT_YOURS = 'Only a verified adult who may edit this home\'s record can save to it.';
+/** Whether this person may save to the home's record and read it, as `people` stood when they were read. */
+async function allowed(homeId, userId, people) {
+  const me = people.find((one) => String(one.user_id) === String(userId));
+  if (!me || me.verification_status !== 'verified' || ['child', 'teen'].includes(me.age_band)) return false;
+  const { data, error } = await supabaseAdmin.rpc('home_record_context', { p_home_id: homeId, p_user_id: userId });
+  if (error) throw store.unavailable('home_context', error);
+  return data?.allowed === true && data.private !== true && ['maintenance.view', 'maintenance.edit'].every((one) => (data.permissions || []).includes(one));
+}
+const stillAllowed = async (homeId, userId) => allowed(homeId, userId, await peopleOf(homeId));
+
 /** The visit and why it can't be saved, or null when it can. */
 async function look(bookingId, who) {
   const { booking, day } = await bookings.householdBooking(bookingId, who);
   if (booking.status !== 'paid') return { booking, day, why: 'You can save a visit once it is paid.' };
   if (!who.userId || !booking.home_id) return { booking, day, why: 'Add this home to your account and verify it to save the visit there.' };
   const people = await peopleOf(booking.home_id);
-  const me = people.find((one) => String(one.user_id) === String(who.userId));
-  if (!me || me.verification_status !== 'verified' || ['child', 'teen'].includes(me.age_band) || !await may(booking.home_id, who.userId, 'maintenance.edit')) {
-    return { booking, day, why: 'Only a verified adult who may edit this home\'s record can save to it.' };
-  }
+  if (!await allowed(booking.home_id, who.userId, people)) return { booking, day, why: NOT_YOURS };
   return { booking, day, people, why: null };
 }
 
@@ -72,10 +81,12 @@ async function entry(booking, day, showPrice) {
     price_cents: showPrice ? booking.price_cents - booking.refunded_cents : null };
 }
 
-async function savedRow(bookingId) {
-  const { data, error } = await supabaseAdmin.from('HomeMaintenanceLog').select('id, cost').eq('id', recordId(bookingId)).maybeSingle();
+/** The visit's record: only the one this person saved, in this home. `other`: its place is taken by a record that isn't, of which nothing is told. */
+async function savedRow(booking, userId) {
+  const { data, error } = await supabaseAdmin.from('HomeMaintenanceLog').select('id, home_id, created_by').eq('id', recordId(booking.id)).maybeSingle();
   if (error) throw store.unavailable('home_record', error);
-  return data;
+  const mine = Boolean(data) && String(data.home_id) === String(booking.home_id) && String(data.created_by) === String(userId);
+  return { saved: mine, other: Boolean(data) && !mine };
 }
 
 /** GET /visits/:id/home-save: what would be written and who reads the record now. */
@@ -88,8 +99,11 @@ async function preview(bookingId, who) {
     // eslint-disable-next-line no-await-in-loop -- a household
     if (String(one.user_id) !== String(who.userId) && await may(booking.home_id, one.user_id, 'maintenance.view')) readers.push(one.person?.first_name || one.person?.name || 'Someone in your home');
   }
-  const saved = await savedRow(booking.id);
-  return { can_save: !saved, why: null, saved: Boolean(saved), entry: await entry(booking, day, false), price_cents: booking.price_cents - booking.refunded_cents, readers,
+  const [{ saved, other }, it] = await Promise.all([savedRow(booking, who.userId), entry(booking, day, false)]);
+  // The last thing before anything is told.
+  if (!await stillAllowed(booking.home_id, who.userId)) return { can_save: false, why: NOT_YOURS, saved: false };
+  if (other) return { can_save: false, why: 'This visit can\'t be saved to this home.', saved: false };
+  return { can_save: !saved, why: null, saved, entry: it, price_cents: booking.price_cents - booking.refunded_cents, readers,
     readers_text: `${readers.length ? `${readers.join(', ')} can read it now.` : 'Only you can read it now.'} People who join this home later can too, with the right to see its record.` };
 }
 
@@ -98,10 +112,21 @@ async function save(bookingId, who, body = {}) {
   const { booking, day, why } = await look(bookingId, who);
   if (why) throw new CrewDayError(403, 'NOT_ALLOWED', why);
   const it = await entry(booking, day, body.show_price === true);
-  const { error } = await supabaseAdmin.from('HomeMaintenanceLog').upsert({ id: recordId(booking.id), home_id: booking.home_id, task: `${it.title}: ${it.scope}`.slice(0, 200), performed_at: booking.done_at, performed_by: day.business_user_id,
-    vendor: it.crew, cost: it.price_cents === null ? null : it.price_cents / 100, category: CATEGORY[day.service] || 'generic', notes: null, status: 'completed', recurrence: 'one_time', created_by: who.userId }, { onConflict: 'id', ignoreDuplicates: true });
+  if (!await stillAllowed(booking.home_id, who.userId)) throw new CrewDayError(403, 'NOT_ALLOWED', NOT_YOURS);
+  const { data: written, error } = await supabaseAdmin.from('HomeMaintenanceLog').upsert({ id: recordId(booking.id), home_id: booking.home_id, task: `${it.title}: ${it.scope}`.slice(0, 200), performed_at: booking.done_at, performed_by: day.business_user_id,
+    vendor: it.crew, cost: it.price_cents === null ? null : it.price_cents / 100, category: CATEGORY[day.service] || 'generic', notes: null, status: 'completed', recurrence: 'one_time', created_by: who.userId }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
   if (error) throw store.unavailable('home_save', error);
-  return { ...await preview(booking.id, who) };
+  if (!await stillAllowed(booking.home_id, who.userId)) {
+    // Lost their place in the home while it was written: what this very call wrote is taken out again.
+    if (written?.length) {
+      const undone = await supabaseAdmin.from('HomeMaintenanceLog').delete().eq('id', recordId(booking.id)).eq('home_id', booking.home_id).eq('created_by', who.userId);
+      if (undone.error) throw store.unavailable('home_save_undo', undone.error);
+    }
+    throw new CrewDayError(403, 'NOT_ALLOWED', NOT_YOURS);
+  }
+  const after = await preview(booking.id, who);
+  if (!after.saved) throw new CrewDayError(409, 'NOT_SAVED', after.why || 'This visit can\'t be saved to this home.');
+  return after;
 }
 
 module.exports = { preview, save };

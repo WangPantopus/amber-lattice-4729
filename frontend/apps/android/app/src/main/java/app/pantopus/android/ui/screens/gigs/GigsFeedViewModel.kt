@@ -516,22 +516,35 @@ class GigsFeedViewModel
             draftPosting = true
             viewModelScope.launch {
                 when (val result = repo.magicPost(body)) {
-                    is NetworkResult.Success -> {
-                        draftQueue.remove(draft.id)
-                        val saved = saveInstructions(draft, result.data.gig.id)
-                        _toast.value =
-                            GigsFeedToast(
-                                text = if (saved) "Draft posted — helpers nearby were notified." else INSTRUCTIONS_NOT_SAVED,
-                                isError = !saved,
-                            )
-                        fetch()
-                    }
+                    is NetworkResult.Success -> onDraftReceived(draft, result.data.gig.id)
                     is NetworkResult.Failure -> {
-                        _toast.value = GigsFeedToast(text = result.error.message, isError = true)
+                        // A lost response can follow a successful write. Keep the draft and avoid prompting a blind retry.
+                        val code = result.error.code
+                        val message = if (code != null && code in 400..499 && code != 408) result.error.message else POST_UNCONFIRMED
+                        _toast.value = GigsFeedToast(text = message, isError = true)
                     }
                 }
                 draftPosting = false
             }
+        }
+
+        /** A task ID confirms receipt. Visibility and alert delivery are separate decisions. */
+        private suspend fun onDraftReceived(
+            draft: GigQueuedDraft,
+            gigId: String,
+        ) {
+            if (gigId.isBlank()) {
+                _toast.value = GigsFeedToast(text = POST_UNCONFIRMED, isError = true)
+                return
+            }
+            draftQueue.remove(draft.id)
+            val saved = saveInstructions(draft, gigId)
+            _toast.value =
+                GigsFeedToast(
+                    text = if (saved) "Task received. Check My tasks for updates." else INSTRUCTIONS_UNCONFIRMED,
+                    isError = !saved,
+                )
+            fetch()
         }
 
         private fun isTheirs(draft: GigQueuedDraft): Boolean = GigComposeViewModel.isTheirs(draft, switches?.account)
@@ -544,7 +557,7 @@ class GigsFeedViewModel
             gigId: String,
         ): Boolean {
             val terms = GigComposeViewModel.instructionsFrom(draft) ?: return true
-            val by = deals?.takeIf { switches?.dealsOn?.value == true } ?: return true
+            val by = deals?.takeIf { switches?.dealsOn?.value == true } ?: return false
             return DealSaver(by).save(DealRole.Poster, terms, gigId) is DealSaved.Done
         }
 
@@ -933,8 +946,8 @@ class GigsFeedViewModel
             )
 
         companion object {
-            private const val INSTRUCTIONS_NOT_SAVED =
-                "Your task is posted. I couldn’t save your instructions. Open it to try again."
+            private const val POST_UNCONFIRMED = "We couldn’t confirm the post. Check My tasks before posting again."
+            private const val INSTRUCTIONS_UNCONFIRMED = "Task received. We couldn’t confirm your instructions."
 
             /** P0.4 — `pay_type` wire value for the open-to-bids filter. */
             private const val OFFERS_PAY_TYPE = "offers"

@@ -52,6 +52,8 @@ const SERVICE_KEYS = Object.keys(SERVICES);
 const COMMITTED = ['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'];
 const ASKING = ['price_pending', 'price_offered'];
 const ENDED = ['cancelled', 'declined', 'refunded'];
+// A day in one of these never opened: once its date is over it holds no request any more.
+const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 // Before the crew has started the work: what a household can still leave free.
@@ -61,8 +63,21 @@ const ON_ROUTE = ['booked', 'on_the_way'];
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
+/** A home at the truck whose card is being asked (./walkUp.js): its place is taken, and nobody at the crew knows of it yet. */
+const asking = (b) => b.status === 'booked' && b.proposal?.walk_up?.state === 'asking';
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Somebody's own words inside a sentence of ours: without the mark they end in, which ours would follow. */
+const inLine = (words) => String(words ?? '').replace(/[\s.,;:!?\u2026]+$/, '') || String(words ?? '');
+/** "Cedar's", and "Cedar Gutters'". */
+const whose = (name) => `${name}${/s$/i.test(name) ? '\'' : '\'s'}`;
+/** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
+const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
+/** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
+const skipped = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && Boolean(b.proposal?.route?.skipped_at) && !b.proposal.route.restored_at;
 /** Reported after midnight without a tap on Start: a person looks before any money moves, unless its household says it is fine. */
+/** An open case whose time to answer is over. Nothing ends by itself then: Pantopus support has it in its queue, and an answer still counts. */
+const caseOverdue = (b) => b.problem_status === 'open' && Boolean(b.problem_due_at) && Date.parse(b.problem_due_at) <= Date.now();
+const OVERDUE = { theirs: 'The time to answer is over. Pantopus support looks at it.', ours: 'Pantopus support\'s answer is late. We\'re still looking at it.' };
 const lateReport = (b) => b.problem_status === 'open' && b.proposal?.case?.late === true && !b.problem_note;
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
@@ -71,11 +86,30 @@ const CAPACITY = { min: 1, max: 8 };
 const RADIUS_M = { min: 100, max: 1600 };
 // A day can be set up at most this far ahead.
 const HORIZON_DAYS = 30;
-// The card is held once the visit is this near (or at once, for a nearer one).
+// The card is held once the visit is this near (or at once, for a nearer one), on days opened before the dates below.
 const HOLD_WITHIN_HOURS = 48;
+// On days opened since: a trip that goes anyway holds cards a day before. One with a minimum holds them 36 hours before and is
+// decided at 24, by cards that hold.
+const HOLD_HOURS = { guaranteed: 24, conditional: 36 };
+const DECIDE_HELD_HOURS = 24;
+/** What a day carries from the moment it opens, so that a change of the rule never reaches a day people already joined. */
+const holdRule = (commitment) => ({ hold_hours: HOLD_HOURS[commitment], ...(commitment === 'conditional' ? { minimum: 'held' } : {}) });
+/** Whether the minimum of this day is counted in cards that hold, not in saved ones. */
+const byHeldCards = (day) => day.commitment === 'conditional' && day.pilot?.minimum === 'held';
+/** How many hours before a visit its card is asked. A crew that chose to go anyway holds as for any trip that does. */
+const holdHours = (day) => (byHeldCards(day) && day.confirmed_by === 'crew' ? HOLD_HOURS.guaranteed : day.pilot?.hold_hours || HOLD_WITHIN_HOURS);
+/** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
+const holdsCards = (day) => Boolean(day.confirmed_at) || byHeldCards(day);
+/** "24 hours", or as before the "24 to 48 hours", for a sentence that goes on with "before". */
+const holdWords = (day) => (day.pilot?.hold_hours ? `${holdHours(day)} hours` : '24 to 48 hours');
 // A conditional day is decided before any card is held.
 const DECIDE_BEFORE_HOURS = 48;
 const CHARGE_DELAY_HOURS = 24;
+// A report may come this long after the visit's hours, and only then the household's 24 hours begin.
+const LATE_REPORT_HOURS = 12;
+// A visit that moves keeps its hold only where this much is left after a late report and the home's full time to look; else the home says yes to a new one. Proposed in the
+// plan (D14) and careful either way: the time to look is never made shorter. With 0 it is as before.
+const MOVED_SPARE_HOURS = 6;
 
 class CrewDayError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -152,6 +186,9 @@ const extraExpiresAt = (extra) => extra.expires_at || DateTime.fromISO(extra.sen
 const extraOpen = (b, now = Date.now()) => b.extra?.status === 'open' && ON_ROUTE.includes(b.status) && Date.parse(extraExpiresAt(b.extra)) > now;
 
 /** Approved extras with a hold of their own: [{ id, label, amount_cents, tax_cents, invoice_id, expires_at, paid, … }]. */
+/** A price written into the words of a scope or of extra work, for someone who may not see it. */
+const withoutAmounts = (text) => (text ? text.replace(/(\s+(for|at|of|is))?\s*\$\s?\d[\d,]*(\.\d{1,2})?/gi, '').replace(/\s{2,}/g, ' ').trim() || null : text);
+
 const extraHolds = (b) => b.extra?.holds || [];
 
 /** The part of a home's agreement its first hold is for: all of it but the extras held apart. */
@@ -255,10 +292,11 @@ function addressKey(address) {
   return `${line}|${String(address.zip || address.city || '').toLowerCase().slice(0, 40)}`.slice(0, 240);
 }
 
-/** Words passed between strangers, without a phone number or an email address in them. */
+/** Words passed between strangers, without a phone number or an email address in them: "Call [removed]." Null when nothing else was said. */
 function withoutContact(text) {
   if (!text) return text || null;
-  return text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '').replace(/\s{2,}/g, ' ').trim() || null;
+  const said = text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[removed]').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[removed]').replace(/\s{2,}/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(said.replaceAll('[removed]', '')) ? said : null;
 }
 
 function inArea(day, point) {
@@ -284,12 +322,14 @@ function webUrl(pathname) {
 }
 
 module.exports = {
+  asking,
   DEFAULT_TIMEZONE,
   SERVICES,
   SERVICE_KEYS,
   COMMITTED,
   ASKING,
   ENDED,
+  NOT_OPENED,
   LIVE,
   LEAVABLE,
   ON_ROUTE,
@@ -297,13 +337,25 @@ module.exports = {
   doneFree,
   workDone,
   lateReport,
+  caseOverdue,
+  OVERDUE,
+  skipped,
+  stopped,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,
   HORIZON_DAYS,
   HOLD_WITHIN_HOURS,
+  DECIDE_HELD_HOURS,
+  holdRule,
+  byHeldCards,
+  holdHours,
+  holdsCards,
+  holdWords,
   DECIDE_BEFORE_HOURS,
   CHARGE_DELAY_HOURS,
+  LATE_REPORT_HOURS,
+  MOVED_SPARE_HOURS,
   CrewDayError,
   newShareCode,
   SHARE_CODE_PATTERN,
@@ -319,8 +371,11 @@ module.exports = {
   extraExpiresAt,
   extraOpen,
   extraHolds,
+  withoutAmounts,
   basePart,
   dueCents,
+  inLine,
+  whose,
   todayIn,
   formatDay,
   formatMonth,

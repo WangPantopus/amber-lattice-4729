@@ -32,4 +32,9 @@ function clinicalDirectoryOnly(...texts) {
   return clinicalDirectoryMessage(...texts) !== null;
 }
 
-module.exports = { clinicalDirectoryOnly, clinicalDirectoryMessage, DIRECTORY_MESSAGE };
+// A phrase may cross two fields, but an exception in one must not hide another.
+function directoryOnlyTaskSearch({ name, search, category }) {
+  return clinicalDirectoryOnly(name, search, category) || [name, search, category].some(field => clinicalDirectoryOnly(field));
+}
+
+module.exports = { directoryOnlyTaskSearch, clinicalDirectoryOnly, clinicalDirectoryMessage, DIRECTORY_MESSAGE };

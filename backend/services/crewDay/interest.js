@@ -16,6 +16,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
 const store = require('./store');
+const scopes = require('./scopes');
+
+const publicly = require('./publicly');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -43,14 +46,48 @@ function monthsFrom(value, timezone, fallback = ['any']) {
   return months.sort();
 }
 
-/** What helps a crew tell which visits go together. "Not sure" is kept as null: that home gets a private price. */
-function fitFrom(value) {
-  if (value == null) return {};
-  const { stories = null, guards = null, days = 'any' } = value;
+// The work whose price a home's height, or its gutter guards, changes. Asked of no other, and never read out for another.
+const ASKED = { stories: ['gutter_cleaning', 'roof_moss', 'window_washing', 'holiday_lights'], guards: ['gutter_cleaning'] };
+const asks = (service, key) => ASKED[key].includes(service);
+
+/**
+ * What helps a crew tell which visits go together: the days, and the answers to the questions of this kind of work (scopes).
+ * "Not sure" is kept as null: that home gets a private price. What isn't sent keeps the answer it had (`before`).
+ */
+function fitFrom(value, service, before = {}) {
+  if (value == null) return before || {};
+  const said = (key, none) => (value[key] !== undefined ? value[key] : before?.[key] ?? none);
+  const [stories, guards, days] = [said('stories', null), said('guards', null), said('days', 'any')];
   if (![null, 1, 2, 3].includes(stories)) throw invalid('Say how many stories, or that you\'re not sure.', 'fit.stories');
   if (![null, true, false].includes(guards)) throw invalid('Say whether there are gutter guards, or that you\'re not sure.', 'fit.guards');
   if (!['any', 'weekday', 'weekend'].includes(days)) throw invalid('Pick any day, weekdays or weekends.', 'fit.days');
-  return { stories, guards, days };
+  const answers = {};
+  for (const { key, ask } of scopes.questions(service).filter((one) => !['stories', 'guards'].includes(one.key))) {
+    const answer = said(key);
+    if (answer === undefined) continue;
+    if (!scopes.isAnswer(service, key, answer)) throw invalid(`Answer "${ask}", or say that you're not sure.`, `fit.${key}`);
+    answers[key] = answer;
+  }
+  return { stories: asks(service, 'stories') ? stories : null, guards: asks(service, 'guards') ? guards : null, days, ...answers };
+}
+
+const STORIES = { 1: 'one story', 2: 'two stories', 3: 'three stories' };
+/**
+ * What the homes of a street said about themselves, for a crew: together and without a number of homes, so nobody is told
+ * apart. Null when nobody said anything.
+ */
+function fitText(fits, service) {
+  const said = fits.filter((fit) => fit && Object.keys(fit).length);
+  const stories = asks(service, 'stories') ? [...new Set(said.map((fit) => fit.stories).filter(Boolean))].sort() : [];
+  const guards = !asks(service, 'guards') ? [] : [...new Set(said.map((fit) => fit.guards).filter((one) => one !== null && one !== undefined))];
+  const days = [...new Set(said.map((fit) => fit.days || 'any'))];
+  const parts = [
+    stories.map((n) => STORIES[n]).join(' and '),
+    guards.length === 2 ? 'gutter guards on some' : guards.length ? (guards[0] ? 'gutter guards' : 'no gutter guards') : '',
+    ...scopes.together(service, said, ['stories', 'guards']),
+    days.length === 1 && days[0] !== 'any' ? { weekday: 'weekdays suit them', weekend: 'weekends suit them' }[days[0]] : '',
+  ].filter(Boolean).join(', ');
+  return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}` : null;
 }
 
 // ── Counting homes ─────────────────────────────────────────────
@@ -101,6 +138,9 @@ async function forNeighbor(requestId, userId) {
   return { request, homes };
 }
 
+/** Who had joined at the last of the fixed times (./publicly.js), so that a number never moves the moment somebody joins. */
+const seenRows = (request, rows) => new Map([...rows].map(([id, some]) => [id, some.filter((row) => publicly.before(row.created_at, publicly.lastTime(request.timezone)))]));
+
 /** One request as a neighbor reads it: the work, roughly where and when, and how many homes as a band. */
 function nearbyCard(request, homeCount, myRows, homes) {
   const work = labelOf(request.service).toLowerCase();
@@ -131,14 +171,14 @@ async function nearby(userId) {
   const dismissed = new Set(hidden.data.map((e) => String(e.crew_day_id)));
   const near = data.filter((r) => String(r.created_by) !== String(userId) && !blocked.has(String(r.created_by)) && !dismissed.has(String(r.id)) && homes.some((home) => homeReaches(home, r)));
   const [rows, keys] = await Promise.all([rowsOf(near.map((r) => r.id)), keysOf(near)]);
-  return near.slice(0, 20).map((r) => nearbyCard(r, homesOf([r], rows, keys).size, rows.get(String(r.id)).filter((row) => String(row.user_id) === String(userId)), homes.filter((home) => homeReaches(home, r))));
+  return near.slice(0, 20).map((r) => nearbyCard(r, homesOf([r], seenRows(r, rows), keys).size, rows.get(String(r.id)).filter((row) => String(row.user_id) === String(userId)), homes.filter((home) => homeReaches(home, r))));
 }
 
 /** GET /requests/:id/nearby: one of them, also from a link its household shared. */
 async function read(requestId, userId) {
   const { request, homes } = await forNeighbor(requestId, userId);
   const [rows, keys] = await Promise.all([rowsOf([request.id]), keysOf([request])]);
-  return nearbyCard(request, homesOf([request], rows, keys).size, rows.get(String(request.id)).filter((row) => String(row.user_id) === String(userId)), homes);
+  return nearbyCard(request, homesOf([request], seenRows(request, rows), keys).size, rows.get(String(request.id)).filter((row) => String(row.user_id) === String(userId)), homes);
 }
 
 /** POST /requests/:id/interest { home_id?, months?, fit? }: "Count me in", for one home; again changes what it said. */
@@ -146,9 +186,11 @@ async function join(requestId, userId, body = {}) {
   const { request, homes } = await forNeighbor(requestId, userId);
   const home = body.home_id ? homes.find((h) => String(h.id) === String(body.home_id)) : homes[0];
   if (!home) throw invalid('Pick one of your homes near this street.', 'home_id');
-  const before = await countFor(request);
-  const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({ request_id: request.id, user_id: userId, home_id: home.id, address_key: rules.addressKey(home),
-    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit: fitFrom(body.fit), updated_at: new Date().toISOString() },
+  const key = rules.addressKey(home);
+  const [before, rows] = await Promise.all([countFor(request), rowsOf([request.id])]);
+  const mine = rows.get(String(request.id)).find((row) => String(row.user_id) === String(userId) && row.address_key === key);
+  const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({ request_id: request.id, user_id: userId, home_id: home.id, address_key: key,
+    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit: fitFrom(body.fit, request.service, mine?.fit), updated_at: new Date().toISOString() },
   { onConflict: 'request_id,user_id,address_key' });
   if (error) throw store.unavailable('interest_join', error);
   // The second home makes it a street: crews hear once.
@@ -163,6 +205,7 @@ async function leave(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   if (error) throw store.unavailable('interest_leave', error);
+  await require('./pool').forget(requestId, userId, homeId);
   return { left: true };
 }
 
@@ -177,4 +220,4 @@ const wants = (months, serviceDate) => (months || ['any']).some((month) => month
 /** Whether a day or an offer reaches a home that joined, in a month it asked for. */
 const suits = (row, place) => rules.inArea(place, row) && wants(row.months, place.service_date);
 
-module.exports = { NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };
+module.exports = { STORIES, asks, fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, seenRows, countFor, nearby, read, join, leave, dismiss, wants, suits };

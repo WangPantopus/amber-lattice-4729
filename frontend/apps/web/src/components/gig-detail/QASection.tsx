@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Paperclip, CheckCircle, Clock, Pin } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { GigQuestion } from '@pantopus/types';
 import FileUpload from '@/components/FileUpload';
+import { useGigListSession } from '@/hooks/useGigListSession';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import ErrorState from '@/components/ui/ErrorState';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
@@ -23,122 +24,189 @@ interface QASectionProps {
 
 // ─── Component ───
 
-export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QASectionProps) {
+export default function QASection(props: QASectionProps) {
+  // A draft and its chosen files belong to one task, author and role.
+  const key = JSON.stringify([props.gigId, props.currentUserId, props.isMyGig, props.canAsk]);
+  return <TaskQuestions key={key} {...props} />;
+}
+
+function publicFile(url: unknown): url is string {
+  if (typeof url !== 'string' || url !== url.trim() || url.length > 4096) return false;
+  try {
+    const parsed = new URL(url);
+    return ['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function TaskQuestions({ gigId, isMyGig, currentUserId, canAsk }: QASectionProps) {
+  const session = useGigListSession();
   const [questions, setQuestions] = useState<GigQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const readGeneration = useRef(0);
   const activeScope = useRef<string | null>(null);
   const scope = `${gigId}:${currentUserId || ''}`;
   const [newQuestion, setNewQuestion] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState('');
-  const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [questionFiles, setQuestionFiles] = useState<File[]>([]);
   const [answerFiles, setAnswerFiles] = useState<File[]>([]);
-  const [uploadingQuestionFiles, setUploadingQuestionFiles] = useState(false);
-  const [uploadingAnswerFiles, setUploadingAnswerFiles] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'posting'>('idle');
+  const busy = phase !== 'idle';
+  const attempt = useRef<{ posting: boolean } | null>(null);
+  const current = () => Boolean(currentUserId) && activeScope.current === scope && session.isCurrent();
 
-  const loadQuestions = useCallback(async () => {
+  // Retire an upload before a replacement editor can appear, even on A → B → A.
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => {
+      activeScope.current = null;
+      attempt.current = null;
+      readGeneration.current += 1;
+    };
+  }, [scope]);
+
+  const loadQuestions = useCallback(() => {
     if (activeScope.current !== scope) return;
     const generation = ++readGeneration.current;
     const isCurrent = () => activeScope.current === scope && readGeneration.current === generation;
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const data = await api.gigs.getGigQuestions(gigId);
-      if (isCurrent()) setQuestions(data.questions || []);
-    } catch {
-      if (isCurrent()) setLoadError(true);
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
+    return api.gigs.getGigQuestions(gigId).then(
+      data => {
+        if (!isCurrent()) return;
+        setQuestions(data.questions || []);
+        setReadState('ready');
+      },
+      () => {
+        if (isCurrent()) setReadState('failed');
+      },
+    );
   }, [gigId, scope]);
 
   useEffect(() => {
-    activeScope.current = scope;
-    setQuestions([]);
     void loadQuestions();
-    return () => {
-      activeScope.current = null;
-      readGeneration.current += 1;
-    };
-  }, [loadQuestions, scope]);
+  }, [loadQuestions]);
 
-  const handleAsk = async () => {
-    if (!newQuestion.trim() || newQuestion.trim().length < 5) return;
-    setSubmitting(true);
-    try {
-      let attachmentUrls: string[] = [];
-      if (questionFiles.length > 0) {
-        setUploadingQuestionFiles(true);
-        const uploadRes = await api.upload.uploadGigQuestionMedia(gigId, questionFiles);
-        attachmentUrls = (uploadRes?.media || []).map((m: Record<string, any>) => m.file_url).filter(Boolean) as string[];
-      }
-      await api.gigs.askGigQuestion(gigId, newQuestion.trim(), attachmentUrls);
-      setNewQuestion('');
-      setQuestionFiles([]);
-      await loadQuestions();
-    } catch (err: unknown) {
-      toast.error(getErrorMessage(err, 'Failed to post question'));
-    } finally {
-      setUploadingQuestionFiles(false);
-      setSubmitting(false);
-    }
+  const retryQuestions = () => {
+    setReadState('loading');
+    void loadQuestions();
   };
 
-  const handleAnswer = async (questionId: string) => {
-    if (!answerText.trim()) return;
-    setAnswerSubmitting(true);
+  const cancelAnswer = useCallback(() => {
+    if (attempt.current?.posting) return;
+    attempt.current = null;
+    setPhase('idle');
+    setAnsweringId(null);
+    setAnswerText('');
+    setAnswerFiles([]);
+  }, []);
+
+  // A question removed or answered during a refresh is no longer our upload target.
+  const answerOpen = questions.some(q => q.id === answeringId && q.status === 'open');
+  useLayoutEffect(() => {
+    if (answeringId && !answerOpen) cancelAnswer();
+  }, [answeringId, answerOpen, cancelAnswer]);
+
+  const submit = async (questionId?: string) => {
+    if (!current() || attempt.current) return;
+    const text = (questionId ? answerText : newQuestion).trim();
+    if (questionId) {
+      if (!isMyGig || answeringId !== questionId || !answerOpen || !text) return;
+    } else if (isMyGig || !canAsk || text.length < 5) return;
+
+    const files = questionId ? answerFiles : questionFiles;
+    const pending = { posting: false };
+    attempt.current = pending;
+    const active = () => attempt.current === pending && current();
     try {
-      let attachmentUrls: string[] = [];
-      if (answerFiles.length > 0) {
-        setUploadingAnswerFiles(true);
-        const uploadRes = await api.upload.uploadGigQuestionMedia(gigId, answerFiles);
-        attachmentUrls = (uploadRes?.media || []).map((m: Record<string, any>) => m.file_url).filter(Boolean) as string[];
+      let urls: string[] = [];
+      if (files.length) {
+        setPhase('uploading');
+        const result = await api.upload.uploadGigQuestionMedia(gigId, files);
+        if (!active()) return;
+        urls = Array.isArray(result?.media) ? result.media.map(item => item?.file_url) : [];
+        if (urls.length !== files.length || new Set(urls).size !== files.length || !urls.every(publicFile)) {
+          throw new Error('We couldn’t confirm every file. Your draft is here. Try again.');
+        }
       }
-      await api.gigs.answerGigQuestion(gigId, questionId, answerText.trim(), attachmentUrls);
-      setAnsweringId(null);
-      setAnswerText('');
-      setAnswerFiles([]);
+
+      // Once the public write starts, Cancel can no longer prevent it.
+      pending.posting = true;
+      setPhase('posting');
+      const result = questionId
+        ? await api.gigs.answerGigQuestion(gigId, questionId, text, urls)
+        : await api.gigs.askGigQuestion(gigId, text, urls);
+      if (!active()) return;
+      const saved = result?.question;
+      const savedUrls = questionId ? saved?.answer_attachments : saved?.question_attachments;
+      if (!saved?.id || saved.gig_id !== gigId.toLowerCase() || (questionId && saved.id !== questionId)
+        || (questionId ? saved.answer : saved.question) !== text
+        || JSON.stringify(savedUrls ?? []) !== JSON.stringify(urls)) {
+        throw new Error('We couldn’t confirm your post. Check the questions before trying again.');
+      }
+      if (questionId) {
+        setAnsweringId(null);
+        setAnswerText('');
+        setAnswerFiles([]);
+      } else {
+        setNewQuestion('');
+        setQuestionFiles([]);
+      }
       await loadQuestions();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, 'Failed to answer'));
+      if (!active()) return;
+      toast.error(getErrorMessage(err, 'We couldn’t confirm your post. Check the questions before trying again.'));
+      if (pending.posting) await loadQuestions();
     } finally {
-      setUploadingAnswerFiles(false);
-      setAnswerSubmitting(false);
+      if (active()) {
+        attempt.current = null;
+        setPhase('idle');
+      }
     }
   };
 
   const handleUpvote = async (questionId: string) => {
+    if (!current() || attempt.current) return;
     try {
       await api.gigs.toggleUpvoteQuestion(gigId, questionId);
-      await loadQuestions();
+      if (current()) await loadQuestions();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, 'Failed to update upvote'));
+      if (current()) toast.error(getErrorMessage(err, 'Failed to update upvote'));
     }
   };
 
   const handlePin = async (questionId: string) => {
+    if (!current() || attempt.current) return;
     try {
       await api.gigs.togglePinQuestion(gigId, questionId);
-      await loadQuestions();
+      if (current()) await loadQuestions();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, 'Failed to update pin'));
+      if (current()) toast.error(getErrorMessage(err, 'Failed to update pin'));
     }
   };
 
   const handleDelete = async (questionId: string) => {
+    if (!current() || attempt.current) return;
     const yes = await confirmStore.open({ title: 'Delete this question?', confirmLabel: 'Delete', variant: 'destructive' });
-    if (!yes) return;
+    if (!yes || !current() || attempt.current) return;
     try {
       await api.gigs.deleteGigQuestion(gigId, questionId);
-      await loadQuestions();
+      if (current()) await loadQuestions();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, 'Failed to delete question'));
+      if (current()) toast.error(getErrorMessage(err, 'Failed to delete question'));
     }
   };
+
+  if (currentUserId && session.retired) {
+    return (
+      <section className="rounded-lg border border-app-border p-4 text-sm text-app-text-secondary" role="status">
+        Your session changed. Reload this task to see public questions.
+        <button type="button" onClick={() => window.location.reload()} className="ml-2 min-h-11 font-medium text-primary-600">
+          Reload task
+        </button>
+      </section>
+    );
+  }
 
   const pinnedQuestions = questions.filter((q) => q.is_pinned && q.status === 'answered');
   const otherQuestions = questions.filter((q) => !(q.is_pinned && q.status === 'answered'));
@@ -189,6 +257,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                 <Pin className="w-3 h-3 inline-block" /> Pinned Answer
                 {isMyGig && (
                   <button
+                    disabled={busy}
                     onClick={() => handlePin(q.id)}
                     className="text-xs text-blue-600 hover:text-blue-800 font-medium"
                   >
@@ -197,6 +266,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                 )}
                 {(isMyGig || (currentUserId && String(q.asker?.id) === String(currentUserId))) && (
                   <button
+                    disabled={busy}
                     onClick={() => handleDelete(q.id)}
                     className="text-xs text-red-500 hover:text-red-700"
                   >
@@ -217,47 +287,50 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
       {currentUserId && !isMyGig && canAsk && (
         <div className="mb-5 border border-app-border rounded-lg p-3">
           <textarea
+            aria-label="Public question"
+            disabled={busy}
             value={newQuestion}
             onChange={(e) => setNewQuestion(e.target.value)}
-            placeholder="Ask a question about this gig..."
+            placeholder="Ask a public question"
             rows={2}
             maxLength={1000}
             className="w-full border-0 resize-none text-sm focus:ring-0 p-0 placeholder-gray-400"
           />
-          <div className="mt-3">
+          <fieldset className="mt-3 min-w-0" disabled={busy}>
             <FileUpload
               compact
               accept={['image', 'video', 'document']}
               maxFiles={10}
               maxSize={100 * 1024 * 1024}
               files={questionFiles}
-              onFilesSelected={setQuestionFiles}
-              helperText="Attach images, videos, or documents (optional)."
+              disabled={busy}
+              onFilesSelected={files => { if (!attempt.current) setQuestionFiles(files); }}
+              helperText="Your question, the answer and any files are public. Leave out addresses, entry codes and proof photos."
             />
-          </div>
+          </fieldset>
           <div className="flex items-center justify-between mt-2">
             <span className="text-xs text-app-text-muted">{newQuestion.length}/1000</span>
             <button
-              onClick={handleAsk}
-              disabled={submitting || uploadingQuestionFiles || newQuestion.trim().length < 5}
+              onClick={() => void submit()}
+              disabled={!session.active || busy || newQuestion.trim().length < 5}
               className="bg-primary-600 text-white text-sm px-4 py-1.5 rounded-lg hover:bg-primary-700 disabled:opacity-50 font-medium"
             >
-              {submitting || uploadingQuestionFiles ? 'Posting…' : 'Ask Question'}
+              {phase === 'uploading' ? 'Uploading…' : busy ? 'Posting…' : 'Ask publicly'}
             </button>
           </div>
         </div>
       )}
 
-      {loadError && (
+      {readState === 'failed' && (
         <div role="alert">
-          <ErrorState message="We couldn't load questions. Please try again." onRetry={loadQuestions} />
+          <ErrorState message="We couldn't load questions. Please try again." onRetry={retryQuestions} />
         </div>
       )}
 
       {/* Questions list */}
-      {loading && questions.length === 0 ? (
+      {readState === 'loading' && questions.length === 0 ? (
         <p className="text-sm text-app-text-secondary text-center py-4">Loading questions...</p>
-      ) : loadError && questions.length === 0 ? null : otherQuestions.length === 0 && pinnedQuestions.length === 0 ? (
+      ) : readState === 'failed' && questions.length === 0 ? null : otherQuestions.length === 0 && pinnedQuestions.length === 0 ? (
         <p className="text-sm text-app-text-secondary text-center py-4">
           {currentUserId && !isMyGig && canAsk ? 'No questions yet. Be the first to ask!' : 'No questions yet.'}
         </p>
@@ -282,6 +355,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                 {/* Question */}
                 <div className="flex items-start gap-2">
                   <button
+                    disabled={busy}
                     onClick={() => handleUpvote(q.id)}
                     className="flex flex-col items-center pt-0.5 text-app-text-muted hover:text-primary-600 min-w-[28px]"
                     title="Upvote"
@@ -348,6 +422,8 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                     {isMyGig && q.status === 'open' && answeringId === q.id && (
                       <div className="mt-2 space-y-2">
                         <textarea
+                          aria-label="Public answer"
+                          disabled={busy}
                           value={answerText}
                           onChange={(e) => setAnswerText(e.target.value)}
                           placeholder="Write your answer..."
@@ -355,28 +431,37 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                           maxLength={2000}
                           className="w-full border border-app-border rounded-md px-2 py-1.5 text-sm focus:ring-2 focus:ring-primary-500"
                         />
-                        <FileUpload
-                          compact
-                          accept={['image', 'video', 'document']}
-                          maxFiles={10}
-                          maxSize={100 * 1024 * 1024}
-                          files={answerFiles}
-                          onFilesSelected={setAnswerFiles}
-                          helperText="Attach files with your answer (optional)."
-                        />
+                        <fieldset disabled={busy} className="min-w-0">
+                          <FileUpload
+                            compact
+                            accept={['image', 'video', 'document']}
+                            maxFiles={10}
+                            maxSize={100 * 1024 * 1024}
+                            files={answerFiles}
+                            disabled={busy}
+                            onFilesSelected={files => { if (!attempt.current) setAnswerFiles(files); }}
+                            helperText="Your answer and any files are public. Leave out addresses, entry codes and proof photos."
+                          />
+                        </fieldset>
+                        {answerFiles.length > 0 && (
+                          <p className="text-xs text-app-text-secondary">
+                            Files upload first. Cancel stops the answer, but uploaded files may remain.
+                          </p>
+                        )}
                         <div className="flex gap-2 justify-end">
                           <button
-                            onClick={() => { setAnsweringId(null); setAnswerText(''); setAnswerFiles([]); }}
+                            onClick={cancelAnswer}
+                            disabled={phase === 'posting'}
                             className="text-xs text-app-text-secondary hover:text-app-text-strong px-2 py-1"
                           >
                             Cancel
                           </button>
                           <button
-                            onClick={() => handleAnswer(q.id)}
-                            disabled={answerSubmitting || uploadingAnswerFiles || !answerText.trim()}
+                            onClick={() => void submit(q.id)}
+                            disabled={!session.active || busy || !answerText.trim()}
                             className="text-xs bg-green-700 text-white px-3 py-1 rounded-md hover:bg-green-800 disabled:opacity-50"
                           >
-                            {answerSubmitting || uploadingAnswerFiles ? 'Posting…' : 'Post Answer'}
+                            {phase === 'uploading' ? 'Uploading…' : busy ? 'Posting…' : 'Answer publicly'}
                           </button>
                         </div>
                       </div>
@@ -386,6 +471,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                     <div className="flex items-center gap-3 mt-2">
                       {isMyGig && q.status === 'open' && answeringId !== q.id && (
                         <button
+                          disabled={busy}
                           onClick={() => { setAnsweringId(q.id); setAnswerText(''); setAnswerFiles([]); }}
                           className="text-xs text-primary-600 hover:text-primary-800 font-medium"
                         >
@@ -394,6 +480,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                       )}
                       {isMyGig && q.status === 'answered' && (
                         <button
+                          disabled={busy}
                           onClick={() => handlePin(q.id)}
                           className="text-xs text-blue-600 hover:text-blue-800 font-medium"
                         >
@@ -402,6 +489,7 @@ export default function QASection({ gigId, isMyGig, currentUserId, canAsk }: QAS
                       )}
                       {(isMyQuestion || isMyGig) && (
                         <button
+                          disabled={busy}
                           onClick={() => handleDelete(q.id)}
                           className="text-xs text-red-500 hover:text-red-700"
                         >

@@ -27,7 +27,9 @@ const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
+const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -55,10 +57,16 @@ async function loadBooking(bookingId) {
 
 /** The booking and its day, for its own household only. */
 async function householdBooking(bookingId, who) {
-  const booking = await loadBooking(bookingId);
+  let booking = await loadBooking(bookingId);
+  if (who.token && booking && booking.status !== 'unverified') {
+    // Which of its links this is: the one in use, or the next one, opened for the first time.
+    const version = guests.opens(booking, who.token) ? booking.link_version : guests.opens(guests.withNext(booking), who.token) ? booking.link_version + 1 : null;
+    if (version && !booking.household_user_id) await require('./linkEnd').mustLast(booking, await store.getDay(booking.crew_day_id), version);
+    booking = await guests.startNext(booking, who.token) || booking;
+  }
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
-  if (!mine) throw bookingNotFound();
+  if (!mine) throw (who.token && booking?.status !== 'unverified' && guests.closed(booking, who.token)) || bookingNotFound();
   return { booking, day: await store.getDay(booking.crew_day_id) };
 }
 
@@ -68,6 +76,7 @@ async function crewBooking(bookingId, userId, permission = null) {
   if (!booking || booking.status === 'unverified') throw bookingNotFound();
   const day = await store.getDay(booking.crew_day_id, { kind: 'offer' });
   await (permission ? require('./days').requireCrew(day, userId, permission) : require('./days').requireRoute(day, userId));
+  if (rules.asking(booking)) throw bookingNotFound();
   return { booking, day };
 }
 
@@ -87,8 +96,12 @@ async function committedCount(dayId) {
 }
 
 /** Moves a booking from one of `from` to new fields. CHANGED when it moved meanwhile; the database's own refusals by code. */
-async function transition(booking, from, fields, guard = (q) => q) {
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from))
+async function transition(booking, from, given, also = (q) => q) {
+  // Whoever writes `proposal` anew takes along what its bank is still asked about, and never writes over a hold that got lost since the visit was read.
+  const marks = given.proposal === undefined ? {} : money.marksOf(booking);
+  const { fields, still, wrote } = require('./tries').fenced(booking.id, Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given);
+  const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
     .select('*').maybeSingle();
   if (error) {
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
@@ -103,6 +116,7 @@ async function transition(booking, from, fields, guard = (q) => q) {
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
   }
   if (!data) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  wrote(data);
   return data;
 }
 
@@ -175,7 +189,7 @@ async function homeFrom(day, body, userId) {
     address_key: rules.addressKey(address), latitude: address.latitude, longitude: address.longitude };
 }
 
-/** The household lets the crew read its address while it works out a price. Kept in `proposal`, which a home being priced has no other use for. */
+/** The household lets the crew read its address while it works out a price. Kept in `proposal`, beside what the crew asked (./asks.js). */
 const sharedAddress = (on) => (on ? { share_address: true } : null);
 
 /** What a home asks for, as it is kept: its address, what fits it, and its note. Empty for a question alone. */
@@ -188,6 +202,8 @@ async function detailsFrom(day, body, userId, sameHome = false) {
     request_note: text(body.note, 500) };
 }
 
+const walkUp = () => require('./walkUp');
+const claims = () => require('./claims');
 /** Whether the day takes homes right now. */
 function isTaking(day, now = new Date()) {
   return day.status === 'open' && now < new Date(day.booking_closes_at) && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
@@ -226,18 +242,20 @@ async function offeredFromLine(askingIds) {
 }
 
 /** Where a home that has said what it needs goes next: the waitlist, its price, or the crew. */
-async function placeFor(day, booking, { spotOpened = false, hasPlace = false } = {}) {
+async function placeFor(given, booking, { spotOpened = false, hasPlace = false } = {}) {
+  const day = await require('./places').keep(given);
   if (!booking.option_id) return { status: 'question' };
+  const walking = !isTaking(day) && !spotOpened && walkUp().applies(day) && await walkUp().mustTake(day, { exceptId: booking.id, optionId: booking.option_id });
   // Homes already waiting come first: a newcomer gets a price only when a spot is free beyond them.
   const taken = await committedCount(day.id) + (spotOpened || hasPlace ? 0 : await inLine(day.id, booking.id));
-  if (taken >= day.capacity) return { status: 'waitlisted', price_cents: null, tax_cents: 0, reply_due_at: null, quote_expires_at: null };
+  if (!require('./places').leftOf(day, taken) && !walking) return { status: 'waitlisted', price_cents: null, tax_cents: 0, reply_due_at: null, quote_expires_at: null };
   const price = priceFor(day, booking.option_id, booking.add_on_ids);
   if (price.needs_look) {
     return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: price.line_items, quote_expires_at: null, quote_scope: null,
       reply_due_at: answerBy(day, day.reply_hours), reply_late_at: null };
   }
   return { status: 'price_offered', price_cents: price.price_cents, tax_cents: price.tax_cents, line_items: price.line_items, reply_due_at: null,
-    quote_scope: null, quote_no: (booking.quote_no || 0) + 1, quote_expires_at: answerBy(day, spotOpened ? WAITLIST_ANSWER_HOURS : 24 * rules.HORIZON_DAYS) };
+    quote_scope: null, quote_no: (booking.quote_no || 0) + 1, quote_expires_at: walking ? walkUp().priceUntil(day) : answerBy(day, spotOpened ? WAITLIST_ANSWER_HOURS : 24 * rules.HORIZON_DAYS) };
 }
 
 /** After a home moved to its next place: what is kept on its timeline, and who hears. */
@@ -300,7 +318,7 @@ async function start(code, user, body = {}) {
   if (requestId.length < 8 || requestId.length > 100) throw invalid('Reload the page and try again.', 'client_request_id');
   const message = text(body.message, 1000);
   if (!body.option_id && !message) throw invalid('Write your question.', 'message');
-  if (body.option_id) mustBeTaking(day);
+  if (body.option_id) await walkUp().mustTake(day, { optionId: body.option_id });
   const repeat = await findRepeat(day.id, requestId);
   if (repeat?.status === 'unverified') return codeAnswer(repeat);
   if (repeat) {
@@ -344,6 +362,7 @@ async function start(code, user, body = {}) {
     logger.error('crewDay.start_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your request. Please try again.");
   }
+  require('./brought').came(day, booking, body);
   if (message) {
     await store.addEvent({ day, booking, actorUserId: user?.id || null, actorRole: 'household', kind: 'message', data: { text: message }, visibleTo: 'both' });
   }
@@ -359,7 +378,9 @@ async function settle(day, booking, { message = null } = {}) {
     placed = await transition(booking, ['unverified'], { ...await placeFor(day, booking), contact_verified_at: nowIso(), code_hash: null, code_expires_at: null,
       ...(message ? { last_household_message_at: nowIso() } : {}) });
   } catch (err) {
-    if (['HOME_TAKEN', 'ALREADY_BOOKED'].includes(err.code)) await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
+    // That it happened, never who it was (./people.js).
+    if (err.code === 'HOME_TAKEN') await require('./people').secondTry(booking).catch((e) => logger.warn('crewDay.second_try_unsaved', { error: e.message }));
+    if (['HOME_TAKEN', 'ALREADY_BOOKED', 'NO_TIME_TODAY', 'NEEDS_LOOK', 'BOOKING_CLOSED'].includes(err.code)) await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     throw err;
   }
   await afterPlaced(day, placed, { actorUserId: placed.household_user_id });
@@ -376,9 +397,11 @@ async function addTo(day, live, who, details, message) {
   return booking;
 }
 
+// Whoever's answer to the code got lost has a visit, and its link in their email. One sentence for every id, known or not, so that nobody learns from it whether there is one.
+const AFTER_CODE = 'No request waits for this code. If your code went through before, your visit is there: open the link in our email. If not, start your request again.';
 async function unverified(bookingId) {
   const booking = await loadBooking(bookingId);
-  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', 'Start your request again.');
+  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', AFTER_CODE);
   const day = await store.getDay(booking.crew_day_id);
   if (!day || !rules.LIVE_DAY_STATUSES.includes(day.status)) throw dayNotFound();
   return { booking, day };
@@ -406,7 +429,7 @@ async function verify(bookingId, code) {
     const merged = await addTo(day, live, { userId: null }, details, said?.[0]?.data?.text || null);
     return { booking: merged, existing: true };
   }
-  if (booking.option_id) mustBeTaking(day);
+  if (booking.option_id) await walkUp().mustTake(day, { exceptId: booking.id, optionId: booking.option_id });
   return { booking: await settle(day, booking, { message: await firstMessage(booking.id) }), existing: false };
 }
 
@@ -415,9 +438,26 @@ async function firstMessage(bookingId) {
   return data?.[0]?.data?.text || null;
 }
 
+/** The first end that a home from the line was told for its place, or null. Asking for the private price in between and coming back gives no new day. */
+async function toldUntil(bookingId) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, data').eq('booking_id', bookingId).in('kind', ['waitlisted', 'quote_sent']).order('created_at', { ascending: false }).order('id').limit(500);
+  if (error) throw store.unavailable('told_until', error);
+  const since = data.findIndex((e) => e.kind === 'waitlisted');
+  const ends = (since < 0 ? data : data.slice(0, since)).map((e) => e.data?.expires_at).filter(Boolean);
+  return ends.sort((x, y) => Date.parse(x) - Date.parse(y))[0] || null;
+}
 async function applyDetails(day, booking, who, details) {
   mustBeTaking(day);
-  const placed = await transition(booking, [booking.status], { ...details, ...await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) }) });
+  // What the crew asked goes on: only the sharing is said anew here, for this address.
+  const asked = details.proposal === undefined ? {} : { proposal: asks.carried(booking, details.proposal?.share_address === true, !details.address_key || details.address_key === booking.address_key) };
+  const place = await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) });
+  // A place from the line is kept for a day, however often its home scans the code or sends the form again: others wait behind it.
+  if (['price_offered', 'price_pending'].includes(place.status) && await offeredFromLine([booking.id])) {
+    const sooner = (...times) => times.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    if (place.quote_expires_at) place.quote_expires_at = sooner(place.quote_expires_at, booking.quote_expires_at, answerBy(day, WAITLIST_ANSWER_HOURS), await toldUntil(booking.id));
+    if (place.reply_due_at) place.reply_due_at = sooner(place.reply_due_at, booking.reply_due_at);
+  }
+  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place });
   await afterPlaced(day, placed, { actorUserId: who.userId || null });
   return placed;
 }
@@ -433,13 +473,18 @@ async function details(bookingId, who, body = {}) {
   return applyDetails(day, booking, who, await detailsFrom(day, body, booking.household_user_id, Boolean(booking.address_line) && !body.address && !body.home_id));
 }
 
-/** PUT /bookings/:id/photos { photo_paths }: up to three photos that help the crew price the home. */
-async function requestPhotos(bookingId, who, paths) {
+/**
+ * PUT /bookings/:id/photos { photo_paths, covered? }: up to three photos that help the crew price the home. `covered`: a new one only takes the place
+ * of the same photo without what was covered, so it doesn't answer a crew that asked for one more. With another new one beside it, it does.
+ */
+async function requestPhotos(bookingId, who, paths, covered = false) {
   const { booking } = await householdBooking(bookingId, who);
   if (!rules.LEAVABLE.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "Photos can't be added now.");
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
-  return transition(booking, [booking.status], { request_photo_paths: valid });
+  const had = booking.request_photo_paths || [];
+  const onlyCovered = covered && valid.filter((path) => !had.includes(path)).length <= had.filter((path) => !valid.includes(path)).length;
+  return transition(booking, [booking.status], { request_photo_paths: valid, ...(onlyCovered ? {} : asks.withPhotos(booking, valid)) });
 }
 
 /** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */
@@ -448,7 +493,7 @@ async function shareAddress(bookingId, who, body = {}) {
   if (typeof body.on !== 'boolean') throw invalid('Say whether to share your address.', 'on');
   if (!access.pricedByCrew(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
   if (access.shared(booking) === body.on) return booking;
-  const updated = await transition(booking, [booking.status], { proposal: sharedAddress(body.on) });
+  const updated = await transition(booking, [booking.status], { proposal: asks.sharing(booking, body.on) });
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.on ? 'address_shared' : 'address_closed', visibleTo: 'both' });
   return updated;
 }
@@ -476,7 +521,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const quoted = await transition(booking, rules.ASKING, {
     status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
     line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total }],
-    quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(),
+    quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(booking),
   }, (q) => q.eq('quote_no', booking.quote_no));
   await store.addEvent({ day, booking: quoted, actorUserId: userId, actorRole: 'crew', kind: 'quote_sent', visibleTo: 'both',
     data: { quote_no: quoted.quote_no, total_cents: total, tax_cents: quoted.tax_cents, items: quoted.line_items, scope, expires_at: quoted.quote_expires_at } });
@@ -511,7 +556,7 @@ async function reserve(bookingId, who, body = {}) {
   if (booking.status !== 'price_offered') {
     throw new CrewDayError(409, 'NO_PRICE_OFFER', booking.status === 'price_pending' ? 'The crew is still working out your price.' : 'There is no price to accept.');
   }
-  mustBeTaking(day);
+  const walking = await walkUp().mustTake(day, { exceptId: booking.id, optionId: booking.option_id });
   if (Date.parse(booking.quote_expires_at) <= Date.now()) throw new CrewDayError(409, 'QUOTE_EXPIRED', 'This price has expired. Ask the crew for a new one.');
   if (Number(body.quote_no) !== booking.quote_no || Number(body.total_cents) !== booking.price_cents) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The price changed. Check it and reserve again.');
@@ -519,29 +564,47 @@ async function reserve(bookingId, who, body = {}) {
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   // An app made before this was asked sends nothing, and nothing is kept as said.
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
+  if (walking) await walkUp().mustBeKnown(booking);
   const card = await cards.chosen(booking, body);
-  // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
-  const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+  // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
+  // One of the same home that still runs is another tap: that one goes on, and this one hears so.
+  await claims().mustBeSettled(booking.id, 'home');
+  const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
+  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo, about: { day, booking },
+    claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
   try {
-    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
+    // Read again: whoever was on duty may have withdrawn since this page was opened.
+    pilot.mustTake('household', await store.getDay(day.id), booking);
   } catch (err) {
-    await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+    await letGo(mark);
+    if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });
     throw err;
   }
   let reserved;
   try {
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: null, consent_at: nowIso(),
-      consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+    // Another job may have come onto the crew's calendar since the price was given.
+    if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
+    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
+      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
   } catch (err) {
-    if (err.code !== 'DAY_FULL') throw err;
+    if (err.code !== 'DAY_FULL') {
+      await letGo(mark);
+      throw err;
+    }
+    if (walking) {
+      await letGo(mark);
+      throw new CrewDayError(409, 'TIME_TAKEN', 'Another home just took the last opening today. Nothing was charged.');
+    }
     // The last spot went to someone else this second: first in line for the next one.
+    await letGo(mark);
     const waiting = await transition(booking, ['price_offered'], { status: 'waitlisted' });
     await afterPlaced(day, waiting, { actorUserId: who.userId });
     throw new CrewDayError(409, 'DAY_FULL', "The last spot just went. You're on the waitlist, and no card was used.");
   }
   const today = await store.getDay(day.id);
+  if (walking) return walkUp().finish(reserved, today, who);
   let approve = null;
-  if (today.confirmed_at && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) {
+  if (await money.enoughHomes(today) && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.holdHours(today)) {
     const held = await money.placeHold(reserved, today, { quiet: true, first: true }).catch((err) => ({ ...reserved, hold_state: null, unread: err }));
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
@@ -556,6 +619,8 @@ async function reserve(bookingId, who, body = {}) {
   await notices.reserved(today, reserved).catch(() => {});
   await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
+  // With this home the trip has enough: the others' cards are asked now too. Whatever is lost here, the next run finds.
+  if (rules.byHeldCards(today) && !today.confirmed_at) money.holdDay(today).catch((err) => logger.warn('crewDay.holds_next_run', { crewDayId: day.id, error: err.message }));
   return { booking: reserved, approve };
 }
 
@@ -618,29 +683,44 @@ async function release(bookingId, userId, body = {}) {
   return released;
 }
 
-/** Spots that opened go to the homes that waited longest: each gets its price, or asks the crew for one. */
+/**
+ * Spots that opened go to the homes that waited longest: each gets its price, or asks the crew for one.
+ *
+ * One home at a time, and everything is read anew for each: first the line, then who was asked from it, then who has a place. So two that look at
+ * once never ask two homes about one spot: whoever loses the first in line finds it among those that were asked, and stops.
+ */
 async function offerSpots(dayId) {
-  const day = await store.getDay(dayId);
-  if (!day || !isTaking(day)) return 0;
-  const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
-    .order('created_at').limit(rules.CAPACITY.max);
-  if (error) throw store.unavailable('waitlist', error);
-  if (!waiting?.length) return 0;
-  const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
-  if (askingError) throw store.unavailable('waitlist_asking', askingError);
-  let free = day.capacity - await committedCount(day.id) - await offeredFromLine(asking.map((b) => b.id));
+  const passed = new Set();
   let offered = 0;
-  for (const booking of waiting || []) {
-    if (free <= 0) break;
+  /* eslint-disable no-await-in-loop -- each step stands on what the one before left */
+  for (let left = 3 * rules.CAPACITY.max; left > 0; left -= 1) {
+    const day = await require('./places').keep(await store.getDay(dayId));
+    if (!day || !isTaking(day)) return offered;
+    const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
+      .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
+    if (error) throw store.unavailable('waitlist', error);
+    // Whoever staff put first, for a reason on record, comes before those that waited longer (./line.js).
+    const first = await require('./line').firstOnes(day.id);
+    const next = [...first, ...waiting].find((b) => !passed.has(b.id));
+    if (!next) return offered;
+    const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
+    if (askingError) throw store.unavailable('waitlist_asking', askingError);
+    const asked = await offeredFromLine(asking.map((b) => b.id));
+    if (!require('./places').leftOf(day, asked + await committedCount(day.id))) return offered;
     try {
-      const placed = await transition(booking, ['waitlisted'], await placeFor(day, booking, { spotOpened: true })); // eslint-disable-line no-await-in-loop
-      await afterPlaced(day, placed, { spotOpened: true }); // eslint-disable-line no-await-in-loop
-      free -= 1;
-      offered += 1;
+      const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
+      offered += placed.status === 'waitlisted' ? 0 : 1;
+      if (placed.status === 'waitlisted') passed.add(next.id);
+      else {
+        await afterPlaced(day, placed, { spotOpened: true });
+        if (first.some((b) => b.id === next.id)) await require('./line').used(day, placed);
+      }
     } catch (err) {
-      logger.warn('crewDay.waitlist_home_skipped', { bookingId: booking.id, error: err.message });
+      // Somebody else asked it, or it just changed: looked at again. Any other fault is its own, and the next in line has its turn.
+      if (err.code !== 'CHANGED') { passed.add(next.id); logger.warn('crewDay.waitlist_home_skipped', { bookingId: next.id, error: err.message }); }
     }
   }
+  /* eslint-enable no-await-in-loop */
   return offered;
 }
 
@@ -659,20 +739,36 @@ async function setAccess(bookingId, who, body = {}) {
   return updated;
 }
 
-/** PATCH /bookings/:id { remind_next_season } */
-async function remindNextSeason(bookingId, who, on) {
-  const { booking } = await householdBooking(bookingId, who);
-  if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-  return transition(booking, ['paid'], { remind_next_season: Boolean(on) });
-}
-
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
-  const { booking, day } = await householdBooking(bookingId, who);
-  if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
+  const { booking: seen, day } = await householdBooking(bookingId, who);
+  let booking = seen;
+  const needsNone = ![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status);
+  const stays = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at);
+  // The same tap again, its answer lost: it hears what the first one did, whatever the visit takes by now.
+  if ((needsNone || stays) && body.yes) {
+    const card = await cards.chosen(booking, body).catch(() => null);
+    if (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
+  }
+  // Every refusal here has the visit as it is now with it.
+  if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
+  if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
   const card = await cards.chosen(booking, body);
-  const result = await money.useCard(booking, day, card);
+  // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
+  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
+  ({ booking } = agreed);
+  if (agreed.repeated) return { booking, approve: null };
+  if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
+  const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id), agreed });
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
+  return result;
+}
+
+/** POST /visits/:id/pay { charge_ok: { total_cents, card_last4 } }: a payment that waits, approved on the card that is saved. */
+async function payAgain(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  const result = await money.payAgain(booking, day, body.charge_ok);
+  await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'payment_approved', visibleTo: 'operator' });
   return result;
 }
 
@@ -687,7 +783,7 @@ async function dismiss(dayId, userId) {
 }
 
 module.exports = {
-  loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard,
+  loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

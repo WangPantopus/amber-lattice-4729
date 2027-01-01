@@ -154,11 +154,14 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Lets a part of the scroll view inside ask for the top of it.
-    func crewDayShowsPartsAtTop() -> some View {
+    /// Lets a part of the scroll view inside ask for the top of it, and goes to what was `missing` at a press.
+    func crewDayShowsPartsAtTop(press: Int = 0, missing: String? = nil) -> some View {
         ScrollViewReader { proxy in
             environment(\.crewDayShowAtTop) { part in
                 withAnimation { proxy.scrollTo(part, anchor: .top) }
+            }
+            .onChange(of: press) {
+                if let missing { withAnimation { proxy.scrollTo(missing, anchor: .top) } }
             }
         }
     }

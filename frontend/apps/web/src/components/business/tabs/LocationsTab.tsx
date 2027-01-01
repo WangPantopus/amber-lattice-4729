@@ -30,8 +30,10 @@ export default function LocationsTab({ locations, businessId, onUpdate, canManag
     const yes = await confirmStore.open({ title: 'Remove this location?', ...(main ? { description: 'It is your main location. The next one takes its place.' } : {}), confirmLabel: 'Remove', variant: 'destructive' });
     if (!yes) return;
     try {
-      const { items_sold_nowhere: unsold } = await api.businesses.deleteLocation(businessId, locationId);
+      const { items_sold_nowhere: unsold, open_orders: waiting } = await api.businesses.deleteLocation(businessId, locationId);
       if (unsold) toast.info(`${unsold} ${unsold === 1 ? 'item was' : 'items were'} sold only there. Choose where in Catalog, or archive ${unsold === 1 ? 'it' : 'them'}.`);
+      if (waiting) toast.info(`${waiting} open ${waiting === 1 ? 'order is' : 'orders are'} still to be picked up at this location. ${waiting === 1 ? 'Its buyer still sees' : 'Their buyers still see'} this address. Hand ${waiting === 1 ? 'it' : 'them'} over there, or cancel in Orders.`);
+      if (waiting === null) toast.info('We couldn’t check whether orders are still to be picked up at this location. Look in Orders.');
       void queryClient.invalidateQueries({ queryKey: ['business-other-locations', businessId] });
       onUpdate();
     } catch (e: unknown) {

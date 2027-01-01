@@ -156,6 +156,13 @@ async function isEmailSuppressed(email, ownerType, ownerId) {
   return !!data;
 }
 
+// A waitlist request has no selected duration. Use the same lengths
+// the booking endpoint accepts. An older service may have just its default.
+function waitlistLengths(eventType) {
+  const offered = eventType.durations ?? [eventType.default_duration];
+  return [...new Set(offered.filter(n => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+}
+
 /**
  * Public scheduling is switched off for the first launch (`public_scheduling`, docs/launch-scope-flags-2026-10-01.md).
  * While it is off nobody can be booked: the routes that take a booking, change a booking page or send a booking note
@@ -171,6 +178,7 @@ function requireSchedulingOn(req, res, next) {
 module.exports = {
   schedulingOn,
   requireSchedulingOn,
+  waitlistLengths,
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,
