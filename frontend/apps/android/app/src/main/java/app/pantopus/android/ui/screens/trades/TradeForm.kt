@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.trades
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -26,11 +29,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -195,6 +201,7 @@ private fun ColumnScope.WhatYouGive(
 }
 
 /** Money on top if I like, a note, and what happens to my things meanwhile. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 @Suppress("UnusedReceiverParameter")
 private fun ColumnScope.MoneyAndNote(
@@ -204,16 +211,32 @@ private fun ColumnScope.MoneyAndNote(
     note: String,
     onNote: (String) -> Unit,
 ) {
+    val amountField = remember { BringIntoViewRequester() }
+    var editingAmount by remember { mutableStateOf(false) }
+    val invalid = cash.isNotEmpty() && tradeAmount(cash) == null
+    // The hint makes the bottom bar taller. Wait for its layout before revealing the whole field.
+    LaunchedEffect(editingAmount, invalid) {
+        if (editingAmount && invalid) {
+            withFrameNanos {}
+            withFrameNanos {}
+            amountField.bringIntoView()
+        }
+    }
     FormHeading("Add money, if you like")
     OutlinedTextField(
         value = cash,
         // Keep every keystroke. Dropping a second separator can turn a typo into a different price.
         onValueChange = onCash,
-        isError = cash.isNotEmpty() && tradeAmount(cash) == null,
+        isError = invalid,
         prefix = { Text("$") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.widthIn(max = 200.dp).testTag("trade.money"),
+        modifier =
+            Modifier
+                .widthIn(max = 200.dp)
+                .bringIntoViewRequester(amountField)
+                .onFocusChanged { editingAmount = it.isFocused }
+                .testTag("trade.money"),
     )
     TradeNote(PantopusIcon.Info, "You hand it to $first yourself when you meet. It doesn’t go through Pantopus.")
     FormHeading("Note to $first, if you like")
