@@ -29,8 +29,20 @@ type Day = crewDays.CrewDayDetail;
 
 // Occupied spots include homes whose card still needs attention. Only the server can say who is sure.
 function early(day: Day) {
+  if (day.status !== 'open' || day.confirmed !== false || day.can_edit !== true || day.can?.confirm_early !== true) return null;
+  if (!Object.hasOwn(day, 'confirm_with')) {
+    // Older days give only occupied spots. Never substitute them for a missing or invalid current decision.
+    const homes = day.committed;
+    if (!Number.isSafeInteger(homes) || homes <= 0) return null;
+    const spots = homes === 1 ? '1 spot is filled.' : `${homes} spots are filled.`;
+    return { homes, button: 'Go ahead without your minimum', title: 'Confirm this day?', fixing_text: null,
+      occupied: `${spots} Some cards may still need attention.` };
+  }
   const count = day.confirm_with;
-  return day.can_edit && !day.confirmed && day.can.confirm_early && count && Number.isInteger(count.homes) && count.homes > 0 ? count : null;
+  if (!count || !Number.isSafeInteger(count.homes) || count.homes <= 0 ||
+    typeof count.title !== 'string' || !count.title.trim() || typeof count.button !== 'string' || !count.button.trim() ||
+    !Number.isSafeInteger(count.fixing) || count.fixing < 0 || !(count.fixing_text === null || typeof count.fixing_text === 'string')) return null;
+  return { ...count, occupied: null };
 }
 /** What a step on the whole day answers with, beside the day. */
 type Result = Partial<crewDays.CrewDayLateResult> & { sent?: number };
@@ -199,13 +211,14 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const [taxPressed, setTaxPressed] = useState(false);
   const taxBox = useRef<HTMLDivElement>(null);
   const [unread, setUnread] = useState(false);
-  const [reviewed, setReviewed] = useState<{ id: string; homes: number } | null>(null);
+  const [reviewed, setReviewed] = useState<{ id: string; homes: number; occupied: string | null } | null>(null);
   const read = useCallback(async () => {
     const turn = begin();
     try {
       const fresh = await crewDays.readDay(dayId);
       if (!turn.show(fresh)) return null;
-      setReviewed((was) => was && was.id === fresh.id && was.homes === early(fresh)?.homes ? was : null);
+      const count = early(fresh);
+      setReviewed((was) => was && count && was.id === fresh.id && was.homes === count.homes && was.occupied === count.occupied ? was : null);
       setUnread(false);
       setProblem('');
       return fresh;
@@ -241,7 +254,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     if (!fresh) return;
     const count = early(fresh);
     if (!count) { setProblem(fresh.confirmed ? 'This day is already confirmed.' : 'This day can no longer be confirmed early.'); return; }
-    setReviewed({ id: fresh.id, homes: count.homes });
+    setReviewed({ id: fresh.id, homes: count.homes, occupied: count.occupied });
     setSheet('confirm');
   };
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
@@ -351,7 +364,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const worker = !day.can_edit;
   const calm = Boolean(nextStop) && ['good', 'info'].includes(state.tone);
   const count = !unread && day.id === dayId ? early(day) : null;
-  const sure = count?.homes;
+  const sure = count?.occupied ? undefined : count?.homes;
   const homesIn = `${sure} ${sure === 1 ? 'home' : 'homes'}`;
   const enoughIn = Boolean(day.decided_by_cards && day.min_homes && sure && sure >= day.min_homes);
   const fixing = count?.fixing_text;
@@ -398,7 +411,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
             <button type="button" disabled={Boolean(busy)} className={onlyWay ? crewButton : `${quietButton} -ml-3 text-left`} onClick={() => void review()}>
               <Busy on={busy === 'review'}>{count.button}</Busy>{!onlyWay && <ChevronRight className="h-4 w-4 flex-none" aria-hidden />}
             </button>
-            <p className={`${onlyWay ? 'mt-2' : '-mt-1'} text-sm leading-5 text-app-text-secondary`}>{enoughIn ? `You would come even if fewer than ${day.min_homes} cards hold.` : `You would come for ${homesIn}, even if no more join.`}</p>
+            <p className={`${onlyWay ? 'mt-2' : '-mt-1'} text-sm leading-5 text-app-text-secondary`}>{count.occupied ?? (enoughIn ? `You would come even if fewer than ${day.min_homes} cards hold.` : `You would come for ${homesIn}, even if no more join.`)}</p>
             {fixing && <p className="mt-1 text-sm leading-5 text-app-text-strong">{fixing}</p>}
           </div>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
@@ -429,8 +442,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       <BottomSheet open={sheet === 'share' || sheet === 'past'} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall><ShareCard day={day} choose={sheet === 'past'} onDay={setDay} /></BottomSheet>
       <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={count?.title ?? 'Confirm this day'}>
         <div className="space-y-4 pb-4">
-          {count && reviewed?.id === day.id && count.homes === reviewed.homes ? <>
-            <p className="text-sm leading-5 text-app-text-strong">{enoughIn ? `${homesIn} ${sure === 1 ? 'is' : 'are'} in. Their cards decide by ${day.decide_by_text} whether the day goes ahead.` : `You asked for ${day.min_homes} homes. You would come for ${homesIn}.`} If you confirm now, you come even if a card can’t be held or a home cancels. You can’t go back to a minimum afterwards.</p>
+          {count && reviewed?.id === day.id && count.homes === reviewed.homes && count.occupied === reviewed.occupied ? <>
+            <p className="text-sm leading-5 text-app-text-strong">{count.occupied ?? (enoughIn ? `${homesIn} ${sure === 1 ? 'is' : 'are'} in. Their cards decide by ${day.decide_by_text} whether the day goes ahead.` : `You asked for ${day.min_homes} homes. You would come for ${homesIn}.`)} If you confirm now, you come even if a card can’t be held or a home cancels. You can’t go back to a minimum afterwards.</p>
             <p className="text-sm leading-5 text-app-text-strong">Every home keeps its agreed price.</p>
             {fixing && <p className="text-sm leading-5 text-app-text-strong">{fixing}</p>}
             {day.money && <Rows rows={[{ label: 'Projected for you', value: dollars(day.money.projected_net_cents), strong: true }]} />}
