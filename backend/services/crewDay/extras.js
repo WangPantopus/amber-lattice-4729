@@ -113,7 +113,7 @@ function last(booking, side, { seesMoney = true } = {}) {
   const status = lapsed ? 'expired' : extra.status;
   if (!ENDS.includes(status)) return null;
   return { id: extra.id, status, description: extra.description, amount_cents: seesMoney ? extra.amount_cents : null, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
-    text: `${extra.description}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
+    text: `${rules.inLine(extra.description)}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
 }
 
 /** What a worker told whoever sets prices. The crew's alone. */
@@ -249,7 +249,8 @@ async function answer(bookingId, who, body = {}) {
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(mine, day, {
     card, guard: (q) => claims.stands('extra', mark)(sameOpen(extra.id)(q)),
-    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
+    // `on`: the card it is held on, only to be named. Another card for the visit later leaves this hold where it is.
+    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents, on: { payment_method_id: (card || booking).payment_method_id, card_brand: (card || booking).card_brand, card_last4: (card || booking).card_last4 } },
     fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },
@@ -391,4 +392,15 @@ async function run() {
   return result;
 }
 
-module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+/** The report of the work names the extra work that was approved, and is paid with it, also when whoever wrote it left it out. Amounts stay out of it. */
+function inReport(booking, said) {
+  const names = (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => rules.withoutAmounts(item.label)).filter(Boolean);
+  const left = [...new Set(names)].filter((name) => !said.toLowerCase().includes(name.toLowerCase()));
+  if (!left.length) return said;
+  const line = `Approved extra work: ${left.join(', ')}`.slice(0, 240).replace(/[.\s]+$/, '');
+  // The database keeps 500 characters of a report.
+  const room = 500 - line.length - 3;
+  return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
+}
+
+module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

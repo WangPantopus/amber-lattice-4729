@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.rewards
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.rewards.GiftCardDto
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -33,6 +34,11 @@ data class RewardsUi(
     val giftCards: List<GiftCardDto>? = null,
     /** The gift cards couldn't be read and none are on screen: said, with a way to ask again, not drawn as "off". */
     val giftCardsUnread: Boolean = false,
+    /** Where the gift cards work and what comes back on them, in the server's words. */
+    val giftCardsAbout: String? = null,
+    val reminder: GiftCardReminderDto? = null,
+    /** What the reminder's switch was just set to, until the server has answered. */
+    val reminderAsked: Boolean? = null,
     /** Adding a gift card by its code. */
     val adding: Boolean = false,
     val claiming: Boolean = false,
@@ -52,15 +58,23 @@ class RewardsViewModel
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
 
+        /** What went wrong, said as that. */
+        private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        val problems: SharedFlow<String> = _problems.asSharedFlow()
+
         private var job: Job? = null
+
+        /** Goes up as a change of the reminder begins and as it ends: a read that began before either says nothing about it. */
+        private var reminderTurn = 0
 
         fun refresh(pulled: Boolean = false) {
             job?.cancel()
             _ui.update { it.copy(refreshing = pulled, loading = it.loading || it.failed, failed = false) }
+            val turn = reminderTurn
             job =
                 viewModelScope.launch {
                     val punched = async { rewards.myCards() }
-                    val held = async { rewards.myGiftCards() }
+                    val held = async { rewards.myGiftCardList() }
                     val cards = punched.await()
                     val gifts = held.await()
                     _ui.update { ui ->
@@ -73,14 +87,36 @@ class RewardsViewModel
                             // One bad read leaves what is shown; off says so.
                             giftCards =
                                 when (gifts) {
-                                    is Offered.Yes -> gifts.value
+                                    is Offered.Yes -> gifts.value.giftCards.orEmpty()
                                     Offered.No -> null
                                     is Offered.Unread -> ui.giftCards
                                 },
                             giftCardsUnread = gifts is Offered.Unread && ui.giftCards == null,
+                            giftCardsAbout = (gifts as? Offered.Yes)?.value?.aboutText ?: ui.giftCardsAbout,
+                            reminder = if (gifts is Offered.Yes && turn == reminderTurn) gifts.value.lowBalance else ui.reminder,
                         )
                     }
                 }
+        }
+
+        /** Turns the reminder on or off; it stays as it was when the server doesn't say yes. */
+        fun setReminder(on: Boolean) {
+            if (_ui.value.reminderAsked != null) return
+            reminderTurn++
+            _ui.update { it.copy(reminderAsked = on) }
+            viewModelScope.launch {
+                val result = rewards.setGiftCardReminder(on)
+                reminderTurn++
+                when (result) {
+                    is NetworkResult.Success -> _ui.update { it.copy(reminder = result.data, reminderAsked = null) }
+                    is NetworkResult.Failure -> {
+                        _ui.update { it.copy(reminderAsked = null) }
+                        // It may have been saved all the same: the server says how it stands.
+                        refresh()
+                        _problems.emit(result.error.commerceProblem("Couldn't save that. Please try again.").message)
+                    }
+                }
+            }
         }
 
         fun startAdding(on: Boolean) = _ui.update { it.copy(adding = on, claimError = null) }

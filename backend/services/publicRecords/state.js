@@ -60,6 +60,13 @@ async function recordRun(report, { limited = false } = {}) {
   }
 }
 
+// Eligibility needs the source's current state, not the ten-minute display cache.
+// A quarantined load may have missed a cancellation in the previous data.
+async function lastConfirmedAt(source) {
+  const entry = (await read({ orThrow: true })).sources?.[source];
+  return entry && !entry.quarantined ? entry.last_good_at : null;
+}
+
 /** { <source>: ISO time } of each source's last good load (cached for ten minutes). */
 async function lastGoodTimes() {
   if (cached && Date.now() - cachedAt < CACHE_MS) return cached;
@@ -84,4 +91,4 @@ async function changesSince(cursor) {
   return cursor ? changes.filter((change) => change.at > cursor) : changes;
 }
 
-module.exports = { JOB, recordRun, lastGoodTimes, changesSince };
+module.exports = { JOB, recordRun, lastConfirmedAt, lastGoodTimes, changesSince };

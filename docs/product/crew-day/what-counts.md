@@ -24,6 +24,10 @@ too little never is. The code is `unsettledHolds` in `backend/services/crewDay/m
 | paid, cancelled, declined, refunded | none | every one counts |
 | the same, and it remembers a lost hold | that hold, once | every other counts beside it |
 
+**Partly refunded:** the charge counts in full, not less what went back, because the limit is about what may still be asked back. Only
+whether a visit is paid in full is decided by what we kept: after a partial refund that falls short of its price, so a done visit that
+isn't marked paid counts beside its charge. These two sums, gross for the limit and net for the proof, stay apart.
+
 A line stands for one payment, the larger sum counts. Extra work has a line for each hold of its own until its bill was captured, and one
 while it is being approved.
 
@@ -34,5 +38,8 @@ what it is for before the bank is asked (`money.billOf`). Never an equal sum, ne
 
 - Its payment may stand: that payment counts, and the visit's line stands for it.
 - Our record says that it ended: only its bank can say so. It counts until the mark is gone.
-- Its money was taken, and no capture is on record: it counts, and a visit still to come counts beside it.
+- Its money was taken, and no capture is on record: it counts, and a visit still to come counts beside it. That holds from the moment its bank said so, also where
+  nobody on staff could be told yet or the visit couldn't be written: the record `hold_unknown` has it first.
 - Its money was taken, and the capture is on record: the charge counts, once, and the mark adds nothing. A visit still to come counts beside it.
+- **Several at once:** each has an answer of its own. It is asked, told to staff and counted by itself, and leaves the list as soon as its own bank has said that
+  nothing is left of it. What our record says of another one beside the mark is no proof either: it counts until then.

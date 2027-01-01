@@ -29,10 +29,10 @@ function spanOf(date, start, end, timezone) {
 const inside = (visit, day) => visit.service_date === day.service_date && visit.window_start >= day.window_start && visit.window_end <= day.window_end;
 
 /**
- * [{ startMs, endMs, userIds }] of everything that touches fromMs up to, not including, toMs; each span whole and half-open too, the earliest
- * first. `userIds`: the team named on the day, or null when it takes the whole business. Throws when anything can't be read.
+ * The same with the day each span is of, for the crew itself (./oneRoute.js): { startMs, endMs, userIds, day_id, title, date, window_start, window_end, moved }.
+ * Never for a booking page. `moved`: a home of that day, at another date or time.
  */
-async function crewDayBusyIntervals(businessId, fromMs, toMs) {
+async function spansOf(businessId, fromMs, toMs) {
   if (!businessId || !Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new TypeError('crewDayBusyIntervals needs a business and two times');
   if (toMs <= fromMs) return [];
   // A local date is never more than one away from the UTC one.
@@ -40,29 +40,37 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
   const [first, last] = [date(fromMs, -1), date(toMs, 1)];
   try {
     const [days, visits] = await Promise.all([
-      readAllRows((from, to) => supabaseAdmin.from('CrewDay').select('id, service_date, window_start, window_end, timezone, assigned_user_ids', { count: 'exact' })
+      readAllRows((from, to) => supabaseAdmin.from('CrewDay').select('id, title, service_date, window_start, window_end, timezone, assigned_user_ids', { count: 'exact' })
         .eq('business_user_id', businessId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
       readAllRows((from, to) => supabaseAdmin.from('CrewDayBooking')
-        .select('id, service_date, window_start, window_end, day:crew_day_id!inner(service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id)', { count: 'exact' })
+        .select('id, service_date, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id)', { count: 'exact' })
         .eq('day.business_user_id', businessId).in('status', rules.ON_ROUTE)
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
     ]);
-    const spans = new Map();
+    const spans = [];
     const add = (row, day) => {
       const span = spanOf(row.service_date, row.window_start, row.window_end, day.timezone);
       if (span.startMs >= span.endMs || span.startMs >= toMs || span.endMs <= fromMs) return;
       const team = [...new Set((day.assigned_user_ids || []).map(String))].sort();
-      const one = { ...span, userIds: team.length ? team : null };
-      // Homes that moved to the same hours are one span.
-      spans.set(JSON.stringify(one), one);
+      spans.push({ ...span, userIds: team.length ? team : null, day_id: day.id, title: day.title, date: row.service_date, window_start: row.window_start, window_end: row.window_end, moved: row !== day });
     };
     days.forEach((day) => add(day, day));
     visits.filter((visit) => !inside(visit, visit.day)).forEach((visit) => add(visit, visit.day));
-    return [...spans.values()].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    return spans.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   } catch (err) {
     throw store.unavailable('busy', err);
   }
 }
 
-module.exports = { crewDayBusyIntervals };
+/**
+ * [{ startMs, endMs, userIds }] of everything that touches fromMs up to, not including, toMs; each span whole and half-open too, the earliest
+ * first. `userIds`: the team named on the day, or null when it takes the whole business. Throws when anything can't be read.
+ */
+async function crewDayBusyIntervals(businessId, fromMs, toMs) {
+  // Homes that moved to the same hours are one span.
+  const all = new Map((await spansOf(businessId, fromMs, toMs)).map(({ startMs, endMs, userIds }) => [JSON.stringify([startMs, endMs, userIds]), { startMs, endMs, userIds }]));
+  return [...all.values()];
+}
+
+module.exports = { crewDayBusyIntervals, spansOf, spanOf, inside };

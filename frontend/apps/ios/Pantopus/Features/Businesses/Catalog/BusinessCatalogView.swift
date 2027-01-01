@@ -288,6 +288,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
+                if !isArchive { oldCounts }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,
@@ -424,6 +425,7 @@ private extension BusinessCatalogView {
             places: viewModel.places,
             isSaving: viewModel.isMutating,
             errorMessage: error,
+            countNow: viewModel.countNow,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
             takesOrders: viewModel.takesOrders,

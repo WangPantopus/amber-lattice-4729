@@ -68,9 +68,10 @@ function stretches(blocks, opens, closes) {
 }
 
 /** What booking really does for a home that comes now: by the places and the closing time, never by the minutes. */
-function newHomes(day, { taking, places, longest, joining = null }) {
+function newHomes(day, { taking, none, places, longest, joining = null }) {
   if (joining !== null) return { new_homes_text: joining ? 'Can join today' : 'No visit fits any more', note: null };
   if (!taking) return { new_homes_text: 'Booking is closed', note: null };
+  if (none) return { new_homes_text: 'Takes no new homes', note: null };
   if (!places) return { new_homes_text: 'Offered the waitlist', note: 'This day is full.' };
   const note = longest >= day.minutes_per_home ? null
     : `No visit fits in ${longest ? said(longest) : 'the time left'}, but ${places} more ${places === 1 ? 'home' : 'homes'} can still book. Lower the number of homes to stop that.`;
@@ -81,7 +82,7 @@ function newHomes(day, { taking, places, longest, joining = null }) {
  * `rows`: the homes on the route that date, in its order. Answers { time, homes }: `time` for the route, `homes` a map of
  * { minutes, about_text } by booking. Both empty when the crew never said how long a home takes.
  */
-function routeTime(date, rows, day, { taking, places, joining = null, shortText = null, cardsOf = rows, nowMs = Date.now() }) {
+function routeTime(date, rows, day, { taking, none = false, places, joining = null, shortText = null, cardsOf = rows, nowMs = Date.now() }) {
   if (!day.minutes_per_home) return { time: null, homes: new Map() };
   const own = date === day.service_date;
   const windows = [...(own ? [day] : []), ...rows];
@@ -105,7 +106,7 @@ function routeTime(date, rows, day, { taking, places, joining = null, shortText 
       free_minutes: free, free_text: said(free), short_text: short,
       // Also of a home that is off the route until its card is repaired: it has its place, and its card doesn't hold.
       cards_text: `${cardsOf.filter((b) => b.hold_state === 'placed' || rules.workDone(b)).length} of ${cardsOf.length}`,
-      ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
+      ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, none, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
     // The longest stretch in one piece, for ./grow.js: a home has to fit into it whole.
     longest: short ? 0 : Math.max(0, ...ahead),
