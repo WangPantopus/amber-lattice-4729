@@ -76,6 +76,7 @@ final class CrewDayPageModel {
             }
             guard read == readNumber, busy == nil else { return }
             needsConfirmationRead = false
+            if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes { sheet = nil }
             phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             comeUp(on: day)
@@ -102,6 +103,7 @@ final class CrewDayPageModel {
     }
 
     func open(_ next: Sheet) {
+        if next == .confirm, !canAskToConfirm || day?.confirmHomes == nil { return }
         problem = nil
         problemAt = nil
         sheet = next

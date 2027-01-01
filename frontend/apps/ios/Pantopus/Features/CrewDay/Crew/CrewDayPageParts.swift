@@ -393,7 +393,8 @@ private enum CrewDayFees {
 extension CrewDayDetailDTO {
     /// Only a server from before `confirm_with` used the spots taken. A null or unreadable count is never consent.
     var confirmHomes: Int? {
-        guard canEdit, can.confirmEarly, status == "open", !offer.confirmed else { return nil }
+        guard !hasTripConditions, canEdit, can.confirmEarly, status == "open", !offer.confirmed else { return nil }
+        guard !usesLegacyCount || !editableFields.contains("worth") else { return nil }
         guard let count = usesLegacyCount ? card.committed : confirmWith?.homes, count > 0 else { return nil }
         return count
     }
