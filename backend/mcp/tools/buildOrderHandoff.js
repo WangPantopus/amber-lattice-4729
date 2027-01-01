@@ -47,6 +47,9 @@ async function run(args) {
   const pageUrl = businessUrl(username);
 
   const [read, place] = await Promise.all([settingsOf.read(user.id), business.mainLocation(user.id, profile.primary_location_id, args.items.map((line) => line.item_id))]);
+  if (place.needsChoice) {
+    throw toolError('BAG_INVALID', 'Choose a pickup location on the shop page and check which items are available there.', { page_url: pageUrl });
+  }
   const store = settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: place.shown ? place.shown.is_open_now : null });
   if (!store.ordering_enabled) {
     throw toolError('ORDERING_UNAVAILABLE', "This business doesn't take online orders on Pantopus. Send the person to page_url.", { page_url: pageUrl });

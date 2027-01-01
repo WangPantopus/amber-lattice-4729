@@ -98,6 +98,14 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const signedIn = Boolean(day.viewer);
   const { data: homesReply } = useQuery({ ...myHomesQuery(), enabled: signedIn && step === 'price' });
   const homes = (homesReply?.homes ?? []).flatMap((home) => (home.address ? [{ id: home.id, line: home.address }] : []));
+  // Somebody with one home, and no visit here yet: the price starts with that home, until they pick another address. Once only.
+  const only = homes.length === 1 && !day.viewer?.booking_id ? homes[0].id : null;
+  const startedWith = useRef(false);
+  useEffect(() => {
+    if (!only || startedWith.current) return;
+    startedWith.current = true;
+    setDraft((now) => (now.homeId || now.typed || now.address || now.kept ? now : { ...now, homeId: only }));
+  }, [only]);
   const go = (next: Step) => {
     setProblem('');
     setPressed(false);
@@ -171,6 +179,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     </div>
   );
 
+  // A home with its visit has its own agreed price there: the day's list price isn't theirs any more.
+  const reserved = day.viewer?.role === 'household' && Boolean(day.viewer.reserved);
   const price = day.price_from;
   const several = day.price_options.length > 1;
   const withTax = day.tax_included ? 'including tax' : '';
@@ -214,12 +224,12 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 <When>{day.date_text}, {day.window_text}</When>
                 {today && <p className="text-[0.9375rem] font-medium leading-6 text-app-text-strong">{today.until_text}</p>}
               </div>
-              <div className="space-y-1.5">
-                {!calledOff && price?.price_cents ? (
+              <div className="space-y-1.5 empty:hidden">
+                {!calledOff && !reserved && price?.price_cents ? (
                   <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{several && 'From '}{dollars(price.price_cents)}</span>
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
-                ) : isOpen && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
-                {isOpen && <BothWays price={price} of={several ? price?.label : null} />}
+                ) : isOpen && !reserved && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
+                {isOpen && !reserved && <BothWays price={price} of={several ? price?.label : null} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
               {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}
@@ -227,7 +237,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
-            {!calledOff && <Card title="What's included" className="order-4">
+            {!calledOff && (day.included.length > 0 || day.excluded.length > 0 || day.prep_note || day.outside_only) && <Card title="What's included" className="order-4">
               <Checks items={day.included} />
               <div className="mt-3 space-y-2">
                 {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
@@ -238,7 +248,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
           </div>
           <div className={column}>
             <div className="order-2">{actions}</div>
-            {!calledOff && (several || day.add_ons.length > 0) && (
+            {!calledOff && !reserved && (several || day.add_ons.length > 0) && (
               <Card title={withTax ? 'Prices including tax' : 'Prices'} className="order-3">
                 <Rows rows={[...day.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
               </Card>
@@ -247,7 +257,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="space-y-2.5">
                 {joins ? null : day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
                 <Term name="Canceling">Free until the crew starts. If a neighbor cancels, your price stays the same.</Term>
-                <Term name="Paying">{joins ? 'Your card is held as you book.' : 'Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day.'} It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
+                <Term name="Paying">{joins ? 'Your card is held as you book.' : day.hold_text ?? 'Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day.'} It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
               </div>
             </Card>}
             {!calledOff && <p className="order-6"><Link href="/crew-day" className="inline-flex min-h-11 items-center text-sm font-semibold text-app-text-secondary hover:text-app-text hover:underline">What&apos;s a Crew Day?</Link></p>}

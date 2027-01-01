@@ -321,11 +321,22 @@ const HAPPENED = {
 };
 /** How it stands now: the badge that the task's pages have, and until when canceling the whole task is free, as on the card, also after a new time. Once it has ended, that. */
 async function standing(gigId, attempt, now = Date.now()) {
-  const [{ data: gig, error }, { data: bid, error: unread }] = await Promise.all([supabaseAdmin.from('Gig').select('*').eq('id', gigId).maybeSingle(), supabaseAdmin.from('GigBid').select('*').eq('id', attempt.provider_ref).maybeSingle()]);
-  if (error || unread) throw hold.failed('Booking read failed', error || unread);
-  const booked = await attemptOf(gig);
-  if (booked?.id !== attempt.id || !bid) return { badge: attempt.dispatch_state === 'claiming' ? badges.CHECKING : badges.badge(did(attempt, 'booked') ? 'canceled' : 'ended'), free_until: null };
-  const free = gig.status === 'assigned' && !gig.started_at ? freeUntil(attempt, await hoursNow(gig, attempt)) : 0;
+  const booked = did(attempt, 'booked');
+  if (!booked) return { badge: badges.badge(attempt.dispatch_state === 'claiming' ? 'checking' : 'ended'), free_until: null };
+  const [{ data: gig, error }, { data: bid, error: unread }] = await Promise.all([
+    supabaseAdmin.from('Gig').select('status, accepted_by, payment_id, payment_status, started_at, owner_confirmed_at, scheduled_start, time_window_start')
+      .eq('id', gigId).eq('user_id', attempt.user_id).maybeSingle(),
+    supabaseAdmin.from('GigBid').select('status, bid_amount, starts_at, expires_at')
+      .eq('id', attempt.provider_ref).eq('gig_id', gigId).eq('user_id', attempt.terms_snapshot.helper_id).maybeSingle(),
+  ]);
+  if (error || unread) throw new Error('Booking read failed');
+  // A later, manual acceptance must never give this receipt a new cancellation window.
+  if (!bid || !gig || !gig.payment_id || gig.payment_id !== attempt.payment_id || gig.accepted_by !== attempt.terms_snapshot.helper_id
+      || !['assigned', 'in_progress', 'completed'].includes(gig.status)) {
+    return { badge: badges.badge('canceled'), free_until: null };
+  }
+  const start = Date.parse(bid.starts_at || gig.scheduled_start || gig.time_window_start || attempt.occurrence_start_at);
+  const free = gig.status === 'assigned' && !gig.started_at ? freeUntil(attempt, { start }) : 0;
   return { badge: badges.forBid(gig, bid, { reader: 'poster', now }), free_until: free > now ? new Date(free).toISOString() : null };
 }
 const HEADINGS = (name) => ({ price: 'Price', confirmed: `What ${name} had confirmed`, back: 'Back to your task' });
@@ -342,7 +353,7 @@ async function receipt(user, attempt, allowed) {
     month: attempt.reservation_state === 'reserved' ? shared.monthView(await shared.monthOf(user.id, allowed.zone), allowed) : null,
     allowed: { text: allowed.text, text_version: allowed.text_version, given: when(allowed.given_at), verified: shared.BODY_VERIFIED[allowed.proof.by], card: words.capital(cardOf(card)) }, why: why || null,
     confirmed: [...scope.asked(gig).filter((item) => ['included', 'poster'].includes(scope.answerOf(bid, item.key))).map((item) => ({ key: item.key, label: item.label })), { key: 'hours', label: `${words.longDay(words.at(attempt.occurrence_start_at, allowed.zone), now)}, ${words.range(words.at(attempt.occurrence_start_at, allowed.zone), words.at(attempt.occurrence_end_at, allowed.zone))}` }],
-    happened: attempt.events.filter((one) => HAPPENED[one.did]).map((one) => ({ at: one.at, when: when(one.at), text: HAPPENED[one.did](one, name) })),
+    happened: attempt.events.filter((one) => Object.hasOwn(HAPPENED, one.did)).map((one) => ({ at: one.at, when: when(one.at), text: HAPPENED[one.did](one, name) })),
   };
 }
 

@@ -20,15 +20,22 @@ const GONE = new Set(['OWN_BUSINESS', 'REVIEW_NOT_FOUND', 'REVIEW_NOT_ALLOWED'])
 type Posted = Awaited<ReturnType<typeof api.businessReviews.postReview>>;
 
 /** Writing a review of a business one paid: stars, and words and photos for those who want to add them. */
-export default function ReviewSheet({ businessId, opening, stars = 0, onClose, onPosted }: {
+export default function ReviewSheet({ businessId, opening, over, hidden = false, stars = 0, onClose, onPosted }: {
   businessId: string;
   opening: businessReviews.ReviewOpening;
+  /** Why this opening can't be reviewed any more, once that is known. The words stay, and nothing is sent. */
+  over?: string;
+  /** Shows nothing and sends nothing, and keeps what was written: while the page doesn't know who is looking. */
+  hidden?: boolean;
   /** The stars already picked where the sheet was opened from. */
   stars?: number;
   onClose: () => void;
   onPosted?: (result: Posted) => void;
 }) {
   const queryClient = useQueryClient();
+  // What is written here is this session's alone. After a sign-out or a switch, here or in another tab, nothing more goes out and nothing is said.
+  const [session] = useState(() => api.authSessionMarker());
+  const isTheirs = () => api.authSessionMarker() === session;
   const [rating, setRating] = useState(stars);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<{ file: File; url: string }[]>([]);
@@ -57,7 +64,11 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
     onClose();
   };
 
+  // Once it is posted, or while it is on its way, it isn't offered any more because of this very review.
+  const stopped = !posted && !busy ? over : undefined;
+
   const post = async () => {
+    if (stopped || hidden || !isTheirs()) return;
     if (!posted && !rating) { setProblem('Pick how many stars.'); return; }
     setBusy(true);
     setProblem('');
@@ -65,9 +76,11 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
     if (!result) {
       try {
         result = await api.businessReviews.postReview(opening, { rating, ...(comment.trim() ? { comment: comment.trim() } : {}) });
+        if (!isTheirs()) return;
         setPosted(result);
         unread.current = true;
       } catch (error) {
+        if (!isTheirs()) return;
         const refused = apiError(error);
         // Not (or no longer) theirs to review: the offer goes away, with the server's reason. Anything else keeps the words.
         if (refused.status === 409 || GONE.has(refused.code || '')) {
@@ -86,6 +99,7 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
         // The same files again are safe: the server keeps the ones it already has.
         await api.upload.uploadReviewMedia(result.review.id, photos.map((photo) => photo.file));
       } catch (error) {
+        if (!isTheirs()) return;
         const refused = apiError(error);
         setProblem(refused.status && refused.status < 500 ? `Your review is posted. ${refused.message}`
           : 'Your review is posted, but its photos didn’t upload. Check your connection and try again.');
@@ -93,7 +107,7 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
         return;
       }
     }
-    finish(result, true);
+    if (isTheirs()) finish(result, true);
   };
 
   const close = () => {
@@ -114,12 +128,13 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
     if (taken.length) setPhotos([...photos, ...taken.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
   };
 
+  if (hidden) return null;
   return (
     <BottomSheet open onClose={close} title={opening.prompt} subhead={opening.detail_text || undefined}
       footer={(
         <div className="space-y-2">
-          {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
-          <button type="button" onClick={() => void post()} disabled={busy} data-testid="review-post"
+          {(stopped || problem) && <p role="alert" className="text-sm text-red-600" data-testid={stopped ? 'review-over' : undefined}>{stopped || problem}</p>}
+          <button type="button" onClick={() => void post()} disabled={busy || Boolean(stopped)} data-testid="review-post"
             className="h-11 w-full rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {!posted ? (busy ? 'Posting…' : 'Post review') : busy ? 'Sending…' : photos.length ? 'Send the photos again' : 'Done'}
           </button>

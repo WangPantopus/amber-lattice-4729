@@ -110,6 +110,16 @@ data class BusinessCatalogManagedItemDto(
     val details: BusinessCatalogItemDetailsDto? = null,
     /** Its batch, open or over; null for an item that has none. */
     val batch: ItemBatchDto? = null,
+    /** Its count is too old to go by; null while it isn't, and from an older server. */
+    @Json(name = "old_count") val oldCount: OldCountDto? = null,
+    /** Counted by hand, and nobody has said when. */
+    @Json(name = "count_undated") val countUndated: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OldCountDto(
+    /** The business can say itself that it is still right; a register's count is the register's. */
+    @Json(name = "by_hand") val byHand: Boolean? = null,
 )
 
 /** What an import kept beside the item. */
@@ -117,6 +127,8 @@ data class BusinessCatalogManagedItemDto(
 data class BusinessCatalogItemDetailsDto(
     /** Its sizes or colors couldn't be imported. */
     @Json(name = "choices_left_out") val choicesLeftOut: Boolean? = null,
+    /** When somebody typed its count, or said that it is still right. */
+    @Json(name = "counted_at") val countedAt: String? = null,
 )
 
 /** `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back: all of them or none. */
@@ -186,6 +198,8 @@ data class BusinessCatalogItemRequest(
     /** How many are left, sent only while [sendsStock]; null then stops counting them. */
     val stockQuantity: Int? = null,
     val sendsStock: Boolean = false,
+    /** The count the editor opened with, written beside a changed one; null where nobody counted. */
+    val seenQuantity: Int? = null,
     /** Its photo, sent only while [sendsPhoto]; null then takes it off. */
     val imageUrl: String? = null,
     val imageFileId: String? = null,

@@ -9,6 +9,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
+import GuestRatings from './GuestRatings';
 import { useTurns } from '../newest';
 import { Busy, Card, Field, Problem, Rows, StateCard, TextArea, TextInput, besideRound, crewButton, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -242,6 +243,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
                 <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button></li>))}</ul></Card>)}
           {problem && <Problem>{problem.text}</Problem>}
           {next && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void more()}><Busy on={busy === 'more'}>Earlier days</Busy></button>}
+          <GuestRatings businessId={businessId} />
           {seasons && seasons.seasons.length > 0 && (
             <Card title="By season"><ul className="divide-y divide-app-border-subtle">{seasons.seasons.map((one) => (
               <li key={one.key} className="py-3 first:pt-0 last:pb-0"><p className="flex items-baseline justify-between gap-3 font-semibold leading-6 text-app-text"><span>{one.label}</span><span className="flex-none tabular-nums">{dollars(one.result_cents)}</span></p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{one.text}</p></li>))}</ul>

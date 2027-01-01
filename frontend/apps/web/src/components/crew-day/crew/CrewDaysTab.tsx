@@ -25,7 +25,7 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
       </span>
-      {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block"><Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} /></span>}
+      {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block">{day.state.progress ? <Progress committed={day.state.progress.done} needed={day.state.progress.of} label={day.state.title} /> : <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</span>}
     </Link>
   );
 }

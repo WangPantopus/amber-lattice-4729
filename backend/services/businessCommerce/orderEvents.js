@@ -201,16 +201,18 @@ async function toBuyer(order, { type, title, body, key = null, notAfter = null }
 
 /**
  * The order reached the business (a card was authorized, or a pay-at-pickup order was sent). `autoAccepted`: the
- * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept".
+ * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept". `asksFirst`: it does, but not this one, whose
+ * things were counted too long ago (stockCheck.js).
  */
-async function placed(order, { autoAccepted = false } = {}) {
+async function placed(order, { autoAccepted = false, asksFirst = false } = {}) {
   const [first, business, places] = await Promise.all([customerFirstName(order), businessOf(order), pickupNames(order.business_user_id)]);
   const pickup = pickupText(order, business.timezone);
   // Which shop it is for, when the business has several.
   const at = places.get(order.location_id);
   const said = pickup ? (autoAccepted ? `Accepted automatically. Pickup ${pickup}.` : `Pickup ${pickup}. Tap to accept`)
     : autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept';
-  const body = at ? `${at}. ${said}` : said;
+  const why = asksFirst ? ". It wasn't accepted automatically: check you still have it, because its count is old." : '';
+  const body = `${at ? `${at}. ` : ''}${said}${why}`;
   await Promise.all([
     toQueue(order, 'business:order:new'),
     toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`,

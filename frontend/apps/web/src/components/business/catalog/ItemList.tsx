@@ -19,7 +19,11 @@ import ItemShare from './ItemShare';
 import { canBeBatch } from './batchTimes';
 
 /** An item as the catalog lists it, with how it is booked online (serviceBooking.attachOwnerBooking). */
-export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null; batch?: TeamBatch };
+export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null; batch?: TeamBatch;
+  /** Its count is too old to go by; `by_hand`: the shop can say itself that it is still right (OldCounts). */
+  old_count?: { note: string; by_hand: boolean };
+  /** Counted by hand, and nobody has said when. */
+  count_undated?: boolean };
 
 // A catalog this long gets a search box and filters; a shorter one is read at a glance.
 const LONG = 8;

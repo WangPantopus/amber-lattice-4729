@@ -20,6 +20,8 @@ struct StorefrontItem: Hashable, Identifiable {
     let lowStock: Bool
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
+    /// Where orders are accepted right away, one with this waits for the shop.
+    var looksFirst = false
     var prepMinutes: Int?
     private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
@@ -106,6 +108,7 @@ extension StorefrontItem {
             inStock: fields?.inStock ?? true,
             lowStock: fields?.lowStock ?? false,
             stockUnsure: fields?.stockUnsure ?? false,
+            looksFirst: fields?.looksFirst ?? false,
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
@@ -172,12 +175,19 @@ struct Storefront: Hashable {
         takesSchedule && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
     }
 
+    /// Closed by its hours, with something on the menu that has a pickup time of its own and can still be ordered for it.
+    var isOpenForBatch: Bool {
+        !isPaused() && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
+            && items.contains { $0.canOrder && $0.batch != nil && $0.whyNot == nil }
+    }
+
     /// "Not taking orders right now. Back at 2:30 PM." while it is paused or closed; nil while orders are taken.
     func closedLine(now: Date = Date()) -> String? {
         if let back = StorefrontTime.date(commerce.pausedUntil), back > now {
             return "Not taking orders right now \u{2014} back \(StorefrontTime.backWords(back, now: now))."
         }
         if isOpenForLater { return "Closed right now. You can still order and choose when to pick it up." }
+        if isOpenForBatch { return "Closed right now. You can still order what shows a pickup time." }
         return commerce.openForOrdersNow ? nil : "Not taking orders right now. You can fill your bag and order when they open."
     }
 

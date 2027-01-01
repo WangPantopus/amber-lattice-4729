@@ -90,7 +90,8 @@ function knownFor(day, option, history) {
   const measured = history && history.minutes_at !== null && history.minutes_between !== null;
   const said = option.trip || {};
   const whole = said.drive_minutes != null && said.setup_minutes != null;
-  const at = measured ? history.minutes_at : day.minutes_per_home || null;
+  const saidMinutes = option.minutes || day.minutes_per_home || null;
+  const at = measured ? history.minutes_at : saidMinutes;
   const share = history || { failed: 0, back: 0, rain: 0 };
   return {
     failed: share.failed || 0, back: share.back || 0, rain: share.rain || 0, at, between: measured ? history.minutes_between : 0, trip: whole ? said.drive_minutes + said.setup_minutes : null,
@@ -106,7 +107,7 @@ function knownFor(day, option, history) {
       'Both ways for a customer new to you, and the visit by itself as booked and paid through Pantopus.',
     ].filter(Boolean),
     missing: [
-      at === null ? 'How long a home takes. You can set it for this day.' : measured ? null : `The way between homes. We take it as part of the ${day.minutes_per_home} minutes you set for a home.`,
+      at === null ? 'How long a home takes. You can set it for this day.' : measured ? null : `The way between homes. We take it as part of the ${saidMinutes} minutes you set for ${option.minutes ? 'such a home' : 'a home'}.`,
       whole ? null : 'How long you drive and set up for one trip.',
       history ? null : `How often a home can't be worked at, money goes back or rain ends a day. We know that after ${LEAST_DAYS} finished Crew Days of this work.`,
       history && history.back === null ? 'Money you give back: none of those days is paid yet.' : null,
@@ -239,7 +240,7 @@ function draftOf(businessId, body) {
   const minutes = whole(body.minutes_per_home, 10, 600);
   return { business_user_id: businessId, service: rules.SERVICES[body.service] ? body.service : 'other', tax_rate_bp: whole(body.tax_rate_bp, 0, 1500) || 0, tax_unsaid: !whole(body.tax_rate_bp, 1, 1500) && body.not_taxed !== true, minutes_per_home: minutes, capacity: whole(body.capacity, 1, rules.CAPACITY.max) || rules.CAPACITY.max,
     commitment: body.commitment === 'conditional' ? 'conditional' : 'guaranteed', min_homes: whole(body.min_homes, 2, rules.CAPACITY.max),
-    price_options: (Array.isArray(body.price_options) ? body.price_options : []).slice(0, 6).map((raw, i) => ({ id: raw?.id ? String(raw.id) : null, label: String(raw?.label || '').slice(0, 60) || `Price ${i + 1}`, needs_look: Boolean(raw?.needs_look), price_cents: whole(raw?.price_cents, 100, 1000000),
+    price_options: (Array.isArray(body.price_options) ? body.price_options : []).slice(0, 6).map((raw, i) => ({ id: raw?.id ? String(raw.id) : null, label: String(raw?.label || '').slice(0, 60) || `Price ${i + 1}`, needs_look: Boolean(raw?.needs_look), price_cents: whole(raw?.price_cents, 100, 1000000), ...(whole(raw?.minutes, 10, 600) ? { minutes: raw.minutes } : {}),
       usual_item_id: raw?.usual_item_id ? String(raw.usual_item_id) : null, ...(raw?.same_work ? { same_work: { tax: raw.same_work.tax } } : {}), ...(raw?.usual?.tax && raw.same_work === undefined ? { same: { tax: raw.usual.tax } } : {}), ...tripOf(raw, null, `price_options.${i}.trip`) })) };
 }
 const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length;
