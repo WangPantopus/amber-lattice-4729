@@ -96,6 +96,9 @@ final class CrewDayFormModel {
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
     var onDate: CrewDayJobsDTO?
+    /// Daylight and the people, asked for the hours as they stand: of the visit, and of its rain date.
+    var check: CrewDayDateLook?
+    var rainCheck: CrewDayDateLook?
     /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
     var onRainDate: CrewDayJobsDTO?
     /// The hours the form began with, and the last ones a date brought: as long as they stand, nobody chose any.

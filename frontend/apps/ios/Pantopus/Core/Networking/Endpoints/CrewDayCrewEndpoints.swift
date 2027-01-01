@@ -33,8 +33,16 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /business/:businessId/jobs?date=`: its other jobs on a date, and what the first paid days take then. `day` is the day
     /// being edited, which doesn't stand in its own way; `rainFor` the visit's date, where the one asked about is its rain date.
-    static func jobs(businessId: String, date: String, day: String? = nil, rainFor: String? = nil) -> Endpoint {
-        let query = ["date": date, "day": day, "rain_for": rainFor].compactMapValues { $0 }
+    /// With `start` and `end` it also says whether those hours are in daylight, and whether the saved day's people are free.
+    static func jobs(
+        businessId: String,
+        date: String,
+        day: String? = nil,
+        rainFor: String? = nil,
+        start: String? = nil,
+        end: String? = nil
+    ) -> Endpoint {
+        let query = ["date": date, "day": day, "rain_for": rainFor, "start": start, "end": end].compactMapValues { $0 }
         return Endpoint(method: .get, path: "\(base)/business/\(businessId)/jobs", query: query)
     }
 

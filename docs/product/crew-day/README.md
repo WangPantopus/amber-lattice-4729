@@ -124,6 +124,12 @@ There is no switch: once merged and released it is available, and it does nothin
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
     Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
     called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
+24. **What fits a home is what it said, with the reason beside it.** A home that compares offers can put them by fit, by day or as they
+    came; the page's own order stays. Fit goes by its months, its kind of day, its area and whether a price is listed for a home like
+    it. Never by the price, a rating, what neighbors say or what a crew pays, and no offer is recommended. A person with more than one home on
+    the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
+    where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
+    `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
 
 ## What every app must do
 

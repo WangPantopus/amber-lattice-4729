@@ -47,14 +47,31 @@ struct CrewDayJobsDTO: Decodable, Hashable {
         }
     }
 
+    /// Whether the asked hours are in daylight, in the server's words.
+    struct Daylight: Decodable, Hashable {
+        @Kept var text: String
+        /// Nil without hours.
+        @KeptPart var fits: Bool?
+    }
+
+    /// Whether the saved day's people are on another route then, in the server's words.
+    struct Team: Decodable, Hashable {
+        @Kept var text: String
+        @Kept var free: Bool
+    }
+
     @KeptList var jobs: [Job]
     @KeptPart var rule: Rule?
+    /// Nil where no place is known, and from an older server.
+    @KeptPart var daylight: Daylight?
+    /// Nil while nobody was picked for the day.
+    @KeptPart var team: Team?
 
     /// A date that couldn't be read: nothing is known of it.
-    static let none = CrewDayJobsDTO(jobs: [], rule: nil)
+    static let none = CrewDayJobsDTO(jobs: [], rule: nil, daylight: nil, team: nil)
 
     private enum CodingKeys: String, CodingKey {
-        case jobs
+        case jobs, daylight, team
         case rule = "pilot_day"
     }
 }

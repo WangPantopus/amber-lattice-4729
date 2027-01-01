@@ -226,7 +226,8 @@ final class MyListingsViewModel: ListOfRowsDataSource {
             onTap: { @Sendable in
                 Task { @MainActor in self.onOpenListing(listing.id) }
             },
-            chips: chips
+            chips: chips,
+            wrapChips: true
         )
     }
 
