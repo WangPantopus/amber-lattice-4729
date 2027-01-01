@@ -112,14 +112,15 @@ export interface CrewDayResult {
 export interface CrewDaySeason { key: string; label: string; days: number; homes: number; result_cents: number; per_hour_cents: number | null; text: string }
 export interface CrewDayStatementHome {
   /** "Moved to Tue, Jan 12", or null. */ moved_text?: string | null;
-  id: string; /** "Home A": never a name or an address. */ label: string; visit_text: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
+  /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
   /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
 export interface CrewDayStatement {
+  /** False: this reader may see the day's money and not its homes, so nothing leads to a home. Left out by an older server: they open. */ homes_open?: boolean;
   /** Why the crew's money takes longer than usual; null or left out when it doesn't. */ payout_note?: string | null;
   title: string; visit_text: string; state: { key: 'estimate' | 'waiting' | 'on_its_way' | 'paid_out' | 'delayed'; title: string; amount_cents: number; text: string }; lines: { key: string; label: string; amount_cents: number }[];
-  tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; homes: string[] } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
+  tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; /** Empty where the homes don't open. */ homes?: string[] | null } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
 }
 /** What a home needs to ask for another day; null when it can't. `card_text` stands beside that tap. */
 export interface CrewDayCanAskDate { /** Which days a crew of the pilot can take; null: any. */ days_text?: string | null; hours_text?: string | null; until_text: string; first_date: string; last_date: string; card_text: string; total_cents: number; card_last4: string | null }
