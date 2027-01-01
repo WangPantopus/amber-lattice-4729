@@ -568,6 +568,8 @@ async function crewDay(dayId, userId) {
   };
 }
 
+// The list never needs private trip terms. Only the authorized detail
+// supplies canEdit for a form that must show the crew's own minimum.
 /** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). `teamNames`: with teams (./teams.js). */
 function dayCard(day, rows, { canEdit = false, onRoute = false, teamNames = null } = {}) {
   const taken = committedIn(rows, day);
@@ -586,7 +588,7 @@ async function crewList(businessUserId, userId) {
   if (list.error) throw store.unavailable('crew_list', list.error);
   const [rowsOf, teamNames] = await Promise.all([store.bookingsByDay(list.data.map((d) => d.id)), teams.names(businessUserId)]);
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)) }));
-  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { canEdit, onRoute: access.worksRoute(day, userId, canEdit), teamNames }));
+  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { onRoute: access.worksRoute(day, userId, canEdit), teamNames }));
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const asks = require('./requests');
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
