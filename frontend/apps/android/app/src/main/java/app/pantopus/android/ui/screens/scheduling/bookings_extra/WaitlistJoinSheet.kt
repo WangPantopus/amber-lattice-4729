@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -79,19 +78,14 @@ internal fun WaitlistJoinSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(args) { viewModel.start(args) }
     if (state.args != args) return
-    val sheet =
-        rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { it != SheetValue.Hidden || !viewModel.state.value.joining },
-        )
     ModalBottomSheet(
         onDismissRequest = {
-            if (!viewModel.state.value.joining) {
-                viewModel.setConsent(false)
-                onDismiss()
-            }
+            // System Back can already have hidden the sheet. Remove its modal window too.
+            // The waitlist view model keeps the in-flight request and its eventual receipt.
+            if (!viewModel.state.value.joining) viewModel.setConsent(false)
+            onDismiss()
         },
-        sheetState = sheet,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules().testTag(WAITLIST_JOIN_TAG),
     ) {
