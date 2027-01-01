@@ -475,7 +475,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
             {fixing && <p className="mt-1 text-sm leading-5 text-app-text-strong">{fixing}</p>}
           </div>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
-          {!day.rain && day.could_go && <StateCard tone="info" title="Homes that need another day" body={day.could_go.text} />}
+          {day.could_go && <StateCard tone="info" title="Homes that need another day" body={day.could_go.text} />}
           {nextStop && !(wide && homeId === nextStop.id) && <NextStop board={access} dayId={dayId} key={JSON.stringify([nextStop.id, nextStop.status, nextStop.actions, day.can_edit, day.on_route])} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
           {worker && day.manager_phone && <ManagerCall phone={day.manager_phone} />}
           {can.open && <Card title="What homes will see"><OfferPreview offer={{ ...day, crew_name: day.crew?.name ?? null }} feePct={day.money?.fee_pct ?? null} /></Card>}
