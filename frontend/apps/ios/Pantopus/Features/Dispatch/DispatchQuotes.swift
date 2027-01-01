@@ -299,6 +299,11 @@ struct DispatchApproveSheet: View {
                     withAnimation { proxy.scrollTo("approve.end", anchor: .bottom) }
                     typing = true
                 }
+                // A refusal appears below the access note, beyond the previous end of the scroll view.
+                .onChange(of: problem) { _, message in
+                    guard message != nil else { return }
+                    withAnimation { proxy.scrollTo("approve.end", anchor: .bottom) }
+                }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Book this quote")
