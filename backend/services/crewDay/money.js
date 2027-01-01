@@ -67,7 +67,7 @@ async function basisFor(day, booking, strict) {
   const row = { business_user_id: day.business_user_id, crew_day_link_id: 'none' };
   if (!strict) return links.basisFor(row, viewer);
   try {
-    return await links.paidBefore(row, viewer) ? 'own' : 'pantopus';
+    return await links.paidBefore({ ...row, crew_day_booking_id: booking.id }, viewer) ? 'own' : 'pantopus';
   } catch {
     throw settlementUnknown();
   }
@@ -1485,19 +1485,22 @@ const STRAYS_MS = 30 * 1000;
 const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
-// At authorization the crew bears the rounded card estimate only when its
-// terms say so. The existing platform-paid writer floors its own processing
-// cost. Neither is the reported cost that the rail needs before transfer.
+// Only the verified visit writer binds the payer and fee at authorization.
+// Both bearers use the same provisional estimate. Only the crew's own cost
+// reduces its share. A reported fee belongs to settlement, never this decision.
 function matchesAuthorization(b, quote, payment) {
-  const crew = quote.cardFeeBorneBy === 'business';
-  const scaled = b.price_cents * 29;
-  if (!Number.isSafeInteger(scaled) || scaled <= 0) return false;
-  const processing = Math.floor((scaled + (crew ? 500 : 0)) / 1000) + 30;
-  return payment?.payment_status === 'authorized' && payment.sold_id === b.invoice_id &&
-    payment.metadata?.crew_day_booking_id === b.id && payment.metadata.card_fee_by === quote.cardFeeBorneBy &&
+  const meta = payment?.metadata;
+  if (meta?.visit_fee_check !== 1 || meta.card_fee_source !== 'estimate' || meta.card_fee_reported_at != null ||
+      !['business', 'pantopus'].includes(quote.cardFeeBorneBy) || !Number.isSafeInteger(b.price_cents) || b.price_cents <= 0) return false;
+  const processing = stripeService().estimateCardFeeCents(b.price_cents);
+  const business = quote.cardFeeBorneBy === 'business' ? processing : 0;
+  return payment.payment_status === 'authorized' && payment.sold_type === 'invoice' && payment.sold_id === b.invoice_id &&
+    meta.crew_day_booking_id === b.id && meta.invoice_id === b.invoice_id && meta.card_fee_by === quote.cardFeeBorneBy &&
+    meta.card_fee_cents === processing && meta.business_card_fee_cents === business &&
+    quote.wholeCardFeeCents === processing && quote.businessCardFeeCents === business &&
     payment.amount_total === b.price_cents && payment.amount_processing_fee === processing &&
     payment.amount_platform_fee === quote.platformFeeCents && payment.amount_to_payee === quote.amountToPayeeCents &&
-    (!crew || quote.businessCardFeeCents === processing);
+    payment.amount_to_payee >= 0 && payment.amount_to_payee === b.price_cents - quote.platformFeeCents - business - quote.withheldTaxCents;
 }
 
 // Before asking for holds, project only the exact accepted terms. A projection
@@ -1859,7 +1862,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  checkedHomes,
+  checkedHomes, matchesAuthorization,
   goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
