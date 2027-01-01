@@ -1521,11 +1521,13 @@ async function notifyMailDelivered({
  * services/cardNotice): the checks and the alert createNotification makes, from the stored row. The marks a held
  * push keeps on the row (push_deferred_until, push_sent_at, push_skipped) stay out of what the phone gets. Answers
  * whether a push was asked for. Throws when it can't be sent.
+ * A caller whose permission can change while these reads run can check it again just before either alert.
  */
-async function pushStoredNotification(row) {
+async function pushStoredNotification(row, { canSend } = {}) {
   const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type, row.context_type)]);
   if (!pushEnabled || !typeEnabled) return false;
   if (!(await readableNotifications([row])).length) return false;
+  if (canSend && !(await canSend())) return false;
   emitDesktopAlert(row);
   const { push_deferred_until: _until, push_sent_at: _sent, push_skipped: _skipped, ...metadata } = row.metadata || {};
   await pushService.sendToUser(row.user_id, {
@@ -1715,6 +1717,12 @@ function emitGigChanged(gigId, eventType) {
   if (_io) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
 }
 
+/** The same for one person alone, on every screen they have open: for what the others of the task may not know of. */
+function emitGigChangedTo(userId, gigId, eventType) {
+  if (!_io || !_connectedUsers) return;
+  for (const socketId of getUserSocketIds(userId)) _io.to(socketId).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
+}
+
 /** Deliver an existing exact assignment notice; never insert a second one. */
 async function deliverStoredHomeTaskNotification(notification, { pushAllowedAtAssignment, delivery } = {}) {
   if (!notification?.id || !notification.user_id || notification.type !== 'task_assigned'
@@ -1764,6 +1772,7 @@ module.exports = {
   isPushEnabled,
   deliverStoredGigNotification,
   emitGigChanged,
+  emitGigChangedTo,
   deliverStoredHomeTaskNotification,
   createBulkNotifications,
   notifyHomeInvite,

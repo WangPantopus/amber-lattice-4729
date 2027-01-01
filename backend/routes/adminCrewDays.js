@@ -15,10 +15,13 @@ const problems = require('../services/crewDay/problems');
 const caseFile = require('../services/crewDay/caseFile');
 const requests = require('../services/crewDay/requests');
 const matching = require('../services/crewDay/matching');
+const line = require('../services/crewDay/line');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
 const people = require('../services/crewDay/people');
+const photoOut = require('../services/crewDay/photoOut');
+const bookings = require('../services/crewDay/bookings');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
 const proof = require('../services/crewDay/proof');
@@ -84,10 +87,20 @@ router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const people = await admin.households([booking]);
   return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
+// One photo out of a report that was sent: gone for the home, the crew and every link. The file stays, for staff alone.
+router.post('/visits/:id/photos/take-out', answer('admin_photo_out', async (req) => {
+  const booking = await bookings.loadBooking(req.params.id);
+  const day = booking && await store.getDay(booking.crew_day_id, { kind: 'offer' });
+  if (!day) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that visit.');
+  await photoOut.takeOut(day, booking, { userId: req.user.id, side: 'operator' }, { path: req.body?.path });
+  return admin.detail(day.id, req.user.id);
+}));
 // Whether a card's hold still covers this visit. Nothing here charges anything.
 router.get('/visits/:id/proof', answer('admin_proof', async (req) => ({ proof: await proof.page(req.params.id) })));
 router.post('/visits/:id/proof/tell', answer('admin_proof_tell', (req) => proof.tell(req.params.id, req.user.id)));
 router.post('/visits/:id/proof/reached', answer('admin_proof_reached', (req) => proof.reached(req.params.id, req.user.id, req.body || {})));
+// A home in line before the others, for a reason that stays on record. It takes no place from anybody.
+router.post('/visits/:id/line', answer('admin_line', async (req) => ({ line: await line.act(req.params.id, req.user.id, req.body || {}) })));
 router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
 router.post('/:id/review', answer('admin_review', async (req) => {
   await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });

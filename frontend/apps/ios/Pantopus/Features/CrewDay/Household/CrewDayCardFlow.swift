@@ -4,11 +4,31 @@
 //
 //  A card for one visit: Stripe's own sheet saves it, then the server uses it (a reservation, or a card that failed put
 //  right). When the bank wants the household itself to approve the hold or the payment, its approval follows, then what
-//  Stripe says of it.
+//  Stripe says of it. The bank's page never opens by itself after Pantopus was in the background.
 //
 
 import Foundation
 import Observation
+import UIKit
+
+/// How often Pantopus has gone to the background since a tap first asked. A tap notes it as it goes out, and an answer that
+/// waited through that opens no bank page.
+@MainActor
+enum CrewDayAway {
+    private static var times = 0
+    private static var watching: (any NSObjectProtocol)?
+
+    static func count() -> Int {
+        if watching == nil {
+            watching = NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { times += 1 }
+            }
+        }
+        return times
+    }
+}
 
 @Observable
 @MainActor
@@ -60,9 +80,10 @@ final class CrewDayCardFlow {
         defer { isWorking = false }
         do {
             guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
+            let away = CrewDayAway.count()
             let answer = try await send(setup)
             saved = nil
-            return try await finish(answer, visitId: visitId, bank: bank)
+            return try await finish(answer, visitId: visitId, bank: bank, since: away)
         } catch {
             let words = CrewDayErrors.message(error)
             problem = words.isEmpty ? nil : words
@@ -74,9 +95,16 @@ final class CrewDayCardFlow {
     }
 
     /// The visit after a step on the card that is saved already: with the bank's own approval first, where it asks for one.
-    func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil) async throws -> CrewDayVisitDTO {
+    /// `since`: how often Pantopus had gone to the background when the step went out.
+    func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil, since away: Int) async throws -> CrewDayVisitDTO {
         bankSaidYes = false
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
+        // This approval is then never used. The page reads the visit anew, and a press asks the server again: for whoever is
+        // signed in, on the terms as they are by then.
+        guard CrewDayAway.count() == away else {
+            problem = "Your bank wants you to approve this. We didn't open it while you were away. Try again when you're ready."
+            return answer.booking
+        }
         return try await approved(approve, of: answer.booking, visitId: visitId, bank: bank)
     }
 

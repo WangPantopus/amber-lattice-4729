@@ -345,10 +345,11 @@ struct DispatchApproveSheet: View {
                 text: "You're agreeing to exactly these terms. If they change anything, you'll be asked again.",
                 icon: .shieldCheck
             )
-            if model.dispatch?.routeMode == "crew_day" {
+            if model.dispatch?.routeMode == "crew_day", problem == nil {
                 DispatchNote(
-                    text: "The price is held on your card next, and charged when you confirm the work. If you don't answer or report a "
-                        + "problem within a day after it's marked done, it counts as confirmed.",
+                    text: "If this group day still takes reservations, you can place a hold on your card for the quoted price. "
+                        + "Your card is charged when you confirm the work. If you don’t answer or report a problem within a day "
+                        + "after it’s marked done, it counts as confirmed.",
                     icon: .creditCard
                 )
             }

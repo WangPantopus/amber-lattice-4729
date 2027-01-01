@@ -18,6 +18,11 @@ extension CrewDayAskDTO {
         actions.contains { $0.key == step }
     }
 
+    /// Its yes does something to the card. One to a crew that comes late the same day doesn't: no terms, no number, no note.
+    var asksCard: Bool {
+        offers("yes") && card != nil
+    }
+
     /// The reader has to decide, rather than wait.
     var wantsAnswer: Bool {
         actions.contains { $0.key != "end" }
@@ -67,6 +72,11 @@ struct CrewDayVisitAsk: View {
     /// The photos the crew has, where one more is asked for.
     let photos: CrewDayPhotoTray?
 
+    /// No yes to terms that are old by now, nor beside a tap whose end nobody knows.
+    private var steps: [String] {
+        ["no", "share", "end"] + (ask.asksCard && (model.termsAreOld || model.unsure != nil) ? [] : ["yes"])
+    }
+
     var body: some View {
         CrewDayStateCard(tone: ask.wantsAnswer ? "warn" : "info", title: ask.title, words: ask.text, deadline: ask.endsText) {
             CrewDayAskWords(ask: ask)
@@ -75,9 +85,15 @@ struct CrewDayVisitAsk: View {
                 CrewDayPhotoPicker(tray: photos) { Task { await model.sendPhotos(photos.paths, for: ask) } }
             }
             // What happens to the card stands beside the yes that holds it.
-            if ask.offers("yes"), let card = ask.card { CrewDayQuietLine(icon: .creditCard, text: card.text) }
+            if ask.asksCard, !model.termsAreOld, let text = model.visit?.yes?.date?.text ?? ask.card?.text {
+                CrewDayQuietLine(icon: .creditCard, text: text)
+            }
             if model.sheet == nil, model.failedAsk == ask.id { CrewDayProblemNote(text: model.problem) }
-            ForEach(ask.actions.filter { ["yes", "no", "share", "end"].contains($0.key) }) { action in
+            if ask.asksCard, model.termsAreOld {
+                GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.readTermsAnew() }
+                    .accessibilityIdentifier("crewDay.terms.again")
+            }
+            ForEach(ask.actions.filter { steps.contains($0.key) }) { action in
                 CrewDayActionButton(action: action, busy: model.busy) { Task { await model.answer(ask, action.key) } }
             }
             // The server says so; one from before it only once a yes was refused.

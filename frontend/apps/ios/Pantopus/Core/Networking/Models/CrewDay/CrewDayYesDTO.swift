@@ -12,6 +12,36 @@ import Foundation
 struct CrewDayYesDTO: Decodable, Hashable {
     /// Another card for this visit.
     @KeptPart var card: CrewDayYesTerms?
+    /// Asking for another date, or, while the crew has agreed to one, the yes to exactly that.
+    @KeptPart var date: CrewDayYesTerms?
+    /// Picking one of the crew's dates.
+    @KeptPart var newDate: CrewDayYesByDate?
+
+    private enum CodingKeys: String, CodingKey {
+        case card, date
+        case newDate = "new_date"
+    }
+}
+
+/// The terms of each date, by its day. One that can't be read is missing, the others stay.
+struct CrewDayYesByDate: Decodable, Hashable {
+    private let terms: [String: CrewDayYesTerms]
+
+    private struct Tried: Decodable {
+        let terms: CrewDayYesTerms?
+
+        init(from decoder: any Decoder) throws {
+            terms = try? CrewDayYesTerms(from: decoder)
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        terms = try decoder.singleValueContainer().decode([String: Tried].self).compactMapValues(\.terms)
+    }
+
+    subscript(_ day: String) -> CrewDayYesTerms? {
+        terms[day]
+    }
 }
 
 /// What one tap agrees to at the bank. A part that can't be read leaves the whole of it out.
@@ -42,6 +72,18 @@ struct CrewDayYes: Encodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case shown
         case totalCents = "total_cents"
+    }
+}
+
+/// `POST /visits/:id/new-date`: one of the crew's dates with the yes beside it, or `cancel`.
+struct CrewDayNewDateBody: Encodable, Hashable {
+    let proposalId: String
+    let choice: String
+    var yes: CrewDayYes?
+
+    private enum CodingKeys: String, CodingKey {
+        case choice, yes
+        case proposalId = "proposal_id"
     }
 }
 

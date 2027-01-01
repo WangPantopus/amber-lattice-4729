@@ -699,7 +699,9 @@ async function offerSpots(dayId) {
     const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
       .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
     if (error) throw store.unavailable('waitlist', error);
-    const next = waiting.find((b) => !passed.has(b.id));
+    // Whoever staff put first, for a reason on record, comes before those that waited longer (./line.js).
+    const first = await require('./line').firstOnes(day.id);
+    const next = [...first, ...waiting].find((b) => !passed.has(b.id));
     if (!next) return offered;
     const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
     if (askingError) throw store.unavailable('waitlist_asking', askingError);
@@ -709,7 +711,10 @@ async function offerSpots(dayId) {
       const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
       offered += placed.status === 'waitlisted' ? 0 : 1;
       if (placed.status === 'waitlisted') passed.add(next.id);
-      else await afterPlaced(day, placed, { spotOpened: true });
+      else {
+        await afterPlaced(day, placed, { spotOpened: true });
+        if (first.some((b) => b.id === next.id)) await require('./line').used(day, placed);
+      }
     } catch (err) {
       // Somebody else asked it, or it just changed: looked at again. Any other fault is its own, and the next in line has its turn.
       if (err.code !== 'CHANGED') { passed.add(next.id); logger.warn('crewDay.waitlist_home_skipped', { bookingId: next.id, error: err.message }); }

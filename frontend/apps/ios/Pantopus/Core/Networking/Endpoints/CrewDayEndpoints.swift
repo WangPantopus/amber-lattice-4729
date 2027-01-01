@@ -137,6 +137,12 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
     }
 
+    /// This home's own yes to an offer, its first choice, or its yes taken back: answers with the whole request.
+    /// `POST /offers/:id/works`. Route `backend/routes/crewDays.js`.
+    static func works(offer id: String, _ body: CrewDayWorksBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/works", body: body)
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
     static func read(visit id: String) -> Endpoint {
         Endpoint(method: .get, path: visit(id))
@@ -189,8 +195,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/new-date`: a date offered, or `cancel`. Route `backend/routes/crewDays.js:99`.
-    static func newDate(visit id: String, proposalId: String, choice: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
+    static func newDate(visit id: String, _ body: CrewDayNewDateBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/new-date", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.

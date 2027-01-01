@@ -23,6 +23,7 @@ import SwiftUI
 
 @MainActor
 struct CreateBusinessInvoiceSheet: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var viewModel: BusinessSendViewModel
     /// The invoice or link went out; the host closes the sheet and says so.
     let onSent: @MainActor (String) -> Void
@@ -46,6 +47,8 @@ struct CreateBusinessInvoiceSheet: View {
                         Text(error)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.Color.error)
+                        Button("Try again") { Task { await viewModel.load() } }
+                            .accessibilityIdentifier("createInvoice.retryAccess")
                     }
                     if viewModel.tabs.contains(viewModel.tab) {
                         // "Take payment" opens on the counter QR: without payouts it offers the way there too.
@@ -53,7 +56,7 @@ struct CreateBusinessInvoiceSheet: View {
                             payoutsBanner
                         }
                         tabContent
-                    } else if viewModel.access != nil {
+                    } else if viewModel.checkedAccess {
                         // Without finance.manage (and no counter QR) there is nothing to send here.
                         Text("Your role on this team doesn't include sending invoices or pay-links.")
                             .font(.system(size: 14))
@@ -104,7 +107,16 @@ struct CreateBusinessInvoiceSheet: View {
         ) { Task { await send() } }
         .onAppear { if asOpened == nil { asOpened = viewModel.typed } }
         .onChange(of: viewModel.madePayLink == nil) { _, _ in asOpened = viewModel.typed }
-        .task { await viewModel.load() }
+        .onChange(of: viewModel.currentAccount) { _, current in
+            if !current {
+                viewModel.invalidateAccess()
+                onDismiss()
+            }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await viewModel.load() }
+            if scenePhase == .background { viewModel.invalidateAccess() }
+        }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
     }
 

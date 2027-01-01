@@ -67,13 +67,15 @@ async function calendarRows(build, label) {
   return rows;
 }
 
-/** Unreleased hours for this helper. A weekend plan and a negotiation have different rules for when a hold still counts. */
-function heldSlots(userId, { except = null } = {}) {
-  return calendarRows(() => {
-    const query = supabaseAdmin.from('DealClaim').select('id, during, by_hand, subject_id, bid_id, expires_at', { count: 'exact' })
+/** A provisional hold without a bid or payment can expire before the cleanup job runs.
+ * A firm commitment or a bid awaiting settlement stays occupied until released. */
+async function heldSlots(userId, { except = null, now = Date.now() } = {}) {
+  const rows = await calendarRows(() => {
+    const query = supabaseAdmin.from('DealClaim').select('id, during, by_hand, subject_id, state, bid_id, payment_id, expires_at', { count: 'exact' })
       .eq('claimant_id', userId).eq('kind', 'slot').neq('state', 'released');
     return except ? query.neq('subject_id', except) : query;
   }, 'Held hours');
+  return rows.filter((row) => row.state !== 'held' || row.bid_id || row.payment_id || !(Date.parse(row.expires_at) <= now));
 }
 
 /** What this person is booked for from now on: [{ gig_id, title, from, to }], soonest first. Throws when unread. */

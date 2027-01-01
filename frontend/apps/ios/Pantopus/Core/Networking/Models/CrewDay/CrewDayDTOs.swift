@@ -129,6 +129,8 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var streetLabel: String
     @Kept var city: String
     @Kept var region: String
+    /// The street's own, for when its day ends.
+    @KeptPart var timezone: String?
     @Kept var serviceDate: String
     @Kept var dateText: String
     @Kept var windowText: String
@@ -157,7 +159,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptPart var holdText: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing, until
+        case id, code, title, service, city, region, timezone, confirmed, included, excluded, crew, card, standing, until
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
@@ -196,9 +198,12 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         @Kept var bookingIds: [String]
         /// Ask Pantopus can read this day for this person: not one only for people with the link.
         @Kept var mayAsk: Bool
+        /// A visit of this person's own stands on the day. A question, a price and a waitlist place are none; false too
+        /// from a server that doesn't say.
+        @Kept var reserved: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case role
+            case role, reserved
             case bookingId = "booking_id"
             case bookingIds = "booking_ids"
             case mayAsk = "may_ask"

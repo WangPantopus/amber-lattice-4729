@@ -350,6 +350,16 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
   return { trade: updated };
 }
 
+/** Items that are attached to a Home count toward its inventory cap until they are sold (routes/listings.js). Never throws. */
+async function givePlacesBack(listingIds) {
+  const { data, error } = await supabaseAdmin.from('Listing').select('id, home_id, layer').in('id', listingIds).eq('is_address_attached', true).not('home_id', 'is', null);
+  if (error) logger.warn('trade.complete.slot_read_error', { error: error.message, listingIds });
+  for (const one of data || []) {
+    const { error: slotErr } = await supabaseAdmin.rpc('release_inventory_slot', { p_home_id: one.home_id, p_layer: one.layer });
+    if (slotErr) logger.warn('marketplace.slot_release_error', { error: slotErr.message, listingId: one.id, context: 'trade_completed' });
+  }
+}
+
 async function completeTrade({ tradeId, userId }) {
   const trade = await fetchTrade(tradeId);
 
@@ -425,6 +435,7 @@ async function completeTrade({ tradeId, userId }) {
 
   // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
   for (const id of tradedIds) await require('./listingOfferService').releaseCheckouts(id);
+  await givePlacesBack(tradedIds);
 
   // Notify both parties (non-blocking)
   const otherUserId = userId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;

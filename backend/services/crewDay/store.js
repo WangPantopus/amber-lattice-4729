@@ -94,6 +94,8 @@ async function eventsFor(dayId, audience, { bookingId = null, limit = 200 } = {}
   if (audience === 'household') query = query.in('visible_to', ['household', 'both']);
   // Who read what, and who else wanted a home, is for ./people.js alone, not for staff's pages in general. What became of a payment tap is for its payer (./tries.js).
   if (!['crew', 'household'].includes(audience)) query = query.not('kind', 'in', '(address_read,second_try,people_viewed,identity_revealed,card_try)');
+  // What a week's prices came to is about no day at all (./prices.js): it only has to stand somewhere.
+  query = query.neq('kind', 'usual_price');
   if (bookingId) query = query.eq('booking_id', bookingId);
   const { data, error } = await query;
   if (error) throw unavailable('events', error);

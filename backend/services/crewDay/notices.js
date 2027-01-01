@@ -80,17 +80,17 @@ async function email(to, { subject, lead, facts = [], rows = [], button, link, f
 
 /** The morning of the decision: a card that still can't. To this home alone. */
 async function cardStill(day, booking) {
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card still needs attention', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card before then to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card still needs attention', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card before then to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 
 /** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). */
 async function household(day, booking, { type, title, body, button = 'Open your visit', rows = [], mail = true, push = true, key = null, facts = null, link = guests.pagePath(booking) }) {
   const card = facts || [day.title, words.visitText(booking)];
   if (!booking.household_user_id) {
-    if (!booking.contact_email) return;
-    queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
-      footer: GUEST_FOOTER }));
-    return;
+    if (!booking.contact_email) return null;
+    // For whoever asks: { mailed }, a promise of whether the email was taken.
+    return { mailed: queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
+      footer: GUEST_FOOTER })) };
   }
   const told = await notify([booking.household_user_id], { type, title, body, link, push, key, metadata: { crew_day_id: day.id, booking_id: booking.id } });
   if (mail && told.length) {
@@ -98,6 +98,7 @@ async function household(day, booking, { type, title, body, button = 'Open your 
       for (const to of await addressesOf(told)) await email(to, { subject: title, lead: body, facts: card, rows, button, link, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); // eslint-disable-line no-await-in-loop
     });
   }
+  return { mailed: told.length > 0 };
 }
 
 /** The crew's people for a day: its owner, whoever set it up, and those on its route. */
@@ -226,7 +227,7 @@ async function dayConfirmed(day, booking) {
 async function holdFailed(day, booking) {
   if (booking.hold_failure === again.CONFIRM) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
-      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(booking.price_cents)} on ${cards.label(booking)} to keep your spot.` });
+      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} to keep your spot.` });
     return;
   }
   if (booking.hold_failure === again.LOST) {
@@ -234,7 +235,7 @@ async function holdFailed(day, booking) {
       body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
     return;
   }
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';
@@ -286,7 +287,7 @@ async function skipped(day, booking) {
   await household(day, booking, { type: visit('skipped'), title: `${await crewName(day)} will try again today`, body: 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', button: 'Gate is ready' });
 }
 async function extraProposed(day, booking) {
-  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
+  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${rules.inLine(booking.extra.description)}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
 }
 /**
  * The one reminder about extra work. `leaving` is asked in the moment it goes: false when the proposal is no longer open.
@@ -295,7 +296,7 @@ async function extraProposed(day, booking) {
  */
 async function extraReminder(day, booking, leaving, stillOpen) {
   const title = 'The crew is waiting for your answer';
-  const body = `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
+  const body = `${rules.inLine(booking.extra.description)}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
   const link = guests.pagePath(booking);
   const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Approve or decline', link };
   if (!booking.household_user_id) {
@@ -324,7 +325,7 @@ async function extraReminder(day, booking, leaving, stillOpen) {
 /** A proposal ended without the household's answer: taken back, out of time, or no longer fitting the route. */
 async function extraEnded(day, booking) {
   const { status, description, why } = booking.extra;
-  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${description}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
+  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${rules.inLine(description)}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
   if (status === 'expired') await crew(day, { type: visit('extra_answered'), title: 'No answer: go on with the original work', body: description, booking });
 }
 /** A worker found something: whoever may set a price hears, never the household. */
@@ -378,8 +379,9 @@ async function reviewStuck(day, booking) {
 /** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
 async function workLate(day, booking) {
   const name = await crewName(day);
-  await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
-  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` });
+  const told = await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
+  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` }).catch((err) => logger.warn('crewDay.late_team_not_told', { bookingId: booking.id, error: err.message }));
+  return told;
 }
 /** The visit's hours are over and nobody tapped Start: maybe the work is done and only the report is missing. Once. */
 async function reportDue(day, booking) {
@@ -396,6 +398,34 @@ async function payoutHold(day, { on, next_review: next, at }) {
     title: on ? 'New Crew Day payments wait for now' : 'Your Crew Day payments go on',
     body: on ? `Pantopus is looking at your Crew Days. What homes pay from now on waits, and we look again on ${rules.formatDay(next)}. What they paid before goes out as planned, unless a case is open. Questions? Write to us.`
       : 'We\'re done looking. What waited goes out next, or once its usual wait is over.' });
+}
+/**
+ * A business's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, only to who may see its money (`finance.view`). For businesses that were paid for a Crew
+ * Day. A payout can hold money from any of its work, so this names no Crew Day, no sum and no balance: it is read on lock screens and in mailboxes. The rest is on the page behind it.
+ * Throws where it can't be stored: then the bank's message is answered with an error and comes again.
+ */
+async function payoutRefused(businessId, payoutId) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id').eq('payee_id', businessId).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1);
+  if (error) throw store.unavailable('payout_refused_crew', error);
+  if (!data.length) return;
+  const people = [...new Set((await getTeamMembersWithPermissions(businessId, ['finance.view'])).map(String))];
+  if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who may see its money could be read'));
+  const title = 'Your bank didn\'t accept a payout';
+  const body = 'Open Pantopus to see what to do.';
+  const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
+  // The plain email: the one for Crew Days has their name over it.
+  const html = `<p>${title}. ${body}</p><p><a href="${rules.webUrl(link)}">Open Pantopus</a></p>`;
+  const text = `${title}. ${body} ${rules.webUrl(link)}`;
+  /* eslint-disable no-await-in-loop -- a few people */
+  for (const userId of people) {
+    const key = `payout-failed:${payoutId}:${userId}`;
+    await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId, letter: 'due' }, context: 'personal', idempotencyKey: key, orThrow: true });
+    // The notice itself keeps whether its letter went, and one message alone can take it: so a message that comes again sends the letters still due, and none twice.
+    const taken = await supabaseAdmin.from('Notification').update({ metadata: { business_id: businessId, letter: 'sent' } }).eq('user_id', userId).eq('idempotency_key', key).eq('metadata->>letter', 'due').select('id');
+    if (taken.error) throw store.unavailable('payout_refused_letter', taken.error);
+    if (taken.data.length) queueEmail(async () => { for (const to of await addressesOf([userId])) await emailService.sendEmail({ to, subject: title, html, text }); });
+  }
+  /* eslint-enable no-await-in-loop */
 }
 /** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
 async function paymentWaits(day, booking, gone) {
@@ -710,6 +740,8 @@ async function offerForCrew(request, offer, what) {
     no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
+    other_chosen: [`Another crew was chosen near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
+    other_opened: [`Another crew opened a day near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
     ran_out: ['Time to confirm ran out', `The homes near ${request.street_label} can look at other offers now. You can offer another day.`, false],
   }[what];
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
@@ -835,7 +867,7 @@ async function problemOpened(day, booking) {
 module.exports = {
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
-  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
+  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
   refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,

@@ -80,6 +80,15 @@ const HELD_FOR_TASK = {
   in_progress: `This money is held for work that has started. It’s charged when you confirm the work, or three days after it’s marked done if you don’t answer. ${WENT_WRONG}`,
   completed: `This money is held for work your helper has marked as done. It’s charged once the work is confirmed. If something is wrong, report a problem on the task or write to support: ${SUPPORT_EMAIL}.`,
 };
+/** After an automatic booking nobody picked, and silence counts only once its poster has opened it (21-hiring-hold-contract.md, sections 7.2 and 7.4). */
+async function heldWords(payment, gig) {
+  const attemptId = payment.metadata?.agent_attempt_id;
+  if (!attemptId) return HELD_FOR_TASK[gig.status];
+  if (gig.status === 'assigned') return HELD_FOR_TASK.assigned.replace('the helper you picked', 'the helper I booked for you');
+  const { data } = await db.from('AgentAttempt').select('events').eq('id', attemptId).maybeSingle();
+  const seen = data?.events.some((one) => one.did === 'seen');
+  return seen ? HELD_FOR_TASK[gig.status] : HELD_FOR_TASK[gig.status]?.replace(', or three days after it’s marked done if you don’t answer', ', or support decides');
+}
 const CONFIRMED_TASK = `You’ve confirmed this work, so a refund goes through support. Tell us what went wrong: ${SUPPORT_EMAIL}.`;
 const NOT_CHARGED = ['authorized', 'authorize_pending'];
 const CHARGED = ['captured_hold', 'transfer_scheduled', 'refunded_partial'];
@@ -95,7 +104,7 @@ async function notByPayerAlone(payment) {
   if (!gig || gig.payment_id !== payment.id || !gig.accepted_by) return null;
   // A task is charged by its confirmation alone; a late or no-show fee has rules of its own.
   const confirmed = CHARGED.includes(payment.payment_status) && gig.status === 'completed';
-  const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? HELD_FOR_TASK[gig.status] : null;
+  const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? await heldWords(payment, gig) : null;
   return why ? { code: confirmed ? 'SUPPORT_REQUIRED' : 'HELD_FOR_TASK', statusCode: confirmed ? 403 : 409,
     shown: { payee_release_status: 'unknown', release_note: why, support_asks: gig.status !== 'assigned', problem_asks: gig.status === 'completed' } } : null;
 }

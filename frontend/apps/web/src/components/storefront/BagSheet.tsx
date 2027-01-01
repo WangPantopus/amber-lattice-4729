@@ -290,7 +290,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
-  const open = storeLine(commerce, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
+  // About what is in this bag: a bag with a batch is given its own times, and the menu's batch says nothing about another bag.
+  const open = storeLine({ ...commerce, batch_open: false }, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on
@@ -610,7 +611,14 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && (open.open || batches.length > 0)) && (
-              <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+              open.open && location && location.is_open_now == null ? (
+                <p className="flex items-start gap-2 text-app-text-secondary">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  Pickup hours are unavailable. Check with the shop before you go.
+                </p>
+              ) : (
+                <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+              )
             )}
             {places.length > 1 && location && (
               <label className="flex items-center gap-2 font-medium text-app-text">

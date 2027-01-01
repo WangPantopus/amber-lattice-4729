@@ -17,6 +17,8 @@ struct CrewDayCardTerms {
     var isReading = false
     /// An earlier hold is being let go, or stays for this visit: no card can be used here now.
     var isShut = false
+    /// The card the visit has now, after a tap that another card overtook.
+    var cardNow: String?
 
     init(_ visit: CrewDayVisitDTO? = nil) {
         now = visit?.yes?.card
@@ -44,6 +46,7 @@ extension CrewDayVisitModel {
         // A hold is noted where the server takes its number. An older one takes the same tap once more.
         let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
+        cardTerms.cardNow = nil
         let isWanted: @MainActor () -> Bool = { self.sheet == .card }
         let bank = pays ? bank(isDue ? "card" : "hold") : nil
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
@@ -69,11 +72,37 @@ extension CrewDayVisitModel {
             problem = card.problem ?? (pays ? words(of: came) : nil)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
+            cardTerms.cardNow = card.lastError.flatMap(Self.cardNow)
             // The card's own refusal says nothing against the terms. After a noted tap they count only once they are read anew.
             cardTerms.isOld = pending != nil || !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
         }
+    }
+
+    /// The refusal of a tap that another card overtook carries the visit as it is now: the sheet covers the page, so it
+    /// names that card itself.
+    private static func cardNow(_ error: any Error) -> String? {
+        struct Body: Decodable {
+            struct Agreement: Decodable {
+                let cardText: String?
+
+                private enum CodingKeys: String, CodingKey {
+                    case cardText = "card_text"
+                }
+            }
+
+            let cardChanged: Bool?
+            let agreement: Agreement?
+
+            private enum CodingKeys: String, CodingKey {
+                case agreement
+                case cardChanged = "card_changed"
+            }
+        }
+        let body = MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }
+        guard body?.cardChanged == true, let card = body?.agreement?.cardText, card != "your card" else { return nil }
+        return card
     }
 
     /// The terms as they are now, for another tap. The reason stays beside them.
@@ -90,6 +119,12 @@ extension CrewDayVisitModel {
             sheet = nil
             problem = card.problem
         }
+    }
+
+    /// The terms of a yes to a date, after a refusal whose page couldn't be read.
+    func readTermsAnew() async {
+        guard isFree else { return }
+        await checking { await readAgain() }
     }
 
     /// An answer to a noted tap: with an open end it counts as none.
