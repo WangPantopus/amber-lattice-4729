@@ -90,8 +90,7 @@ public final class BusinessOwnerViewModel {
     }
 
     /// Entry and every return: the view's `.task` runs again each time the dashboard shows. Only the first load shows
-    /// the placeholder. Back on a loaded dashboard, it stays as it was (Preview, the catalog or the inbox included)
-    /// while every read runs again, so an edit saved meanwhile shows.
+    /// the placeholder. Keep the public page in place while rechecking team access and current data.
     public func load() async {
         if let injectedContent {
             state = .loaded(injectedContent)
@@ -233,6 +232,11 @@ public final class BusinessOwnerViewModel {
     private func fetch() async {
         readGeneration &+= 1
         let generation = readGeneration
+        // A return from Insights can follow a role or finance permission change. Clear both the
+        // weekly totals and the detail seed before any await, including when a refresh fails.
+        if case let .loaded(previous) = state, !previous.insights.isEmpty || previous.liveInsights != nil {
+            state = .loaded(previous.withAdditionalContent(insights: [], liveInsights: .some(nil)))
+        }
         // Both required reads can start together. Optional sections must not
         // keep the whole dashboard behind its loading placeholder.
         async let dashboardRead: BusinessDashboardResponse = client.request(
@@ -280,10 +284,10 @@ public final class BusinessOwnerViewModel {
             reviews: []
         )
         let isOwner = content.access.isOwner == true
-        // A refresh keeps the sections already on screen until their new reads finish.
+        // Keep public reviews during the refresh. Only the new Insights response may supply totals.
         if case let .loaded(previous) = state {
             content = content
-                .withAdditionalContent(insights: previous.insights, reviews: previous.reviews, liveInsights: .some(previous.liveInsights))
+                .withAdditionalContent(reviews: previous.reviews)
                 .withFoundingOffer(isOwner ? previous.foundingOffer : nil)
         }
         state = .loaded(content)
@@ -353,8 +357,7 @@ public final class BusinessOwnerViewModel {
                 case let .publicProfile(publicProfile):
                     state = .loaded(current.withAdditionalContent(publicProfile: publicProfile))
                 case let .insights(insights):
-                    // A failed read keeps the tiles on screen.
-                    guard let insights else { continue }
+                    guard current.allows("insights.view"), let insights else { continue }
                     state = .loaded(current.withAdditionalContent(
                         insights: insightTiles(from: insights),
                         liveInsights: .some(insights)
@@ -414,7 +417,8 @@ extension BusinessOwnerViewModel {
             pendingOrders: dashboard.pendingOrders,
             refundAsks: dashboard.refundAsks,
             tableRequests: dashboard.tableRequests,
-            crewDayRequests: dashboard.crewDayRequests
+            crewDayRequests: dashboard.crewDayRequests,
+            pickupLine: dashboard.pickupWaiting.flatMap { $0.count >= 1 ? $0.line : nil }
         )
     }
 
