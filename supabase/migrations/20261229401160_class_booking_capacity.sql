@@ -18,10 +18,12 @@ begin
     return new;
   end if;
 
-  -- Confirmation occupies no new time. A former instructor's account can
-  -- also be deleted: ON DELETE SET NULL leaves a seat nobody can share.
+  -- Confirmation and a new instructor occupy no new time. Seats are handed
+  -- over one by one: the class is mixed until the last one follows, and no
+  -- new seat can join it before. The staff guards still check that person's
+  -- own calendar. An instructor's account can also be deleted: ON DELETE
+  -- SET NULL leaves a seat nobody can share until somebody takes it over.
   if tg_op = 'UPDATE' and old.status in ('pending', 'confirmed')
-    and (new.host_user_id is null or old.host_user_id = new.host_user_id)
     and (old.event_type_id, old.start_at, old.end_at, old.buffer_before_min,
          old.buffer_after_min, old.enforce_exclusive, old.cohost_of_booking_id)
       is not distinct from
