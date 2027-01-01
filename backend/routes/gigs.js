@@ -255,28 +255,50 @@ async function extractOptionalUserId(req) {
 
 // On an open task, a withdrawn, rejected or expired bid is history. Keep
 // checkout holds and the legacy spelling of accepted bids in the live total.
-const LIVE_OFFER_STATUSES = ['pending', 'countered', 'pending_payment', 'accepted', 'assigned'];
+const HELD_OFFERS = ['pending_payment', 'accepted', 'assigned'];
+const LIVE_OFFER_STATUSES = ['pending', 'countered', ...HELD_OFFERS];
+
+function countUnavailable(res) {
+  return res.status(503).json({ error: 'Could not check offers. Please try again.' });
+}
 
 async function displayedBids(gigs, withBidders = false) {
   const ids = (gigs || []).map((gig) => gig.id).filter(Boolean);
   if (!ids.length) return [];
   const open = new Set(gigs.filter((gig) => gig.status === 'open').map((gig) => gig.id));
-  const fields = withBidders ? 'gig_id, status, bid_amount, user_id, created_at' : 'gig_id, status';
-  let query = supabaseAdmin.from('GigBid').select(fields).in('gig_id', ids);
-  if (open.size === ids.length) query = query.in('status', LIVE_OFFER_STATUSES);
-  if (withBidders) query = query.order('created_at', { ascending: false });
-  const { data, error } = await query;
-  if (error) {
-    logger.warn('Failed to load task offer counts', { error: error.message, gigCount: ids.length });
-    return [];
+  const fields = withBidders ? 'id, gig_id, status, expires_at, bid_amount, user_id, created_at' : 'id, gig_id, status, expires_at';
+  const at = Date.now();
+  const rows = [];
+  // A list can exceed the server's row cap. Advance by the last id, even
+  // when the server returned fewer rows than requested. Never show half a count.
+  let cursor;
+  for (;;) {
+    let query = supabaseAdmin.from('GigBid').select(fields, { count: 'exact' }).in('gig_id', ids)
+      .order('id').limit(500);
+    if (cursor) query = query.gt('id', cursor);
+    const { data, error, count } = await query;
+    if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length) return null;
+    for (const bid of data) {
+      if (open.has(bid.gig_id)) {
+        if (!LIVE_OFFER_STATUSES.includes(bid.status)) continue;
+        if (!HELD_OFFERS.includes(bid.status) && bid.expires_at != null && !(Date.parse(bid.expires_at) > at)) continue;
+      }
+      rows.push(bid);
+    }
+    if (data.length === count) break;
+    const next = data[data.length - 1]?.id;
+    if (!next || (cursor && next <= cursor)) return null;
+    cursor = next;
   }
-  // My tasks and Saved can mix open and finished tasks. Preserve historical totals.
-  return (data || []).filter((bid) => !open.has(bid.gig_id) || LIVE_OFFER_STATUSES.includes(bid.status));
+  if (withBidders) rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return rows;
 }
 
 async function bidCountsFor(gigs) {
+  const bids = await displayedBids(gigs);
+  if (!bids) return null;
   const counts = {};
-  for (const bid of await displayedBids(gigs)) {
+  for (const bid of bids) {
     counts[bid.gig_id] = (counts[bid.gig_id] || 0) + 1;
   }
   return counts;
@@ -1661,6 +1683,7 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
 
     const safeGigs = gigs || [];
     const bidRows = await displayedBids(safeGigs, true);
+    if (!bidRows) return countUnavailable(res);
     const bidStatsByGigId = summarizeGigBids(bidRows);
     const topBiddersByGigId = await topBiddersByGig(bidRows);
 
@@ -2246,6 +2269,7 @@ router.get('/search', verifyToken, async (req, res) => {
     const rows = await excludeBlockedPosters(page, req.user.id);
 
     const bidCountsByGigId = await bidCountsFor(rows);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const posterFields = await loadTaskPosterFields(rows);
     const result = rows.map((g) => ({
       id: g.id,
@@ -2489,6 +2513,7 @@ router.get('/', optionalAuth, async (req, res) => {
       // Enrich with bid counts
       const gigIds = rows.map((g) => g.id).filter(Boolean);
       const bidCountsByGigId = await bidCountsFor(rows);
+      if (!bidCountsByGigId) return countUnavailable(res);
       const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIds);
 
       // Batch-fetch exact coordinates for unlocked gigs so list/map can show exact pin (Gap 2)
@@ -2739,6 +2764,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const gigIdsFromGigs = (gigs || []).map((g) => g.id).filter(Boolean);
 
     const bidCountsByGigId = await bidCountsFor(gigs);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIdsFromGigs);
 
     const posterFields = await loadTaskPosterFields(gigs);
@@ -2978,6 +3004,7 @@ router.get('/saved', verifyToken, async (req, res) => {
     }
 
     const bidCountsByGigId = await bidCountsFor(gigs);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const savedOrder = new Map(savedGigIds.map((gigId, index) => [String(gigId), index]));
     const savedAt = new Map((savedRows || []).map((row) => [String(row.gig_id), row.created_at]));
     const posterFields = await loadTaskPosterFields(gigs);
@@ -3778,13 +3805,14 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
     // A non-poster sees the same count without access to the individual offers.
     let countQuery = supabaseAdmin.from('GigBid').select('id', { count: 'exact', head: true }).eq('gig_id', gig.id);
-    if (gig.status === 'open') countQuery = countQuery.in('status', LIVE_OFFER_STATUSES);
-    const { count: bidCount, error: bidCountError } = await countQuery;
-    if (bidCountError) {
-      logger.warn('Failed to count bids for gig detail', { gigId: gig.id, error: bidCountError.message });
-    } else {
-      gig.bid_count = bidCount || 0;
+    if (gig.status === 'open') {
+      const held = HELD_OFFERS.map((status) => 'status.eq.' + status);
+      countQuery = countQuery.in('status', LIVE_OFFER_STATUSES)
+        .or([...held, 'expires_at.is.null', 'expires_at.gt.' + new Date().toISOString()].join(','));
     }
+    const { count: bidCount, error: bidCountError } = await countQuery;
+    if (bidCountError || !Number.isSafeInteger(bidCount)) return countUnavailable(res);
+    gig.bid_count = bidCount;
 
     const placeZone = gig.exact_location ? gigZone(gig) : null;
     const taskZone = currentUserId && placeZone && await scopeOn(req.user) ? placeZone : null;
