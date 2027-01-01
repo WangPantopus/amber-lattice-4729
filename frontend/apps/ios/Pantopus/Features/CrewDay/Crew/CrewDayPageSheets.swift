@@ -66,9 +66,7 @@ struct CrewDayPageSheet: View {
             CrewDayProblemNote(text: model.problem)
             if let homes = day.confirmHomes, model.canAskToConfirm {
                 main("Confirm the day", "confirm") {
-                    guard model.day?.confirmHomes == homes, model.canAskToConfirm else { return }
-                    let step = CrewDayCrewEndpoints.confirm(day: day.id, homes: homes)
-                    await model.run("confirm", step) { _ in "The day is confirmed." }
+                    await model.confirm(day, homes: homes)
                 }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }

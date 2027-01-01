@@ -115,8 +115,8 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/open", body: notTaxed ? ["not_taxed": true] : [:])
     }
 
-    static func confirm(day id: String, homes: Int) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: ["homes": homes], timeout: 45)
+    static func confirm(day id: String, homes: Int, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: ["homes": homes], timeout: 45, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /:id/cancel`. Route `backend/routes/crewDays.js:145`.

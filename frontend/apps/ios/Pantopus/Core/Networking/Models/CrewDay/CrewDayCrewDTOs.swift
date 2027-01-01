@@ -400,8 +400,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var assignedUserIds: [String]
     @KeptPart var team: CrewDayDayTeamDTO?
     @KeptPart var money: CrewDayMoneyDTO?
-    /// Nil where no home is sure, and from a server that doesn't say.
-    @KeptPart var confirmWith: CrewDayConfirmWithDTO?
+    @KeptPart var confirmWith: CrewDayConfirmWithDTO? // Nil also from a server without counts.
     let usesLegacyCount: Bool
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
@@ -412,8 +411,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     @KeptPart var pilot: CrewDayPilotDTO?
     let can: Can
-    /// The words of the question before calling the day off.
-    @KeptPart var cancelText: String?
+    @KeptPart var cancelText: String? // The question before calling the day off.
     @Kept var pastCustomers: Int
     @KeptList var credits: [CrewDayCreditDTO]
     @Kept var invitationsOpened: Int
