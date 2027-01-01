@@ -19,8 +19,9 @@ const store = require('./store');
 
 const KEPT = 'photos_not_named';
 const OLDER_DAYS = 7;
-// The list stays short, the count is of all. So many folders are read in one go, so many at once.
+// The list stays short. A partial scan gives only a lower bound, never a confirmed zero.
 const [SHOWN, FOLDERS, AT_ONCE] = [50, 20000, 5];
+const countFor = (whole, found) => (whole || found > 0 ? found : null);
 const ZONE = 'America/Los_Angeles';
 const NOTES = ['photo_left_out', 'photo_taken_out'];
 const SENT_FOR = { done: 'The finished work', answer: 'An answer from the crew, or a stop', extra: 'More work', request: 'A price', problem: 'A report from the home' };
@@ -77,19 +78,23 @@ async function daily(now = Date.now()) {
   const { files, whole } = await stored(now - OLDER_DAYS * 86400000);
   const found = (await notNamed(files)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const list = found.slice(0, SHOWN).map((one) => ({ day_id: one.day_id, booking_id: one.booking_id, sent_for: one.path.split('/').pop().split('-')[0], at: one.at }));
-  const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: idOf(date), crew_day_id: day.id, actor_role: 'system', kind: KEPT, visible_to: 'operator', data: { date, count: found.length, looked_at: files.length, whole, list } }], { onConflict: 'id', ignoreDuplicates: true });
+  const count = countFor(whole, found.length);
+  const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: idOf(date), crew_day_id: day.id, actor_role: 'system', kind: KEPT, visible_to: 'operator', data: { date, count, looked_at: files.length, whole, list } }], { onConflict: 'id', ignoreDuplicates: true });
   if (unsaved) throw store.unavailable(KEPT, unsaved);
-  return { photos_not_named: found.length };
+  return { photos_not_named: count };
 }
 
-/** For staff: { count, text, checked_at, photos: [{ crew_day_id, booking_id, title, sent_for, since }] }. `count` null: nobody looked yet. */
+/** For staff: { count, text, checked_at, photos: [{ crew_day_id, booking_id, title, sent_for, since }] }. `count` null: unchecked or no matches in a partial scan. */
 async function page() {
   const kept = await last();
   if (!kept) return { count: null, text: 'Nobody has looked for unused photos yet.', checked_at: null, photos: [] };
-  const { count, whole, list } = kept.data;
+  const { whole, list } = kept.data;
+  // Older records can have zero even though the folder limit stopped the scan.
+  const count = countFor(whole, kept.data.count);
   const days = await store.daysById(list.map((one) => one.day_id).filter(isId));
-  const looked = `Looked on ${rules.formatDeadline(kept.created_at, ZONE)}.${whole ? '' : ' There were too many to look at them all.'}`;
-  const what = count ? `${count} stored ${count === 1 ? 'photo is' : 'photos are'} in no report, price or message, for more than ${OLDER_DAYS} days. Nothing deletes ${count === 1 ? 'it' : 'them'}.` : `No unused photo is older than ${OLDER_DAYS} days.`;
+  const looked = `Looked on ${rules.formatDeadline(kept.created_at, ZONE)}.${!whole && count ? ' There were too many to look at them all.' : ''}`;
+  const empty = whole ? `No unused photo is older than ${OLDER_DAYS} days.` : `Only some folders were checked. We don’t know how many unused photos are older than ${OLDER_DAYS} days.`;
+  const what = count ? `${whole ? '' : 'At least '}${count} stored ${count === 1 ? 'photo is' : 'photos are'} in no report, price or message, for more than ${OLDER_DAYS} days. Nothing deletes ${count === 1 ? 'it' : 'them'}.` : empty;
   return { count, text: `${what} ${looked}`, checked_at: kept.created_at, photos: list.map((one) => ({ crew_day_id: one.day_id, booking_id: one.booking_id, title: days.get(String(one.day_id))?.title || null, sent_for: SENT_FOR[one.sent_for] || null, since: rules.formatDeadline(one.at, ZONE) })) };
 }
 
