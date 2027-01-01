@@ -54,6 +54,7 @@ struct CrewDayWorkPanel: View {
     var body: some View {
         CrewDayPanel(title: "What \(crew) sent", identifier: "crewDay.work") {
             CrewDayPhotoGrid(photos: work.photos, label: "Photo of the work", leads: true)
+            CrewDayShownProof(photos: work.photos, proof: work.proof, note: work.proofNote)
             if let summary = work.summary { CrewDayWords(text: summary) }
             if let received = work.receivedText { CrewDayQuietLine(icon: .clock, text: received) }
         }
@@ -234,6 +235,17 @@ struct CrewDayExtraCardButton: View {
                 isLoading: model.card.isWorking
             ) { await model.approveExtraWithAnotherCard() }
                 .accessibilityIdentifier("crewDay.extra.card")
+        }
+    }
+}
+
+extension CrewDayVisitView {
+    func state(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
+            if let standing = visit.day.standing, !standing.label.isEmpty {
+                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
+            }
+            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
         }
     }
 }

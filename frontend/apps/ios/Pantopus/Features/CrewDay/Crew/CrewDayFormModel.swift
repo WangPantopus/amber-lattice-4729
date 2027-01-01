@@ -92,6 +92,9 @@ final class CrewDayFormModel {
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
+    var packageChoices: CrewDayPackagesDTO?
+    var otherPrices: [CrewDayPriceInput]?
+    var packageReadFailed = false
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
@@ -267,18 +270,6 @@ final class CrewDayFormModel {
         return draft
     }
 
-    private static func price(_ option: CrewDayOptionDTO, repeats: Bool) -> CrewDayPriceInput {
-        CrewDayPriceInput(
-            savedId: repeats ? nil : option.id,
-            label: option.label,
-            priceCents: option.needsLook ? nil : option.priceCents,
-            needsLook: option.needsLook,
-            usualItemId: option.usualItemId,
-            // A copy for another day is asked anew.
-            usual: repeats ? nil : option.usual
-        )
-    }
-
     /// The sales tax as the server keeps it, in hundredths of a percent; nil while it isn't a number.
     var taxRateBp: Int? {
         let typed = draft.tax.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
@@ -309,6 +300,7 @@ final class CrewDayFormModel {
     private func missing(goesOut: Bool) -> String? {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
+        if let packageProblem { return packageProblem }
         if !hasPrice { return "Set at least one price." }
         if let unpriced { return "Give \(unpriced) a price, or choose the private quote." }
         if hasUnsaidCatalogTax { return "Say whether sales tax is in your catalog price." }
@@ -389,6 +381,10 @@ extension CrewDayFormModel {
             problem = "Enter the sales tax as a percent, like 8.7."
             return
         }
+        if let packageProblem {
+            problem = packageProblem
+            return
+        }
         await changeUsual(
             CrewDayCrewEndpoints.saveUsual(businessId: businessId, service: draft.service, usualFields),
             said: "Saved. Your next day of this kind starts from these."
@@ -429,6 +425,7 @@ extension CrewDayFormModel {
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
         if missingMinutes != nil { return CrewDayFormMinutes.place }
+        if packageProblem != nil { return "crewDay.form.prices" }
         return taxRateBp == nil || (hasPrice && unpriced == nil && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
@@ -446,7 +443,7 @@ extension CrewDayFormModel {
             excluded: Self.words(draft.excluded),
             prepNote: draft.prepNote.trimmingCharacters(in: .whitespacesAndNewlines),
             outsideOnly: draft.isOutside,
-            prices: (draft.prices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
+            prices: (currentPrices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
                 .filter { !$0.0.label.trimmingCharacters(in: .whitespaces).isEmpty }
                 .map { .init(typed: $0.0, before: $0.1) },
             taxRateBp: taxRateBp ?? 0,
@@ -465,11 +462,13 @@ extension CrewDayFormModel {
     /// Another kind of work brings its own list of what is included, unless the crew wrote its own.
     func pick(service: String) {
         guard let list, service != draft.service else { return }
+        let unchanged = given == terms
+        resetPackageChoices()
         usualSaid = nil
         // It was said about the other work.
         draft.isNotTaxed = false
         // Untouched terms belong to the kind of work they came with: another kind starts from its own, or from none.
-        if let given, given == terms {
+        if unchanged {
             let blank = Draft()
             draft.prices = blank.prices
             draft.addOns = blank.addOns

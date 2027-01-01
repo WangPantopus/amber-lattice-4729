@@ -45,6 +45,14 @@ enum CrewDayCrewEndpoints {
         "\(base)/homes/\(id)"
     }
 
+    static func packages(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/packages/\(service)")
+    }
+
+    static func scope(home id: String, answers: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/scope", body: ["answers": answers])
+    }
+
     // MARK: Its days
 
     /// `GET /business/:businessId`. Route `backend/routes/crewDays.js:133`.
@@ -216,8 +224,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/quote`. Route `backend/routes/crewDays.js:161`.
-    static func quote(home id: String, totalCents: Int, scope: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope))
+    static func quote(home id: String, totalCents: Int, scope: String, minutes: Int?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope, minutes: minutes))
     }
 
     /// `POST /homes/:id/decline` and `/release`. Routes `backend/routes/crewDays.js:162` and `:163`.
@@ -333,21 +341,19 @@ enum CrewDayCrewEndpoints {
     /// `capturedAt` is when the photos were taken, by the phone's own clock; it decides nothing.
     static func done(
         home id: String,
-        photoPaths: [String],
-        summary: String,
-        capturedAt: Date?,
-        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+        body: Done,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
     ) -> Endpoint {
-        let body = Done(photoPaths: photoPaths, summary: summary, capturedAt: capturedAt?.formatted(.iso8601))
-        return Endpoint(method: .post, path: "\(home(id))/done", body: body, dispatchGuard: dispatchGuard)
+        Endpoint(method: .post, path: "\(home(id))/done", body: body, dispatchGuard: dispatchGuard)
     }
 
     private struct Quote: Encodable {
         let totalCents: Int
         let scope: String
+        let minutes: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case scope
+            case scope, minutes
             case totalCents = "total_cents"
         }
     }
@@ -391,13 +397,16 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .delete, path: "\(base)/business/\(businessId)/templates/\(service)")
     }
 
-    private struct Done: Encodable {
+    struct Done: Encodable {
         let photoPaths: [String]
         let summary: String
         let capturedAt: String?
+        let proof: [String: [String]]?
+        let proofNote: String?
 
         private enum CodingKeys: String, CodingKey {
-            case summary
+            case summary, proof
+            case proofNote = "proof_note"
             case photoPaths = "photo_paths"
             case capturedAt = "captured_at"
         }
