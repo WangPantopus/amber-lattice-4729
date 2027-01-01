@@ -17,6 +17,7 @@
  */
 
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -1138,6 +1139,40 @@ async function checkCard(bookingId, seen = null) {
 
 // ── The charge ─────────────────────────────────────────────────
 
+// A visit changes timestamps as it progresses. The accepted price, payer,
+// destination, work and tax decision must still be the ones behind this hold.
+// A missing or changed decision leaves the hold alone for reconciliation.
+async function sameAgreement(invoice, booking) {
+  const saved = invoice.crew_visit_terms;
+  if (saved == null) return !booking.line_items?.some(item => Object.hasOwn(item, 'tax_basis'));
+  if (saved.v !== 1 || !saved.tax?.checked_at || !saved.day_version || !saved.booking_version || saved.day_id !== booking.crew_day_id ||
+      saved.booking_id !== booking.id || invoice.id !== booking.invoice_id || !invoice.payment_id || !invoice.stripe_payment_intent_id ||
+      invoice.total_cents !== booking.price_cents || invoice.tax_cents !== booking.tax_cents || invoice.currency !== 'usd' ||
+      invoice.subtotal_cents !== booking.price_cents - booking.tax_cents || invoice.tips_on || invoice.tip_cents || invoice.discount_cents ||
+      booking.extra || booking.add_on_ids?.length || booking.refunded_cents) return false;
+  const [day, payment] = await Promise.all([store.getDay(booking.crew_day_id), rail().readPayment(invoice.payment_id)]);
+  const guest = cards.paysAsGuest(booking);
+  if (!day || day.business_user_id !== invoice.business_user_id || !payment || payment.sold_type !== 'invoice' ||
+      payment.sold_id !== invoice.id || payment.stripe_payment_intent_id !== invoice.stripe_payment_intent_id ||
+      !booking.payment_method_id || payment.stripe_payment_method_id !== booking.payment_method_id ||
+      payment.amount_total !== invoice.total_cents || payment.currency !== 'USD' || payment.refunded_amount || payment.dispute_id ||
+      payment.metadata?.crew_day_booking_id !== booking.id || payment.metadata.business_user_id !== day.business_user_id ||
+      payment.metadata.invoice_id !== invoice.id || payment.metadata.tax_collected_by !== saved.tax.tax_collected_by ||
+      payment.metadata.pretax_cents !== invoice.subtotal_cents || payment.metadata.tax_rate_bp !== saved.tax.tax_rate_bp ||
+      payment.metadata.tax_cents !== booking.tax_cents || payment.fee_basis !== saved.fee_basis || payment.fee_pct !== saved.fee_pct ||
+      payment.metadata.card_fee_by !== saved.card_fee_by || payment.amount_platform_fee !== invoice.fee_cents) return false;
+  if (guest ? (!payment.is_guest || payment.payer_id || invoice.recipient_user_id || !invoice.guest_token_hash ||
+    !booking.card_customer_id || payment.stripe_customer_id !== booking.card_customer_id)
+    : (payment.is_guest || invoice.guest_token_hash || payment.payer_id !== booking.household_user_id ||
+      invoice.recipient_user_id !== booking.household_user_id)) return false;
+  const { terms, share } = await invoiceTerms(day, booking);
+  return invoice.fee_basis === terms.fee_basis && invoice.fee_cents === share.fee_cents - share.card_fee_cents &&
+    payment.amount_to_payee === share.net_cents && isDeepStrictEqual(saved, {
+      ...terms, booking_version: saved.booking_version, day_version: saved.day_version,
+      tax: { ...terms.tax, checked_at: saved.tax.checked_at },
+    });
+}
+
 /** Asked by the rail before it takes a home's held payment: only for finished work, reviewed or due, with no open problem. */
 async function mayCapture(invoice) {
   const booking = await readBooking(invoice.crew_day_booking_id);
@@ -1151,7 +1186,7 @@ async function mayCapture(invoice) {
     // While a debit of its bank account is under way, or arrived, this hold is only the cover.
     if (await require('./debits').underWay(booking.id)) return false;
   } else if (invoice.total_cents !== extra.amount_cents) return false;
-  return reviewed(booking);
+  return reviewed(booking) && sameAgreement(invoice, booking).catch(() => false);
 }
 
 /** The household said yes, or had its 24 hours. */
@@ -1214,6 +1249,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
     // Paid already (the server stopped before the home said so) is found here first, whatever the hold's date says. A hold
     // for another total than the one agreed is never taken.
     const right = invoice?.total_cents === rules.basePart(booking).price_cents;
+    if (invoice?.crew_visit_terms && invoice.status !== 'paid' && !right) return await stuck(day, booking, 'visit terms changed');
     const takeable = invoice && (invoice.status === 'paid' || (right && (!ranOut || await beingTaken(invoice))));
     let result = takeable ? await rail().finalize(invoice.id, { source: 'crew_day' }) : { outcome: 'none' };
     if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) return await stuck(day, booking, `payment ${result.paymentStatus}`);
