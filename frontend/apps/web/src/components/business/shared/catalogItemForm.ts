@@ -93,9 +93,13 @@ export function withSizesNow(form: CatalogItemForm, sizes: { option_id: string; 
   return { ...form, size_counts: { ...form.size_counts, ...counts }, sizes_was: was && { ...was, seen: { ...was.seen, ...seen } } };
 }
 
-/** The one count as it is now is the one seen from here on. A number that was typed stays; one that wasn't is that count. */
-export const withCountNow = (form: CatalogItemForm, now: string): CatalogItemForm => (
-  { ...form, stock_was: now, stock: form.stock.trim() === form.stock_was.trim() ? now : form.stock });
+/** The old total cannot tell us which size sold. Never pair stale entries with the new total on retry. */
+export const withCountNow = (form: CatalogItemForm, now: string): CatalogItemForm => ({
+  ...form,
+  stock_was: now,
+  stock: now,
+  size_counts: form.sizes_was ? form.size_counts : {},
+});
 
 /** The item's counts as they are now, in the form that was open: what was typed elsewhere stays. */
 export function withCountsOf(form: CatalogItemForm, item: CatalogItem): CatalogItemForm {
