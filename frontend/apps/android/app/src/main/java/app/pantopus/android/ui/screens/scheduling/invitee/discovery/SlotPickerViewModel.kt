@@ -11,7 +11,9 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinArgs
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -69,6 +71,7 @@ class SlotPickerViewModel
         private var takenSlotStart: String? = null
         private var hosts: List<BookableHostDto> = emptyList()
         private var selectedHostId: String? = null
+        private var waitlistAvailable = false
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) {
@@ -78,6 +81,7 @@ class SlotPickerViewModel
             started = true
             opened = false
             args = pickerArgs
+            waitlistAvailable = false
             tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
             val preferred = pickerArgs.preferredDay
             visibleMonth = preferred?.let { YearMonth.from(it) } ?: YearMonth.now(zone())
@@ -124,21 +128,26 @@ class SlotPickerViewModel
         /** Only the times this person is free; null for anyone. The day and time picked stay when they still can. */
         fun selectHost(hostId: String?) {
             if (hostId == selectedHostId) return
+            if (args.waitlistService != null && (_state.value as? SlotPickerUiState.Content)?.slotsLoading != false) return
+            val keepDay = args.waitlistService != null && hostId == null && selectedDay != null
             selectedHostId = hostId
             val available = availableDaysIn(visibleMonth, offered(monthSlots))
-            if (selectedDay !in available) selectedDay = available.minOrNull()
+            if (!keepDay && selectedDay !in available) selectedDay = available.minOrNull()
             if (offered(monthSlots).none { it.start == selectedSlotStart }) selectedSlotStart = null
             emitContent(slotsLoading = false)
         }
 
         private fun offered(slots: List<SlotDto>): List<SlotDto> =
-            selectedHostId?.let { id -> slots.filter { id in it.hostIds.orEmpty() } } ?: slots
+            selectedHostId?.let { id ->
+                if (args.waitlistService != null && hosts.none { it.id == id }) emptyList() else slots.filter { id in it.hostIds.orEmpty() }
+            } ?: slots
 
         fun retry() {
             if (this::args.isInitialized) fetchMonth()
         }
 
         fun selectDay(day: Int) {
+            if (args.waitlistService != null && (_state.value as? SlotPickerUiState.Content)?.slotsLoading != false) return
             val repeated = day == selectedDay
             selectedDay = day
             selectedSlotStart = null
@@ -298,6 +307,11 @@ class SlotPickerViewModel
                 val service = args.eventTypeSlug.orEmpty()
                 val result = repo.publicGetSlots(args.slug.orEmpty(), service, from, to, tzId, asked, args.opening?.minutes)
                 currentCoroutineContext().ensureActive()
+                // The business can replace or reprice a listed service while its calendar is open.
+                // Offer notices only for the active service and terms the customer actually saw.
+                waitlistAvailable =
+                    result is NetworkResult.Success && result.data.status == "active" &&
+                    args.waitlistService != null && result.data.eventType == args.waitlistService
                 val link = args.opening
                 if (link != null && result is NetworkResult.Success) {
                     val slots = link.slots(result.data, service, selectedHostId)
@@ -321,10 +335,34 @@ class SlotPickerViewModel
             }
         }
 
-        /** Someone no longer offered isn't kept chosen: their times would all be gone. */
+        /** A changed roster must never turn a named request into consent to hear about anyone. */
         private fun readHosts(answered: List<BookableHostDto>) {
             hosts = answered
-            if (answered.none { it.id == selectedHostId }) selectedHostId = null
+            if (args.waitlistService == null && answered.none { it.id == selectedHostId }) selectedHostId = null
+        }
+
+        private fun waitlistFor(day: LocalDate): WaitlistJoinArgs? {
+            val service = args.waitlistService ?: return null
+            val page = args.slug?.takeIf { it.isNotBlank() } ?: return null
+            val slug = service.slug?.takeIf { it.isNotBlank() && it == args.eventTypeSlug } ?: return null
+            val minutes = service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }.filter { it > 0 }.minOrNull() ?: return null
+            val price =
+                service.priceText?.takeIf { it.isNotBlank() }
+                    ?: service.priceCents?.takeIf { it > 0 && !service.currency.isNullOrBlank() }?.let {
+                        MoneyAndFlag.formatPrice(it, service.currency)
+                    }
+            return WaitlistJoinArgs(
+                slug = page,
+                eventTypeSlug = slug,
+                serviceName = args.eventTypeName,
+                hostName = args.hostName.orEmpty(),
+                listedPrice = price,
+                day = day,
+                timezone = tzId,
+                minimumMinutes = minutes,
+                expectedEventTypeId = service.id?.takeIf { it.isNotBlank() } ?: return null,
+                termsRevision = service.termsRevision,
+            )
         }
 
         private fun emitContent(slotsLoading: Boolean) {
@@ -336,6 +374,7 @@ class SlotPickerViewModel
                     val date = visibleMonth.atDay(day)
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
+            val canWaitlist = waitlistAvailable && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
                     eventTypeName = args.eventTypeName,
@@ -362,6 +401,13 @@ class SlotPickerViewModel
                     hosts = hosts,
                     selectedHostId = selectedHostId,
                     showsPlaceTimes = showsPlaceTimes(),
+                    canWaitlist = canWaitlist,
+                    waitlist =
+                        if (canWaitlist && selectedHostId == null && daySlots.none { it.start != takenSlotStart }) {
+                            selectedDay?.let { waitlistFor(visibleMonth.atDay(it)) }
+                        } else {
+                            null
+                        },
                 )
         }
 
@@ -499,6 +545,8 @@ sealed interface SlotPickerUiState {
         val hosts: List<BookableHostDto> = emptyList(),
         /** Null: anyone. */
         val selectedHostId: String? = null,
+        val canWaitlist: Boolean = false,
+        val waitlist: WaitlistJoinArgs? = null,
     ) : SlotPickerUiState
 
     data class Error(

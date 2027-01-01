@@ -481,14 +481,19 @@ async function syncServiceBookings(items) {
 
 // ── What others see ──────────────────────────────────────────
 
-async function linksByItem(items, columns) {
+async function linksByItem(items, columns, businessId = null) {
   const ids = (items || []).map((i) => i.id);
   if (!ids.length || !schedulingOn()) return new Map();
   // A hundred ids at a time: a long catalog's, all in one address, are refused, and no service could be booked.
   const rows = await readByIds(ids, (some) => supabaseAdmin.from('EventType')
-    .select(`${columns}, catalog_item_id, page:page_id(slug, is_live, is_paused)`).in('catalog_item_id', some));
+    .select(`${columns}, owner_id, catalog_item_id, page:page_id(slug, owner_type, owner_id, is_live, is_paused)`).in('catalog_item_id', some));
   const links = new Map();
-  for (const link of rows) if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
+  for (const link of rows) {
+    // A catalog item and a page are independent references. Neither proves who offers the service.
+    if (businessId && (link.owner_type !== 'business' || link.owner_id !== businessId
+      || link.page?.owner_type !== 'business' || link.page.owner_id !== businessId)) continue;
+    if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
+  }
   return links;
 }
 
@@ -498,9 +503,10 @@ async function linksByItem(items, columns) {
  * block between the business and whoever is looking (`viewerId`).
  */
 async function attachBooking(items, { businessId, viewerId = null }) {
+  if (!businessId) return items;
   try {
     const [links, blocked] = await Promise.all([
-      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when'),
+      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when', businessId),
       viewerId && schedulingOn() ? require('../blockService').isBlocked(viewerId, businessId) : false,
     ]);
     if (!links.size || blocked) return items;
@@ -542,7 +548,8 @@ async function bookingSummary(businessId, { viewerId = null } = {}) {
     ]);
     if (!page?.is_live || page.is_paused || !page.slug || blocked || insider) return null;
     const { data, error } = await supabaseAdmin.from('EventType').select('owner_type, price_cents, deposit_cents, pay_when')
-      .eq('page_id', page.id).eq('is_active', true).eq('visibility', 'public');
+      .eq('page_id', page.id).eq('owner_type', 'business').eq('owner_id', businessId)
+      .eq('is_active', true).eq('visibility', 'public');
     if (error) throw error;
     const listed = data || [];
     if (!listed.length) return null;
@@ -570,9 +577,10 @@ async function bookingSlugs(businessIds) {
     const first = new Map();
     for (const page of pages) if (!first.has(page.owner_id)) first.set(page.owner_id, page);
     const live = [...first.values()].filter((page) => page.is_live && !page.is_paused && page.slug);
-    const listed = await readByIds(live.map((page) => page.id), (ids) => supabaseAdmin.from('EventType').select('page_id')
-      .in('page_id', ids).eq('is_active', true).eq('visibility', 'public'));
-    const withServices = new Set(listed.map((eventType) => eventType.page_id));
+    const owners = new Map(live.map((page) => [page.id, page.owner_id]));
+    const listed = await readByIds([...owners.keys()], (ids) => supabaseAdmin.from('EventType').select('page_id, owner_id')
+      .in('page_id', ids).eq('owner_type', 'business').eq('is_active', true).eq('visibility', 'public'));
+    const withServices = new Set(listed.filter((et) => owners.get(et.page_id) === et.owner_id).map((et) => et.page_id));
     return new Map(live.filter((page) => withServices.has(page.id)).map((page) => [page.owner_id, page.slug]));
   } catch (err) {
     logger.warn('serviceBooking.summary_failed', { error: err.message });

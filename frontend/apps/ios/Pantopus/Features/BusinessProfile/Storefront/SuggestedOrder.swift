@@ -44,6 +44,7 @@ extension StorefrontPresenter {
     ) async {
         let suggestion = link?.suggestion
         isSuggested = suggestion != nil
+        isElsewhere = link?.isElsewhere == true
         guard var storefront = page.storefront else {
             return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
         }
@@ -113,7 +114,9 @@ extension StorefrontPresenter {
 
     private func wayIn(_ link: StorefrontLink?, _ viewModel: BusinessProfileViewModel) -> String {
         guard let link else { return StorefrontWayIn.reorder }
-        return isSuggested ? StorefrontWayIn.suggested : link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
+        if isSuggested { return StorefrontWayIn.suggested }
+        if isElsewhere { return StorefrontLink.elsewhere }
+        return link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
     }
 
     /// An earlier order's thing as it is sold now; nil when it isn't. Choices it has no more stay: the bag offers "Choose again".
@@ -160,7 +163,7 @@ extension StorefrontPresenter {
     }
 
     /// Where the checkout picks a bag up: the place chosen, else the first that sells everything in it.
-    private static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
+    static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
         bag.locationId ?? (storefront.places.first { place in
             bag.lines.allSatisfy { line in storefront.item(line.itemId)?.soldAt?.contains(place.id) ?? true }
         } ?? storefront.places.first)?.id

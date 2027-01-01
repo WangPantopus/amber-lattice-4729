@@ -24,8 +24,11 @@ struct CrewDayKeptStop: Codable, Equatable, Identifiable {
     var note = ""
     /// By this phone's clock.
     let pressedAt: Date
-    /// Whom to call about it, as it was known at the press.
+    /// Whom to call about it, as it was known at the press. It goes when the day ends, with the server's final no, and once the
+    /// day isn't theirs any more; the worker's own words stay until it's sent.
     var manager: CrewDayPhoneDTO?
+    /// The end of its day where the visit is; nil where the server didn't say.
+    var dayEnds: Date?
     /// Why the server didn't take it, in its words. It isn't sent again.
     var said: String?
 
@@ -35,6 +38,12 @@ struct CrewDayKeptStop: Codable, Equatable, Identifiable {
 
     var isWaiting: Bool {
         said == nil
+    }
+
+    /// Without the server's own end of the day, the end of the day it was pressed on.
+    var hasEnded: Bool {
+        if let dayEnds { return Date() >= dayEnds }
+        return !Calendar.current.isDate(pressedAt, inSameDayAs: Date())
     }
 
     var body: CrewDayStopBody {
@@ -72,6 +81,9 @@ struct CrewDayStopPlace: Hashable, Identifiable {
     /// As it is shown while choosing. An address only on a page that shows it.
     let name: String
     let isStarted: Bool
+    let reasons: [CrewDayStopReason]
+    /// The end of its day, by the server.
+    let until: Date?
     private let details: String?
 
     /// What tells it from the others where no address may be shown.
@@ -90,16 +102,22 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         label = home.label
         name = home.shownName
         isStarted = home.isStarted
+        reasons = CrewDayStopReason.allCases.filter { $0.isEarly || home.isStarted }
+        until = CrewDayWork.OnDay(home.onDay)?.until
         details = home.details
     }
 
-    init(_ work: CrewDayWork) {
+    @MainActor
+    init?(_ work: CrewDayWork, on date: String) {
+        reasons = work.reasons(on: date)
+        guard !reasons.isEmpty else { return nil }
         homeId = work.homeId
         dayId = work.dayId
         label = work.label ?? work.place
         name = work.place
         isStarted = work.isStarted == true
-        details = work.details
+        until = work.onDay?.until
+        details = work.line
     }
 }
 
@@ -118,6 +136,8 @@ final class CrewDayStops {
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
     /// The server has one: what waited behind it can go.
     @ObservationIgnored var onArrived: (@MainActor () -> Void)?
+    /// The server says that this home isn't theirs any more.
+    @ObservationIgnored var onLost: (@MainActor (CrewDayKeptStop) -> Void)?
     /// As long as a report is kept.
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
@@ -175,6 +195,20 @@ final class CrewDayStops {
     func remove(_ stop: CrewDayKeptStop) {
         all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
         write()
+    }
+
+    /// The manager's number goes with the end of the day, and at once with a home that isn't theirs any more.
+    func forgetManagers(of isMeant: (CrewDayKeptStop) -> Bool) {
+        guard all.contains(where: { $0.manager != nil && isMeant($0) }) else { return }
+        for at in all.indices where isMeant(all[at]) {
+            all[at].manager = nil
+        }
+        write()
+    }
+
+    /// When the next of these days ends, while a number still lies here.
+    var nextEnd: Date? {
+        all.filter { $0.manager != nil }.compactMap(\.dayEnds).filter { $0 > Date() }.min()
     }
 
     func read(_ heard: CrewDayHeardStop) {
@@ -241,8 +275,14 @@ final class CrewDayStops {
             return true
         } catch {
             guard Self.isFinal(error) else { return false }
+            switch error as? APIError {
+            case .forbidden, .notFound: onLost?(stop)
+            default: break
+            }
             if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {
                 now.said = CrewDayErrors.message(error)
+                // The number goes with a final no. Where the day is still theirs, its route says it again.
+                now.manager = nil
                 keep(now)
                 NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             }

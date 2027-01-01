@@ -33,6 +33,8 @@ struct BusinessPaymentDetailSheet: View {
     /// can't close until then.
     private let onRefunding: @MainActor (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var hidden
     @State private var toast: ToastMessage?
     @State private var showsEmailFallback = false
 
@@ -67,7 +69,19 @@ struct BusinessPaymentDetailSheet: View {
     var body: some View {
         page
             .accessibilityIdentifier("moneyPayment.sheet")
-            .task { await viewModel.load() }
+            .task(id: !hidden && scenePhase == .active && viewModel.currentAccount) {
+                if !hidden, scenePhase == .active, viewModel.currentAccount {
+                    await viewModel.load()
+                } else {
+                    viewModel.clearAccess()
+                }
+            }
+            .onChange(of: viewModel.currentAccount) { _, current in
+                if !current {
+                    viewModel.clearAccess()
+                    if !isBesideList { dismiss() }
+                }
+            }
             .onDisappear { if viewModel.attemptedRefund { onChanged() } }
             .onChange(of: viewModel.isRefunding) { _, isRefunding in onRefunding(isRefunding) }
             .onChange(of: viewModel.refundDone) { _, done in
@@ -208,9 +222,11 @@ struct BusinessPaymentDetailSheet: View {
             }
         }
     }
+}
 
-    // MARK: - Refund
+// MARK: - Refund
 
+extension BusinessPaymentDetailSheet {
     private func refundCard(_ payment: BusinessPaymentDetailDTO, refundable: BusinessRefundableDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Refund")
@@ -219,43 +235,49 @@ struct BusinessPaymentDetailSheet: View {
             if !refundable.canRefund {
                 closedRefund(refundable)
             } else {
-                Picker("How much to refund", selection: $viewModel.mode) {
-                    Text("Full").tag(BusinessRefundMode.full)
-                    Text("Part").tag(BusinessRefundMode.part)
-                }
-                .pickerStyle(.segmented)
-                .disabled(!refundable.canPartial || !refundable.fullAllowed)
-                .accessibilityIdentifier("moneyPayment.refundMode")
-                if viewModel.mode == .full {
-                    Text("All that's left: \(BusinessMoneyFormat.money(refundable.leftCents)).")
+                if viewModel.hasPendingRefund {
+                    Text("The last refund hasn’t been confirmed. Retrying checks the same request.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
+                    Picker("How much to refund", selection: $viewModel.mode) {
+                        Text("Full").tag(BusinessRefundMode.full)
+                        Text("Part").tag(BusinessRefundMode.part)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!refundable.canPartial || !refundable.fullAllowed)
+                    .accessibilityIdentifier("moneyPayment.refundMode")
+                    if viewModel.mode == .full {
+                        Text("All that's left: \(BusinessMoneyFormat.money(refundable.leftCents)).")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    } else {
+                        PantopusTextField(
+                            "Amount (up to \(BusinessMoneyFormat.money(refundable.maxPartialCents)))",
+                            text: $viewModel.partText,
+                            placeholder: "0.00",
+                            keyboardType: .decimalPad,
+                            identifier: "moneyPayment.partAmount",
+                            leadingText: "$"
+                        )
+                    }
+                    if let tipNote = payment.tipNote {
+                        noteLine(tipNote, icon: .info)
+                    }
+                    if let package = refundable.package {
+                        noteLine(
+                            "\(package.used) of \(package.total) sessions used. A refund takes back the unused sessions "
+                                + "it pays for.",
+                            icon: .calendar
+                        )
+                    }
                     PantopusTextField(
-                        "Amount (up to \(BusinessMoneyFormat.money(refundable.maxPartialCents)))",
-                        text: $viewModel.partText,
-                        placeholder: "0.00",
-                        keyboardType: .decimalPad,
-                        identifier: "moneyPayment.partAmount",
-                        leadingText: "$"
+                        "Note (optional)",
+                        text: $viewModel.note,
+                        placeholder: "For your records",
+                        identifier: "moneyPayment.note"
                     )
                 }
-                if let tipNote = payment.tipNote {
-                    noteLine(tipNote, icon: .info)
-                }
-                if let package = refundable.package {
-                    noteLine(
-                        "\(package.used) of \(package.total) sessions used. A refund takes back the unused sessions "
-                            + "it pays for.",
-                        icon: .calendar
-                    )
-                }
-                PantopusTextField(
-                    "Note (optional)",
-                    text: $viewModel.note,
-                    placeholder: "For your records",
-                    identifier: "moneyPayment.note"
-                )
                 if let error = viewModel.refundError {
                     Text(error)
                         .font(.system(size: 13, weight: .semibold))
