@@ -1,5 +1,6 @@
 import * as api from '@pantopus/api';
 import { ProtectedRecoverySlot, type ProtectedRecoverySnapshot } from '../home/tasks/TaskRecoveryStorage';
+import { CADENCES } from '../quotes/repeatOffer';
 import { stopId } from './gigStopRecovery';
 
 export type Job = {
@@ -29,14 +30,30 @@ export function inquirySlot(job: Job, businessId: string) {
   });
 }
 
+/** What a person says about a cleaning. Kept for the next business, so that everyone is asked the same thing. */
+export type CleaningScope = { rooms: string; often: string };
+export const ONE_VISIT = 'One visit';
+export const HOW_OFTEN = [ONE_VISIT, ...CADENCES];
+
+function cleaningWords({ rooms, often }: CleaningScope) {
+  const what = rooms.trim().replace(/[\s.]+$/, '');
+  const visits = often === ONE_VISIT ? ' It’s for one visit.'
+    : often ? ` I’d like it ${often.charAt(0).toLowerCase() + often.slice(1)}, and we’d agree on each visit after the first.` : '';
+  return (what ? ` What to clean: ${what}.` : '') + visits;
+}
+
 // Start with a service label and the public terms only. Never copy the free-form Task,
 // access instructions, exact location, private ceiling or another person's reply.
-export function draftQuestion(job: Job, service: string) {
+export function draftQuestion(job: Job, service: string, scope?: CleaningScope) {
   const day = job.start && Number.isFinite(Date.parse(job.start))
     ? ' on ' + new Date(job.start).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) : '';
   const price = typeof job.fixedPrice === 'number' && job.fixedPrice > 0 && Number.isFinite(job.fixedPrice)
     ? ' for ' + job.fixedPrice.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 }) : '';
-  return `Hi! Could you help with ${service.toLowerCase()}${day}${price}? Please let me know the full price and what’s included.`;
+  const ask = `Hi! Could you help with ${service.toLowerCase()}${day}${price}?`;
+  if (!scope?.rooms.trim() && !scope?.often) return `${ask} Please let me know the full price and what’s included.`;
+  return ask + cleaningWords(scope) + (scope.often && scope.often !== ONE_VISIT
+    ? ' Please let me know the full price of the first visit, the price of each visit after it, and what is and isn’t included.'
+    : ' Please let me know the full price, and what is and isn’t included.');
 }
 
 export function sameTask(job: Preview, result: Choices, session?: string) {
