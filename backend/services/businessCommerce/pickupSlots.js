@@ -348,19 +348,22 @@ function prepStartMs(order) {
   return Number.isNaN(scheduled) ? null : scheduled - (order.prep_minutes || 0) * MINUTE;
 }
 
+/** A time in ms, from its text or from a Date, which Date.parse would cut to the second; NaN for none and for "infinity". */
+const msOf = (at) => (at instanceof Date ? at.getTime() : at ? Date.parse(at) : NaN);
+
 /**
  * The earliest a prepaid scheduled order's money may be paid out (PC-INV-1): 48 hours after its pickup window ends,
  * and 48 hours after the charge when that is later. An ISO time; null for an order for now.
  */
 function payoutAfter(order, capturedAt = null) {
-  const end = order?.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : NaN;
+  const end = msOf(order?.pickup_window_end_at);
   if (!order?.scheduled_for_at || Number.isNaN(end)) return null;
-  const captured = capturedAt ? Date.parse(capturedAt) : NaN;
+  const captured = msOf(capturedAt);
   return iso(Math.max(end, Number.isNaN(captured) ? end : captured) + PAYOUT_AFTER_PICKUP_MS);
 }
 
 module.exports = {
-  list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
+  list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, msOf, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
   _internals: { stretches, answerFrom, deadlineIn, lastMoment, dayLabel, rangeText },

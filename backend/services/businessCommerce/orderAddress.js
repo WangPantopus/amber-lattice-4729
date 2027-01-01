@@ -56,18 +56,89 @@ function checked(body) {
   return Object.fromEntries(Object.entries(out).filter(([, value]) => value));
 }
 
-/** Keeps this address with an order that is still on its way to the shop. The order's own one is replaced; a cleared one never is. */
-async function keep(order, body) {
+/** Keeps this address with an order that is still on its way to the shop. The order's own one is replaced; a cleared one never is. `only`: not where it has one (false then). */
+async function keep(order, body, { only = false } = {}) {
   const address = checked(body);
   const text = configured() ? sealed().seal(JSON.stringify(address), order.id) : null;
   if (!text) throw fail(503, 'ADDRESS_UNAVAILABLE', "We can't keep an address safely right now. Choose pickup, or try again later.");
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: text, address_state: address.state })
-    .eq('id', order.id).in('status', ['pending_payment', 'placed']).is('address_cleared_at', null).select('id').maybeSingle();
+  let write = supabaseAdmin.from('BusinessOrder').update({ address_sealed: text, address_state: address.state })
+    .eq('id', order.id).in('status', ['pending_payment', 'placed']).is('address_cleared_at', null);
+  if (only) write = write.is('address_sealed', null);
+  const { data, error } = await write.select('id').maybeSingle();
   if (error) {
     logger.warn('orderAddress.not_kept', { orderId: order.id, code: error.code });
     throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
   }
+  if (!data && only) return false;
   if (!data) throw fail(409, 'ORDER_MOVED_ON', 'This order has already moved on.');
+  return true;
+}
+
+/**
+ * Whether a repeated request names the address its order was placed for. One that was cleared, or never kept because the first try stopped
+ * in between, can't be told apart any more: the state is all that is left to compare. Throws when it can't be opened: never a guess.
+ */
+function same(row, body) {
+  const address = checked(body);
+  if (!row.address_sealed) return !row.address_state || row.address_state === address.state;
+  const kept = opened(row);
+  const text = (one) => JSON.stringify(Object.keys(one).sort().map((key) => [key, String(one[key]).toLowerCase()]));
+  return text(kept) === text(address);
+}
+
+/**
+ * keep() for an order that has none yet, where two copies of one request may be at it at once: the first one's stands. Answers false when
+ * the order already goes somewhere else.
+ */
+async function keepFirst(order, body) {
+  const row = await fresh(order.id);
+  if (!row) throw fail(404, 'NOT_FOUND', 'Not found');
+  if (row.address_sealed) return same(row, body);
+  if (await keep(order, body, { only: true })) return true;
+  return same(await fresh(order.id), body);
+}
+
+const COMPARED = ['recipient', 'street', 'unit', 'city', 'state', 'zip', 'phone', 'way_in'];
+/** The building itself: what the tax and the way there were settled for. Capitals and spaces don't make it another one. */
+const placeOf = (address) => [address.street, address.city, address.state, address.zip.slice(0, 5)].map((part) => part.toLowerCase().replace(/\s+/g, ' ').trim()).join('|');
+
+/**
+ * Whether an order may go to another building: only when the shop still goes there and the tax comes out the same, asked anew for exactly this order
+ * (orderDelivery.stillFits). Not known is no.
+ */
+async function mayMoveTo(order, address) {
+  try {
+    return (await require('./orderDelivery').stillFits(order, address)) === true;
+  } catch (err) {
+    logger.warn('orderAddress.place_not_checked', { orderId: order.id, code: err.code });
+    return false;
+  }
+}
+
+/**
+ * The buyer puts it right before it leaves, or after it came back (deliverySteps.changeAddress). Who it is for, the apartment, the phone and the way in
+ * are theirs to change. Another street, city or ZIP code can be another tax and too far for the shop: only where mayMoveTo says that nothing changes.
+ * The database writes it over the very one that was read, and only while nobody is on the way with it. Answers the order then, or null when it is the
+ * same address.
+ */
+async function correct(order, body) {
+  const address = checked(body);
+  const row = await fresh(order.id);
+  if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  const before = opened(row);
+  if (COMPARED.every((key) => (address[key] || '') === (before[key] || ''))) return null;
+  if (placeOf(address) !== placeOf(before) && !(await mayMoveTo(order, address))) {
+    throw fail(422, 'ANOTHER_PLACE', 'Another street can change the tax and the way there, so it needs a new order. Ask the shop to cancel this one: all of your money goes back.', { field: 'street' });
+  }
+  const { data, error } = await supabaseAdmin.rpc('correct_order_address', { p_order_id: order.id, p_sealed: sealed().seal(JSON.stringify(address), order.id), p_before: row.address_sealed });
+  if (error || !data) {
+    logger.warn('orderAddress.not_corrected', { orderId: order.id, code: error?.code });
+    throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
+  }
+  if (data.error === 'ON_ITS_WAY') throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Ask the shop.');
+  if (data.error === 'CHANGED_MEANWHILE') throw fail(409, 'CHANGED_MEANWHILE', 'The address was just changed. Open the order again.');
+  if (!data.ok) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  return data.order;
 }
 
 // ── Who sees it ──────────────────────────────────────────────
@@ -174,4 +245,4 @@ async function forget(userId) {
   return (data || []).length;
 }
 
-module.exports = { COLUMNS, configured, checked, keep, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
+module.exports = { COLUMNS, configured, checked, keep, keepFirst, same, correct, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };

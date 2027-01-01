@@ -24,6 +24,8 @@ const { pickupNames } = require('./soldAt');
 const shared = require('../businessMoney/shared');
 const views = require('./orderViews');
 
+const delivery = () => require('./deliverySteps');
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ROOMS_PER_SOCKET = 5;
 const SMS_TIMEOUT_MS = 8000;
@@ -217,7 +219,9 @@ async function placed(order, { autoAccepted = false, asksFirst = false } = {}) {
   const pickup = pickupText(order, business.timezone);
   // Which shop it is for, when the business has several.
   const at = places.get(order.location_id);
-  const said = pickup ? (autoAccepted ? `Accepted automatically. Pickup ${pickup}.` : `Pickup ${pickup}. Tap to accept`)
+  const brought = delivery().isBrought(order);
+  const said = pickup ? (autoAccepted ? `Accepted automatically. ${brought ? 'Delivery' : 'Pickup'} ${pickup}.` : `${brought ? 'Delivery' : 'Pickup'} ${pickup}. Tap to accept`)
+    : brought && !autoAccepted ? 'To be delivered. Tap to accept'
     : autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept';
   const why = asksFirst ? ". It wasn't accepted automatically: check you still have it, because its count is old." : '';
   const body = `${at ? `${at}. ` : ''}${said}${why}`;
@@ -236,7 +240,7 @@ async function placed(order, { autoAccepted = false, asksFirst = false } = {}) {
       : gift > 0 ? `${giftText} of your gift card is set aside now and used only when ${business.name} accepts.`
         : `Your card is authorized now and charged only when ${business.name} accepts.`;
     await emailGuest(order, { subject: `Your order ${order.order_number} was sent to ${business.name}`,
-      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}${pickup ? `, for pickup ${pickup}` : ''}. ${held} We'll email you when they answer.` });
+      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}${pickup ? `, for ${brought ? 'delivery' : 'pickup'} ${pickup}` : ''}. ${held} We'll email you when they answer.` });
   }
 }
 
@@ -256,7 +260,7 @@ async function scheduledPrep(order) {
   const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
   const start = require('./pickupSlots').prepStartMs(order);
   await toTeam(order, { type: 'business_order_scheduled_prep', key: 'order-scheduled-prep',
-    title: `Order ${order.order_number} for ${first}: pickup at ${views.clock(order.scheduled_for_at, business.timezone)}`,
+    title: `Order ${order.order_number} for ${first}: ${delivery().isBrought(order) ? 'delivery from' : 'pickup at'} ${views.clock(order.scheduled_for_at, business.timezone)}`,
     body: start > Date.now() ? `Start preparing by ${views.clock(start, business.timezone)}` : 'Time to start preparing it',
     extra: { scheduled_for_at: views.iso(order.scheduled_for_at) } })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
@@ -301,9 +305,12 @@ async function accepted(order) {
   await toQueue(order);
   toBuyerSockets(order, business.name);
   const pickup = pickupText(order, business.timezone);
+  const brought = delivery().isBrought(order);
+  // When it is ready says nothing about when it comes, so no time is said that the shop didn't promise.
+  const later = "We'll tell you when it is on its way.";
   await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
-    body: pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${views.clock(order.ready_by_at, business.timezone)}` : null });
-  const ready = pickup ? ` Pick it up ${pickup}.`
+    body: brought ? (pickup ? `Delivery ${pickup}` : later) : pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${views.clock(order.ready_by_at, business.timezone)}` : null });
+  const ready = brought ? `${pickup ? ` They will bring it ${pickup}.` : ''} ${later}` : pickup ? ` Pick it up ${pickup}.`
     : order.ready_by_at ? ` It should be ready around ${views.clock(order.ready_by_at, business.timezone)}.` : '';
   const { card, gift, cardText, giftText } = partsOf(order);
   const charged = [card > 0 ? `Your card was charged ${cardText}` : null, gift > 0 ? `${giftText} came off your gift card` : null].filter(Boolean).join(', and ');
@@ -353,7 +360,8 @@ async function moved(order, { quiet = false } = {}) {
   await toQueue(order);
   toBuyerSockets(order, business.name);
   if (order.closed_at) await settleHere(order, order.status === 'completed' ? 'handed over' : 'closed');
-  if (quiet) return;
+  // Packed isn't news to somebody it is brought to: they hear when it leaves (deliveryStep).
+  if (quiet || delivery().isBrought(order)) return;
   if (order.status === 'ready') {
     // Brought out to the car (carSide.js).
     const toCar = require('./carSide').isCarSide(order);
@@ -367,6 +375,93 @@ async function moved(order, { quiet = false } = {}) {
   } else if (order.status === 'completed') {
     await toBuyer(order, { type: 'order_completed', title: `Thanks for picking up from ${business.name}!`, body: 'How was it?' });
   }
+}
+
+const BACK = {
+  nobody_there: ['Nobody was there. Message them about another time, or ask for your money back.', 'Nobody was there. Ask the shop about another time, or for your money back.'],
+  wrong_address: ["They couldn't find the address. Check it on your order.", "They couldn't find the address. Open your order to check it."],
+};
+const NOT_BROUGHT = ['Message them about another time, or ask for your money back.', 'Ask the shop about another time, or for your money back.'];
+
+/**
+ * The step a delivery has just taken (deliverySteps.tell: once for each). The buyer hears that it left, that it was delivered, and that it couldn't
+ * be: never where to, and no time nobody promised. Whoever is to bring it hears that it is theirs, or theirs no longer.
+ */
+async function deliveryStep(order) {
+  const business = await businessOf(order);
+  const { last: { step, actor, on }, rev, by, from, trips, how, why, state } = order.delivery;
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+  const tell = async ({ type, title, body, email }) => {
+    await toBuyer(order, { type, title, body, key: String(rev) });
+    await emailGuest(order, { subject: title, words: email });
+  };
+  if (step === 'address') {
+    // Before they accept, nobody at the shop has seen where it goes.
+    if (order.status === 'placed') return;
+    await toTeam(order, { type: 'business_order_address', key: `order-address:${rev}`, title: `Order ${order.order_number}: the address changed`, body: 'Open the order before you leave.' });
+    return;
+  }
+  if (step === 'call_off') {
+    if (state !== 'out') return;
+    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' }
+      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't cancelled." });
+    return;
+  }
+  if (['leave', 'hand_on'].includes(step) && String(by) !== String(actor)) {
+    const giver = (await shared.personNames([actor]).catch(() => new Map())).get(String(actor))?.first;
+    await toCarrier(order, by, { type: 'business_delivery_yours', key: 'delivery-yours', title: `Order ${order.order_number} is yours to deliver`, body: `${giver ? `From ${giver}. ` : ''}Open it for the address.` });
+  }
+  if (step === 'hand_on') {
+    if (from && ![String(actor), String(by)].includes(String(from))) {
+      await toCarrier(order, from, { type: 'business_delivery_yours', key: 'delivery-not-yours', title: `Order ${order.order_number} went to somebody else`, body: "You don't have to deliver it any more." });
+    }
+  } else if (step === 'leave') {
+    const again = trips > 1 ? ' again' : '';
+    await tell({ type: 'order_on_its_way', title: `Order ${order.order_number} is on its way${again}`, body: `From ${business.name}`, email: `${business.name} is bringing your order ${order.order_number}. It is on its way${again}.` });
+  } else if (step === 'done' && how === 'collected') {
+    await toBuyer(order, { type: 'order_completed', title: `Thanks for coming to ${business.name}!`, body: 'How was it?' });
+  } else if (step === 'done') {
+    const door = how === 'at_door';
+    await tell({ type: 'order_delivered', title: `Order ${order.order_number} was delivered`, body: door ? `${business.name} left it at the door. How was it?` : 'How was it?',
+      email: door ? `${business.name} left your order ${order.order_number} at the door.` : `${business.name} delivered your order ${order.order_number}.` });
+  } else if (step === 'back' && order.delivery.called_off_at) {
+    // It came back because it is being called off: they hear of that when it is.
+  } else if (step === 'back' && state === 'back') {
+    const [body, email] = BACK[why] || NOT_BROUGHT;
+    await tell({ type: 'order_not_delivered', title: `${business.name} couldn't deliver order ${order.order_number}`, body, email: `${business.name} couldn't deliver your order ${order.order_number}. ${email}` });
+  } else if (step === 'back') {
+    // They heard that it was on its way, and it isn't.
+    await tell({ type: 'order_not_delivered', title: `Order ${order.order_number} hasn't left yet`, body: "We'll tell you when it is on its way.", email: `Your order ${order.order_number} hasn't left ${business.name} yet. We'll tell you when it is on its way.` });
+  }
+}
+
+/** A notice to the one person who has an order with them, or had. */
+async function toCarrier(order, userId, { type, key, title, body }) {
+  const mine = (await teamOf(order)).find((one) => String(one.userId) === String(userId));
+  if (!mine) return;
+  await notify({ userId, type, title, body: mine.says(body), icon: '🧾', link: `/app/businesses/${order.business_user_id}/orders/${order.id}`,
+    metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, deep_link: `pantopus://business/${order.business_user_id}/orders/${order.id}` },
+    idempotencyKey: `${key}:${order.id}:${order.delivery?.rev || 0}:${userId}` });
+}
+
+/** It was called off while somebody has it with them: they bring it back. Never throws. */
+async function calledOffOnTheWay(order) {
+  if (order?.delivery?.state !== 'out') return;
+  await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' })
+    .catch((err) => logger.warn('businessCommerce.carrier_not_told', { orderId: order.id, error: err.message }));
+}
+
+/** It was to be called off, and its money isn't on its way after all: the team decides again. */
+async function notCalledOff(order) {
+  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't cancelled`, body: "Its money couldn't go back. Cancel it again, or deliver it." });
+}
+
+/** It should be there by now. `day`: which day of being late. */
+async function deliveryLate(order, day) {
+  const out = order.delivery?.state === 'out';
+  await toTeam(order, { type: 'business_delivery_late', key: `delivery-late:${day}`, title: `Order ${order.order_number} should be delivered by now`,
+    body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or cancel it.' });
 }
 
 /** A refund was asked for on it, or that changed (orderHelp.js): both sides' open screens read the order again. Nobody is notified from here. */
@@ -477,4 +572,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, atTheCar, accepted, moved, closed, sendSms, teamChanged };
+module.exports = { deliveryStep, notCalledOff, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms, atTheCar, teamChanged };

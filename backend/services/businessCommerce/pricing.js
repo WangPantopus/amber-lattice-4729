@@ -137,7 +137,7 @@ const COUPON_REASONS = {
  * Nothing is written or held. Answers null when none was sent, else
  * { applied: true, redemption, discountCents, label, campaignId, deliveryId } or { applied: false, reason, error, deliveryId }.
  */
-async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null }) {
+async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null, brought = false }) {
   const deliveryId = body.offer_delivery_id || null;
   const code = body.coupon_code || null;
   const redemptionId = body.offer_redemption_id || null;
@@ -147,6 +147,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
   // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
   // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
+  // An order that is brought always has such a time, so it is said at once, before one is chosen.
+  if (brought) return refused('not_for_later', "Your coupon can't be used for a delivery yet, so it isn't in this total. It stays saved.");
   if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
   const coupons = require('../coupons/offerRedemptions');
   try {
@@ -179,8 +181,10 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  *   `network`: where the request came from, for counting wrong gift-card codes of someone signed out.
  *   `locationId`: where the order is picked up, when the business has a location.
  *   `cardOrders`: false while the business takes no card orders, so no gift card either (settings.takesCardOrders).
+ *   `bring`: for a bag the shop brings (orderDelivery.pricer), asked once the sale and the tip are known; null for pickup. Its fee and its
+ *   sales tax take the place of the shop's rate, and what it answered is `bring` in the answer.
  */
-async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true }) {
+async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true, bring = null }) {
   const bag = bagFrom(body.items);
   // One moment for all that is asked of a batch: over, it is never taken for an item without one.
   const nowMs = Date.now();
@@ -203,7 +207,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     if (!item || item.status !== 'active' || item.is_orderable !== true || !Number.isSafeInteger(item.price_cents) || item.price_cents < 0) {
       throw invalid('items', item ? `${item.name} can't be ordered here right now.` : 'Something in your bag is no longer available.');
     }
-    if (Array.isArray(item.fulfillment_modes) && item.fulfillment_modes.length && !item.fulfillment_modes.includes('pickup')) {
+    if (!bring && Array.isArray(item.fulfillment_modes) && item.fulfillment_modes.length && !item.fulfillment_modes.includes('pickup')) {
       throw invalid('items', `${item.name} can't be ordered for pickup.`);
     }
     // An item the business sells at only some of its locations is picked up at one of those.
@@ -225,23 +229,27 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
       catalog_item_id: item.id, name: item.name, kind: item.kind, unit_price_cents: item.price_cents, modifiers_cents: cents,
       selected_modifiers: selected, quantity: line.quantity, item_note: line.item_note,
       line_total_cents: (item.price_cents + cents) * line.quantity, in_stock: inStock,
+      // Brought only where the shop said so for this very thing; a batch is picked up in its own window.
+      delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item),
+      picks: !item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'),
     });
   }
   const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
   if (subtotal <= 0) throw invalid('items', "This bag has nothing to pay for, so it can't be ordered here.");
 
   const coupon = await couponFor({
-    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId,
+    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId, brought: Boolean(bring),
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
   });
   // The business's punch card, and the reward the buyer asked to use (never beside a coupon: assertOneSource).
   const reward = await loyalty().forCheckout({ businessUserId, body, viewer, paymentMode, subtotalCents: subtotal });
   const discount = coupon?.applied ? coupon.discountCents : reward?.applied ? reward.discountCents : 0;
   const sale = subtotal - discount;
-  const tax = Math.round((sale * settings.tax_rate_bps) / 10000);
   // A tip is the card's; at pickup it is given at the counter.
   const tip = paymentMode === 'prepaid' ? checkedTip(body.tip_cents, sale) : 0;
-  const total = sale + tax + tip;
+  const brought = bring ? await bring({ lines, subtotalCents: subtotal, discountCents: discount, saleCents: sale, tipCents: tip }) : null;
+  const tax = brought ? brought.taxCents : Math.round((sale * settings.tax_rate_bps) / 10000);
+  const total = sale + tax + tip + (brought ? brought.feeCents + brought.chargesCents : 0);
   // A gift card pays after everything else is worked out, and changes none of it.
   const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied), cardOrders });
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
@@ -252,7 +260,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     ? 'search' : wayInOf(body.way_in);
   return {
     lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
-    loyalty: reward, giftCard, dueCents: due,
+    loyalty: reward, giftCard, dueCents: due, ...(brought ? { bring: brought } : {}),
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
@@ -267,4 +275,4 @@ function feeBasis({ businessUserId, viewer, priced }) {
   return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered });
 }
 
-module.exports = { price, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };
+module.exports = { price, couponFor, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };

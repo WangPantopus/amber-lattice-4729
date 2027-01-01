@@ -35,6 +35,8 @@ const stripeService = () => require('../../stripe/stripeService');
 const coupons = () => require('../coupons/offerRedemptions');
 const orders = () => require('./orders');
 const slots = () => require('./pickupSlots');
+const msOf = (at) => slots().msOf(at);
+const delivery = () => require('./deliverySteps');
 const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
@@ -107,7 +109,8 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
     idempotencyKey: `order-pay:${order.id}`,
     sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents, ...(sent > 0 ? { fulfillmentCents: sent } : {}),
       // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
-      payoutAfter: slots().payoutAfter(order) },
+      // One that is brought or sent waits until it was delivered.
+      payoutAfter: payoutTime(order) },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
   const payment = made.payment || await readPayment(made.paymentId);
@@ -215,18 +218,71 @@ async function afterCaptured(order) {
   }
 }
 
+// A moment more than the 48 hours: the database counts in microseconds, which a time here loses, and it is never paid out sooner.
+const PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000 + 1;
+/**
+ * The earliest an order's money may be paid out: an ISO time, null for an order for now, or "infinity" while an order that is brought or sent
+ * hasn't been delivered: 48 hours after that. One that never arrives isn't paid out by itself.
+ */
+function payoutTime(order, capturedAt = null) {
+  if (!delivery().isSent(order)) return slots().payoutAfter(order, capturedAt);
+  if (order.status !== 'completed' || !order.completed_at) return 'infinity';
+  return new Date(Math.max(msOf(order.completed_at), msOf(capturedAt) || 0) + PAYOUT_AFTER_MS).toISOString();
+}
+
+/**
+ * It was delivered: its payout waits 48 hours from then, and for a request about its money that is still open: the customer was told until when the
+ * shop can answer. Once that is over, no longer. Never throws; what fails here the sweeper does again.
+ */
+async function letPayoutRun(order) {
+  if (!delivery().isSent(order) || order.status !== 'completed' || !order.payment_id) return false;
+  try {
+    const [payment, until] = await Promise.all([readPayment(order.payment_id), require('./orderHelp').waitingUntil(order)]);
+    if (!payment?.payout_after || payment.transfer_completed_at) return false;
+    const at = new Date(Math.max(msOf(payoutTime(order, payment.captured_at)), until || 0));
+    if (msOf(payment.payout_after) === at.getTime()) return false;
+    const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: at.toISOString() }).eq('id', payment.id).eq('payout_after', payment.payout_after)
+      .is('transfer_completed_at', null).select('id');
+    if (error) throw new Error(error.message);
+    return data.length > 0;
+  } catch (err) {
+    logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: err.message });
+    return false;
+  }
+}
+
+/** Delivered orders of the last two weeks whose payout waits longer than 48 hours after it. Answers how many were put right. */
+async function sweepDeliveredPayouts({ now = Date.now(), size = 500 } = {}) {
+  let done = 0;
+  for (let after = null; ;) {
+    let page = supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id!inner(payout_after)').in('fulfillment_mode', ['local_delivery', 'shipping'])
+      .not('fulfillment_terms', 'is', null).eq('status', 'completed').gte('completed_at', new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString())
+      .gt('payment.payout_after', new Date(now).toISOString()).order('id').limit(size);
+    if (after) page = page.gt('id', after);
+    const { data, error } = await page; // eslint-disable-line no-await-in-loop -- page by page
+    if (error) throw new Error(error.message);
+    for (const order of data) {
+      const waits = msOf(order.payment.payout_after);
+      // eslint-disable-next-line no-await-in-loop -- few
+      if (!(waits <= msOf(order.completed_at) + PAYOUT_AFTER_MS + 60 * 1000) && await letPayoutRun(order)) done += 1;
+    }
+    if (data.length < size) return done;
+    after = data[data.length - 1].id;
+  }
+}
+
 /**
  * Keeps a scheduled order's payout waiting for its pickup: "Payment".payout_after = the later of 48 hours after the
  * charge and 48 hours after the pickup window (PC-INV-1). Only ever moves it later, and never on a payment already paid
  * out. Answers the time it waits for (ISO), or null for an order for now. Never throws.
  */
 async function holdPayout(order, payment) {
-  const due = slots().payoutAfter(order, payment.captured_at);
+  const due = payoutTime(order, payment.captured_at);
   if (!due) return null;
   try {
-    const kept = payment.payout_after ? Date.parse(payment.payout_after) : NaN;
+    const kept = msOf(payment.payout_after);
     // Already as late (a held "infinity" reads as no number, and is never brought forward either).
-    if (payment.payout_after && (Number.isNaN(kept) || kept >= Date.parse(due))) return due;
+    if (payment.payout_after && (Number.isNaN(kept) || (due !== 'infinity' && kept >= msOf(due)))) return due;
     const { error } = await supabaseAdmin.from('Payment').update({ payout_after: due }).eq('id', payment.id).is('transfer_completed_at', null);
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -456,9 +512,9 @@ async function releasable(payment, nowMs = Date.now()) {
     return false;
   }
   if (['accepted', 'preparing', 'ready', 'completed'].includes(order.status)) {
-    if (payment.payout_after && !(Date.parse(payment.payout_after) <= nowMs)) return false;
-    const due = slots().payoutAfter(order, payment.captured_at);
-    if (due && nowMs < Date.parse(due)) {
+    if (payment.payout_after && !(msOf(payment.payout_after) <= nowMs)) return false;
+    const due = payoutTime(order, payment.captured_at);
+    if (due && (due === 'infinity' || nowMs < msOf(due))) {
       // The order waits though its payment row no longer says so: the row is put right, and nothing is paid out.
       logger.warn('orderPayments.payout_hold_restored', { paymentId: payment.id, orderId: order.id });
       await holdPayout(order, payment);
@@ -479,6 +535,7 @@ async function rewardBackWords(payment) {
 
 module.exports = {
   rewardBackWords,
-  isOrderPayment, readPayment, couponOf, stockCheckOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
-  settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept,
+  afterCaptured, settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, payoutTime, letPayoutRun,
+  sweepDeliveredPayouts, PRE_CAPTURE, money: shared.money, stockCheckOf,
 };
