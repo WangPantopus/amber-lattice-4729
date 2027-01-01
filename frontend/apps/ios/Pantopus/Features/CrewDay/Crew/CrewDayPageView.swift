@@ -130,7 +130,8 @@ struct CrewDayPageView: View {
 
     /// Stops of this day that the server doesn't have yet.
     private var unsent: Int {
-        CrewDayReports.shared.stops.mine.filter { $0.dayId == model.dayId && $0.isWaiting }.count
+        let stops = CrewDayReports.shared.stops
+        return stops.mine.filter { $0.dayId == model.dayId && stops.canSend($0) }.count
     }
 
     private func reload() {

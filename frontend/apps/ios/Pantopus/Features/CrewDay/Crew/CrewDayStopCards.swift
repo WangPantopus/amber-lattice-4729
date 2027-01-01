@@ -40,7 +40,19 @@ struct CrewDayKeptStops: View {
     var body: some View {
         ForEach(Self.stops.mine.filter { Self.isMeant($0.dayId, $0.homeId, dayId, homeId) }) { stop in
             let name = name(stop.homeId, stop.label)
-            if stop.isWaiting { CrewDayUnsentStop(stop: stop, name: name) } else { CrewDayRefusedStop(stop: stop, name: name) }
+            let issue = Self.stops.issue(for: stop)
+            if let issue {
+                CrewDayStopSaveWarning(stop: stop, issue: issue)
+                if issue == .received || issue == .takingBack {
+                    if stop.reason == .hurt { CrewDayCall911(isMain: true) }
+                    CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
+                }
+            }
+            if !stop.isWaiting {
+                CrewDayRefusedStop(stop: stop, name: name)
+            } else if issue != .received, issue != .takingBack {
+                CrewDayUnsentStop(stop: stop, name: name)
+            }
         }
         ForEach(Self.heard(dayId, homeId, homes)) { heard in
             CrewDayStateCard(
@@ -56,6 +68,35 @@ struct CrewDayKeptStops: View {
     }
 }
 
+/// This warning belongs to the kept Stop, so it survives closing a sheet and reopening that home or its day.
+struct CrewDayStopSaveWarning: View {
+    let stop: CrewDayKeptStop
+    let issue: CrewDayStops.SaveIssue
+
+    private var title: String {
+        switch issue {
+        case .keeping: "Couldn't save everything"
+        case .takingBack: "Couldn't save the take-back"
+        case .acknowledging: "Couldn't save the change"
+        case .received: "Stop received. Couldn't save the change."
+        }
+    }
+
+    var body: some View {
+        let session = AuthManager.shared.requestSessionGeneration
+        let words = issue == .received
+            ? "Keep the app open. An older report may send if you restart. Call your manager and retry saving."
+            : "Keep the app open. Restarting may lose your changes or send an older report. Call your manager and retry saving."
+        CrewDayStateCard(tone: "error", title: title, words: "\(stop.label). \(words)") {
+            CrewDayIconButton(title: "Retry saving", icon: .smartphone) {
+                CrewDayReports.shared.stops.retrySaving(stop, issue: issue, session: session)
+            }
+            .accessibilityIdentifier("crewDay.stop.retrySaving")
+        }
+        .accessibilityIdentifier("crewDay.stop.saveWarning")
+    }
+}
+
 /// The server hasn't confirmed it: call first. It goes by itself, and until then it can be added to or taken back.
 private struct CrewDayUnsentStop: View {
     let stop: CrewDayKeptStop
@@ -65,6 +106,7 @@ private struct CrewDayUnsentStop: View {
     @State private var asksToTakeBack = false
 
     var body: some View {
+        let session = AuthManager.shared.requestSessionGeneration
         let isSending = stops.sending == stop.homeId
         CrewDayStateCard(tone: "error", title: "Not sent yet. Call your manager.", words: nil) {
             CrewDayCall911(isMain: stop.reason == .hurt)
@@ -76,12 +118,15 @@ private struct CrewDayUnsentStop: View {
             )
             CrewDayIconButton(title: "Try sending now", icon: .send, isBusy: isSending) { stops.sendWaiting(now: true) }
                 .accessibilityIdentifier("crewDay.unsentStop.try")
+            if CrewDayReports.shared.report(of: stop.homeId)?.stage == .draft {
+                CrewDayWords(text: "Taking this back leaves your report as a draft. Review it before sending.", isQuiet: true)
+            }
             CrewDayBeside(alignment: .center) {
                 CrewDayQuietButton(title: "Add to it") { adds = true }
                     .accessibilityIdentifier("crewDay.unsentStop.add")
                 CrewDayQuietButton(title: "Take it back") { asksToTakeBack = true }
                     .confirmationDialog("Take this back?", isPresented: $asksToTakeBack, titleVisibility: .visible) {
-                        Button("Take it back", role: .destructive) { stops.takeBack(stop) }
+                        Button("Take it back", role: .destructive) { stops.takeBack(stop, session: session) }
                         Button("Keep it", role: .cancel) {}
                     } message: {
                         Text("Then this phone doesn't send it any more. If it already got through, Pantopus has it all the same.")
@@ -128,7 +173,7 @@ private struct CrewDayStopNoteSheet: View {
     /// It may have gone while this was written: then there is nothing left to add to.
     private func save() {
         let stops = CrewDayReports.shared.stops
-        guard var now = stops.stop(of: stop.homeId), now == stop, now.isWaiting, stops.sending != stop.homeId else { return }
+        guard var now = stops.stop(of: stop.homeId), now == stop, stops.canSend(now), stops.sending != stop.homeId else { return }
         now.note = note
         stops.keep(now)
         stops.sendWaiting(now: true)
@@ -139,8 +184,6 @@ private struct CrewDayStopNoteSheet: View {
 private struct CrewDayRefusedStop: View {
     let stop: CrewDayKeptStop
     let name: String
-    @State private var problem: String?
-
     var body: some View {
         let session = AuthManager.shared.requestSessionGeneration
         CrewDayStateCard(tone: "error", title: "Not sent. Call your manager.", words: nil) {
@@ -150,14 +193,11 @@ private struct CrewDayRefusedStop: View {
                 text: ["\(name): \(stop.reason.title.lowercasedFirst).", stop.said, "Nobody was told by this phone."]
                     .compactMap { $0 }.joined(separator: " ")
             )
-            if CrewDayReports.shared.report(of: stop.homeId)?.stage == .waiting {
+            if CrewDayReports.shared.report(of: stop.homeId)?.stage == .draft {
                 CrewDayWords(text: "Your report stays on this device. Open it to review and send it.", isQuiet: true)
             }
-            CrewDayProblemNote(text: problem)
             CrewDayIconButton(title: "OK, I've read it", icon: .check) {
-                if !CrewDayReports.shared.stops.acknowledge(stop, session: session) {
-                    problem = "This device couldn't save the change. Check the stop and try again."
-                }
+                CrewDayReports.shared.stops.acknowledge(stop, session: session)
             }
             .accessibilityIdentifier("crewDay.stopRefused.ok")
         }
