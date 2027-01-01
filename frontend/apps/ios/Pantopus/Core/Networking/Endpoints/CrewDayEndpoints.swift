@@ -144,8 +144,8 @@ enum CrewDayEndpoints {
     }
 
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
-    static func read(visit id: String) -> Endpoint {
-        Endpoint(method: .get, path: visit(id))
+    static func read(visit id: String, fresh: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: visit(id), cachePolicy: fresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy)
     }
 
     /// `POST /visits/:id/details`: which home, what fits it and its note. Route `backend/routes/crewDays.js:86`.
@@ -172,8 +172,12 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/bank", body: permission, retries: false)
     }
 
-    static func bankOff(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/bank-off", body: [String: String](), retries: false)
+    static func bankOff(
+        visit id: String,
+        withdrawal: CrewDayDebitWithdrawal,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank-off", body: withdrawal, retries: false, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /visits/:id/reserve`: accepts one quote, for the total it showed. Route `backend/routes/crewDays.js:92`.
