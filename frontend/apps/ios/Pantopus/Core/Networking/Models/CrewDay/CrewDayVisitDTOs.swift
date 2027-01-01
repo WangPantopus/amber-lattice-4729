@@ -208,8 +208,16 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var calendar: Calendar?
     /// The same work without the street, while this home has no visit yet or none any more.
     @KeptPart var byItself: CrewDayByItselfDTO?
-    /// Joining on the day itself; nil anywhere else.
-    @KeptPart var walkUp: CrewDayWalkUpDTO?
+    /// Missing or null means an ordinary visit. An unreadable walk-up still cannot authorize a card change.
+    private let walkUpPart: KeptPart<CrewDayWalkUpDTO>?
+    var walkUp: CrewDayWalkUpDTO? {
+        walkUpPart?.wrappedValue
+    }
+
+    var hasWalkUp: Bool {
+        walkUpPart != nil
+    }
+
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     /// Once reserved: what happened and what comes.
     @KeptList var steps: [CrewDayStepDTO]
@@ -230,7 +238,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
-        case walkUp = "walk_up"
+        case walkUpPart = "walk_up"
         case byItself = "by_itself"
         case canMessage = "can_message"
     }
