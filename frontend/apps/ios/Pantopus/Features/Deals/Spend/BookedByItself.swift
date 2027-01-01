@@ -36,7 +36,7 @@ struct BookedByItselfCard: View {
             if let starts = booking.startLine { Text(starts.dotsStay).scaledFont(16).accessibilityIdentifier("booking.starts") }
             if let why = booking.why, !why.isEmpty { DealWhy(line: why, identifier: "booking.why") }
             if let receipt = booking.receipt {
-                DealQuietButton(act: DealAct(title: receipt.label, identifier: "booking.receipt") { showsReceipt = true }, isTight: true)
+                DealQuietButton(act: DealAct(title: receipt.label, identifier: "booking.receipt") { showsReceipt = true }, leads: true)
                     // Its words begin where the ones above do.
                     .padding(.leading, -Spacing.s3)
                     .sheet(isPresented: $showsReceipt) {
@@ -44,7 +44,7 @@ struct BookedByItselfCard: View {
                     }
             }
             if let onOpenTask {
-                DealQuietButton(act: DealAct(title: "Open the task", identifier: "booking.task", run: onOpenTask), isTight: true)
+                DealQuietButton(act: DealAct(title: "Open the task", identifier: "booking.task", run: onOpenTask), leads: true)
                     .padding(.leading, -Spacing.s3)
             }
             if let cancel = booking.cancel {
