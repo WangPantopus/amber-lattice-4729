@@ -349,9 +349,11 @@ extension CrewDayFormModel {
         guard sameEditor else { return denyTeamAccess() }
         do {
             let unchanged = try await currentTerms(list)
-            if self.list == list, !unchanged { requireReload() }
+            guard self.list == list, !Task.isCancelled else { return }
+            guard unchanged, try await sameRoster() else { return requireReload() }
         } catch {
-            if CrewDayErrors.deniesAccess(error) { denyTeamAccess() }
+            if CrewDayErrors.deniesAccess(error) { return denyTeamAccess() }
+            if let changed = error as? CrewDayNotStarted { problem = changed.words }
         }
     }
 
@@ -359,11 +361,8 @@ extension CrewDayFormModel {
     func checkConditions(template: Bool) async throws -> Bool {
         guard sameEditor, let list, list.canEdit else { return false }
         let before = draft
-        guard try await currentTerms(list) else { return false }
-        if !template, let teams {
-            let latest = try await teamRead.read(businessId)
-            guard sameEditor, latest == teams, self.teams == teams else { return false }
-        }
+        guard try await currentTerms(list), try await sameRoster() else { return false }
+        if !template, missingTeam != nil { return false }
         return before == draft && self.list == list && sameEditor && !Task.isCancelled
     }
 

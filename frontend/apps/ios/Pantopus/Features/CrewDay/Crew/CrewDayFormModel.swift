@@ -446,6 +446,7 @@ extension CrewDayFormModel {
 
     func denyTeamAccess() {
         teamRead.denied = true
+        teamRead.baseline = nil
         calendarReview.answer(false)
         teams = nil
         draft = Draft()

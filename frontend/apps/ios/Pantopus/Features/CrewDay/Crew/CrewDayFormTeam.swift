@@ -8,6 +8,41 @@
 
 import SwiftUI
 
+/// An explicit off or empty reply is different from a missing list or a malformed team.
+private struct CrewDayEditorRoster: Decodable {
+    let page: CrewDayTeamsDTO
+
+    private enum CodingKeys: String, CodingKey { case on, teams }
+
+    private struct Entry: Decodable {
+        let id: String
+        let name: String
+        let equipment: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name
+            case equipment = "equipment_ids"
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        page = try CrewDayTeamsDTO(from: decoder)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let on = try values.decode(Bool.self, forKey: .on)
+        let rows = on || values.contains(.teams) ? try values.decode([Entry].self, forKey: .teams) : []
+        let ids = rows.map(\.id)
+        let equipment = Set(page.equipment.map(\.id))
+        guard on || rows.isEmpty, page.on == on, page.teams.map(\.id) == ids, Set(ids).count == ids.count,
+              rows.allSatisfy({ row in
+                  !row.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                      !row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                      Set(row.equipment).count == row.equipment.count && Set(row.equipment).isSubset(of: equipment)
+              }) else {
+            throw DecodingError.dataCorruptedError(forKey: .teams, in: values, debugDescription: "Incomplete team list")
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class CrewDayTeamRead {
@@ -16,6 +51,7 @@ final class CrewDayTeamRead {
     var loading = false
     var failure: String?
     var denied = false
+    var baseline: CrewDayTeamsDTO?
 
     var current: Bool {
         !denied && session == AuthManager.shared.requestSessionGeneration
@@ -23,9 +59,11 @@ final class CrewDayTeamRead {
 
     func read(_ businessId: String) async throws -> CrewDayTeamsDTO {
         guard current else { throw CancellationError() }
-        return try await APIClient.shared.request(
+        let read: CrewDayEditorRoster = try await APIClient.shared.request(
             CrewDayTeamEndpoints.teams(businessId: businessId), expectedSessionGeneration: session
         )
+        guard current, !Task.isCancelled else { throw CancellationError() }
+        return read.page
     }
 }
 
@@ -33,9 +71,12 @@ extension CrewDayFormModel {
     /// Read with the form, and only where the business may run several routes. A saved day keeps its own.
     func readTeams(_ list: CrewDayListDTO) async {
         guard list.canEdit else { return }
+        teams = nil
+        teamRead.baseline = nil
         do {
             let page = try await teamRead.read(businessId)
             guard teamRead.current, !Task.isCancelled else { return }
+            teamRead.baseline = page
             teams = usable(page)
             guard let team = saved?.team else { return }
             guard teams?.teams.contains(where: { $0.id == team.id }) == true else {
@@ -45,18 +86,31 @@ extension CrewDayFormModel {
             draft.teamId = team.id
             draft.equipment = team.equipment.map(\.id).sorted()
         } catch {
-            // A server without teams has no route yet. A refusal after a team was required is different.
-            if case .notFound = error as? APIError, saved?.team == nil { return }
             if lostTeamAccess(error) { return }
             if saved?.team != nil { clearTeam() }
         }
     }
 
     private func usable(_ page: CrewDayTeamsDTO) -> CrewDayTeamsDTO? {
-        let ids = page.teams.map(\.id)
-        guard page.on, !ids.isEmpty, Set(ids).count == ids.count, !ids.contains(""),
-              page.teams.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
-        return page
+        page.on && !page.teams.isEmpty ? page : nil
+    }
+
+    /// Re-read even when the first lookup found no team. Never silently switch to a sole replacement.
+    func sameRoster() async throws -> Bool {
+        let baseline = teamRead.baseline
+        let live = try await teamRead.read(businessId)
+        guard sameEditor, list != nil, baseline == teamRead.baseline, !teamRead.loading else { return false }
+        let available = usable(live)
+        let assigned = draft.teamId == nil || team?.id == draft.teamId
+        let equipment = Set(draft.equipment ?? []).isSubset(of: Set(team?.equipmentIds ?? []))
+        if baseline == live, teams == available, assigned, equipment { return true }
+        guard let available else { return false }
+        clearTeam()
+        teamRead.baseline = live
+        teams = available
+        calendarReview.answer(false)
+        back(to: .work)
+        throw CrewDayNotStarted(words: "The teams changed. Choose which team goes and check the equipment again.")
     }
 
     private func lostTeamAccess(_ error: any Error) -> Bool {
@@ -76,6 +130,7 @@ extension CrewDayFormModel {
     func askTeamAgain(after error: any Error) async {
         guard !lostTeamAccess(error), CrewDayErrors.code(error) == "TEAM_NEEDED" else { return }
         teams = nil
+        teamRead.baseline = nil
         clearTeam()
         back(to: .work)
         await reloadTeams()
@@ -89,6 +144,7 @@ extension CrewDayFormModel {
         do {
             let page = try await teamRead.read(businessId)
             guard !Task.isCancelled, teamRead.current else { return }
+            teamRead.baseline = page
             teams = usable(page)
             if teams == nil { teamRead.failure = "No teams are available. Your changes are still here." }
             problem = missingTeam
