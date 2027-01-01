@@ -254,12 +254,12 @@ struct CrewDayPageView: View {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
                 }
-                if CrewDayOfferPreview.Offer(day).feePct != nil {
+                if !day.hasTripConditions, CrewDayOfferPreview.Offer(day).feePct != nil {
                     CrewDayPanel(title: "Only you see this") { CrewDayKeeps(offer: .init(day)) }
                 }
                 CrewDayOpening(day: day, model: model)
             }
-            if day.can.confirmEarly {
+            if day.canEdit, day.can.confirmEarly, !day.hasTripConditions {
                 PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
             }
