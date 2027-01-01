@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
 import androidx.lifecycle.SavedStateHandle
+import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
 import app.pantopus.android.data.crewday.CrewDayPayNote
 import app.pantopus.android.data.crewday.CrewDayPayNotes
 
@@ -43,6 +44,25 @@ internal class CrewDayBankPage(
 
     fun closed() {
         kept[OPEN] = false
+    }
+
+    /**
+     * An approval as it came: the note of its tap, the card's code, everything of the visit it came with, and whose step asked. Only in
+     * memory: after a restart no approval is opened again.
+     */
+    class Ask(
+        val approve: CrewDayApproveDto,
+        val note: CrewDayPayNote?,
+        val about: String?,
+        val terms: List<Any?>?,
+        val who: String,
+    )
+
+    /** Still the current tap, of the same person. A server that takes no number for it writes no note: then no tap at all may stand. */
+    fun isCurrent(ask: Ask): Boolean {
+        if (ask.who != notes.person()) return false
+        val note = ask.note ?: return notes.of(visitId) == null
+        return note.isSame(notes.of(visitId))
     }
 
     private companion object {
