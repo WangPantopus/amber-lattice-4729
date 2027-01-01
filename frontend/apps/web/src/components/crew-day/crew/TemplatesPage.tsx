@@ -9,11 +9,14 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import { isServerBehind } from '@/lib/optionalRead';
+import { NotMine } from '../lostTap';
 import { Busy, Card, Choice, Field, Problem, TextArea, TextInput, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton } from '../parts';
 import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
 import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
 import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import { rateOf } from './TaxSaid';
+import { useCrewAccess } from './useCrewAccess';
 
 type Input = crewDays.CrewDayTemplateInput;
 const inputOf = (from: Input): Input => ({ price_options: from.price_options, add_ons: from.add_ons, included: from.included, excluded: from.excluded, outside_only: from.outside_only, prep_note: from.prep_note ?? '', tax_rate_bp: from.tax_rate_bp ?? 0, capacity: from.capacity, radius_m: from.radius_m, minutes_per_home: from.minutes_per_home ?? null });
@@ -23,7 +26,7 @@ const draftKey = (businessId: string, service: string) => `pantopus.crew-day-tem
 const readDraft = (key: string): { form: Input; tax: string } | null => { try { return JSON.parse(window.sessionStorage.getItem(key) || 'null'); } catch { return null; } };
 
 /** What a crew keeps for one kind of work. Nothing about a street, a date or a home belongs here. */
-function TemplateForm({ businessId, service, list, onDone }: { businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
+function TemplateForm({ businessId, service, list, ask, onDone }: { ask: ReturnType<typeof useCrewAccess>['ask']; businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
   const kept = list.templates?.find((one) => one.service === service.key);
   const key = draftKey(businessId, service.key);
   const [draft] = useState(() => readDraft(key));
@@ -57,7 +60,7 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
     setBusy(true);
     const lines = (values: string[]) => values.map((v) => v.trim()).filter(Boolean);
     try {
-      await crewDays.saveTemplate(businessId, service.key, { ...form, tax_rate_bp: rate, included: lines(form.included), excluded: lines(form.excluded) });
+      await ask(() => crewDays.saveTemplate(businessId, service.key, { ...form, tax_rate_bp: rate, included: lines(form.included), excluded: lines(form.excluded) }), isServerBehind);
       try { window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ }
       toast.success('Template saved');
       onDone();
@@ -106,7 +109,12 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
   const came = useRef(editing);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
+  // Refused, out of the business, or somebody else signed in: the prices go, and only opening the page again starts over.
+  const [closed, setClosed] = useState(false);
+  const denied = useCallback(() => { setClosed(true); setList(null); setRemoving(null); setProblem('You no longer have access to this page. Load it again to check.'); }, []);
+  const { ask } = useCrewAccess(denied);
+  const failed = useCallback((error: unknown) => { if (!(error instanceof NotMine)) setProblem(apiError(error).message); }, []);
+  const load = useCallback(() => { setProblem(''); ask(() => crewDays.crewList(businessId), isServerBehind).then(setList).catch(failed); }, [businessId, ask, failed]);
   useEffect(load, [load]);
   const home = `/app/businesses/${businessId}/crew-days/templates`;
   const show = (key: string | null) => router.push(key ? `${home}?work=${key}` : home);
@@ -122,10 +130,10 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
       {back}
       <h1 ref={heading} tabIndex={-1} className="outline-none mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{service ? service.label : 'Templates'}</h1>
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{service ? 'New days and offers for this work start from here. Days that are already open don\'t change.' : 'Your prices and what\'s included, kept for each kind of work. New days and offers start from them.'}</p>
-      {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={load}>Try again</button></div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
+      {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem>{!closed && <button type="button" className={secondaryButton} onClick={load}>Try again</button>}</div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
       {list && !list.can_edit && <p className="text-sm leading-5 text-app-text-secondary">Only owners and editors keep templates.</p>}
       {list?.can_edit && !list.templates && <p className="text-sm leading-5 text-app-text-secondary">Templates aren&apos;t open yet. Try again in a while.</p>}
-      {list?.can_edit && list.templates && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} onDone={() => { load(); show(null); }} /> : (
+      {list?.can_edit && list.templates && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} ask={ask} onDone={() => { load(); show(null); }} /> : (
         <div className="space-y-3">
           <Problem>{problem}</Problem>
           {templates.map((kept) => (
@@ -139,7 +147,7 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
       ))}
       <BottomSheet open={removing !== null} onClose={() => setRemoving(null)} title="Remove this template?">
         <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-secondary">Days and offers you already made keep their prices.</p>
-          <button type="button" className={crewButton} disabled={busy} onClick={() => { if (!removing || busy) return; setBusy(true); crewDays.removeTemplate(businessId, removing).then(load).catch((error) => setProblem(apiError(error).message)).finally(() => { setBusy(false); setRemoving(null); }); }}><Busy on={busy}>Remove it</Busy></button>
+          <button type="button" className={crewButton} disabled={busy} onClick={() => { if (!removing || busy) return; setBusy(true); ask(() => crewDays.removeTemplate(businessId, removing), isServerBehind).then(load).catch(failed).finally(() => { setBusy(false); setRemoving(null); }); }}><Busy on={busy}>Remove it</Busy></button>
           <button type="button" className={secondaryButton} disabled={busy} onClick={() => setRemoving(null)}>Keep it</button></div>
       </BottomSheet>
     </div>
