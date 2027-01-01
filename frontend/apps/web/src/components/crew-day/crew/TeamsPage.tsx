@@ -9,7 +9,7 @@ import { apiError } from '@/components/money/money';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { Busy, Card, Problem, quietButton, secondaryButton } from '../parts';
 import { useCrewTeams } from './RouteTeam';
-import { EquipmentFields, TeamFields } from './TeamFields';
+import { BarrierFields, EquipmentFields, TeamFields } from './TeamFields';
 
 type Item = { kind: crewDays.CrewResource; id: string; name?: string; remove?: boolean };
 const titles = { teams: 'team', equipment: 'vehicle or equipment', barriers: 'barrier' };
@@ -66,6 +66,7 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
     {loading ? <p role="status">Loading…</p> : !page ? <div><Problem>{error || 'Teams are unavailable here.'}</Problem>{error && <button className={quietButton} onClick={refresh}>Try again</button>}</div> : editing ? (
       <div key={editing.id}>
         {selected?.kind === 'teams' && <TeamFields editing={editing} page={page} team={page.teams.find((t) => t.id === editing.id)} />}
+        {selected?.kind === 'barriers' && <BarrierFields editing={editing} item={page.barriers.find((t) => t.id === editing.id)} />}
         {selected?.kind === 'equipment' && <EquipmentFields editing={editing} item={page.equipment.find((t) => t.id === editing.id)} />}
       </div>
     ) : <>
@@ -87,6 +88,11 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
           {item.out.map((span, i) => <p key={i}>Unavailable from {span.from} {span.to ? 'through ' + span.to : 'until further notice'}</p>)}
         </>))}</ul>
         {add('equipment')}
+      </Card>
+      <Card title="Barriers">
+        <p className="text-sm text-app-text-secondary">Homes across the line can’t join. Existing visits stay in place.</p>
+        <ul className="divide-y divide-app-border-subtle">{page.barriers.map((item) => row('barriers', item, <p>{item.minutes} minutes to go around</p>))}</ul>
+        {add('barriers')}
       </Card>
     </>}
     <BottomSheet open={Boolean(selected?.remove)} onClose={() => choose(null)} title={'Remove ' + (selected?.name ?? 'this item') + '?'}>
