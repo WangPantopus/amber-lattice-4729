@@ -319,11 +319,20 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, { recurrenc
     if (invitee.user_id) q = q.eq('invitee_user_id', invitee.user_id);
     else if (invitee.email) q = q.eq('invitee_email', normalizeEmail(invitee.email));
     else return; // anonymous with no identity to count against
-    const { count } = await q;
-    if ((count || 0) >= bookerCap) {
+    const { count, error } = await q;
+    if (error || !Number.isSafeInteger(count) || count < 0) {
+      throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    }
+    if (count >= bookerCap) {
       throw new BookingError('You already have the maximum number of active bookings for this event.', 409, 'PER_BOOKER_CAP_REACHED');
     }
   }
+}
+
+// The slot grid checks the daily capacity for each possible start. At promotion
+// there is no chosen start yet, but the limits for this customer already apply.
+async function assertWaitlistInvitee(eventType, invitee) {
+  await assertBookingLimits({ ...eventType, daily_cap: 0 }, Date.now(), invitee);
 }
 
 const CANT_MOVE = "You can't move this booking. You can still cancel it.";
@@ -2113,6 +2122,7 @@ module.exports = {
   assertNoBlock,
   assertMayBook,
   assertMayBookFor,
+  assertWaitlistInvitee,
   accountToRebook,
   rebookAccount,
   otherTimes,

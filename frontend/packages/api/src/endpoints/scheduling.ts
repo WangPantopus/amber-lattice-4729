@@ -956,21 +956,52 @@ export function createVisit(data: VisitInput, owner?: SchedulingOwnerRef) {
 
 // ─── Waitlist ───────────────────────────────────────────────
 
+export type HostWaitlistEntry = WaitlistEntry & {
+  desired_from?: string | null;
+  desired_to?: string | null;
+};
+
 export function getEventTypeWaitlist(
   eventTypeId: string,
   owner?: SchedulingOwnerRef,
 ) {
-  return get<{ waitlist: WaitlistEntry[] }>(
+  return get<{ waitlist: HostWaitlistEntry[] }>(
     `${ownerBase(owner)}/event-types/${encodeURIComponent(eventTypeId)}/waitlist`,
     ownerParams(owner),
   );
 }
 
-export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef) {
+export interface WaitlistOpening {
+  event_type_id: string;
+  assignment_mode?: EventType["assignment_mode"];
+  start_at: string;
+  end_at: string;
+  price_cents: number;
+  currency: string;
+  timezone: string;
+  service_name: string;
+}
+
+export function getWaitlistOpening(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  occurrence?: Pick<WaitlistOpening, "start_at" | "end_at">,
+) {
+  return get<{ opening: WaitlistOpening }>(
+    `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/opening`,
+    {
+      ...ownerParams(owner),
+      ...(occurrence ? { start_at: occurrence.start_at, end_at: occurrence.end_at } : {}),
+    },
+  );
+}
+
+export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef, opening?: WaitlistOpening) {
   return post<{ ok: true }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/promote`,
     {
       ...ownerParams(owner),
+      ...(opening ? { opening } : {}),
     },
   );
 }
