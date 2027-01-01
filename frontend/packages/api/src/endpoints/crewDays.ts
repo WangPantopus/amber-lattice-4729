@@ -213,7 +213,7 @@ export interface CrewDayRequest {
   // Below: left out by a server from before homes could compare offers.
   /** Homes within 400 meters may see that somebody wants this work: never who. */
   neighbors?: boolean; fit?: CrewDayFit; months_text?: string; /** "2+ homes"; null for one. Never an exact number. */ homes_text?: string | null; ends_text?: string | null;
-  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean; /** The street is one pool: each home picks for itself. */ pool?: { text: string } | null; /** The crew these homes chose last, that couldn't come, in the server's words. */ last_no?: { text: string; note: string | null; by_pantopus?: boolean } | null;
+  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean; /** The street is one pool: each home picks for itself. */ pool?: { text: string } | null; /** This home reserved before a crew said yes: where that stands. */ reservation?: { id: string; status: string; title: string; text: string; home_id?: string; booking_id: string | null; /** What still stands in it. */ offer_ids?: string[] } | null; /** The crew these homes chose last, that couldn't come, in the server's words. */ last_no?: { text: string; note: string | null; by_pantopus?: boolean } | null;
   can?: { ask_others?: boolean; still_right?: boolean; renew?: boolean; show_neighbors?: boolean; withdraw?: boolean; leave?: boolean };
 }
 /** What a home says about itself, so a crew can price it. null: not sure. */
@@ -230,13 +230,17 @@ export interface CrewDayOfferTerms {
 /** A home's own yes to one offer in a street's pool. It books nothing, holds nothing and is no promise. `asked`: the crew has no listed price for a home like this. */
 export interface CrewDayWorks { yes: boolean; first: boolean; price_state: 'listed' | 'asked' | 'quoted' | 'approved'; price_cents: number | null; option_label: string | null; since: string; text: string }
 /** What a crew reads of its offer in a pool: "5+ homes say this works", never fewer and never who. All left out where there is no pool. */
-export interface CrewDayPooled { pooled?: boolean; works_text?: string | null; /** Enough said yes for this trip. */ enough?: boolean; booking_open?: boolean; can_open?: boolean; open_text?: string }
+export interface CrewDayPooled { pooled?: boolean; works_text?: string | null; /** Enough said yes for this trip. */ enough?: boolean; booking_open?: boolean; can_open?: boolean; open_text?: string; /** "2+ homes have reserved"; one home alone is never told. */ reserved_text?: string | null; /** The homes that are ready for this trip, without a name or an address. */ group?: CrewDayGroup | null }
+export interface CrewDayGroup {
+  state: string; /** Stands for these homes, their work and the sums. Goes back with the yes. */ version?: string; title: string; text: string; changed_text?: string | null; stops: number; minutes?: number; minutes_text?: string | null; work?: { label: string; homes: number }[]; total_cents?: number; net_cents?: number; net_text?: string | null;
+  answer_by_text?: string | null; short?: { needs: number; until_text: string | null } | null; /** Nobody at Pantopus is on duty for it right now: the crew's time doesn't run, and there is no yes to give. */ waits_for_pantopus?: boolean; can: { accept: boolean; /** Come for fewer homes than the trip needed. */ guarantee: boolean; decline: boolean };
+}
 export interface CrewDayOffered extends CrewDayOfferTerms {
   // In a pool only: every home says for itself what works, and nobody chooses for the others.
-  works?: CrewDayWorks | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
+  works?: CrewDayWorks | null; /** What it costs this home before it says anything; null: the crew prices it. */ price_for_me?: { cents: number; label: string } | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
   /** What it costs this home, tax said, or "Private quote". Left out by an older server. */ price_text?: string;
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
-  can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
+  can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; /** It may reserve this one before the crew has said yes. */ reserve?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
 }
 /** An offer as its own crew reads it. */
 export interface CrewDayMyOffer extends CrewDayOfferTerms, CrewDayPooled {
@@ -388,6 +392,37 @@ export const joinRequest = (requestId: string, data: { home_id?: string; months?
 export const leaveRequest = (requestId: string, homeId?: string) => del<unknown>(`${request(requestId)}/interest${homeId ? `?home_id=${id(homeId)}` : ''}`);
 export const hideRequest = (requestId: string) => post<unknown>(`${request(requestId)}/not-interested`, {});
 export const chooseOffer = (offerId: string) => post<CrewDayRequestPage>(`${offer(offerId)}/choose`, {});
+/** What a home can reserve before any crew has said yes, and what it has reserved. Nothing is held by it. */
+export interface CrewDayReservable {
+  offer_id: string; crew: CrewDayCrew; service_date: string; date_text: string; window_text: string; needs_text: string; options: { option_id: string; label: string; price_cents: number; tax_cents: number; /** Fits what this home said about itself. */ suggested: boolean }[]; add_ons: { id: string; label: string; price_cents: number }[];
+  rain_date?: { date_text: string; window_text: string } | null; /** What a rain date means, whole. */ rain_text?: string | null; works: { yes: boolean; first: boolean } | null; can: { reserve: boolean }; why: string | null;
+}
+export type CrewDayReserveMode = 'this_crew' | 'match_me';
+export interface CrewDayAlternative { offer_id: string; crew_name: string; when_text: string; price_cents: number; tax_cents: number; first: boolean; consent_text: string; line_items?: { kind: string; id: string; label: string; price_cents: number }[]; work_text?: string; state?: string; state_text?: string | null; rain_date?: { date_text: string; window_text: string } | null; rain_text?: string | null; option_id?: string; add_on_ids?: string[] }
+/** Exactly the words this home agrees to. `version` names them. */
+export interface CrewDayReservePreview { mode: CrewDayReserveMode; version: string; consent_text: string; permission_text?: string | null; cancel_text?: string | null; alternatives: CrewDayAlternative[] }
+/** `status` is open, assigned, visit or ended; one that isn't known is drawn by its title and text. */
+export interface CrewDayReserved {
+  id: string; mode: CrewDayReserveMode; status: string; /** Beside the words: `good` only for a visit that is sure and whose card is right, `warn` where its card needs the home. Left out by an older server. */ tone?: 'good' | 'info' | 'warn'; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
+  can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null; /** Why it ended. `card`: its card failed; no other day is asked with it. */ ended_reason?: string | null;
+}
+export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null; /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: CrewDayReserveTap[] }
+/** A new yes, or another one to a reservation that waits. */
+export type CrewDayReserveTap = 'make' | 'change';
+type Reserved = { reservation: CrewDayReservation; /** Only for a tap with a number. */ try?: CrewDayTry };
+export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };
+const reservation = (requestId: string) => `${request(requestId)}/reservation`;
+/** One person may have two homes on the street: the prices and the reservation are those of `homeId`; without it, of the home that has a reservation. */
+export const readReservation = (requestId: string, homeId?: string | null) => get<{ reservation: CrewDayReservation }>(reservation(requestId), homeId ? { home_id: homeId } : undefined);
+/** The words before the yes. It writes nothing. */
+export const previewReservation = (requestId: string, data: CrewDayReserveChoice) => post<{ preview: CrewDayReservePreview }>(`${reservation(requestId)}/preview`, data);
+export const reservationCard = (requestId: string) => post<CrewDayCardSetup>(`${reservation(requestId)}/card-setup`, {});
+export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }, tryId?: string) => post<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
+/** The card stays unless a new one is sent. */
+export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }, tryId?: string) => patch<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
+/** What became of such a yes, by its number, for one home. One that never arrived is closed in the same step. */
+export const settleReservation = (requestId: string, tryId: string, homeId: string) => post<Reserved>(`${reservation(requestId)}/tries/${id(tryId)}/settle`, { home_id: homeId });
+export const leaveReservation = (requestId: string, homeId: string) => del<{ reservation: CrewDayReservation }>(`${reservation(requestId)}?home_id=${encodeURIComponent(homeId)}`);
 /** This home's own yes, its first choice, or its yes taken back. */
 export const offerWorks = (offerId: string, data: { on?: boolean; first?: boolean }) => post<CrewDayRequestPage>(`${offer(offerId)}/works`, data);
 export const unchooseOffer = (offerId: string) => post<CrewDayRequestPage>(`${offer(offerId)}/change-mind`, {});
@@ -487,6 +522,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** What each choice of "running late" would do; null when no home waits. */ running_late?: { choices: { minutes: number; told: number; asked: number; cannot: number; text: string }[] } | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
   routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
+  /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. Left out by an older server. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
   paid_routes?: CrewDayPaidRoutes;
@@ -564,7 +600,7 @@ export const removeTemplate = (businessId: string, service: string) => del<unkno
 /** A day and its prices, sent to a street that asked. Good for a day at most; it blocks nothing. */
 export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' | 'street_label' | 'city' | 'state' | 'center' | 'discoverable'> & { business_id: string; note?: string; hours?: number; /** In a pool, in place of hours. */ days?: number }) => post<{ offer: CrewDayMyOffer }>(`${request(requestId)}/offers`, data);
 export const checkOffer = (offerId: string) => get<CrewDayOfferCheck>(`${offer(offerId)}/calendar`);
-export const confirmOffer = (offerId: string, discoverable: boolean) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable });
+export const confirmOffer = (offerId: string, discoverable: boolean, group?: { stops: number; total_cents?: number; version?: string; guarantee?: true }) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...group });
 export const declineOffer = (offerId: string, note: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/decline`, note ? { note } : {});
 export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/withdraw`, {});
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
