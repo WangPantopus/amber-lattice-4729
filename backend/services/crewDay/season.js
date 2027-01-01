@@ -183,7 +183,7 @@ async function nextDay(booking) {
   const [rows, routes] = await Promise.all([store.bookingsByDay(near.map((day) => day.id)), require('./paidRoutes').view('household')]);
   const [publicly, pilot] = [require('./publicly'), require('./pilot')];
   const takes = (day, homes) => pilot.within(routes, 'household', day, booking).open && publicly.forNew(day, homes).key !== 'closed' && !publicly.isFull(day, homes)
-    && homes.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity;
+    && require('./reads').committedIn(homes, day) < day.capacity;
   return near.find((day) => takes(day, rows.get(String(day.id)))) || null;
 }
 

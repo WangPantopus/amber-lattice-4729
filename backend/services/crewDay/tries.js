@@ -11,8 +11,8 @@
  *    ask a card above all. Settling takes the note away in one write, and never while a card is being asked. So a server that hung can't ask anything afterwards.
  *  - Before a tap counts as over without money, its bank has said that nothing of it stands (./money.js, allKnown).
  *  - A request without a number goes on as before.
- *  - **Without a visit** (a home reserves on its street): the number belongs to the request, the home and the person (`placeOf`, `runAt`, `settleAt`). No card is asked there. One
- *    write of the line decides between that request and whoever settles it (`keep`).
+ *  - **Without a visit** (a home reserves on its street): the number belongs to the request, the home and the person (`placeOf`, `runAt`, `settleAt`). No card is asked there. The line
+ *    first says what is meant to be written (`claim`), and that it is done only once all of it stands (`keep`). Whoever settles it compares the two.
  */
 
 const crypto = require('crypto');
@@ -30,7 +30,7 @@ const nowIso = () => new Date().toISOString();
 
 const KIND = 'card_try';
 /** The taps that take a number, each the last part of its address. The home's page lists them. */
-const WAYS = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check', 'new-date', 'ask-answer'];
+const WAYS = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check', 'new-date', 'ask-answer', 'instead'];
 // A yes to a date, picked from the crew's or named by the crew. It can hold the card at once. A no, asking for a date and taking that back take no number.
 const DATES = ['new-date', 'ask-answer'];
 const hoursOf = (b) => [b.service_date, b.window_start, b.window_end].join(' ');
@@ -129,13 +129,14 @@ function own(b, { before, way, bills = [], turn: since = before.hold_attempts, c
   return (b.invoice_id && (bills.includes(b.invoice_id) || (way !== 'card' && b.invoice_id === before.invoice_id))) || (b.hold_attempts || 0) === since || Boolean(card && !bills.length && !later && b.payment_method_id === card);
 }
 /**
- * The line as `seen` needs it, with the yeses that had their turn after this one's: asked only where nothing else tells. `later`: there is one. `redated`: one of them was to a date. That one found
- * the visit where it was, so this tap hadn't moved it.
+ * The line as `seen` needs it, with the yeses that had their turn after this one's: asked only where nothing else tells. `later`: there is one. `redated`: one of them was to a date, or for a
+ * date to another day of the crew. The next one to a day found the visit where this one had, `stayed`: this tap hadn't moved it.
  */
 async function withLater(bookingId, line) {
-  if (!line.turn || !(DATES.includes(line.way) || (line.card && !line.bills?.length))) return line;
+  if (!line.turn || !(line.way === 'instead' || DATES.includes(line.way) || (line.card && !line.bills?.length))) return line;
   const after = await require('./paymentYes').turnsAfter(bookingId, line.turn);
-  return { ...line, later: after.length > 0, redated: after.some((one) => one.way === 'new_date' || (one.way === 'date' && one.to)) };
+  const next = after.filter((one) => one.way === 'instead').sort((a, b) => a.turn - b.turn)[0];
+  return { ...line, later: after.length > 0, redated: after.some((one) => ['new_date', 'instead'].includes(one.way) || (one.way === 'date' && one.to)), stayed: line.way === 'instead' && next?.crew_day_id === line.before.crew_day_id };
 }
 /** What the visit itself says, with this tap's own money: paid, held since, or moved by it. Null when it says none of these, also where another card has paid or is held. */
 function seen(b, line) {
@@ -144,7 +145,7 @@ function seen(b, line) {
   if (way === 'instead' || DATES.includes(way)) {
     const moved = way === 'instead' ? String(b.crew_day_id) !== String(before.crew_day_id) : way === 'new-date' ? before.status === 'new_dates' && rules.ON_ROUTE.includes(b.status) : hoursOf(b) !== hoursOf(before);
     // Moved by this very tap: it has had its turn, and no other yes to a date since. Another time on the same day takes none (./late.js).
-    if (!moved || (DATES.includes(way) && (line.redated || (!line.turn && b.service_date !== before.service_date)))) return null;
+    if (!moved || line.stayed || (DATES.includes(way) && (line.redated || (!line.turn && b.service_date !== before.service_date)))) return null;
     // Its own bill, or where it had asked none yet, what the clock held on the same card with this tap's yes.
     if (b.hold_state === 'placed' && (own(b, line) || (!bills.length && !line.later && b.payment_method_id === line.payment_method_id))) return 'held';
     return pending(b, id) ? null : 'done';
@@ -380,7 +381,7 @@ const TEXT_AT = {
 };
 /** Where such a number belongs: a street's request, one home of it, and the person who tapped. */
 const placeOf = (requestId, homeId, userId) => ({ id: `${requestId}:${homeId}:${userId}`, crew_day_id: requestId, no_visit: true });
-/** Nothing is ever asked at a bank here, so whatever has ended may be tapped again. */
+/** Nothing is ever asked at a bank here, so whatever has ended may be tapped again, with a new number. */
 function viewAt(line) {
   const known = ENDED.includes(line.state);
   return { id: line.try_id, outcome: known ? line.state : 'asked', known, again: known, text: TEXT_AT[known ? line.state : 'asked'] || null };
@@ -388,51 +389,71 @@ function viewAt(line) {
 const refuseAt = (code, message, line) => Object.assign(new CrewDayError(409, code, message), { try: viewAt(line) });
 const closedAt = (line) => refuseAt('TRY_CLOSED', 'This was closed before it reached us, so nothing was changed. Look at it once more and tap again.', line);
 
+/** What was meant is only of use until it is known how it ended. */
+const over = () => ({ ended_at: nowIso(), meant: undefined });
+/** The line with its end, if it can be known by now. `became`: see settleAt. */
+async function endOf(place, given, became) {
+  let line = given;
+  for (let left = TURNS; left > 0 && !ENDED.includes(line.state) && !justBegan(line, LEFT_ALONE_MS.own); left -= 1) {
+    // Whoever wrote a word in this line meanwhile was first: then it is looked at anew.
+    line = await turn(place.id, line, await became(line), over()) || await read(place.id, line.try_id); // eslint-disable-line no-await-in-loop -- one after the other
+  }
+  return line;
+}
 /**
- * One tap with a number and without a visit. `act(body, keep)` does it, and calls `keep()` where it becomes final: right after its own row is in, or right before the write that changes
- * one. `keep` throws once the number was closed meanwhile, and then `act` takes back what it wrote. Answers { result, try }; `result` is null for the same number once more, which does
- * nothing: the caller reads its page. An error carries `try`. Without a number: { result }, as before.
+ * One tap with a number and without a visit. `act(body, tap)` does it. Before its first write it says exactly what it is going to write (`tap.claim(meant)`), and once all of that stands,
+ * that it is done (`tap.keep()`). Both throw once the number was closed meanwhile, and then `act` leaves nothing behind. Answers { result, try }; `result` is null for the same number once
+ * more, which does nothing: the caller reads its page. An error carries `try`. Without a number: { result }, as before. `became`: as for settleAt.
  */
-async function runAt(way, { place, who, body }, act) {
+async function runAt(way, { place, who, body }, act, became) {
   const { try_id: raw, ...said } = body;
-  if (raw === undefined || raw === null) return { result: await act(said, async () => {}) };
+  if (raw === undefined || raw === null) return { result: await act(said) };
   const id = idOf(raw);
   const line = { try_id: id, state: 'asked', way, asked: digest(way, said), at: nowIso() };
   if (!await insert(place, who, line)) {
-    const first = await read(place.id, id);
-    if (first.state === 'void') throw closedAt(first);
+    const known = await read(place.id, id);
+    if (known.state === 'void') throw closedAt(known);
+    // Its server may have stopped: then this says what became of it, and never that it went through because somebody had begun.
+    const first = known.asked === line.asked ? await endOf(place, known, became) : known;
     if (first.asked !== line.asked) throw refuseAt('TRY_CHANGED', 'This isn\'t the request it was before, so nothing was changed. Look at it once more and tap again.', first);
     if (!ENDED.includes(first.state)) throw refuseAt('TRY_ASKED', 'This is still under way. Nothing is done twice.', first);
     if (first.error) throw Object.assign(new CrewDayError(first.error.status, first.error.code, first.error.message), { try: viewAt(first) });
+    if (first.state !== 'done') throw refuseAt('TRY_REFUSED', TEXT_AT.refused, first);
     return { result: null, try: viewAt(first) };
   }
   let last = line;
-  const keep = async () => {
-    if (last.state === 'done') return;
-    last = await turn(place.id, line, 'done', { ended_at: nowIso() }) || await read(place.id, id);
-    if (last.state !== 'done') throw closedAt(last);
+  const go = async (state, more) => {
+    const next = await turn(place.id, last, state, more);
+    last = next || await read(place.id, id);
+    if (last.state !== state) throw closedAt(last);
   };
+  const tap = { numbered: true, claim: (meant) => go('claimed', { meant }), keep: async () => { if (last.state !== 'done') await go('done', over()); } };
   try {
-    const result = await act(said, keep);
-    await keep();
+    const result = await act(said, tap);
+    await tap.keep();
     return { result, try: viewAt(last) };
   } catch (err) {
     // Refused by us: nothing of it stands. Anything else stays open until somebody asks for it.
-    if (!err.try && err instanceof CrewDayError && err.status < 500) last = await turn(place.id, last, 'refused', { ended_at: nowIso(), error: { status: err.status, code: err.code, message: err.message } }).catch(() => null) || last;
+    if (!err.try && err instanceof CrewDayError && err.status < 500) last = await turn(place.id, last, 'refused', { ...over(), error: { status: err.status, code: err.code, message: err.message } }).catch(() => null) || last;
     err.try = err.try || viewAt(last);
     throw err;
   }
 }
 /**
- * What became of such a number; one that never arrived is closed by asking. `stands(line)`: whether what that tap asked for is there, for a server that stopped between its own row and
- * `keep`. Whoever calls this has made sure that the person may ask about that home.
+ * What became of such a number; one that never arrived is closed by asking. `became(line)`: 'done' or 'refused', by what stands of what that tap meant to write (`line.meant`), and never by
+ * what somebody had begun. After 'refused' that tap can't write any more. Whoever calls this has made sure that the person may ask about that home.
  */
-async function settleAt(place, who, raw, stands = async () => false) {
+async function settleAt(place, who, raw, became) {
   const id = idOf(raw);
   const never = { try_id: id, state: 'void', at: nowIso() };
-  let line = await read(place.id, id) || (await insert(place, who, never) ? never : await read(place.id, id));
-  if (!ENDED.includes(line.state) && !justBegan(line, LEFT_ALONE_MS.own)) line = await turn(place.id, line, await stands(line) ? 'done' : 'refused', { ended_at: nowIso() }) || await read(place.id, id);
-  return viewAt(line);
+  const line = await read(place.id, id) || (await insert(place, who, never) ? never : await read(place.id, id));
+  return viewAt(await endOf(place, line, became));
+}
+/** The taps whose server stopped while it wrote this reservation: [{ request_id, try_id }]. For the clock. */
+async function halfDone(userId, reservationId) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', KIND).eq('actor_user_id', userId).eq('data->>state', 'claimed').eq('data->meant->>reservation_id', String(reservationId)).limit(20);
+  if (error) throw store.unavailable('try_half', error);
+  return data.map((one) => ({ request_id: one.crew_day_id, try_id: one.data.try_id }));
 }
 
-module.exports = { WAYS, offered, fenced, tell, run, settle, pending, placeOf, runAt, settleAt };
+module.exports = { WAYS, offered, fenced, tell, run, settle, pending, placeOf, runAt, settleAt, halfDone };

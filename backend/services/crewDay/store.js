@@ -67,6 +67,8 @@ async function bookingsByDay(dayIds) {
   const { data, error } = await inParts(dayIds, 50, (some) => supabaseAdmin.from('CrewDayBooking').select('*').in('crew_day_id', some).neq('status', 'unverified')
     .order('created_at', { ascending: true }).order('id'));
   if (error) throw unavailable('bookings', error);
+  // Before anybody counts them: whether a home that moved to another date still has its place here.
+  await require('./moved').ready();
   for (const row of data || []) map.get(String(row.crew_day_id))?.push(row);
   return map;
 }
@@ -89,7 +91,9 @@ async function addEvent({ day, booking = null, actorUserId = null, actorRole, ki
 async function eventsFor(dayId, audience, { bookingId = null, limit = 200 } = {}) {
   // The newest ones, answered oldest first.
   let query = supabaseAdmin.from('CrewDayEvent').select('id, booking_id, actor_role, kind, data, visible_to, created_at')
-    .eq('crew_day_id', dayId).order('created_at', { ascending: false }).limit(limit);
+    .order('created_at', { ascending: false }).limit(limit);
+  // A visit keeps its whole history, also from a day it moved away from.
+  query = bookingId ? query.eq('booking_id', bookingId) : query.eq('crew_day_id', dayId);
   if (audience === 'crew') query = query.in('visible_to', ['crew', 'both']);
   if (audience === 'household') query = query.in('visible_to', ['household', 'both']);
   // Who read what, and who else wanted a home, is for ./people.js alone, not for staff's pages in general. What became of a payment tap is for its payer (./tries.js).
