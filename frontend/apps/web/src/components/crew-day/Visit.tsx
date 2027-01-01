@@ -33,7 +33,7 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, asShown, askingAs, beforeAgain, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, approvedTap, arrived, asShown, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -209,7 +209,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
    * The visit, and what became of the tap in doubt: its number is settled at the server, and one that never arrived is closed there in the same step. Without a number, or at a server
    * that knows none, the visit itself has to tell. Answers with the tap it speaks of. `pressed`: somebody asks, so the payment company may be asked too.
    */
-  const lookUp = useCallback(async (tap: SentTap, pressed: boolean): Promise<{ tap: SentTap; heard: Heard }> => {
+  const lookUp = useCallback(async (tap: SentTap, /** Somebody pressed the button that names what their bank approved. Nothing else sends the bank's word without a number. */ finish: boolean): Promise<{ tap: SentTap; heard: Heard }> => {
     // Another person by now: their sign-in asks nothing about this tap.
     if (tap.raw === undefined && personOf(who) !== tap.session) throw new NotMine();
     // Under way in this very moment, here or in another tab: asking would close it. Once its line is over the visit is read again.
@@ -223,13 +223,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       const read = await ours(() => crewDays.readVisit(id, who));
       if (tap.way !== 'card-check') return { tap, heard: { ...read, byPage: true } };
       // The bank's word is told only for the very same card, sum and hold. Else it is over, and the page shows how the visit stands.
-      if (!tap.shown || cardOn(read.booking)?.shown !== tap.shown) return { tap: { ...tap, ended: true, numbered: false }, heard: { ...read, byPage: true } };
-      return { tap, heard: { ...(pressed && !tap.numbered ? await ours(() => crewDays.checkCard(id, who, undefined, tap.shown)) : read), byPage: true } };
+      if (!tap.shown || cardOn(read.booking)?.shown !== tap.shown || (tap.approved !== undefined && !asksBank(read.booking))) return { tap: { ...tap, ended: true, numbered: false }, heard: { ...read, byPage: true } };
+      if (!finish || !canFinish(tap, read.booking)) return { tap, heard: { ...read, byPage: true } };
+      return { tap, heard: { ...await sending(tap, () => lostTap(id, who)?.id === tap.id, () => ours(() => crewDays.checkCard(id, who, undefined, tap.shown))), byPage: true } };
     }
     // After the bank's own page the word to us never arrived: the server closed that very number (`void`) and lets another go. It goes once more, under a number of its own, and only while the
     // visit still asks for the very same. This is no mere question: with a payment that failed before it can take the approved one.
     const { booking } = heard;
-    if (tap.way !== 'card-check' || heard.try?.outcome !== 'void' || !heard.try.again || !tap.shown || cardOn(booking)?.shown !== tap.shown || (booking.pay?.with !== 'pay' && !booking.actions.some((action) => ['fix_card', 'approve_extra'].includes(action.key)))) return { tap, heard };
+    if (tap.way !== 'card-check' || heard.try?.outcome !== 'void' || !heard.try.again || !tap.shown || cardOn(booking)?.shown !== tap.shown || !asksBank(booking)) return { tap, heard };
     const next = doubt.current?.tap.id === tap.id && lostTap(id, who)?.id === tap.id ? noteTap(booking, who, 'card-check', tap.about, tap.shown) : null;
     if (!next) return { tap, heard };
     setDoubt({ tap: next, text: null });
@@ -572,7 +573,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         throw await open();
       }
       if (apiError(error).code === 'TRY_ASKED') waitingWords.current = apiError(error).message;
-      if (tap.numbered ? became?.id !== tap.id || !became.known : nobodyKnows(error)) throw await open(became?.text ?? (apiError(error).status === 503 ? apiError(error).message : null));
+      if (tap.numbered ? became?.id !== tap.id || !became.known : way === 'card-check' ? noAnswer(error) : nobodyKnows(error)) throw await open(became?.text ?? (apiError(error).status === 503 ? apiError(error).message : null));
       // The note goes together with the page as it stands now, or the old one would offer its button and its old terms again. Most refusals carry no visit.
       const now = await asItStands(error);
       if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
@@ -606,12 +607,15 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit, /** The bank was asked with this approval before. */ again = false): Promise<{ booking: Visit }> => {
     const was = cardOn(before);
     let saidYes = false;
+    // What the bank is asked for. Extra work asks only for what is added.
+    const approvedSum = (about === 'pay' ? before.pay?.total_cents ?? before.agreement?.total_cents : about === 'extra' ? before.extra?.additional_cents ?? before.extra?.amount_cents : before.agreement?.total_cents) ?? null;
     let changed = false;
     // The number this page of the bank was opened under.
     let number: string | undefined;
     // `opened`: the note this page of the bank was opened for. A hold at a server without numbers has none.
     const tell = async (tryId?: string, out?: () => void, opened?: SentTap) => {
       saidYes = true;
+      if (opened && !opened.numbered && approvedSum !== null) approvedTap(id, who, opened, approvedSum);
       const { booking } = await ours(() => crewDays.readVisit(id, who));
       const now = cardOn(booking);
       if (!was || !now || was.shown !== now.shown || was.card !== now.card || was.total !== now.total) throw new Elsewhere(booking);
@@ -640,7 +644,22 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     };
     if (about === 'hold' && (plain.current.has(approve.client_secret) || !visit.tries?.includes('card-check'))) {
       if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
-      return ask().catch((error) => { if (noAnswer(error)) plain.current.add(approve.client_secret); if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error; });
+      return ask().catch(async (error) => {
+        // The bank said yes and nobody answered: that is written down, and told once more only at a press that names the sum.
+        if (saidYes && was && approvedSum !== null && noAnswer(error) && !(error instanceof NotKnown || error instanceof Elsewhere) && !lostTap(id, who)) {
+          const note = noteTap({ ...before, tries: undefined }, who, 'card-check', about, was.shown);
+          if (note) {
+            approvedTap(id, who, note, approvedSum);
+            setMoveBank(null);
+            setSheet(null);
+            setDoubt({ tap: note, text: null });
+            showStanding();
+            await look(note);
+            throw new NotKnown();
+          }
+        }
+        if (noAnswer(error)) plain.current.add(approve.client_secret); if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error;
+      });
     }
     try { return shownAnew(await tapped('card-check', about, ask, was?.shown)); } catch (error) {
       // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own,
@@ -669,10 +688,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     setProblem((apiError(error).code === 'TRY_ASKED' && !doubt.current && tryOf(error)?.text) || apiError(error).message);
   };
   /** Looks up what became of it. `asked`: somebody pressed for it, so they hear also that it couldn't be read. */
-  const look = async (asks: SentTap, asked = false) => {
+  const look = async (asks: SentTap, asked = false, finish = false) => {
     setBusy('check');
     try {
-      const { tap, heard } = await lookUp(asks, true);
+      const { tap, heard } = await lookUp(asks, finish);
       if (doubt.current?.tap.id !== tap.id || heard.booking.id !== id || key.current !== who || !mine() || left.current.signal.aborted) { setBusy(''); return; }
       setVisit(heard.booking);
       // Only somebody's own press, and a visit that was really read, set aside what can't be read. An earlier tap that is still under way the server guards itself.
@@ -685,14 +704,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid' && tap.way !== 'card-check') setProblem(heard.try.text);
         showStanding();
-      } else if (asked && tap.way !== 'card' && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
+      } else if (asked && tap.way !== 'card' && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended && !canFinish(doubt.current.tap, heard.booking)) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') onGone?.(gone); else if (asked) toast.error(apiError(error).message);
     }
     setBusy('');
   };
-  const checkPayment = async () => { if (!busy && doubt.current) await look(doubt.current.tap, true); };
+  const checkPayment = async (finish: boolean) => { if (!busy && doubt.current) await look(doubt.current.tap, true, finish); };
   // Opened again with a tap that isn't over: looked up at once.
   const lookAgain = useRef(unsure);
   useEffect(() => { if (lookAgain.current) void look(lookAgain.current.tap); lookAgain.current = null; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the page was opened
@@ -997,7 +1016,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
                 {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
                 <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
-            ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : reconciling ? (
+            ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} /> : reconciling ? (
               <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
             ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : repriced ? <StateCard tone="warn" title="The crew changed its price" body="The price you had can't be reserved anymore. Nothing was reserved or charged. See today's price before you decide." /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!who && !visit.is_guest && debit && <Card title="Bank payment">
@@ -1009,13 +1028,13 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
             </Card>}
             {moveApproval && !unsure && <BankAsks note="Your visit has moved. The card still needs approval." pay={agreement ? { sum: dollars(agreement.total_cents), card: agreement.card_text } : null}
               busy={Boolean(busy)} problem={moveProblem} onAsk={() => void finishMove(moveApproval, true)} onOther={() => { setMoveBank(null); open('card'); }} />}
-            {heldBack && <PayUnsure tap={heldBack.tap} text={heldBack.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} />}
+            {heldBack && <PayUnsure tap={heldBack.tap} text={heldBack.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} />}
             {!unsure && (bankAsks ? <BankAsks pay={bank?.before.pay ? { sum: dollars(bank.before.pay.total_cents), card: bank.before.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={otherCard}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
             {!sheet && !answering && !bankAsks && !(payWaits && !unsure) && problem !== walk?.text && !offered && !asked.some((ask) => ask.id === answeredAsk) && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}
             {visit.extra && agreement && <ExtraAsked extra={visit.extra} agreed={agreement.total_cents} onOver={() => void read()}>
-              {extraUnsure ? <PayUnsure tap={extraUnsure.tap} text={extraUnsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : <><p className="text-sm leading-5 text-app-text-strong">{visit.extra.hold_text}</p>
+              {extraUnsure ? <PayUnsure tap={extraUnsure.tap} text={extraUnsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} /> : <><p className="text-sm leading-5 text-app-text-strong">{visit.extra.hold_text}</p>
               {actions.filter((action) => action.key === 'fix_card' && !noCard(action) && !waits(action)).map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}</>}
             </ExtraAsked>}
             {visit.extra_last && !visit.extra && !settled && !work && <ExtraEnded last={visit.extra_last} />}
@@ -1023,7 +1042,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
               <OfferBody problem={visit.problem!} side="household" paid={paidAlready} />
               {besideYes && !uncertain ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !bankWaits && !uncertain ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               {!sheet && !uncertain && <Problem>{problem}</Problem>}
-              {statusOnly ? null : uncertain && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : <><div className="space-y-2.5">
+              {statusOnly ? null : uncertain && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} /> : <><div className="space-y-2.5">
                 {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, (tryId) => ours(() => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}), ...(besideYes && answer === 'accept' ? { charge_ok: chargeOk(besideYes) } : {}) }) }, who, tryId)), undefined, answer === 'accept' && charges ? { way: 'problem-answer', about: 'pay' } : undefined)}><Busy on={busy === key}>{label}</Busy></button>)}
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}

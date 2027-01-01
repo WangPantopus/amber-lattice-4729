@@ -13,6 +13,7 @@ export interface SentTap {
   /** A duplicate cannot establish the original card change. A numbered read may also temporarily bar another tap. */
   statusOnly?: 'duplicate' | 'read';
   /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
+  /** The bank's page closed with a yes to this sum, in cents, and the word of it went out without a number. */ approved?: number;
   /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
 }
 
@@ -88,6 +89,11 @@ export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHouse
   } catch { /* This browser keeps nothing. */ }
   return null;
 }
+/** The bank said yes: written onto the note before the word goes out. */
+export function approvedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap, cents: number) {
+  tap.approved = cents;
+  if (stands(visitId, tap)) write(visitId, who, tap);
+}
 /** The tap that isn't over, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
 export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTap | null {
   if (typeof window === 'undefined') return null;
@@ -130,6 +136,8 @@ export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDa
   if (cardStatusOnly(tap, became)) return 'ended';
   if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
   if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';
+  // The bank's yes can still be told: that stays open, also where the page calls the visit something else by now.
+  if (canFinish(tap, visit)) return 'open';
   // A tap without a number that was refused waits only for the page to be read.
   return byPage && ((tap.ended && !tap.numbered) || standing(visit) !== tap.was) ? 'over' : 'open';
 }
@@ -141,6 +149,11 @@ export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: S
 }
 /** Which card, sum and hold stand on the visit. Null where the server names no code for them: then nothing counts as the same. */
 export const cardOn = (visit: crewDays.CrewDayVisit) => (visit.yes?.card?.shown ? { shown: visit.yes.card.shown, card: visit.agreement?.card_text ?? null, total: visit.agreement?.total_cents ?? null } : null);
+/** Whether the visit still asks for what a bank's page was opened for. */
+export const asksBank = (visit: crewDays.CrewDayVisit) => visit.pay?.with === 'pay' || visit.actions.some((action) => ['fix_card', 'approve_extra'].includes(action.key));
+/** The bank said yes, its word went out without a number and no answer came: it may go once more, at a press that names the sum, while the visit asks for the very same card and sum. */
+export const canFinish = (tap: SentTap, visit: crewDays.CrewDayVisit) => tap.raw === undefined && !tap.ended && !tap.numbered && tap.way === 'card-check' && typeof tap.approved === 'number'
+  && Boolean(tap.shown) && cardOn(visit)?.shown === tap.shown && !['paid', 'refunded'].includes(visit.status) && asksBank(visit);
 /** The bank's word was for a card, a sum or a hold that is another one by now, or that is held or paid already: it isn't sent, and the visit as it stands is all there is to show. */
 export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
 /** Everything a yes at the bank is about, as it stands on the visit. Null where a part of it is missing: that never counts as the same. */
