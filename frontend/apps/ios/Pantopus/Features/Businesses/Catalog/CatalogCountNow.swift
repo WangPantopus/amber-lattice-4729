@@ -74,9 +74,10 @@ extension BusinessCatalogItemDraft {
             sizes.saw(now.sizes)
         } else {
             let count = now.count.map(String.init) ?? ""
-            // A number that was typed stays; one that wasn't is the count as it is now.
-            if stock.trimmingCharacters(in: .whitespaces) == seededStock { stock = count }
+            // The old total cannot tell us which size sold. Never pair stale entries with the new total on retry.
+            stock = count
             seededStock = count
+            if sizes.was == nil { sizes.counts.removeAll() }
         }
     }
 }
