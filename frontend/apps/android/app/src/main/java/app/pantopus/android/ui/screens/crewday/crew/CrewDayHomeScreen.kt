@@ -203,6 +203,7 @@ private fun HomeHead(home: CrewDayHomeDto) {
         )
         CrewDayChip(home.state.label, home.state.tone)
         home.state.line?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        home.movedText?.takeUnless { it == home.state.label }?.let { CrewDayQuiet(it) }
         home.startedText?.let { CrewDayQuiet(it) }
         ReportBy(home)
     }
