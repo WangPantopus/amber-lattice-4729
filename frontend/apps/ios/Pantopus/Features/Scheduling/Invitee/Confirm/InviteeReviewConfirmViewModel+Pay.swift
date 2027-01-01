@@ -26,46 +26,112 @@ extension InviteeReviewConfirmViewModel {
         )
     }
 
-    /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again what one that
-    /// is still unpaid is paid with.
-    func pay(manageToken: String, clientSecret: String? = nil) async {
+    /// Only the original review may open checkout or push the receipt after a booking is created.
+    func receive(_ response: PublicBookingCreateResponse, event: PublicEventTypeView, visit: UUID) async {
         guard attempt.current else { return }
+        guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
+        if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
+            unpaidToken = response.manageToken
+            unpaidBookingId = response.booking.id
+            unpaidSecret = isBusiness ? nil : secret
+            keepCoupon(response.couponReservationVersion)
+            // Another tab was opened meanwhile: the card form doesn't open by itself, Pay waits here.
+            guard paymentScreen.visit == visit else { return showUnpaid() }
+            await pay(manageToken: response.manageToken, clientSecret: secret)
+        } else if paymentScreen.visit == nil {
+            receiptToken = response.manageToken
+            returnToPicker(.refresh)
+        } else {
+            finish(manageToken: response.manageToken)
+        }
+    }
+
+    /// Back on this screen: the booking was made without it, or its card was accepted in My bookings meanwhile.
+    func showReceiptOnReturn() {
+        guard paymentScreen.visit != nil else { return }
+        if let receiptToken { return finish(manageToken: receiptToken) }
+        guard state == .ready, let unpaidToken, let id = unpaidBookingId else { return }
+        if AcceptedBookingPayments.shared.contains(id) { finish(manageToken: unpaidToken) }
+    }
+
+    /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again about one that
+    /// is still unpaid before any card form opens.
+    func pay(manageToken: String, clientSecret: String? = nil) async {
+        guard attempt.current, let visit = paymentScreen.visit, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
-        let payment = BookingPayment(manageToken: manageToken, client: client)
+        // Being paid from here on: only a card form closed without paying lets the coupon go again.
+        let couponHold = BookingCoupon.shared.startPaying(pageSlug: slug, eventTypeSlug: eventTypeSlug)
+        let payment = BookingPayment(manageToken: manageToken, client: client, bookingId: id) { [weak self] in
+            guard let self else { return false }
+            return paymentScreen.visit == visit && attempt.current && unpaidBookingId == id &&
+                unpaidToken == manageToken && state == .confirming
+        }
         let outcome = if let clientSecret {
             await payment.take(clientSecret: clientSecret)
         } else {
-            await payment.finish()
+            await payment.finish(knownSecret: unpaidSecret)
         }
-        guard attempt.current else { return }
+        guard payment.current else {
+            // A cancelled check can leave this same review visible. Keep the booking and allow only a status check.
+            if attempt.current, unpaidBookingId == id, unpaidToken == manageToken, state == .confirming {
+                showChecking()
+            }
+            return
+        }
         switch outcome {
-        case .paid:
+        case .paid, .accepted:
+            // Accepted and not heard of yet: the booking's own page says how it stands, and only asks.
             finish(manageToken: manageToken)
         case .left:
-            show(title: "Your time is held", message: "Pay within half an hour to keep it. Nothing has been charged.")
+            keepCoupon(couponHold?.version)
+            showUnpaid()
         case let .declined(message):
+            keepCoupon(nil)
             show(title: "Your payment didn't go through", message: message)
         case let .closed(message):
-            unpaidToken = nil
+            forgetUnpaid()
             show(title: "That time was let go", message: message)
             state = .timeReleased
         case let .refused(message), let .tryAgain(message):
+            keepCoupon(nil)
             show(title: "Not paid yet", message: message)
         case .settling:
-            settles = true
-            show(title: "Not paid yet", message: BookingPayment.settlingWords)
+            showChecking()
         }
     }
 
     func finish(manageToken: String) {
         guard attempt.current else { return }
-        unpaidToken = nil
+        forgetUnpaid()
+        receiptToken = nil
         // The stack replaces the form with the receipt. A returning intake must not dismiss that receipt.
         attempt.returning = nil
         InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
         // Ready before D3 is pushed: its Done pops back onto this screen, which would otherwise stay in its shimmer.
         state = .ready
         push(.inviteeConfirmed(manageToken: manageToken))
+    }
+
+    /// The booking isn't paid: leaving lets it go, with the coupon, when `version` names its hold.
+    private func keepCoupon(_ version: String?) {
+        let coupons = BookingCoupon.shared
+        coupons.booked(pageSlug: slug, eventTypeSlug: eventTypeSlug, unpaid: .init(version: version))
+    }
+
+    private func forgetUnpaid() {
+        unpaidBookingId = nil
+        unpaidToken = nil
+        unpaidSecret = nil
+    }
+
+    private func showUnpaid() {
+        show(title: "Not paid yet", message: "This time can expire. Tap Pay to check availability and finish paying.")
+    }
+
+    /// The card may have been accepted: never "not paid", and the button only asks.
+    private func showChecking() {
+        settles = true
+        show(title: "Checking your payment", message: BookingPayment.settlingWords)
     }
 
     private func show(title: String, message: String) {

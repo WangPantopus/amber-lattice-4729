@@ -85,10 +85,10 @@ final class DiscoverySlotPickerViewModel {
             if let reason = attempt?.returning {
                 let store = InviteeBookingDraftStore.shared
                 recovery = store.recover(attempt, slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart)
-                attempt = nil
-                selectedSlotStart = nil
-                rangeSlots = []
+                (attempt, selectedSlotStart, rangeSlots, phase) = (nil, nil, [], .loading)
                 if case let .taken(start) = reason { markSlotTaken(start) }
+                // Back from an unpaid checkout: its time is free again before the times are read.
+                await BookingCoupon.shared.letGo(BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug))
                 await fetchRange(preserveDay: true)
             }
             return

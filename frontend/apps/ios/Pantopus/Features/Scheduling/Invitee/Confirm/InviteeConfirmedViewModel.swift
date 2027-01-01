@@ -23,8 +23,10 @@ final class InviteeConfirmedViewModel {
     let manageToken: String
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
     /// The checks found nothing yet: the founder's words, and Check again.
     private(set) var settles = false
+    private var wasUnpaid = false
     private(set) var isChecking = false
 
     private(set) var state: State = .loading
@@ -36,6 +38,8 @@ final class InviteeConfirmedViewModel {
     private var wasBooked = false
 
     private var didLoad = false
+    private var paymentSession: Int?
+    private var releaseNotice: String?
     @ObservationIgnored private var isReading = false
 
     init(
@@ -78,7 +82,7 @@ final class InviteeConfirmedViewModel {
 
     /// Let go, cancelled or turned down while this screen was on its way.
     var isOff: Bool {
-        ["cancelled", "declined"].contains(booking?.status.lowercased() ?? "")
+        releaseNotice != nil || ["cancelled", "declined"].contains(booking?.status.lowercased() ?? "")
     }
 
     /// How the booking stands, only as the server says it: never booked before it does.
@@ -100,18 +104,24 @@ final class InviteeConfirmedViewModel {
         return response?.asksApproval != true && response?.money != nil ? .paying : .requested
     }
 
+    /// The card was accepted, and Stripe has no payment after all. Not once another card was accepted since.
+    var paymentFailed: Bool {
+        guard wasUnpaid, stage == .paying, let booking else { return false }
+        return !AcceptedBookingPayments.shared.contains(booking.id)
+    }
+
     var heroTitle: String {
         switch stage {
         case .booked: "You're booked"
         case .requested: "Request sent"
-        case .paying: "Almost there"
+        case .paying: paymentFailed ? "Not paid yet" : "Almost there"
         case .off: wasBooked ? "Booking cancelled" : "This isn't booked"
         }
     }
 
     /// The money in the server's one line. While a payment is on its way that line is a step behind, so it waits.
     var money: BookingMoneyDTO? {
-        stage == .paying ? nil : response?.money
+        stage == .paying || releaseNotice != nil ? nil : response?.money
     }
 
     var celebrates: Bool {
@@ -144,11 +154,12 @@ final class InviteeConfirmedViewModel {
     var heroBody: String {
         switch stage {
         case .off:
-            if let message = response?.cancellation?.message { return message }
+            if let message = releaseNotice ?? response?.cancellation?.message { return message }
             return wasBooked
                 ? "Pick a time again if you still want one."
                 : "The time was let go. Pick a time again if you still want one."
         case .paying:
+            if paymentFailed { return "Your payment didn't go through. This time can expire, so pay again to keep it." }
             return settles ? BookingPayment.settlingWords
                 : "We're waiting to hear that your payment went through. This can take a moment."
         case .requested:
@@ -291,38 +302,64 @@ final class InviteeConfirmedViewModel {
         let now: ManageBookingResponse? = try? await client.request(
             SchedulingPublicEndpoints.manage(token: manageToken, signedIn: BookingPlace.isSignedIn)
         )
-        if let now { response = now }
+        if let now, now.booking.id == response?.booking.id, paymentSession == AuthManager.shared.requestSessionGeneration {
+            response = now
+            if ["cancelled", "declined"].contains(now.booking.status.lowercased()) { releaseNotice = nil }
+        }
+    }
+
+    private var pendingPayment: BookingPayment? {
+        guard state == .loaded, let visit = paymentScreen.visit, let booking, stage == .paying, let session = paymentSession,
+              session == AuthManager.shared.requestSessionGeneration else { return nil }
+        return BookingPayment(manageToken: manageToken, client: client, bookingId: booking.id) { [weak self] in
+            guard let self else { return false }
+            return paymentScreen.visit == visit && paymentSession == session && state == .loaded &&
+                self.booking == booking && stage == .paying
+        }
     }
 
     /// While a payment is on its way: asks the server 2, 5 and 10 seconds later. After that it says so, and Check again
     /// only asks again: the card sheet never opens, so nothing is paid twice.
     func waitForPayment() async {
+        guard let session = paymentSession, let id = booking?.id else { return }
+        // A fresh read can change the booking without changing the stage that started this task.
         for pause in [2, 3, 5] {
-            guard stage == .paying else { return }
+            guard pendingPayment != nil else { return }
             try? await Task.sleep(for: .seconds(pause))
-            guard !Task.isCancelled else { return }
-            await BookingPayment(manageToken: manageToken, client: client).askAgain()
-            await readAgain()
+            guard let payment = pendingPayment, payment.current, payment.bookingId == id, session == paymentSession else { return }
+            await checkPayment(payment)
+            if paymentFailed { break }
         }
-        settles = stage == .paying
+        if !Task.isCancelled, session == paymentSession, booking?.id == id { settles = pendingPayment != nil }
     }
 
     /// Check again: asks the server, then reads the booking.
     func checkAgain() async {
-        guard !isChecking else { return }
+        guard !isChecking, let payment = pendingPayment, let session = paymentSession else { return }
         isChecking = true
         defer { isChecking = false }
-        await BookingPayment(manageToken: manageToken, client: client).askAgain()
+        await checkPayment(payment)
+        if !Task.isCancelled, session == paymentSession, booking?.id == payment.bookingId { settles = pendingPayment != nil }
+    }
+
+    private func checkPayment(_ payment: BookingPayment) async {
+        let answer = await payment.askAgain()
+        guard payment.current else { return }
+        if answer == .unpaid { wasUnpaid = true }
         await readAgain()
-        settles = stage == .paying
+        // A failed or stale reread cannot make a released booking look like a payment in progress.
+        if case let .closed(message) = answer, payment.current { releaseNotice = message }
     }
 
     private func fetch() async {
+        let session = AuthManager.shared.requestSessionGeneration
         state = .loading
         do {
             let response: ManageBookingResponse = try await client.request(
                 SchedulingPublicEndpoints.manage(token: manageToken, signedIn: BookingPlace.isSignedIn)
             )
+            guard session == AuthManager.shared.requestSessionGeneration else { return }
+            paymentSession = session
             self.response = response
             state = .loaded
         } catch let error as SchedulingError {

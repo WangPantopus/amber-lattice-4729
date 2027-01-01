@@ -48,10 +48,8 @@ struct MyBookingsView: View {
                     }
             },
             detail: { booking in
-                SchedulingRouter.destination(for: .inviteeManageBooking(token: booking.token), owner: .personal) {
-                    viewModel.open($0)
-                }
-                .readableColumn()
+                SchedulingRouter.destination(for: .inviteeManageBooking(token: booking.token), owner: .personal) { viewModel.open($0) }
+                    .readableColumn()
             },
             placeholder: { besideNote }
         )
@@ -67,6 +65,7 @@ struct MyBookingsView: View {
         }
         .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
+        .bookingPaymentScreen(viewModel.paymentScreen)
         .accessibilityIdentifier("scheduling.myBookings")
     }
 
