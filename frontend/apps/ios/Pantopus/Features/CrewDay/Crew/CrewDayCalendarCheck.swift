@@ -43,6 +43,7 @@ final class CrewDayCalendarCheckModel {
 
     func forget() {
         readNumber += 1
+        calendarReview.answer(false)
         phase = .gone
         picked = nil
         teams = []
@@ -63,7 +64,9 @@ final class CrewDayCalendarCheckModel {
             teams = options
             phase = .loaded(check)
         } catch {
-            guard number == readNumber, busy == nil, current else { return }
+            guard current else { return }
+            if CrewDayErrors.deniesAccess(error) { return forget() }
+            guard number == readNumber, busy == nil else { return }
             if picked != nil { needsTeam = true }
             picked = nil
             teams = []
@@ -140,12 +143,15 @@ final class CrewDayCalendarCheckModel {
             let answer: CrewDayDetailAnswer = try await calendarReview.request(endpoint) {
                 try await self.unchanged(check, team: team)
             }
-            guard current else { throw CancellationError() }
+            guard current, phase.value == check else { throw CancellationError() }
             busy = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return answer.crewDay.id
         } catch {
             busy = nil
+            if CrewDayErrors.deniesAccess(error) { forget()
+                return nil
+            }
             if ["NOT_POSSIBLE", "TEAM_NEEDED"].contains(CrewDayErrors.code(error)) {
                 needsTeam = picked != nil || check.offer.teamId != nil
                 picked = nil
@@ -168,6 +174,7 @@ final class CrewDayCalendarCheckModel {
             let _: CrewDayProposalAnswer = try await request(CrewDayCrewEndpoints.withdraw(offer: offerId))
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            if CrewDayErrors.deniesAccess(error) { forget() }
             problem = CrewDayErrors.message(error)
         }
         busy = nil
@@ -185,6 +192,7 @@ final class CrewDayCalendarCheckModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
+            if CrewDayErrors.deniesAccess(error) { forget() }
             problem = CrewDayErrors.message(error)
             return false
         }
@@ -217,6 +225,7 @@ struct CrewDayCalendarCheckView: View {
             }
         }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.forget() }
+        .onChange(of: model.phase.value == nil) { _, empty in if empty { isDeclining = false } }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {

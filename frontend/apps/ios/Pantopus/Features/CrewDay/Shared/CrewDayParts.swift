@@ -77,6 +77,14 @@ enum CrewDayErrors {
         }
     }
 
+    /// Private pages lose their contents on a definitive refusal, even when the next read fails offline.
+    static func deniesAccess(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden, .notFound, .clientError(status: 410, _): true
+        default: false
+        }
+    }
+
     static func isGone(_ error: any Error) -> Bool {
         if case .notFound = error as? APIError { return true }
         return false

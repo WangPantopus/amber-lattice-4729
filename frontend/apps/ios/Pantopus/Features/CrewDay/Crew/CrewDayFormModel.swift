@@ -93,6 +93,7 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    private var reading = false
     let teamRead = CrewDayTeamRead()
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var packageChoices: CrewDayPackagesDTO?
@@ -160,10 +161,12 @@ final class CrewDayFormModel {
     // MARK: Starting
 
     func load() async {
-        guard list == nil, teamRead.current else { return }
+        guard list == nil, !reading, teamRead.current else { return }
+        reading = true
+        defer { reading = false }
         if case .failed = phase {
             draft = Draft()
-            if isGap { draft.hasOtherWork = true }
+            draft.hasOtherWork = isGap
             hasPickedPlaces = false
             given = nil
         }
@@ -198,6 +201,7 @@ final class CrewDayFormModel {
         } catch is CancellationError {
             return
         } catch {
+            if CrewDayErrors.deniesAccess(error) { return denyTeamAccess() }
             phase = .after(error, showing: phase)
         }
     }
@@ -372,10 +376,7 @@ extension CrewDayFormModel {
     }
 
     private func handleFormError(_ error: any Error) {
-        switch error as? APIError {
-        case .unauthorized, .forbidden, .notFound: return requireReload()
-        default: break
-        }
+        if CrewDayErrors.deniesAccess(error) { return denyTeamAccess() }
         let code = CrewDayErrors.code(error)
         if ["WORTH_UNAVAILABLE", "NOT_EDITABLE", "CHANGED", "NOT_POSSIBLE"].contains(code) || !sameEditor {
             return requireReload()
@@ -443,6 +444,14 @@ extension CrewDayFormModel {
     }
 
     func denyTeamAccess() {
+        teamRead.denied = true
+        calendarReview.answer(false)
+        teams = nil
+        draft = Draft()
+        original = draft
+        saved = nil
+        packageChoices = nil
+        otherPrices = nil
         phase = .gone
     }
 }

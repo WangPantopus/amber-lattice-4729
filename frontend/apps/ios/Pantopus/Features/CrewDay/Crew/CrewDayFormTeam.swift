@@ -60,15 +60,9 @@ extension CrewDayFormModel {
     }
 
     private func lostTeamAccess(_ error: any Error) -> Bool {
-        switch error as? APIError {
-        case .unauthorized, .forbidden, .notFound:
-            teams = nil
-            teamRead.denied = true
-            denyTeamAccess()
-            return true
-        default:
-            return false
-        }
+        guard CrewDayErrors.deniesAccess(error) else { return false }
+        denyTeamAccess()
+        return true
     }
 
     private func clearTeam() {

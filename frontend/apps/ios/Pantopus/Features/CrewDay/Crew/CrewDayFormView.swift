@@ -82,7 +82,6 @@ struct CrewDayFormView: View {
             model.problem = nil
             model.tripField = nil
         }
-        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.requireReload() }
         .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")

@@ -175,7 +175,7 @@ extension CrewDayFormModel {
         } else {
             answer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: formReader.session)
         }
-        guard sameEditor else { throw CancellationError() }
+        guard sameEditor, teamRead.current else { throw CancellationError() }
         return answer
     }
 
