@@ -42,8 +42,13 @@ class CrewDayCardTerms(
     /** The card Stripe has saved for this, by its setup. Nothing was asked of it yet. */
     val chosen: StateFlow<String?> = _chosen.asStateFlow()
 
+    /** A typed replacement must not outlive the visit's in-memory refusal and fresh-read checks. */
+    private var replacing = false
+    private var replacementForm: String? = null
+    private val form: String? get() = if (replacing) replacementForm else kept.get<String>(FORM)
+
     /** Stripe's form is open for this, and not for a reservation or for extra work. */
-    val formOpen: Boolean get() = kept.get<String>(FORM) != null
+    val formOpen: Boolean get() = form != null
 
     /**
      * What stands here has to be read anew: it was refused, or it is from before the app was closed. The server's code changes with each
@@ -69,30 +74,31 @@ class CrewDayCardTerms(
         put(visit)
     }
 
-    /** Only this open review has the direct refusal. A restored sheet must not inherit it. */
+    /** Reopening this visit's sheet still requires a fresh typed review, including after another decline. */
     internal fun beginReplacement(visit: CrewDayVisitDto) {
+        replacing = true
         begin(visit)
-        kept[SHOWN] = null
     }
 
     // ── The card ──
 
     fun formOpened(setupId: String) {
-        kept[FORM] = setupId
+        if (replacing) replacementForm = setupId else kept[FORM] = setupId
     }
 
     /** Closed without another card: one chosen before stays. */
     fun formLeft() {
+        replacementForm = null
         kept[FORM] = null
     }
 
-    fun taken() = choose(kept.get<String>(FORM)).also { formLeft() }
+    fun taken() = choose(form).also { formLeft() }
 
     fun drop() = choose(null)
 
     private fun choose(setupId: String?) {
         kept[PAYING] = null
-        kept[CHOSEN] = setupId
+        kept[CHOSEN] = setupId.takeUnless { replacing }
         _chosen.value = setupId
     }
 
@@ -147,7 +153,7 @@ class CrewDayCardTerms(
         if (terms != null) _waits.value = false
         kept[PAYING] = null
         _read.value = terms?.let { CrewDayCardRead(it, pays = visit.status == "payment_failed") }
-        kept[SHOWN] = terms?.shown
+        kept[SHOWN] = terms?.shown.takeUnless { replacing }
         kept[TOTAL] = terms?.totalCents
         kept[TEXT] = terms?.text
         kept[PAYS] = _read.value?.pays
