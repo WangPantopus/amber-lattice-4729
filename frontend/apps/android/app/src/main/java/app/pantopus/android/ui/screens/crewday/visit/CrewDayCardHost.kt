@@ -3,6 +3,9 @@ package app.pantopus.android.ui.screens.crewday.visit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +26,20 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
     val context = LocalContext.current
     val ask by viewModel.cardAsk.collectAsStateWithLifecycle()
+    CheckCrewWallet(viewModel.wallet)
+    val notice = (ask as? CrewDayCardAsk.Form)?.setup?.payWith?.text
+    var continued by remember(ask) { mutableStateOf(false) }
+    val review = !continued && !notice.isNullOrBlank()
+    if (review) {
+        CrewWalletNotice(
+            notice.orEmpty(),
+            onContinue = { continued = true },
+            onLeave = {
+                viewModel.cardAskShown()
+                viewModel.cardFormEnded(CrewDayCardResult.Left)
+            },
+        )
+    }
     val form =
         rememberPaymentSheet { result ->
             viewModel.cardFormEnded(
@@ -40,7 +57,8 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         viewModel.pageInFront(true)
         onStopOrDispose { viewModel.pageInFront(false) }
     }
-    LaunchedEffect(ask) {
+    LaunchedEffect(ask, review) {
+        if (review) return@LaunchedEffect
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
                 viewModel.cardAskShown()
@@ -48,14 +66,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
                     setupIntentClientSecret = now.setup.clientSecret,
-                    configuration =
-                        StripePaymentSheets.paymentConfiguration(
-                            context = context,
-                            customerId = null,
-                            ephemeralKey = null,
-                            publishableKey = now.setup.publishableKey,
-                            buttonLabel = now.button,
-                        ),
+                    configuration = now.configuration(context),
                 )
             }
             is CrewDayCardAsk.Bank -> {
