@@ -58,8 +58,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -159,17 +163,37 @@ class MailOffersRepository
         fun releaseDetached(deliveryId: String) = detach(deliveryId, version = null)
 
         /**
-         * The same for the one hold that [version] names (`reservation_version`), as the checkout got it when it took the coupon. When it
-         * is another by now nothing is let go, and it is never asked again without the name.
+         * Lets go of the unpaid booking whose hold [version] names (`reservation_version`), as its checkout got it when it took
+         * the coupon. When it is another by now nothing is let go, and it is never asked again without the name. Any refusal, or
+         * no answer, leaves the booking standing as far as anybody knows: [bookingHeld] says so.
          */
         fun releaseDetached(
             deliveryId: String,
             version: String,
-        ) = detach(deliveryId, version)
+        ) {
+            val userId = account() ?: return
+            detach(deliveryId, version) { answer ->
+                if (answer is NetworkResult.Failure && userId == account()) noteBookingHeld()
+            }
+        }
+
+        private val _bookingHeld = MutableStateFlow<String?>(null)
+
+        /** Whose unpaid booking was left and may still hold its time and coupon: they are shown the way to My bookings. */
+        val bookingHeld: StateFlow<String?> = _bookingHeld.asStateFlow()
+
+        fun noteBookingHeld() {
+            _bookingHeld.value = account()
+        }
+
+        fun bookingHeldSeen() {
+            _bookingHeld.value = null
+        }
 
         private fun detach(
             deliveryId: String,
             version: String?,
+            onAnswer: (NetworkResult<OfferReleaseDto>) -> Unit = {},
         ) {
             val previous = pendingReleases[deliveryId]
             var job: Job? = null
@@ -177,7 +201,7 @@ class MailOffersRepository
                 detached.launch(start = CoroutineStart.LAZY) {
                     previous?.join()
                     try {
-                        release(deliveryId, version)
+                        onAnswer(release(deliveryId, version))
                     } finally {
                         job?.let { pendingReleases.remove(deliveryId, it) }
                     }
@@ -191,6 +215,9 @@ class MailOffersRepository
         suspend fun awaitRelease(deliveryId: String) {
             pendingReleases[deliveryId]?.join()
         }
+
+        /** Waits for every one in flight: a time a left booking holds is free only once it is let go. */
+        suspend fun awaitReleases() = pendingReleases.values.toList().joinAll()
 
         suspend fun dismiss(
             deliveryId: String,

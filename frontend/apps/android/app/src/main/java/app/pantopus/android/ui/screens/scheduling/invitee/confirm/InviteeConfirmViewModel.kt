@@ -75,6 +75,7 @@ class InviteeConfirmViewModel
             if (!checkReviewer(review) || _state.value.step != ConfirmStep.Payment) return false
             if (sheetBookingId != null || !_checkout.compareAndSet(secret, null)) return false
             sheetBookingId = _state.value.createdBookingId
+            unpaidCoupon.startPaying()
             return true
         }
 
@@ -87,8 +88,7 @@ class InviteeConfirmViewModel
         private var args: InviteeConfirmArgs? = null
 
         /** The offer whose coupon a booking not paid for yet holds: it is the home's again once that payment is left. */
-        private var appliedCouponDeliveryId: String? = null
-        private var heldVersion: String? = null
+        private val unpaidCoupon = UnpaidCoupon(offers)
         private var sheetBookingId: String? = null
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
@@ -124,7 +124,7 @@ class InviteeConfirmViewModel
         /** Preserve work between times only for the same reviewer and service review. */
         fun start(newArgs: InviteeConfirmArgs) {
             if (_state.value.accountChanged || (args == newArgs && !_state.value.timeLetGo)) return
-            if (!_state.value.paymentTaken) releaseAppliedCoupon()
+            if (!_state.value.paymentTaken) unpaidCoupon.letGo()
             val old = args
             val typed =
                 _state.value.values.takeIf {
@@ -363,7 +363,7 @@ class InviteeConfirmViewModel
                     else -> current
                 }
             }
-            if (wasPayment) releaseAppliedCoupon()
+            if (wasPayment) unpaidCoupon.letGo()
         }
 
         fun dismissConflict() {
@@ -399,8 +399,7 @@ class InviteeConfirmViewModel
             couponJob?.cancel()
             // A create, payment or coupon may still be in flight for the previous
             // account. Leave recovery to that account and ignore all later replies.
-            appliedCouponDeliveryId = null
-            heldVersion = null
+            unpaidCoupon.forget()
             _checkout.value = null
             _state.value =
                 ConfirmFlowState(
@@ -418,16 +417,15 @@ class InviteeConfirmViewModel
             return current.step == ConfirmStep.Review && !current.submitting && !current.timeLetGo && overrideStart == null
         }
 
-        /** A previous checkout may take time to release a coupon. Check the opening after that wait. */
+        /** A checkout that was left may take time to let go of its time and coupon. Check the opening after that wait. */
         private suspend fun readyToBook(
             a: InviteeConfirmArgs,
             coupon: String?,
         ): Boolean {
             val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
-            offer?.let { offers?.awaitRelease(it) }
+            offers?.awaitReleases()
             if (!checkReviewer(a) || !checkOpening(a) || !checkReviewer(a)) return false
-            heldVersion = null
-            appliedCouponDeliveryId = offer
+            unpaidCoupon.asked(offer)
             return true
         }
 
@@ -455,7 +453,7 @@ class InviteeConfirmViewModel
                 when (result) {
                     is NetworkResult.Success -> onCreated(result.data, a)
                     is NetworkResult.Failure -> {
-                        appliedCouponDeliveryId = null
+                        unpaidCoupon.forget()
                         onCreateFailed(result.error, a.oneOffToken != null)
                     }
                 }
@@ -466,7 +464,7 @@ class InviteeConfirmViewModel
             data: PublicBookingCreatedResponse,
             a: InviteeConfirmArgs,
         ) {
-            heldVersion = data.couponReservationVersion?.takeIf { appliedCouponDeliveryId != null && it.isNotBlank() }
+            unpaidCoupon.booked(data.couponReservationVersion)
             val token = data.manageToken
             if (token != null) manageTokens.save(data.booking.id, token)
             if (!checkReviewer(a)) return
@@ -477,7 +475,7 @@ class InviteeConfirmViewModel
             _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
             if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
                 // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
-                releaseAppliedCoupon()
+                unpaidCoupon.letGo()
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
                 return
             }
@@ -501,7 +499,7 @@ class InviteeConfirmViewModel
                 }
                 return
             }
-            appliedCouponDeliveryId = null
+            unpaidCoupon.forget()
             // A coupon left aside for a package session is still theirs to use.
             if (data.credit == null) offers?.clearBookingCoupon()
             _state.update {
@@ -614,6 +612,9 @@ class InviteeConfirmViewModel
                 _state.value.coupon != null && error.code in COUPON_OVER -> couponNotTaken(error.message, again = false)
                 // Someone at home is paying with it: the full price can be paid now, or the coupon asked for again.
                 _state.value.coupon != null && error.code == COUPON_IN_USE -> couponNotTaken(error.message, again = true)
+                // An earlier booking of theirs has this time: it is in My bookings.
+                error.code == BOOKING_CHANGED ->
+                    _state.update { it.copy(errorMessage = error.message, earlierBooking = error.message.takeIf { signedIn }) }
                 else -> _state.update { it.copy(errorMessage = error.message) }
             }
         }
@@ -635,10 +636,35 @@ class InviteeConfirmViewModel
             sheetBookingId = null
             if (presentedFor != null && presentedFor != _state.value.createdBookingId) return
             when (outcome) {
-                CheckoutOutcome.Paid -> confirmPayment()
-                CheckoutOutcome.Canceled -> Unit
-                is CheckoutOutcome.Declined ->
+                CheckoutOutcome.Paid -> {
+                    unpaidCoupon.forget()
+                    confirmPayment()
+                }
+                CheckoutOutcome.Canceled -> if (unpaidCoupon.mayComeBack) checkNotPaid(review) else unpaidCoupon.stopPaying(notPaid = false)
+                is CheckoutOutcome.Declined -> {
+                    unpaidCoupon.stopPaying(notPaid = false)
                     _state.update { it.copy(errorMessage = outcome.message ?: "Your card was declined.") }
+                }
+            }
+        }
+
+        /** The card form was closed: only the server's "not paid" lets leaving free the time and the coupon. */
+        private fun checkNotPaid(review: InviteeConfirmArgs) {
+            val token = _state.value.manageToken ?: return unpaidCoupon.stopPaying(notPaid = false)
+            _state.update { it.copy(submitting = true, errorMessage = null) }
+            viewModelScope.launch {
+                val result = repo.confirmBookingPayment(token)
+                if (!checkReviewer(review) || token != _state.value.manageToken) return@launch
+                val code = (result as? NetworkResult.Failure)?.let { (errors.decode(it.error) as? SchedulingError.Generic)?.code }
+                unpaidCoupon.stopPaying(notPaid = code == PAYMENT_NOT_COMPLETE)
+                when {
+                    result is NetworkResult.Success -> paymentAnswered(result.data)
+                    code == BOOKING_CLOSED -> letGo()
+                    else -> {
+                        val unclear = "We couldn't check your payment yet. Try again in a moment.".takeIf { code != PAYMENT_NOT_COMPLETE }
+                        _state.update { it.copy(submitting = false, errorMessage = unclear) }
+                    }
+                }
             }
         }
 
@@ -686,7 +712,7 @@ class InviteeConfirmViewModel
 
         /** They took too long and the time was let go: another one is picked. */
         private fun letGo(openBooking: String? = null) {
-            if (openBooking == null) releaseAppliedCoupon() else appliedCouponDeliveryId = null
+            unpaidCoupon.forget()
             _checkout.value = null
             _state.update {
                 it.copy(
@@ -706,7 +732,7 @@ class InviteeConfirmViewModel
 
         private fun paymentConfirmed(pending: Boolean) {
             val eventType = args?.eventType?.let { ConfirmUtils.lessCoupon(it, _state.value.coupon) } ?: return
-            appliedCouponDeliveryId = null
+            unpaidCoupon.forget()
             offers?.clearBookingCoupon()
             _state.update {
                 val bookingId = it.createdBookingId.orEmpty()
@@ -738,20 +764,9 @@ class InviteeConfirmViewModel
             if (pending) readBusiness()
         }
 
-        private fun releaseAppliedCoupon() {
-            val deliveryId = appliedCouponDeliveryId ?: return
-            appliedCouponDeliveryId = null
-            val version = heldVersion ?: return
-            heldVersion = null
-            if (sheetBookingId == null && !_state.value.paymentTaken && args?.let(::sameReviewer) == true) {
-                offers?.releaseDetached(deliveryId, version)
-            }
-        }
-
         override fun onCleared() {
-            if (_state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken) {
-                releaseAppliedCoupon()
-            }
+            val leaves = _state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken
+            if (leaves && args?.let(::sameReviewer) == true) unpaidCoupon.letGo()
             super.onCleared()
         }
 
@@ -762,6 +777,8 @@ class InviteeConfirmViewModel
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
+            const val PAYMENT_NOT_COMPLETE = "PAYMENT_NOT_COMPLETE"
+            const val BOOKING_CHANGED = "BOOKING_CHANGED"
             val REVIEW_CHANGED = setOf("BOOKING_TERMS_CHANGED", "BOOKING_SESSION_CHANGED")
             const val CONFLICT = 409
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")

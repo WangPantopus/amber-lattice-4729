@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -57,6 +58,7 @@ class SlotPickerViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        private val offers: MailOffersRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<SlotPickerUiState>(SlotPickerUiState.Loading)
         val state: StateFlow<SlotPickerUiState> = _state.asStateFlow()
@@ -303,6 +305,8 @@ class SlotPickerViewModel
          * resolves to an empty list (rendered as a calm no-availability state).
          */
         private suspend fun loadSlots(month: YearMonth): List<SlotDto>? {
+            // Back from an unpaid checkout: its time is free again before the times are read.
+            offers?.awaitReleases()
             val from = maxOf(month.atDay(1), LocalDate.now(zone())).toString()
             // Exclusive end: a date-only `to` parses server-side as UTC midnight, so the
             // last calendar day must be covered by sending the next day.

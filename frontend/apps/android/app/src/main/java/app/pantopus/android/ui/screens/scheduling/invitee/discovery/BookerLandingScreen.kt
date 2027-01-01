@@ -89,6 +89,7 @@ fun BookerLandingScreen(
             onDone = onBack,
             onManage = onManage,
             onMessage = onMessage,
+            onMyBookings = { onNavigate(SchedulingRoutes.MY_BOOKINGS) },
             onPaying = viewModel::paying,
         )
     } else if (picking != null) {
