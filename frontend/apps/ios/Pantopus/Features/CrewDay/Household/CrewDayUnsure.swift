@@ -24,6 +24,8 @@ struct CrewDayUnsure: Codable, Equatable {
     var isNumbered: Bool
     /// How it ended is certain, but something of the visit is still being asked: no other tap until the server allows one.
     var isOver = false
+    /// The server can say where the visit stands but cannot confirm this card change.
+    var statusOnly = false
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
     /// with the next visit that comes.
     var waitsForPage = false
@@ -98,12 +100,20 @@ struct CrewDayUnsure: Codable, Equatable {
         }
         self.init(id: number, key: key, account: account, isNumbered: isNumbered, isApproval: read(.isApproval) ?? false)
         isOver = read(.isOver) ?? false
+        statusOnly = read(.statusOnly) ?? false
         waitsForPage = read(.waitsForPage) ?? false
         card = read(.card)
     }
 
+    var isCardChange: Bool {
+        !isApproval && (key == "card" || key == "hold")
+    }
+
+    static let cardStatus = "We can't confirm this card change. Check the visit before doing anything else."
+
     var title: String {
-        switch key {
+        if statusOnly || (isCardChange && isOver && !waitsForPage) { return "Check this visit" }
+        return switch key {
         case "approve_extra": "Check before you approve it again"
         case "hold": "Check before you try again"
         case "yes", "dates": "Check before you choose a date again"
@@ -131,6 +141,8 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// The server's sentence, where there is one. How a tap ended doesn't say why there is no button yet: that comes after it.
     func saying(_ text: String?) -> String {
+        if statusOnly { return Self.cardStatus }
+        if isCardChange, isOver, !waitsForPage, let text { return text }
         guard let text else { return words }
         return isOver ? "\(text) \(words)" : text
     }
