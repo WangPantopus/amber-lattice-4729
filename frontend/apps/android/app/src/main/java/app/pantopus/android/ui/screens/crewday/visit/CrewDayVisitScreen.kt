@@ -138,6 +138,8 @@ fun CrewDayVisitScreen(
     val unknown = payNote != null
     val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
+    val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
+    val cardStatus = statusOnly || payNote?.let { it.cardChange && !it.known } == true
 
     fun open(next: CrewDayVisitSheet?) {
         viewModel.clearProblem()
@@ -149,7 +151,9 @@ fun CrewDayVisitScreen(
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
+    val showing =
+        sheet?.takeUnless { it == CrewDayVisitSheet.Card && cardStatus }
+            ?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -219,6 +223,7 @@ fun CrewDayVisitScreen(
         val foot = page.footSteps()
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
+                if (cardStatus && !doubt) CrewDayQuiet(CARD_STATUS_TEXT)
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()

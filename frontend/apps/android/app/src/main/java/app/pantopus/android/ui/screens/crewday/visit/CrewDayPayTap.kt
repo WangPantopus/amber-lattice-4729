@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayPayNote
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.tried
 
 /** The taps that take money, each with the last part of its address, by which the server says that it takes a number. */
@@ -38,6 +39,23 @@ internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpt
 
 /** What the server says of the very tap in this note; null where it says nothing of it. */
 internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
+
+internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check the visit before doing anything else."
+
+internal val CrewDayPayNote.cardChange: Boolean get() = kind == CrewDayPayTap.Card.name
+
+internal val NetworkError.unconfirmedCard: Boolean
+    get() = crewDayCode == "CARD_STATUS_ONLY" || gotNoAnswer
+
+/** Closing a duplicate doesn't settle the original change. No later payment or hold identifies that change. */
+internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitResponse>): Boolean {
+    if (!cardChange) return false
+    val error = (answer as? NetworkResult.Failure)?.error
+    if (error?.unconfirmedCard == true) return true
+    if (tryId == null) return false
+    val mine = ofMine(answer)
+    return mine?.known != true || (mine.outcome == "refused" && !mine.again)
+}
 
 /** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
