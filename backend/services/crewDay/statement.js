@@ -128,6 +128,7 @@ async function openFor(dayId, userId) {
 
 /** The statement of a day whose homes are read already. */
 async function of(day, rows) {
+  await require('./debits').mark(rows.filter(b => b.status === 'done' && b.bank_debit === undefined));
   const { payments, shares } = await money.sharesOf(day, rows);
   const paidBy = (b) => payments.get(String(b.id)) || [];
   await require('../businessStatement').markInWallet(day.business_user_id, [...payments.values()].flat());
