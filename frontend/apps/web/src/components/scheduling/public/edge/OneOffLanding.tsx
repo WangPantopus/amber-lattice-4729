@@ -15,7 +15,7 @@ import type {
   PublicBookingHost,
   SlotConflict,
 } from "@pantopus/types";
-import { getAuthToken, publicBooking } from "@pantopus/api";
+import { authSessionMarker, getAuthToken, publicBooking } from "@pantopus/api";
 import {
   SlotPicker,
   TerminalState,
@@ -27,7 +27,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, forgetLinkBooking, guestScope as bookingScope, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
+import { bankReturnUrl, bookingSession, checkPayment, confirmedPath, forgetLinkBooking, guestScope as bookingScope, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
@@ -65,6 +65,9 @@ function visitKey(slot: BookingSlot, hostId: string | null) {
 }
 
 interface CreatedState {
+  scope: string;
+  requestId: string;
+  session: string;
   slot: BookingSlot;
   manageToken: string;
   clientSecret: string;
@@ -106,15 +109,21 @@ export default function OneOffLanding({
 }) {
   const router = useRouter();
   const [tz, setTz] = useState<string>(() => viewerTimezone());
-  const [step, setStep] = useState<Step>("pick");
-  // A delayed reply can arrive after Back or after another invitation opened.
-  const visible = useRef<{ token: string; path: string; step: Step } | null>(null);
+  const [visit, showVisit] = useState<{ step: Step }>({ step: "pick" });
+  const { step } = visit;
+  // Reopening the same step after Back is a new visit. An earlier answer
+  // must not change this screen or finish a different checkout.
+  const visible = useRef<{ token: string; path: string; visit: typeof visit } | null>(null);
   useEffect(() => {
-    visible.current = { token, path: window.location.pathname, step };
+    visible.current = { token, path: window.location.pathname, visit };
     return () => { visible.current = null; };
-  }, [token, step]);
+  }, [token, visit]);
+  const setStep = (next: Step) => {
+    visible.current = null;
+    showVisit({ step: next });
+  };
   const stillHere = () => visible.current?.token === token
-    && visible.current.path === window.location.pathname && visible.current.step === step;
+    && visible.current.path === window.location.pathname && visible.current.visit === visit;
   const [picked, setPicked] = useState<BookingSlot | null>(null);
   const [values, setValues] = useState<IntakeValues>(emptyIntake);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -148,7 +157,6 @@ export default function OneOffLanding({
   // Paying to book without an account, where the server takes it.
   const [guestsOff, setGuestsOff] = useState(false);
   const asGuest = priced && signedIn === false && !guestsOff && eventType.guest_checkout?.available === true;
-  const guestScope = `book:o/${token}`;
   const mustSignIn = priced && signedIn === false && !asGuest;
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
@@ -185,37 +193,44 @@ export default function OneOffLanding({
     setEmailFull(false);
     setTryAgain(false);
     setConflict(null);
+    const session = authSessionMarker();
     try {
       const renewed = await renewSignIn();
       const body = { ...buildBookingInput(values, { startAt: slot.start, durationMin, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
-      // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
-      // email or another person changes the one that holds the time.
-      const guest = asGuest && !renewed;
-      const what = slot.start;
       if (!stillHere()) return;
-      const kept = keptPurchase(guestScope);
-      const guestRequestId = kept?.what === what ? kept.requestId : requestId();
-      if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
+      if (session !== authSessionMarker()) {
+        setStep("original");
+        setSubmitting(false);
+        return;
+      }
+      // Keep retries with this visit and sign-in without storing contact details.
+      const guest = asGuest && !renewed;
+      const scope = `book:o/${token}:${Date.parse(slot.start)}`;
+      const what = bookingSession();
+      const kept = guest && what ? keptPurchase(scope) : null;
+      const guestRequestId = kept && kept.what === what ? kept.requestId : requestId();
+      if (guest && what) keepPurchase(scope, { requestId: guestRequestId, what, email: "", name: "" });
       const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
         : priced && me?.email ? { ...body, email: me.email } : body);
       // A replay can refer to an older appointment at the same start.
       // Keep payment, the receipt and the return link tied to the reviewed visit.
       const booking = res?.booking;
-      if (!booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
+      if (session !== authSessionMarker() || !booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
           (booking.status !== "confirmed" && booking.status !== "pending") ||
           Date.parse(booking.start_at) !== Date.parse(slot.start) ||
           Date.parse(booking.end_at) !== Date.parse(slot.end)) {
+        if (!stillHere()) return;
         setStep("original");
         setSubmitting(false);
         return;
       }
-      if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
+      if (guest && res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
       keepLinkBooking(token, res.manageToken);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
         // Preserve the original checkout for a deliberate return after Back.
         if (!stillHere()) return;
-        setCreated({ slot, manageToken: res.manageToken, clientSecret: res.clientSecret });
+        setCreated({ slot, scope, requestId: guestRequestId, session, manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
         setSubmitting(false);
       } else {
@@ -225,6 +240,10 @@ export default function OneOffLanding({
     } catch (err) {
       if (!stillHere()) return;
       setSubmitting(false);
+      if (session !== authSessionMarker()) {
+        setStep("original");
+        return;
+      }
       const d = decodeError(err);
       if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
         setStep("original");
@@ -306,6 +325,12 @@ export default function OneOffLanding({
 
   // ── Checkout (paid) ───────────────────────────────────────────────────
   if (step === "checkout" && created) {
+    const sameCheckout = () => {
+      if (!stillHere()) return false;
+      if (created.session === authSessionMarker()) return true;
+      setStep("original");
+      return false;
+    };
     return (
       <div className="mx-auto w-full max-w-md px-4 py-6">
         {/* Their time is held: their details can still be corrected. */}
@@ -334,12 +359,15 @@ export default function OneOffLanding({
             pillar={pillar}
             returnUrl={bankReturnUrl(created.manageToken)}
             purchaseScope={bookingScope(created.manageToken)}
+            onPaymentStart={sameCheckout}
             // Stripe has the card; the server says whether it's paid, and the next page says whether it's booked.
             onPaid={async () => {
+              if (!sameCheckout()) return;
               const check = await checkPayment(created.manageToken);
+              if (!sameCheckout()) return;
               if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
-              if (!stillHere()) return;
-              dropPurchase(guestScope);
+              const held = keptPurchase(created.scope);
+              if (held?.requestId === created.requestId && held.what === bookingSession()) dropPurchase(created.scope);
               router.replace(confirmedPath(created.manageToken));
             }}
           />

@@ -61,11 +61,18 @@ export const guestBooking = (manageToken: string) => {
 const linkKey = (linkToken: string) => `pantopus.calendarly.link.${linkToken}`;
 // The tab survives an account switch. Compare the durable sign-in marker so
 // a reload in the same session still works, without saving an account ID.
-const linkSession = () => JSON.stringify([hasActiveSession(), window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY)]);
+export function bookingSession(): string | null {
+  try {
+    return JSON.stringify([hasActiveSession(), window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY)]);
+  } catch {
+    return null;
+  }
+}
 
 export function keepLinkBooking(linkToken: string, manageToken: string): void {
   try {
-    window.sessionStorage.setItem(linkKey(linkToken), JSON.stringify({ manageToken, session: linkSession() }));
+    const session = bookingSession();
+    if (session) window.sessionStorage.setItem(linkKey(linkToken), JSON.stringify({ manageToken, session }));
   } catch {
     /* The link then says it was used. */
   }
@@ -74,7 +81,7 @@ export function linkBooking(linkToken: string): string | null {
   try {
     const saved: { manageToken?: unknown; session?: unknown } | null =
       JSON.parse(window.sessionStorage.getItem(linkKey(linkToken)) || "null");
-    if (typeof saved?.manageToken !== "string" || saved.session !== linkSession()) return null;
+    if (typeof saved?.manageToken !== "string" || typeof saved.session !== "string" || saved.session !== bookingSession()) return null;
     return saved.manageToken;
   } catch {
     return null;
