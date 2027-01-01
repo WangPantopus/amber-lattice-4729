@@ -403,7 +403,8 @@ private extension UniversalSearchView {
         fieldFocused = false
         viewModel.keepSearch()
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
-        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        let place = item.match.isOrderable && item.match.inStock ? item.business.placeId : nil
+        StorefrontOpening.want(.item(item.id, at: place), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
     }
 }
