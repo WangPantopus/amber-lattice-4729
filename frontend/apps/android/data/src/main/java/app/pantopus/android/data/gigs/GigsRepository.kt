@@ -57,9 +57,12 @@ import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GigsApi
+import kotlinx.coroutines.delay
 import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private val SEEN_AGAIN_AFTER_MS = listOf(3_000L, 10_000L, 30_000L)
 
 /** Wraps the `/api/gigs` endpoints in the [NetworkResult] taxonomy. */
 @Suppress("TooManyFunctions")
@@ -238,16 +241,28 @@ class GigsRepository
         ): NetworkResult<GigBidMutationResponse> =
             safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message, include = include)) }
 
-        /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
+        /**
+         * The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. The helper
+         * waits for it, so one that didn't arrive is sent again a few times.
+         */
+        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> {
+            var said = sayBookingSeen(gigId)
+            for (wait in SEEN_AGAIN_AFTER_MS) {
+                if (said is NetworkResult.Success) break
+                delay(wait)
+                said = sayBookingSeen(gigId)
+            }
+            return said
+        }
 
-        /** The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. */
-        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> =
+        private suspend fun sayBookingSeen(gigId: String): NetworkResult<Unit> =
             safeApiCall {
                 // It answers without a body.
                 val answer = api.bookingSeen(gigId)
                 if (!answer.isSuccessful) throw HttpException(answer)
             }
 
+        /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
         suspend fun acceptCounterOffer(
             gigId: String,
             bidId: String,

@@ -1406,9 +1406,14 @@ class GigDetailViewModel
             return status in ViewerBidStatus.MUTABLE
         }
 
-        /** The poster, or Pantopus for them, is paying for it at this moment: it can still be withdrawn. */
+        /**
+         * It is being paid for at this moment, and can still be withdrawn while Pantopus does the booking. The task has a read
+         * key only where that can happen: a payment by hand can't be withdrawn from.
+         */
         fun viewerIsBeingBooked(): Boolean =
-            rawGig?.status?.lowercase() == "open" && _viewerBid.value?.status?.lowercase() == ViewerBidStatus.PAYING
+            rawGig?.readKey != null &&
+                rawGig?.status?.lowercase() == "open" &&
+                _viewerBid.value?.status?.lowercase() == ViewerBidStatus.PAYING
 
         /** Which version of the task stood here when a sheet for an offer opened: not one that came while it was open. */
         private var formKey: String? = null

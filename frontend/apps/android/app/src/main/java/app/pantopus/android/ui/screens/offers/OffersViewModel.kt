@@ -13,7 +13,6 @@ package app.pantopus.android.ui.screens.offers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.BidderUserDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -510,7 +509,7 @@ class OffersViewModel
                 _toast.value = OffersToast("Gig not found for this offer.", isError = true)
                 return
             }
-            mutate(dto.id, { "Offer rejected." }, "Couldn't reject this offer.") {
+            mutate(dto.id, "Offer rejected.", "Couldn't reject this offer.") {
                 gigsRepo.rejectBid(gigId, dto.id)
             }
         }
@@ -528,19 +527,14 @@ class OffersViewModel
                 _toast.value = OffersToast("Gig not found for this offer.", isError = true)
                 return
             }
-            // While they are being booked the server says what became of it.
-            val isBeingBooked = dto.status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING
-            var answer: String? = null
-            mutate(dto.id, { answer ?: "Offer withdrawn." }, "Couldn't withdraw this offer.") {
-                repo.withdrawBid(gigId, dto.id, WITHDRAW_REASON_OTHER).also {
-                    if (isBeingBooked) answer = (it as? NetworkResult.Success)?.data?.message?.takeIf(String::isNotBlank)
-                }
+            mutate(dto.id, "Offer withdrawn.", "Couldn't withdraw this offer.") {
+                repo.withdrawBid(gigId, dto.id, WITHDRAW_REASON_OTHER)
             }
         }
 
         private fun mutate(
             bidId: String,
-            success: () -> String,
+            success: String,
             failure: String,
             call: suspend () -> NetworkResult<*>,
         ) {
@@ -550,7 +544,7 @@ class OffersViewModel
             viewModelScope.launch {
                 when (val result = call()) {
                     is NetworkResult.Success -> {
-                        _toast.value = OffersToast(success())
+                        _toast.value = OffersToast(success)
                         finishAction(refetch = true)
                     }
                     is NetworkResult.Failure -> {
@@ -706,7 +700,7 @@ class OffersViewModel
                         }
                     }
                     OfferPerspective.Sent ->
-                        if (status !in listOf("pending", "countered", "pending_payment")) {
+                        if (status != "pending" && status != "countered") {
                             null
                         } else {
                             RowFooter(
