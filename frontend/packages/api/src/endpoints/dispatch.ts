@@ -149,6 +149,7 @@ export interface DispatchActions {
   approve?: boolean;
   cancel?: boolean;
   confirm?: boolean;
+  review_home_save?: boolean;
   attention?: boolean;
   mark_in_motion?: boolean;
   report_done?: boolean;
@@ -358,8 +359,23 @@ export const isPaymentSheet = (pay: unknown): pay is PaymentSheet =>
 export const setAccess = (dispatchId: string, data: { access_kind: DispatchAccessKind; access_instructions?: string | null } | { revoke: true }) =>
   post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/access`, data);
 
-/** "Confirm complete": recorded on the home. The final bill is the business's (Wave C), not this. */
+/** Confirming work keeps the receipt private. */
 export const confirm = (dispatchId: string) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/confirm`, {});
+
+export interface DispatchHomePreview {
+  saved: false;
+  home_id: string;
+  review: string;
+  service: string;
+  confirmed_at: string;
+  other_readers: number;
+}
+
+export const previewHomeSave = (dispatchId: string) =>
+  get<DispatchHomePreview | { saved: true }>(`${one(dispatchId)}/home-save`);
+
+export const saveToHome = (dispatchId: string, review: string) =>
+  post<{ saved: true }>(`${one(dispatchId)}/home-save`, { save: true, review });
 
 /** "Something's wrong", one tap: the team is told and what can be held is held; `attention.support_url` takes the words. */
 export const attention = (dispatchId: string, businessId?: string | null) =>

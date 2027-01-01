@@ -36,9 +36,24 @@ const live = gig => [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig
   gig.event_details?.shiftStart ?? null, gig.event_details?.shiftEnd ?? null]
   .every(at => at === null || (timestamp(at) && Date.parse(at) > Date.now()));
 
+// A Task can be finished and still count as a post. A private visit never
+// counts, even after an invitation expires or the series itself is removed.
+function withoutPrivateVisits(query) {
+  return query
+    .is('direct_invite_status', null).is('direct_invite_expires_at', null)
+    .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
+}
+
+function countPostedTasks(userId, since) {
+  const { onlyReleasedGigs } = require('../gigSides');
+  const posts = db.from('Gig').select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).gte('created_at', since);
+  return withoutPrivateVisits(onlyReleasedGigs(posts));
+}
+
 async function released({ gigId, scopeVersion, expectedCutoff }) {
   // Compare the exact database timestamp too. JavaScript dates lose sub-millisecond changes.
-  const query = db.from('Gig').select(COLUMNS)
+  const query = withoutPrivateVisits(db.from('Gig').select(COLUMNS))
     .eq('id', gigId).eq('status', 'open').eq('scope_version', scopeVersion)
     .is('accepted_by', null).is('cancelled_at', null);
   // Only the existing Classic path has immediate posts. Never treat an
@@ -336,4 +351,4 @@ async function* savedSearchAudience(input, matches) {
   }
 }
 
-module.exports = { mayAlert, savedSearchAudience, inquiryTask };
+module.exports = { mayAlert, savedSearchAudience, inquiryTask, countPostedTasks };

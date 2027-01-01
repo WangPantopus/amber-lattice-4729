@@ -58,16 +58,19 @@ function figures(p) {
   const full = p.payment_status === 'refunded_full';
   const tip = p.tip_cents || 0;
   const tax = Number(p.metadata?.tax_cents || 0);
+  const { total: sent, itemCharges: charges } = shared.orderFulfillment(p);
   const refunded = p.refunded_amount || 0;
   const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
   const cardFee = businessCardFee(p);
   const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee;
-  return { subtotal: p.amount_total - tip - tax, tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
 }
 
 function lines(p) {
   const f = figures(p);
   const out = [{ key: 'subtotal', label: 'Subtotal', cents: f.subtotal, text: shared.money(f.subtotal) }];
+  if (f.sentFee) out.push({ key: 'fulfillment_fee', label: p.metadata.fulfillment_mode === 'shipping' ? 'Shipping' : 'Delivery', cents: f.sentFee, text: shared.money(f.sentFee) });
+  if (f.charges) out.push({ key: 'item_charges', label: 'Big item charges', cents: f.charges, text: shared.money(f.charges) });
   if (f.tax) out.push({ key: 'tax', label: 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
   if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
   out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
