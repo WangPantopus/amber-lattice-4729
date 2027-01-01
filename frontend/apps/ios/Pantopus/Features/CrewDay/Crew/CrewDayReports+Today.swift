@@ -113,8 +113,27 @@ extension CrewDayReports {
         return stops.mine.contains { $0.reason == .hurt }
     }
 
+    /// Keep the worker's words, ticks and photos. A failed write leaves the refusal in place for another acknowledgment.
+    func keepDraft(after stop: CrewDayKeptStop) -> Bool {
+        readWhatWasLocked()
+        guard !stop.isWaiting, stops.stop(of: stop.homeId) == stop, !CrewDayReportFiles.isLocked else { return false }
+        guard var report = report(of: stop.homeId) else {
+            return !CrewDayReportFiles.hasReport(account: stop.account, home: stop.homeId)
+        }
+        guard report.account == stop.account, report.dayId == stop.dayId else { return false }
+        if report.stage == .waiting {
+            report.stage = .draft
+            report.finishedAt = nil
+            report.said = nil
+        }
+        guard replace(report, requireWrite: true) else { return false }
+        CrewDayReportReminder.set(for: mine)
+        return true
+    }
+
     /// Another try at one the server refused, or that waits.
     func sendAgain(_ report: CrewDayReport) {
+        guard [.waiting, .needsYou].contains(report.stage), self.report(of: report.homeId) == report else { return }
         _ = finish(report)
     }
 }

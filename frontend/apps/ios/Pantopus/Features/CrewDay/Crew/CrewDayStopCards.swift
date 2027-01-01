@@ -81,7 +81,7 @@ private struct CrewDayUnsentStop: View {
                     .accessibilityIdentifier("crewDay.unsentStop.add")
                 CrewDayQuietButton(title: "Take it back") { asksToTakeBack = true }
                     .confirmationDialog("Take this back?", isPresented: $asksToTakeBack, titleVisibility: .visible) {
-                        Button("Take it back", role: .destructive) { stops.remove(stop) }
+                        Button("Take it back", role: .destructive) { stops.takeBack(stop) }
                         Button("Keep it", role: .cancel) {}
                     } message: {
                         Text("Then this phone doesn't send it any more. If it already got through, Pantopus has it all the same.")
@@ -128,7 +128,7 @@ private struct CrewDayStopNoteSheet: View {
     /// It may have gone while this was written: then there is nothing left to add to.
     private func save() {
         let stops = CrewDayReports.shared.stops
-        guard var now = stops.stop(of: stop.homeId), now.isWaiting else { return }
+        guard var now = stops.stop(of: stop.homeId), now == stop, now.isWaiting, stops.sending != stop.homeId else { return }
         now.note = note
         stops.keep(now)
         stops.sendWaiting(now: true)
@@ -139,8 +139,10 @@ private struct CrewDayStopNoteSheet: View {
 private struct CrewDayRefusedStop: View {
     let stop: CrewDayKeptStop
     let name: String
+    @State private var problem: String?
 
     var body: some View {
+        let session = AuthManager.shared.requestSessionGeneration
         CrewDayStateCard(tone: "error", title: "Not sent. Call your manager.", words: nil) {
             if stop.reason == .hurt { CrewDayCall911(isMain: true) }
             CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
@@ -148,8 +150,16 @@ private struct CrewDayRefusedStop: View {
                 text: ["\(name): \(stop.reason.title.lowercasedFirst).", stop.said, "Nobody was told by this phone."]
                     .compactMap { $0 }.joined(separator: " ")
             )
-            CrewDayIconButton(title: "OK, I've read it", icon: .check) { CrewDayReports.shared.stops.remove(stop) }
-                .accessibilityIdentifier("crewDay.stopRefused.ok")
+            if CrewDayReports.shared.report(of: stop.homeId)?.stage == .waiting {
+                CrewDayWords(text: "Your report stays on this device. Open it to review and send it.", isQuiet: true)
+            }
+            CrewDayProblemNote(text: problem)
+            CrewDayIconButton(title: "OK, I've read it", icon: .check) {
+                if !CrewDayReports.shared.stops.acknowledge(stop, session: session) {
+                    problem = "This device couldn't save the change. Check the stop and try again."
+                }
+            }
+            .accessibilityIdentifier("crewDay.stopRefused.ok")
         }
         .accessibilityIdentifier("crewDay.stopRefused")
     }
