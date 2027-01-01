@@ -88,6 +88,9 @@ final class MyBookingsViewModel {
 
     /// Back from a booking that may have been made, moved, cancelled or paid for.
     func reread() async {
+        if segment == .waiting, let account = CustomerWaitlist.current {
+            await waitlist.load(for: account)
+        }
         guard didLoad, state != .loading else { return }
         await fetch(quietly: true)
     }
