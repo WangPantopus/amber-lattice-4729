@@ -34,6 +34,7 @@ const stops = require('./stops');
 const paidRoutes = require('./paidRoutes');
 const pilot = require('./pilot');
 const brought = require('./brought');
+const appWords = require('./appWords');
 const publicly = require('./publicly');
 const compare = require('./compare');
 const people = require('./people');
@@ -472,7 +473,8 @@ const byRoute = (a, b) => (a.route_position ?? 1e6) - (b.route_position ?? 1e6) 
 
 async function accessFor(day, userId) {
   const canEdit = (await days.crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
-  const seesMoney = canEdit || (await days.crewAccess(day.business_user_id, userId, 'finance.view')).hasAccess;
+  // An app with older words about money gets none, as for a worker who may see none. Who may edit stays who it is.
+  const seesMoney = appWords.mayReadMoney(day) && (canEdit || (await days.crewAccess(day.business_user_id, userId, 'finance.view')).hasAccess);
   return { userId, canEdit, onRoute: access.worksRoute(day, userId, canEdit), seesMoney };
 }
 

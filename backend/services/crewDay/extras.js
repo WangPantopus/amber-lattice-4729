@@ -27,6 +27,7 @@ const days = require('./days');
 const paidRoutes = require('./paidRoutes');
 const claims = require('./claims');
 const pilot = require('./pilot');
+const appWords = require('./appWords');
 
 const { CrewDayError, ON_ROUTE } = rules;
 const m = rules.formatMoney;
@@ -162,6 +163,7 @@ async function propose(bookingId, userId, body = {}) {
   if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
+  appWords.mustBeRight(`${appWords.paths.crew(day)}?home=${booking.id}`);
   mustBeCovered(day, booking);
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
@@ -236,6 +238,7 @@ async function answer(bookingId, who, body = {}) {
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
   pilot.mustAllowExtras(day, 'household');
+  appWords.mustBeRight(appWords.paths.home(day, booking));
   mustBeCovered(day, booking);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
   // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.

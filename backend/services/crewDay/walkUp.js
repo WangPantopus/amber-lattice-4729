@@ -26,6 +26,7 @@ const store = require('./store');
 const money = require('./money');
 const dayTime = require('./dayTime');
 const pilot = require('./pilot');
+const appWords = require('./appWords');
 
 const { CrewDayError } = rules;
 const PRICE_MINUTES = 15;
@@ -80,6 +81,7 @@ async function setSwitch(dayId, userId, body = {}) {
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
   if (body.on) await require('./alarms').mustBeTested();
   const saved = await writeOn(dayId, (day) => {
+    if (body.on) appWords.mustBeRightFor(day, appWords.paths.crew(day));
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;
     return { ...(day.pilot || {}), walk_ups: { ...(was?.date === day.service_date ? { kept: was.kept || [] } : {}), on: body.on, date: day.service_date, spare_minutes: spare ?? (was?.date === day.service_date ? was.spare_minutes : 0) ?? 0, by: userId, at: nowIso() } };

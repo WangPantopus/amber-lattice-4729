@@ -123,6 +123,8 @@ async function openFor(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireRoute(day, userId);
   await mustSeeMoney(day.business_user_id, userId);
+  const appWords = require('./appWords');
+  appWords.mustBeRightFor(day, appWords.paths.crew(day));
   return day;
 }
 

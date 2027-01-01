@@ -30,6 +30,7 @@ const access = require('./access');
 const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
 const pilot = require('./pilot');
+const appWords = require('./appWords');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -513,6 +514,7 @@ async function sendQuote(bookingId, userId, body = {}) {
       : 'This home has already agreed to a price. Propose extra work instead.');
   }
   mustBeTaking(day);
+  appWords.mustBeRightFor(day, `${appWords.paths.crew(day)}?home=${booking.id}`);
   const total = Number(body.total_cents);
   if (!Number.isInteger(total) || total < 100 || total > 1000000) throw invalid('Set a total from $1 to $10,000.', 'total_cents');
   const scope = text(body.scope, 500);
@@ -575,6 +577,7 @@ async function reserve(bookingId, who, body = {}) {
   try {
     // Read again: whoever was on duty may have withdrawn since this page was opened.
     pilot.mustTake('household', await store.getDay(day.id), booking);
+    appWords.mustBeRight(appWords.paths.home(day, booking));
   } catch (err) {
     await letGo(mark);
     if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });

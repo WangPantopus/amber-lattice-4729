@@ -11,6 +11,7 @@ const logger = require('../../utils/logger');
 const verifyToken = require('../../middleware/verifyToken');
 const optionalAuth = require('../../middleware/optionalAuth');
 const { CrewDayError } = require('./rules');
+const { during } = require('./appWords');
 
 function fail(res, err, where, req) {
   // What became of a tap with a number (./tries.js).
@@ -23,7 +24,8 @@ function fail(res, err, where, req) {
 
 const answer = (where, fn, status = 200) => async (req, res) => {
   try {
-    const body = await fn(req, res);
+    // Known all the way down: whether this app's own words about money are right (./appWords.js).
+    const body = await during(req, () => fn(req, res));
     if (!res.headersSent) res.status(status).json(body);
   } catch (err) {
     fail(res, err, where, req);

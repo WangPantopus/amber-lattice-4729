@@ -23,6 +23,7 @@ const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
 const checks = require('./checks');
 const pilot = require('./pilot');
+const appWords = require('./appWords');
 const compare = require('./compare');
 const places = require('./places');
 
@@ -413,6 +414,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   if (pilot.takesPart(day.business_user_id)) await require('./insured').must(day.business_user_id, day.service_date, reviewed ? 'staff' : asSent ? 'offer' : 'open');
   if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
+  appWords.mustBeRight(appWords.paths.crew(day));
   await require('./alarms').mustBeTested().catch((err) => { checks.refused({ day, gate: 'people' }); throw err; });
   const start = rules.localInstant(day.service_date, day.window_start, day.timezone);
   // Still ahead, with booking open long enough. From here on the minimum is counted in cards that hold, a day before the visit;
@@ -483,6 +485,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   if (opens) {
     await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
+    appWords.mustBeRight(appWords.paths.crews(businessUserId));
     mustSayTax(form, 'day');
   }
   const team = await teamOnly(businessUserId, body.assigned_user_ids);

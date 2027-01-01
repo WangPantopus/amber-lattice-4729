@@ -31,6 +31,7 @@ const paidRoutes = require('./paidRoutes');
 const publicly = require('./publicly');
 const pool = require('./pool');
 const pilot = require('./pilot');
+const appWords = require('./appWords');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -350,6 +351,8 @@ async function send(requestId, userId, body = {}) {
   if (pooled && !pool.takesPart(businessUserId)) throw refuse('POOL_CREW', 'A few crews offer days on this street for now. We tell you when it opens to more.');
   const missing = pooled ? ready.offer_missing.filter((one) => one !== 'set_up_payouts') : ready.offer_missing;
   if (missing.length) throw refuse('BUSINESS_NOT_READY', ready.offer_text, { missing });
+  // A crew of the pilot offers money here. Any other crew's offer can't be chosen, and stays open to every app.
+  if (pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open) appWords.mustBeRight(appWords.paths.crews(businessUserId));
   const request = await requests.forCrew(requestId, businessUserId);
   const hours = pooled || body.hours == null ? OFFER_HOURS.usual : Number(body.hours);
   const lasts = pooled && body.days != null ? Number(body.days) : pool.OFFER_DAYS.usual;
@@ -473,6 +476,7 @@ async function choose(offerId, userId) {
   await paidRoutes.mustBeOpen('household', { about: { day: request }, business: offer.business_user_id });
   // Whoever is on duty is asked of Pantopus, not of the home: the crew's yes waits for it.
   pilot.mustTake('household', dayOf(offer, request), null, { duty: false });
+  appWords.mustBeRight(appWords.paths.requests());
   const by = confirmBy(new Date(), request.timezone);
   if (!fits(offer, request.timezone, by)) throw tooLittle(offer, request.timezone, by);
   await end({ request: request.id });
@@ -615,6 +619,7 @@ async function confirm(offerId, userId, body = {}) {
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
+  appWords.mustBeRight(appWords.paths.crews(offer.business_user_id));
   const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(pooled ? 'expires_at' : 'confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;

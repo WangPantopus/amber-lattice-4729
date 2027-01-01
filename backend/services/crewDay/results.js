@@ -59,6 +59,8 @@ async function open(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId);
   await require('./statement').mustSeeMoney(day.business_user_id, userId);
+  const appWords = require('./appWords');
+  appWords.mustBeRightFor(day, appWords.paths.crew(day));
   return day;
 }
 
@@ -156,6 +158,8 @@ async function list(businessId, userId, before = null) {
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
   const whole = found.slice(0, DAYS_AT_ONCE);
+  const appWords = require('./appWords');
+  if (whole.some(appWords.since)) appWords.mustBeRight(appWords.paths.crews(businessId));
   const days = await resultsOf(whole);
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
