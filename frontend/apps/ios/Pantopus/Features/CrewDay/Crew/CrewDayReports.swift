@@ -70,6 +70,7 @@ final class CrewDayReports {
                 self?.sendWaiting()
             }
         }
+        stops.reports = self
         stops.onArrived = { [weak self] in self?.sendReports() }
         stops.onLost = { [weak self] in self?.lost($0) }
         watch()
@@ -114,16 +115,18 @@ final class CrewDayReports {
     }
 
     @discardableResult
-    func replace(_ report: CrewDayReport) -> Bool {
+    func replace(_ report: CrewDayReport, requireWrite: Bool = false) -> Bool {
         guard mayKeep(for: report.account) else { return false }
         var report = report
         if let place = closed[report.homeId], !report.place.hasSuffix(place) { report.place = place }
         // A form that is still open can't bring the crew's words back.
         let before = all.first { $0.homeId == report.homeId && $0.account == report.account }
         if report.hasEnded || before?.isTrimmed == true { report = report.trimmed() }
+        let written = CrewDayReportFiles.write(report)
+        guard written || !requireWrite else { return false }
         all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
         all.append(report)
-        return CrewDayReportFiles.write(report)
+        return written
     }
 
     /// A form can still be open, in another window too, when its worker signs out: nothing is written down again after that.
@@ -171,7 +174,7 @@ final class CrewDayReports {
     /// Stop was pressed: written down, on the page and on its way at once. False while nobody is signed in: nothing was kept.
     func stop(_ place: CrewDayStopPlace, reason: CrewDayStopReason, note: String) -> Bool {
         readWhatWasLocked()
-        guard let account else { return false }
+        guard let account, !stops.waits(place.homeId) else { return false }
         stops.keep(.init(
             homeId: place.homeId,
             account: account,
@@ -192,8 +195,8 @@ final class CrewDayReports {
 
     /// The worker finished it: it goes now, or as soon as it can.
     func finish(_ report: CrewDayReport) -> Bool {
+        guard account == report.account, !stops.waits(report.homeId) else { return false }
         var report = report
-        // Changed after it was finished, it was still finished then.
         if report.finishedAt == nil { report.finishedAt = Date() }
         report.stage = .waiting
         report.said = nil
@@ -217,7 +220,7 @@ final class CrewDayReports {
     /// One after another. A second call while one is out does nothing: a report goes once. One that doesn't get through
     /// keeps none of the others back.
     private func sendReports() {
-        guard sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
+        guard !isLocked, sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
         again?.cancel()
         background.begin()
         // Taken now, not when the task begins, so nothing opens it to change it in between.
@@ -251,7 +254,6 @@ final class CrewDayReports {
         sendWaiting()
     }
 
-    /// True once it needn't be tried by itself any more: the server has it, or said no.
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
@@ -276,6 +278,7 @@ final class CrewDayReports {
             guard yes == asked else { return false }
             report = now
             let answer = try await sendDone(report, while: yes)
+            guard stillWaiting(report) != nil else { return true }
             if report.isAnother(than: answer.home) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)
@@ -291,6 +294,7 @@ final class CrewDayReports {
     /// no stop pressed since that has to go first.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
         guard changing[report.homeId] == nil, !stops.waits(report.homeId), let now = self.report(of: report.homeId),
+              now.account == report.account, now.dayId == report.dayId, now.finishedAt == report.finishedAt,
               now.stage == .waiting else { return nil }
         return now
     }
