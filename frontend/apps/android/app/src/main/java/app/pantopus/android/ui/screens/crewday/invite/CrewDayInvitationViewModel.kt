@@ -135,7 +135,12 @@ class CrewDayInvitationViewModel
             attempt = body to id
             _ui.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
-                when (val result = repository.start(code, body.copy(clientRequestId = id, via = via))) {
+                val result = repository.start(code, body.copy(clientRequestId = id, via = via))
+                if (body.answers != null && body != details.body()) {
+                    _ui.update { it.copy(sending = false) }
+                    return@launch
+                }
+                when (result) {
                     is NetworkResult.Success -> {
                         // Answered: asking again, even in the same words, is a new request (a cancelled visit isn't reopened).
                         attempt = null

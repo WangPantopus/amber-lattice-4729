@@ -346,6 +346,8 @@ data class CrewDayTermsDto(
     /** "When your card is used", step by step. */
     @Json(name = "card_steps") val cardSteps: List<CrewDayStepDto>? = null,
     @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
+    /** Only the household's current package price has a revision. Echo it verbatim when reserving. */
+    @Json(name = "package_revision") val packageRevision: String? = null,
     /** Beside the tick that this person may arrange the work. */
     @Json(name = "permission_text") val permissionText: String? = null,
 )
@@ -1273,6 +1275,7 @@ data class CrewDayCardBody(
     val yes: CrewDayYesBody? = null,
     /** This very tap's number, where the visit's `tries` takes one. */
     @Json(name = "try_id") val tryId: String? = null,
+    @Json(name = "package_revision") val packageRevision: String? = null,
 )
 
 /** The yes itself, to exactly the terms that stood beside the button. */

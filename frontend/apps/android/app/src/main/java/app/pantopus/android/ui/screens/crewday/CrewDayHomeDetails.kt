@@ -39,6 +39,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -215,7 +216,8 @@ class CrewDayHomeDetails(
         if (left || now.homeId != before.homeId) {
             // What was answered before about the home that is picked now is filled in.
             val earlier = _ui.value.questions?.said?.firstOrNull { it.homeId == now.homeId }?.answers
-            now = now.copy(answers = earlier ?: now.answers.takeUnless { left }.orEmpty())
+            val changedPackage = left && _ui.value.questions != null
+            now = now.copy(answers = earlier ?: now.answers.takeUnless { left }.orEmpty(), shares = now.shares && !changedPackage)
         }
         set(now)
         val moved =
@@ -229,7 +231,7 @@ class CrewDayHomeDetails(
         val missing = _ui.value.missing
         _ui.update { it.copy(pointed = missing, presses = it.presses + 1) }
         val unasked = _ui.value.answer == null && _ui.value.problem != null
-        if (missing == null && unasked) ask()
+        if (unasked && (missing == null || _ui.value.questions != null)) ask()
         return missing == null && !unasked
     }
 
@@ -254,10 +256,18 @@ class CrewDayHomeDetails(
         )
     }
 
-    private fun CrewDayHomeDraft.where(): String? = homeId ?: address?.latitude?.let { "$it,${address.longitude},${address.line}" }
+    /** A different unit or point needs its own answers and price, even on the same street. */
+    private fun CrewDayHomeDraft.where(): Pair<String?, CrewDayAddressDto?>? =
+        when {
+            homeId != null -> homeId to null
+            address?.latitude != null -> {
+                val at = if (_ui.value.questions == null) address else address.copy(unit = unit.trim().ifEmpty { null })
+                null to at
+            }
+            else -> null
+        }
 
-    /** The home the answers are about: one picked, an address found, or the one the visit already has. */
-    private fun CrewDayHomeDraft.about(): String? = where() ?: savedAddress
+    private fun CrewDayHomeDraft.about() = where() ?: savedAddress?.let { null to CrewDayAddressDto(line = it) }
 
     private fun set(draft: CrewDayHomeDraft) {
         kept[KEY] = draft.json()
@@ -275,11 +285,14 @@ class CrewDayHomeDetails(
             _ui.update { it.copy(answer = null, problem = null) }
             return
         }
+        if (answers != null) _ui.update { it.copy(answer = null, problem = null) }
         val at = draft.address.takeIf { draft.homeId == null }
         asking =
             scope.launch {
                 val body = CrewDayQuoteBody(draft.homeId, at?.latitude, at?.longitude, at?.line, option, draft.addOnIds, answers)
                 val result = repository.quote(code, body)
+                // A cancelled call can still deliver a result for an earlier set of answers.
+                ensureActive()
                 _ui.update {
                     when (result) {
                         is NetworkResult.Success -> it.copy(answer = result.data, problem = null)
