@@ -138,7 +138,8 @@ const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_b
   + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
 // A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
 const DEPOSIT_SETTLED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
-const REFUND_OPEN = new Set(['pending', 'requires_action']);
+// Without a status it isn't known to be over, as in link_booking_balance.
+const refundOpen = (status) => !status || ['pending', 'requires_action'].includes(status);
 const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 
 function moneyRows(rows, includeBasis = false) {
@@ -327,8 +328,8 @@ function depositBasis(booking, payment, sent = false) {
   if (disputed && !DISPUTE_OVER.has(payment.dispute_status)) {
     throw fail(409, 'DEPOSIT_DISPUTED', "The customer's bank is looking into the deposit. You can send the bill once that's settled.");
   }
-  if (payment.payment_status === 'refund_pending' || payment.requests.some(r => REFUND_OPEN.has(r.status))
-    || payment.refunds.some(r => REFUND_OPEN.has(r.refund_status))) {
+  if (payment.payment_status === 'refund_pending' || payment.requests.some(r => refundOpen(r.status))
+    || payment.refunds.some(r => refundOpen(r.refund_status))) {
     throw fail(409, 'DEPOSIT_REFUNDING', "The deposit is being refunded. You can send the bill once that's done.");
   }
   if (!disputed && !DEPOSIT_SETTLED.has(payment.payment_status)) throw paymentCheckFailed();
