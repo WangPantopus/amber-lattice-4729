@@ -15,7 +15,6 @@
  * `who` is whoever is asking for the household: { userId } signed in, or { token } by the private link.
  */
 
-const { isDeepStrictEqual } = require('node:util');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -802,27 +801,25 @@ async function useCard(bookingId, who, body = {}) {
   let booking = seen;
   const needsNone = ![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status);
   const stays = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at);
-  // The same tap again, its answer lost: it hears what the first one did, whatever the visit takes by now.
+  // A wallet consent alone cannot say how its card change ended.
   const choose = () => cards.chosen(booking, body, { readRepeat: true });
-  // Both the form and its consent took a read. Check ownership and the
-  // complete visit again before reporting that earlier wallet result.
-  const prior = async () => {
+  const statusOnly = async () => {
     const { booking: current } = await householdBooking(bookingId, who, { readOnly: true });
-    if (!isDeepStrictEqual(current, seen)) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-    return { booking: current, approve: null };
+    throw Object.assign(new CrewDayError(409, 'CARD_STATUS_ONLY', "We can't confirm this card change. Check the visit before doing anything else."), { now: current });
   };
   if ((needsNone || stays) && body.yes) {
     const card = await choose().catch(() => null);
-    if (card?.repeated) return prior();
-    if (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
+    if (card?.statusOnly) return statusOnly();
+    if (card && !card.walletSetup && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
   }
   // Every refusal here has the visit as it is now with it.
   if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
-  const card = await choose();
-  if (card.repeated) return prior();
+  const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
+  if (seenBefore) return statusOnly();
   // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
-  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
+  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, walletSetup, body });
+  if (agreed.statusOnly) return statusOnly();
   ({ booking } = agreed);
   if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
