@@ -73,8 +73,6 @@ fun CrewDayHomeScreen(
     val scope = rememberCoroutineScope()
     var sheet by rememberSaveable { mutableStateOf(step?.takeIf { it in CREW_SHEETS }) }
     var reporting by rememberSaveable { mutableStateOf(step == CrewDayHomeViewModel.DONE) }
-    // A sent report's photo that is about to be taken out.
-    var taking by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun report(home: CrewDayHomeDto) {
         scope.launch {
@@ -101,7 +99,7 @@ fun CrewDayHomeScreen(
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             sheet = null
-            taking = null
+            viewModel.cancelPhotoCheck()
             done.notice?.let(toast::success)
         }
     }
@@ -148,16 +146,15 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
-            // Over a photo of a sent report stands the way to take it out, for whoever the server lets.
-            val takeable =
-                viewModel.permittedPhotos(home)?.let { out ->
-                    CrewDayPhotoOut(out.paths) { path ->
+
+            fun takeable(returning: Boolean): CrewDayPhotoOut? =
+                viewModel.photoReport(home, returning)?.let { report ->
+                    CrewDayPhotoOut(report.shown) { path ->
                         open(null)
-                        viewModel.insteadPhotos.clear()
-                        taking = path
+                        viewModel.reviewPhoto(report, path)
                     }
                 }
-            CompositionLocalProvider(LocalCrewDayPhotoOut provides takeable) { HomeFacts(home) { open(it) } }
+            HomeFacts(home, takeable(false), takeable(true)) { open(it) }
             val writing by viewModel.writing.collectAsStateWithLifecycle()
             CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
                 CrewDayThread(home.thread, "the household", crewSide = true, writing, onSend = viewModel::send.takeIf { home.canMessage })
@@ -169,15 +166,13 @@ fun CrewDayHomeScreen(
     if (home != null && shown != null) {
         CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
     }
-    val path = taking
-    val out = home?.let(viewModel::permittedPhotos)
-    if (path != null && out != null && path in out.paths) {
-        DisposableEffect(viewModel, path) { onDispose { viewModel.cancelPhotoCheck() } }
+    val review = viewModel.taking
+    if (review != null && home != null && review.report == viewModel.photoReport(home, review.report.returning)) {
+        DisposableEffect(viewModel, review) { onDispose { viewModel.cancelPhotoCheck(review) } }
         CrewPane {
-            CrewDayPhotoOutSheet(path in out.only.orEmpty(), viewModel, busy != null, problem, {
-                viewModel.cancelPhotoCheck()
-                taking = null
-            }) { viewModel.takePhotoOut(path) }
+            CrewDayPhotoOutSheet(review, busy != null, problem, {
+                viewModel.cancelPhotoCheck(review)
+            }) { viewModel.takePhotoOut(review) }
         }
     }
 }
@@ -280,6 +275,8 @@ private fun StepButton(
 @Composable
 private fun HomeFacts(
     home: CrewDayHomeDto,
+    original: CrewDayPhotoOut?,
+    returning: CrewDayPhotoOut?,
     onStep: (String) -> Unit,
 ) {
     if (!home.note.isNullOrBlank() || home.requestPhotos.isNotEmpty()) {
@@ -304,10 +301,12 @@ private fun HomeFacts(
         }
     }
     CrewDayDamageNoted(home.existingDamage)
-    HomeCase(home, onStep)
+    HomeCase(home, returning, onStep)
     if (home.photos.isNotEmpty()) {
         CrewDayCard(title = "Your report") {
-            CrewDayPhotos(home.photos, "Photo of the finished work")
+            CompositionLocalProvider(LocalCrewDayPhotoOut provides original) {
+                CrewDayPhotos(home.photos, "Photo of the finished work")
+            }
             home.summary?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
     }

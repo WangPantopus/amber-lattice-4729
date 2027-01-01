@@ -261,22 +261,21 @@ private fun BlockedSheet(
     }
 }
 
-/** Asked once, over a sent report's photo. [only]: it is the report's only one, so another one goes up first. */
+/** A replacement may be required when another file on the report can't be read. */
 @Composable
 internal fun CrewDayPhotoOutSheet(
-    only: Boolean,
-    viewModel: CrewDayHomeViewModel,
+    review: CrewDayPhotoReview,
     working: Boolean,
     problem: String?,
     onClose: () -> Unit,
     onTake: () -> Unit,
 ) {
-    val photos by viewModel.insteadPhotos.photos.collectAsStateWithLifecycle()
+    val photos by review.tray.photos.collectAsStateWithLifecycle()
     CrewDaySheet("Take this photo out?", onClose, "crewDay.photoOut") {
         Text("The home can't see it any more. This can't be undone.", style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
-        if (only) {
-            CrewDayCaution("It's the report's only photo. Add one that takes its place.")
-            CrewDayPhotoPicker(photos, viewModel.insteadPhotos)
+        if (review.needsPhoto) {
+            CrewDayCaution("The report needs a photo. Add one that takes its place.")
+            CrewDayPhotoPicker(photos, review.tray, enabled = !working)
         }
         CrewDayProblem(problem)
         CrewDayButton(
@@ -285,7 +284,7 @@ internal fun CrewDayPhotoOutSheet(
             Modifier.testTag("crewDay.photoOut.take"),
             CrewDayButtonStyle.Danger,
             busy = working,
-            enabled = !only || !photos.singleOrNull()?.path.isNullOrBlank(),
+            enabled = !review.needsPhoto || review.replacement() != null,
         )
     }
 }
