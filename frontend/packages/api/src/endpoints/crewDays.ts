@@ -1093,7 +1093,13 @@ export interface CrewDayBeside {
   text: string; offers: { id: string; name: string }[]; differs: { key: string; label: string; values: { offer_id: string; text: string }[] }[]; same: { key: string; label: string; text: string }[];
   /** That the crews' lists are in their own words. */ words_text: string | null;
 }
-export interface CrewDayRequest { beside?: CrewDayBeside | null }
+/** Optional, private explanations for this home. Only an explicit display choice changes the server's order. */
+export interface CrewDayFitOrder {
+  reasons: { offer_id: string; fits: boolean; text: string | null }[];
+  orders: { key: string; label: string; text: string; ids: string[] }[];
+  text: string;
+}
+export interface CrewDayRequest { beside?: CrewDayBeside | null; fit_order?: CrewDayFitOrder | null }
 
 // ── A crew's plan for the season (off unless the server's season_plan switch is on: every route answers 404) ──
 export interface CrewDaySeasonPlanRow {
