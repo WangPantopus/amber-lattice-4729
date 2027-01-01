@@ -124,6 +124,14 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
     requestAnimationFrame(() => addPanel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
 
+  const setNotice = async (on: boolean) => {
+    try {
+      onCommerce?.((await api.storefrontOrders.updateCommerceSettings(businessId, { old_count_notice: on })).commerce_settings);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'That didn’t go through. Please try again.');
+    }
+  };
+
   const addItem = async () => {
     const checked = catalogItemFields(addForm, commerce !== null);
     if (!checked.fields) { toast.error(checked.error); return; }
@@ -186,7 +194,8 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
         </section>
       )}
-      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true} />}
+      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true}
+        notice={commerce.can_edit && commerce.old_count_notice !== undefined ? { on: commerce.old_count_notice, set: setNotice } : null} />}
       {importOn && !ordering && registers.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
           <span className="min-w-0 text-app">

@@ -33,6 +33,7 @@ const DEFAULTS = Object.freeze({
   auto_accept_prepaid: false,
   sms_alert_enabled: false,
   sms_alert_phone_e164: null,
+  old_count_notice: true,
   scheduled_pickup_enabled: false,
   max_schedule_days: 7,
   min_schedule_lead_minutes: 60,
@@ -80,6 +81,8 @@ function resolve(raw) {
     sms_alert_enabled: bool('sms_alert_enabled'),
     sms_alert_phone_e164: typeof stored.sms_alert_phone_e164 === 'string' && PHONE.test(stored.sms_alert_phone_e164)
       ? stored.sms_alert_phone_e164 : null,
+    // A notice a week at most about counts nobody confirmed for a while (countNotice.js).
+    old_count_notice: bool('old_count_notice'),
     scheduled_pickup_enabled: bool('scheduled_pickup_enabled'),
     max_schedule_days: whole('max_schedule_days', 1, SCHEDULE_DAYS_MAX),
     min_schedule_lead_minutes: whole('min_schedule_lead_minutes', 15, NOTICE_MAX),
@@ -139,6 +142,7 @@ function teamView(settings, { payoutReady, perms = {} }) {
     auto_accept_prepaid: settings.auto_accept_prepaid,
     sms_alert_enabled: settings.sms_alert_enabled,
     sms_alert_available: smsAvailable(),
+    old_count_notice: settings.old_count_notice,
     scheduled_pickup_enabled: settings.scheduled_pickup_enabled,
     max_schedule_days: settings.max_schedule_days,
     min_schedule_lead_minutes: settings.min_schedule_lead_minutes,
@@ -188,6 +192,7 @@ const CHECKS = {
   pay_at_pickup_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
   auto_accept_prepaid: (v) => typeof v === 'boolean' || 'Choose on or off.',
   sms_alert_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
+  old_count_notice: (v) => typeof v === 'boolean' || 'Choose on or off.',
   pay_at_pickup_cap_cents: (v) => wholeIn(v, CAP_MIN, CAP_MAX) || `The pay at pickup limit can be ${shared.money(CAP_MIN)} to ${shared.money(CAP_MAX)}.`,
   default_prep_minutes: (v) => wholeIn(v, 1, 240) || 'Prep time can be 1 to 240 minutes.',
   accept_timeout_minutes: (v) => wholeIn(v, 5, 60) || 'The time to accept can be 5 to 60 minutes.',

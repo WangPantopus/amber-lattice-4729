@@ -90,6 +90,8 @@ export interface CommerceSettings {
   sms_alert_enabled: boolean;
   /** Whether this server can send the text at all. */
   sms_alert_available: boolean;
+  /** A notice a week at most about counts nobody confirmed for a while. Absent from an older server. */
+  old_count_notice?: boolean;
   /** Only for someone who may change it. */
   sms_alert_phone_e164?: string | null;
   /** Stripe has turned on the business's charges and payouts. */
@@ -176,7 +178,7 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 /** 400 VALIDATION with `field` when something can't be set as it is (ordering with no way to pay, say). */
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
-  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
+  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164' | 'old_count_notice'
   | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;

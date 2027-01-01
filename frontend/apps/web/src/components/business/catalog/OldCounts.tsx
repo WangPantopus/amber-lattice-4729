@@ -25,16 +25,19 @@ const dayText = (at: string) => {
  * What was counted by hand over a week ago, and at a shop that accepts by itself what nobody has dated: "Still right", or the number there is now. Nothing where every count is fresh. A register's count isn't here:
  * that one is the register's to renew.
  */
-export default function OldCounts({ businessId, items, waits }: {
+export default function OldCounts({ businessId, items, waits, notice = null }: {
   businessId: string;
   items: ItemRow[];
   /** The shop accepts card orders by itself, and not one with an old count. */
   waits: boolean;
+  /** The weekly notice about these, for whoever may change the shop's settings; null for anyone else, and from an older server. */
+  notice?: { on: boolean; set: (on: boolean) => Promise<void> } | null;
 }) {
   const queryClient = useQueryClient();
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const old = items.filter((item) => isAsked(item, waits));
   const undated = old.some((item) => item.count_undated);
   if (!old.length) return null;
@@ -115,6 +118,13 @@ export default function OldCounts({ businessId, items, waits }: {
         {untouched > 1 && <button type="button" disabled={busy} onClick={() => void keepAll()} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-60">{`All ${untouched} are still right`}</button>}
         {!all && old.length > FIRST && <button type="button" onClick={() => setAll(true)} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline">{`Show all ${old.length}`}</button>}
       </div>
+      {notice && (
+        <p className="mt-1 text-xs text-app-secondary">
+          {notice.on ? 'We ask about these in one notice a week at most.' : 'You get no notice about these.'}{' '}
+          <button type="button" disabled={switching} className="min-h-9 font-semibold text-violet-700 hover:underline disabled:opacity-60" data-testid="old-counts-notice"
+            onClick={() => { setSwitching(true); void notice.set(!notice.on).finally(() => setSwitching(false)); }}>{notice.on ? 'Turn it off' : 'Ask me once a week'}</button>
+        </p>
+      )}
     </section>
   );
 }
