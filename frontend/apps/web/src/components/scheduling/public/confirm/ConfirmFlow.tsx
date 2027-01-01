@@ -48,6 +48,7 @@ import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import CreditChoice from "./CreditChoice";
 import CouponField from "@/components/money/CouponField";
+import { apiError } from "@/components/money/money";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
 import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
@@ -155,7 +156,7 @@ export default function ConfirmFlow({
   }, [conflict]);
   const [panel, setPanel] = useState<{ secret: string; path: string } | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
-  const [checkOriginal, setCheckOriginal] = useState(false);
+  const [checkOriginal, setCheckOriginal] = useState<"booking" | "coupon" | null>(null);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
@@ -210,7 +211,19 @@ export default function ConfirmFlow({
     setCouponPreviewPending(true);
     mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug })
       .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); setCouponPreviewPending(false); } })
-      .catch((err) => { if (!cancelled) { setCouponOff(null); setCouponNote(`Your coupon wasn't taken off: ${decodeError(err).message}`); setCouponPreviewPending(false); } });
+      .catch((err) => {
+        if (cancelled) return;
+        setCouponOff(null);
+        setCouponPreviewPending(false);
+        // A reload can meet this very booking's hold. A preview gives us
+        // neither permission to release it nor a new price to charge.
+        const problem = apiError(err);
+        if (problem.code === "COUPON_IN_USE" || !problem.status || problem.status >= 500) {
+          setCheckOriginal("coupon");
+          return;
+        }
+        setCouponNote(`Your coupon wasn't taken off: ${problem.message}`);
+      });
     return () => { cancelled = true; };
   }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug]);
   const waitingForCoupon = Boolean(couponDelivery && (signedIn === null || (needsCouponPreview && (couponPreviewPending || (!couponOff && !couponNote)))));
@@ -530,7 +543,7 @@ export default function ConfirmFlow({
           Date.parse(booking.start_at) !== Date.parse(slot.start) ||
           Date.parse(booking.end_at) !== Date.parse(slot.end) ||
           Date.parse(booking.end_at) - Date.parse(booking.start_at) !== (durationMin ?? eventType.default_duration) * 60_000) {
-          setCheckOriginal(true);
+          setCheckOriginal("booking");
           setSubmitting(false);
           return;
         }
@@ -583,7 +596,7 @@ export default function ConfirmFlow({
         if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
           setChanged(true);
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
-          setCheckOriginal(true);
+          setCheckOriginal("booking");
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
           setTermsChanged(decoded.message);
         } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
@@ -701,7 +714,10 @@ export default function ConfirmFlow({
         <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
         <h1 className="mt-3 text-sm font-semibold text-app-text">Check your original booking</h1>
         <p className="mt-1 text-xs text-app-text-secondary">
-          We couldn’t match this request to your booking. {signedIn
+          {checkOriginal === "coupon"
+            ? "We couldn’t confirm that your coupon is available. "
+            : "We couldn’t match this request to your booking. "}
+          {signedIn
             ? "Check the time and payment status in My bookings before trying again."
             : "Check your confirmation email or ask the provider before trying again."}
         </p>
