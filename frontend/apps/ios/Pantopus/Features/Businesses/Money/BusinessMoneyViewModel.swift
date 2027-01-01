@@ -44,6 +44,43 @@ public final class BusinessMoneyViewModel {
     public let businessId: String
     private let api: APIClient
     private var paymentsNextBefore: String?
+    private let accountSession = AuthManager.shared.requestSessionGeneration
+    private var generation = 0
+
+    var currentAccount: Bool {
+        api !== APIClient.shared || accountSession == AuthManager.shared.requestSessionGeneration
+    }
+
+    private func current(_ request: Int) -> Bool {
+        currentAccount && request == generation && !Task.isCancelled
+    }
+
+    func clearAccess() {
+        generation += 1
+        state = .loading
+        access = nil
+        statement = nil
+        statementError = nil
+        invoices = []
+        invoicesError = nil
+        showsPayments = false
+        payments = []
+        paymentsNextBefore = nil
+        paymentsError = nil
+        hasMorePayments = false
+        isLoadingMorePayments = false
+    }
+
+    private func accessDenied(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden:
+            clearAccess()
+            state = .noAccess(message: MoneyErrorBody.message(for: error, fallback: "You're not on this business's team."))
+            return true
+        default:
+            return false
+        }
+    }
 
     private static let invoicePreviewCount = 3
     private static let paymentsPageSize = 10
@@ -93,58 +130,74 @@ public final class BusinessMoneyViewModel {
     }
 
     private func fetch() async {
+        guard currentAccount else {
+            clearAccess()
+            return
+        }
+        generation += 1
+        let request = generation
+        isLoadingMorePayments = false
         do {
             let switches: BusinessMoneyAccessDTO = try await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
-            access = switches
+            guard current(request) else { return }
             guard switches.canView else {
+                clearAccess()
                 state = .noAccess(message: "Your role on this team doesn't include the business's money.")
                 return
             }
             guard switches.hubIsOn else {
+                clearAccess()
                 state = .off
                 return
             }
+            access = switches
         } catch {
-            if case .forbidden = error as? APIError {
-                state = .noAccess(message: MoneyErrorBody.message(for: error, fallback: "You're not on this business's team."))
-            } else if access == nil {
-                state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load your money."))
-            }
+            guard current(request), !accessDenied(error) else { return }
+            clearAccess()
+            state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load your money."))
             return
         }
         state = .loaded
-        async let month: Void = loadStatement()
-        async let recent: Void = loadInvoices()
-        async let paid: Void = loadPayments(reset: true)
+        async let month: Void = loadStatement(request)
+        async let recent: Void = loadInvoices(request)
+        async let paid: Void = loadPayments(request, reset: true)
         _ = await (month, recent, paid)
     }
 
-    private func loadStatement() async {
+    private func loadStatement(_ request: Int) async {
+        guard current(request) else { return }
         guard showsStatement else {
             statement = nil
             return
         }
         do {
-            statement = try await api.request(BusinessMoneyEndpoints.statement(businessId: businessId, month: nil))
+            let value: BusinessStatementDTO = try await api.request(BusinessMoneyEndpoints.statement(businessId: businessId, month: nil))
+            guard current(request) else { return }
+            statement = value
             statementError = nil
         } catch {
+            guard current(request), !accessDenied(error) else { return }
             statementError = MoneyErrorBody.message(for: error, fallback: "Couldn't load this month.")
         }
     }
 
-    private func loadInvoices() async {
+    private func loadInvoices(_ request: Int) async {
+        guard current(request) else { return }
         do {
             let response: BusinessInvoiceListResponse = try await api.request(
                 BusinessFinanceEndpoints.invoices(businessId: businessId, page: 1, pageSize: Self.invoicePreviewCount)
             )
+            guard current(request) else { return }
             invoices = response.invoices.map(BusinessInvoicesViewModel.row(from:))
             invoicesError = nil
         } catch {
+            guard current(request), !accessDenied(error) else { return }
             invoicesError = MoneyErrorBody.message(for: error, fallback: "Couldn't load invoices.")
         }
     }
 
-    private func loadPayments(reset: Bool) async {
+    private func loadPayments(_ request: Int, reset: Bool) async {
+        guard current(request) else { return }
         guard access?.switches.statement == true || access?.switches.invoiceRefunds == true else {
             showsPayments = false
             return
@@ -157,12 +210,14 @@ public final class BusinessMoneyViewModel {
                     limit: Self.paymentsPageSize
                 )
             )
+            guard current(request) else { return }
             payments = reset ? response.payments : payments + response.payments
             paymentsNextBefore = response.nextBefore
             hasMorePayments = response.nextBefore != nil && !response.payments.isEmpty
             showsPayments = true
             paymentsError = nil
         } catch {
+            guard current(request), !accessDenied(error) else { return }
             if case .notFound = error as? APIError {
                 showsPayments = false
             } else {
@@ -175,12 +230,14 @@ public final class BusinessMoneyViewModel {
     public func loadMorePayments() async {
         guard hasMorePayments, !isLoadingMorePayments else { return }
         isLoadingMorePayments = true
-        defer { isLoadingMorePayments = false }
-        await loadPayments(reset: false)
+        let request = generation
+        await loadPayments(request, reset: false)
+        if request == generation { isLoadingMorePayments = false }
     }
 
     /// `PATCH …/invoices/:id { status: 'void' }`.
     public func voidInvoice(id: String) async {
+        guard currentAccount, canManage else { return }
         do {
             _ = try await api.request(
                 BusinessFinanceEndpoints.voidInvoice(businessId: businessId, invoiceId: id),
@@ -211,7 +268,7 @@ public final class BusinessMoneyViewModel {
             let access: BusinessMoneyAccessDTO = try await client.request(BusinessMoneyEndpoints.money(businessId: businessId))
             return BusinessMoneyHubFacts(
                 canView: access.hubIsOn,
-                foundingText: access.feeRule?.foundingText,
+                foundingText: access.canView ? access.feeRule?.foundingText : nil,
                 payLinks: access.switches.payLinks
             )
         } catch {

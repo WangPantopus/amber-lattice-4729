@@ -9,7 +9,7 @@
  *   approve     the requester picks a quote: the three steps of quoteLink.js. Safe to repeat and safe to stop between.
  *   setAccess   the requester gives, changes or takes back how to get in; taking it back ends the access window at once
  *   status      the accepted business: on the way, done (with proof)
- *   complete    the requester confirms; the home's record is written (writeBack.js) and the dispatch is recorded
+ *   complete    the requester confirms; the business contact and the dispatch are recorded
  *   attention   either side reports a problem: payouts not yet made are held, the Pantopus team is told
  *   cancel      the requester (freely until a deposit is paid) or the accepted business (its deposit refunded first)
  *
@@ -428,16 +428,14 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
 }
 
 /**
- * The home's record for a confirmed dispatch (writeBack.js), then `confirmed → recorded`. Run right after a confirm and
- * again by any read while the dispatch is still `confirmed`: the write-back finds its own earlier row. Never throws.
+ * Record the customer relationship for a confirmed job, then `confirmed → recorded`. Run right after a confirm and
+ * again by any read while the dispatch is still `confirmed`: settlement and customer accounting are repeatable. Never throws.
  */
 async function record(dispatch) {
   if (dispatch.status !== 'confirmed') return dispatch;
   try {
-    const written = await require('./writeBack').writeBack({ dispatch, actorId: dispatch.origin_user_id });
-    // The stub records nothing: the dispatch waits, confirmed, for the real write-back.
-    if (written?.skipped === 'stub') return dispatch;
-    const moved = await store.transition(dispatch.id, ['confirmed'], 'recorded', { actor: 'system', ...(written?.home_log_id ? { home_log_id: written.home_log_id } : {}) });
+    await require('./writeBack').writeBack({ dispatch, actorId: dispatch.origin_user_id });
+    const moved = await store.transition(dispatch.id, ['confirmed'], 'recorded', { actor: 'system' });
     return moved.dispatch;
   } catch (err) {
     logger.warn('dispatch.write_back_skipped', { dispatchId: dispatch.id, error: err.message });
@@ -498,7 +496,7 @@ async function complete({ user, dispatchId }) {
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
   if (['confirmed', 'recorded'].includes(dispatch.status)) {
     // Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't
-    // finish, the home's record). Nothing is ever taken or released twice.
+    // finish, the customer record). Nothing is ever taken or released twice.
     await releaseAfterConfirm(dispatch);
     if (onRail(dispatch)) {
       await payments().unfreeze(dispatch.id);

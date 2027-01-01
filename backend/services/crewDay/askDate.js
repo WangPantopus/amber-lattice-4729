@@ -28,6 +28,7 @@ const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message,
 const nowIso = () => new Date().toISOString();
 const bookings = () => require('./bookings');
 const notices = () => require('./notices');
+const sameTime = () => require('./sameTime');
 const TIMES = 3;
 const AHEAD_DAYS = 21;
 const ANSWER_HOURS = 48;
@@ -111,7 +112,7 @@ const unchanged = (b) => (q) => money.asRead(b)(q.is('started_at', null));
  * Every word on a request takes a turn of the visit, as a card does (./paymentYes.js): it raises `hold_attempts` by one and needs the old number. So of a yes, a no, taking it back, a new
  * offer and the clock only one is written on the visit as it was read, whatever the servers' clocks say.
  */
-const write = (b, fields) => bookings().transition(b, ['booked'], { proposal: withAsk(b, fields), hold_attempts: (b.hold_attempts || 0) + 1 }, unchanged(b));
+const write = (b, fields) => bookings().transition(b, ['booked'], { proposal: withAsk(b, { going: undefined, ...fields }), hold_attempts: (b.hold_attempts || 0) + 1 }, unchanged(b));
 const event = (day, booking, actor, kind, data) => store.addEvent({ day, booking, ...actor, kind, data, visibleTo: 'both' });
 const changedMeanwhile = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
 const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. The visit stays as it is.');
@@ -144,10 +145,10 @@ const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < 
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /**
  * What the crew's own calendar has then, by the clock of this street, or null. Homes of this same Crew Day that moved to that time may share it as long as
- * the crew's minutes for each home fit; when it never said how long a home takes, one at a time.
+ * the crew's minutes for each home fit; when it never said how long a home takes, one at a time. `also`: who is on the way there; without it, those that have that time already.
  */
-async function clash(day, to) {
-  const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone);
+async function clash(day, to, also = null) {
+  const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone, also || await sameTime().there(day, to));
   const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
   const other = then.find((job) => job.crew_day_id !== day.id);
   if (other || !then.length) return other || null;
@@ -156,27 +157,59 @@ async function clash(day, to) {
   return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : then[0];
 }
 
-/** Moves the visit, or says why it couldn't: { moved } or { failure }. */
-async function move(booking, day, to, side, note = askOf(booking).crew_note || null, terms = askOf(booking).terms, covered = null) {
-  await require('./paidRoutes').mustNotBeStopped(side);
-  const proposal = withAsk(booking, { state: 'answered', terms, offer: to, crew_note: note, closed_at: nowIso() });
+/** Moves a visit that has its new time (./sameTime.js), or says why it couldn't: { moved } or { failure }. */
+async function move(booking, day, to, { covered = null } = {}) {
+  const { terms } = askOf(booking);
+  const proposal = withAsk(booking, { state: 'answered', going: undefined, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms, covered });
-  if (failure === 'bank') {
-    if (moving(booking)) return { failure };
-    // Agreed, and not moved yet. Until the evening before the visit it has, or two hours before the new time, whichever comes first.
-    const until = DateTime.min(lastMoment(booking, day), rules.localInstant(to.date, to.window_start, day.timezone).minus({ hours: 2 }));
-    const waits = await write(moved, { state: 'moving', terms, offer: to, crew_note: note, agreed_by: side, agreed_at: nowIso(), due_at: until.toUTC().toISO() });
-    await event(day, waits, { actorRole: 'system' }, 'date_waits', { from, to });
-    if (side === 'crew') await notices().dateWaits(day, waits, timeText(to)).catch(() => {});
-    return { moved: waits };
-  }
-  if (failure) return { failure };
+  if (failure) return { failure, booking: moved };
   await event(day, moved, { actorRole: 'system' }, 'date_moved', { from, to });
   await notices().visitMoved(day, moved).catch(() => {});
   return { moved };
 }
+/** Both agreed at this tap: the visit takes that time, and then it moves. { moved } or { failure }: `taken` with the `job` the crew has then, `others` while others are at it. Then its question stands as it was. */
+async function moveNow(booking, day, to, side, { note = askOf(booking).crew_note || null, terms = askOf(booking).terms } = {}) {
+  await require('./paidRoutes').mustNotBeStopped(side);
+  const asked = askOf(booking);
+  // Agreed, and not moved yet. Until the evening before the visit it has, or two hours before the new time, whichever comes first.
+  const until = DateTime.min(lastMoment(booking, day), rules.localInstant(to.date, to.window_start, day.timezone).minus({ hours: 2 }));
+  const { booking: going, mark, taken, changed } = await sameTime().take(booking, day, to, { terms, crew_note: note, agreed_by: side, agreed_at: nowIso(), due_at: until.toUTC().toISO() });
+  if (taken) return { failure: 'taken', job: taken };
+  if (changed) return { failure: 'others' };
+  try {
+    const { moved, failure, booking: now } = await move(going, day, to);
+    if (failure === 'bank') {
+      const waits = await write(now, { state: 'moving', going: sameTime().left('has') });
+      await event(day, waits, { actorRole: 'system' }, 'date_waits', { from: { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end }, to });
+      if (side === 'crew') await notices().dateWaits(day, waits, timeText(to)).catch(() => {});
+      return { moved: waits };
+    }
+    if (failure) await sameTime().giveBack(booking.id, mark, asked);
+    return failure ? { failure } : { moved };
+  } catch (err) {
+    await sameTime().giveBack(booking.id, mark, asked).catch((later) => logger.warn('crewDay.move_left_to_clock', { bookingId: booking.id, error: later.message }));
+    throw err;
+  }
+}
+/** What became of it where another tap or the clock is at it this moment: the visit once it has moved or only its bank is waited for, or null when it stays. */
+async function outcome(bookingId, id) {
+  for (let looks = 20; ; looks -= 1) {
+    /* eslint-disable no-await-in-loop -- a few seconds at most */
+    const now = await bookings().loadBooking(bookingId);
+    if (askOf(now)?.id !== id || !['answered', 'moving'].includes(askOf(now).state)) return null;
+    if (!sameTime().atIt(now)) {
+      // Its server broke off before the time was its own: the clock says what becomes of it.
+      if (sameTime().looks(now)) throw changedMeanwhile();
+      return now;
+    }
+    if (!looks) throw money.busyNow();
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    /* eslint-enable no-await-in-loop */
+  }
+}
+const othersAtIt = () => new CrewDayError(409, 'CHANGED', 'Another visit is moving to that time right now, so nothing changed. Please try again in a moment.');
 
 /** The crew's yes needs one more from the home. The visit stays where it is until then. */
 async function offer(booking, day, to, { why, note = null }) {
@@ -192,7 +225,11 @@ async function answerCrew(booking, day, userId, body = {}) {
   const asked = askOf(booking);
   if (!asked || asked.id !== body.id) throw over();
   // The same tap twice.
-  if (['answered', 'moving'].includes(asked.state) && asked.offer?.date === body.date && !body.no) return booking;
+  if (['answered', 'moving'].includes(asked.state) && asked.offer?.date === body.date && !body.no) {
+    const done = await outcome(booking.id, asked.id);
+    if (done) return done;
+    throw changedMeanwhile();
+  }
   if (asked.state === 'refused' && body.no === true) return booking;
   if (asked.state !== 'open' || !live(booking) || Date.parse(asked.due_at) <= Date.now()) throw over();
   if (body.no === true) {
@@ -210,8 +247,9 @@ async function answerCrew(booking, day, userId, body = {}) {
   pilot.mustFit(day, to, { field: 'date' });
   await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
+  const taken = (job) => new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${job.time_text}. Pick another time.`, { field: 'window_start' });
   const busy = await clash(day, to);
-  if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
+  if (busy) throw taken(busy);
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
   const why = named ? await asksAgain(booking, day, to) : 'other_time';
   const note = noteFrom(body.note);
@@ -219,11 +257,15 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (Date.parse(asked.due_at) <= Date.now()) throw over();
   if (why) return offer(booking, day, to, { why, note });
   // The crew never reads that it was the card, also not when the bank gave no answer.
-  const { moved, failure } = await move(booking, day, to, 'crew', note).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
+  const { moved, failure, job } = await moveNow(booking, day, to, 'crew', { note }).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
   if (moved) return moved;
+  // Another visit got that time in the same moment.
+  if (failure === 'taken') throw taken(job);
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
+  const done = await outcome(booking.id, asked.id);
+  if (done) return done;
+  if (failure === 'others') throw othersAtIt();
   const now = await bookings().loadBooking(booking.id);
-  if (askOf(now)?.id === asked.id && ['answered', 'moving'].includes(askOf(now).state)) return now;
   if (failure === 'busy' || !live(now) || askOf(now).id !== asked.id || askOf(now).state !== 'open') throw changedMeanwhile();
   return offer(now, day, to, { why: 'card', note });
 }
@@ -231,7 +273,11 @@ async function answerCrew(booking, day, userId, body = {}) {
 /** POST /visits/:id/ask-answer { id, answer: "yes" | "no", yes }: the home's word on a day the crew agreed to. */
 async function answerHome(booking, day, who, body = {}) {
   const asked = askOf(booking);
-  if (body.answer === 'yes' && ['answered', 'moving'].includes(asked.state)) return booking;
+  if (body.answer === 'yes' && ['answered', 'moving'].includes(asked.state)) {
+    const done = await outcome(booking.id, asked.id);
+    if (done) return done;
+    throw changedMeanwhile();
+  }
   if (body.answer === 'no' && asked.state === 'refused') return booking;
   if (asked.state !== 'offered' || !live(booking) || Date.parse(asked.due_at) <= Date.now()) throw over();
   if (body.answer === 'no') {
@@ -244,23 +290,26 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   pilot.mustFit(day, asked.offer);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
-  if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
+  const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
+  if (await clash(day, asked.offer)) throw taken();
   await require('./insured').mustStillReach(day, asked.offer.date, 'Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
   const paymentYes = require('./paymentYes');
   // It is a yes to this very request, as it stands when the visit is read again: closed, replaced, moved to another time or out of time meanwhile, there is nothing to say yes to.
-  const agreed = await paymentYes.take('date', { booking, day, who, body, to: asked.offer }).catch((err) => {
+  const yes = await paymentYes.take('date', { booking, day, who, body, to: asked.offer }).catch(async (err) => {
     if (!err.now || (askOf(err.now)?.id === asked.id && offers(err.now, asked.offer))) throw err;
-    if (askOf(err.now)?.id === asked.id && ['answered', 'moving'].includes(askOf(err.now).state)) return { finished: err.now };
+    const finished = await outcome(booking.id, asked.id);
+    if (finished) return { finished };
     throw Object.assign(over(), { now: err.now });
   });
-  if (agreed.finished) return agreed.finished;
-  const { moved, failure } = await move(agreed.booking, day, asked.offer, 'household', undefined, paymentYes.terms(agreed, asked.offer));
+  if (yes.finished) return yes.finished;
+  const { moved, failure } = await moveNow(yes.booking, day, asked.offer, 'household', { terms: paymentYes.terms(yes, asked.offer) });
   if (moved) return moved;
-  if (failure === 'busy') {
-    const now = await bookings().loadBooking(booking.id);
-    if (askOf(now)?.id === asked.id && ['answered', 'moving'].includes(askOf(now).state)) return now;
-    throw changedMeanwhile();
+  if (failure === 'taken') throw taken();
+  if (['busy', 'others'].includes(failure)) {
+    const done = await outcome(booking.id, asked.id);
+    if (done) return done;
+    throw failure === 'others' ? othersAtIt() : changedMeanwhile();
   }
   throw new CrewDayError(402, 'CARD_DECLINED', `We couldn't hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} for the new day, so your visit stays on ${dayText(booking.service_date)}. Use another card and try again.`);
 }
@@ -303,9 +352,25 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
-      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to));
+      // The tap that agreed to it is still at it.
+      if (sameTime().atIt(booking)) {
+        result.moves_waiting += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      let going = booking;
+      let lost = Date.parse(until) <= Date.now() || day.status !== 'open';
+      if (!lost && sameTime().has(booking)) lost = Boolean(await clash(day, to, []));
+      else if (!lost) {
+        // Its server broke off before the time was its own, or it is from before times were taken: now it is taken, or it is somebody else's.
+        const got = await sameTime().take(booking, day, to, {}, { clock: true });
+        if (got.changed) {
+          result.moves_waiting += 1;
+          continue; // eslint-disable-line no-continue
+        }
+        [going, lost] = [got.booking, Boolean(got.taken)];
+      }
       if (lost) {
-        await endWaiting(booking, day);
+        await endWaiting(going, day);
         result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }
@@ -315,7 +380,8 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?
-      const { failure } = await move(booking, day, to, side, note, undefined, async (now) => !await asksAgain(now, day, to));
+      await require('./paidRoutes').mustNotBeStopped(side);
+      const { failure } = await move(going, day, to, { covered: async (now) => !await asksAgain(now, day, to) });
       if (!failure) result.moves_finished += 1;
       else if (['bank', 'busy'].includes(failure)) result.moves_waiting += 1;
       else {
@@ -373,8 +439,9 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   }
   if (state === 'moving') {
     const on = `${home ? 'your' : 'its'} visit stays on ${dayText(b.service_date)}`;
+    const now = sameTime().atIt(b) || sameTime().looks(b);
     return { ...base, offer: { ...asked.offer, text: timeText(asked.offer) }, title: home ? `Your visit moves to ${timeText(asked.offer)}` : `You agreed to ${timeText(asked.offer)}`,
-      text: home ? `Your bank hasn't confirmed yet that the first hold is gone. Until it does, ${on}, and we don't hold a second amount. Then it moves by itself, and we tell you. You don't have to do anything.` : `We're still finishing this. Until then ${on}. We tell you as soon as it has moved.`,
+      text: now ? `We're moving it right now. Until that's done, ${on}.` : home ? `Your bank hasn't confirmed yet that the first hold is gone. Until it does, ${on}, and we don't hold a second amount. Then it moves by itself, and we tell you. You don't have to do anything.` : `We're still finishing this. Until then ${on}. We tell you as soon as it has moved.`,
       ends_text: `If it isn't done by ${due}, the visit stays as it is.` };
   }
   const answers = { answered: `The visit moved to ${dayText(asked.offer?.date || b.service_date)}.`, taken_back: home ? 'You took it back. Your visit stays as it is.' : 'It took this back. The visit stays as it is.', ended: asked.by === 'bank' ? `We couldn't finish this in time. ${home ? 'Your' : 'The'} visit stays as it is.` : 'Nobody answered in time. The visit stays as it is.',
@@ -382,4 +449,4 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { itemsOf, inPart, offers, mayAsk, YES_HOURS, finishMoves, moving, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };
+module.exports = { clash, itemsOf, inPart, offers, mayAsk, YES_HOURS, finishMoves, moving, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };

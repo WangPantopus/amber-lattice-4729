@@ -1338,6 +1338,15 @@ public final class GigDetailViewModel {
         (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsOwner
     }
 
+    /// A private draft belongs to the same person and signed-in session that opened this task.
+    var repeatVisitSource: GigDTO? {
+        guard LaunchFeatures.openGigs, isCompletedOwner, !viewerIsWorker, bidAcceptance.isCurrentAccount,
+              let gig = rawGig, gig.id == gigId, let currentUserId, !currentUserId.isEmpty, gig.userId == currentUserId,
+              let receipt = gig.repeatReceipt, receipt.creator.type == "local", receipt.creator.id == currentUserId,
+              receipt.acceptedBy?.type != "business", receipt.blocked == nil else { return nil }
+        return gig
+    }
+
     /// Reopen the existing picker by reading this actor's protected original first.
     /// A missing server row retains the same UUID; only explicit continuation sends.
     func prepareTip() async {

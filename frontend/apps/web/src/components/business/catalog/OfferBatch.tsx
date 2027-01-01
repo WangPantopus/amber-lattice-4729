@@ -117,7 +117,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
 }) {
   const id = useId();
   const [item, setItem] = useState<ItemRow | null>(start);
-  const [step, setStep] = useState<Step>(start ? (start.batch ? 'live' : 'when') : 'what');
+  const [step, setStep] = useState<Step>(start ? 'live' : 'what');
   const [now, setNow] = useState<BatchAnswer | null>(null);
   const [look, setLook] = useState<BatchAnswer | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
@@ -148,17 +148,25 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
   const place = places?.find((row) => row.id === placeId) ?? places?.find((row) => row.id === batch?.place_id) ?? own[0] ?? places?.[0] ?? null;
   const zone = (place?.id === batch?.place_id && batch?.timezone) || place?.timezone || batch?.timezone || browserZone();
 
+  // The dashboard can show an item before the full catalog arrives. Only the item read
+  // can distinguish an existing batch from a first offer. Back invalidates that read.
+  const readVersion = useRef(0);
   const read = useCallback(async (itemId: string) => {
+    const version = ++readVersion.current;
+    setNow(null);
     setUnread(null);
     try {
       const answer = await api.storefrontOrders.getItemBatch(businessId, itemId);
+      if (version !== readVersion.current) return;
       setNow(answer);
       setItem((before) => (before?.id === itemId ? { ...before, ...answer.item, batch: answer.batch ?? undefined } : before));
       // It has none any more: a first one can be offered.
       if (!answer.batch) setStep('when');
-    } catch (error) { setUnread(said(error)); }
+    } catch (error) {
+      if (version === readVersion.current) setUnread(said(error));
+    }
   }, [businessId]);
-  const startId = start?.batch ? start.id : null;
+  const startId = start?.id;
   useEffect(() => { if (startId) void read(startId); }, [startId, read]);
 
   /** The form as it opens: a first batch, the one that is open, or the same again a week on. */
@@ -294,7 +302,17 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
   const matching = offered.filter((row) => matchesTyped(words, row.name));
   const noTimes = look?.notes.some((note) => note.code === 'no_times') ?? false;
   const title = step === 'look' ? 'This is what customers see' : step === 'live' ? 'Batch' : goesOn ? 'Change the batch' : batch ? 'Offer it again' : 'Offer a batch';
-  const toList = start ? undefined : () => { setItem(null); setNow(null); setTimes(null); setCopyName(null); setProblem(null); setStep('what'); };
+  const toList = start ? undefined : () => {
+    readVersion.current += 1;
+    setItem(null);
+    setNow(null);
+    setTimes(null);
+    setCount('');
+    setPlaceId(null);
+    setCopyName(null);
+    setProblem(null);
+    setStep('what');
+  };
   const back = step === 'look' ? () => setStep('when') : step === 'when' ? (batch ? () => setStep('live') : toList) : step === 'live' ? toList : undefined;
   const hoursHref = place ? `/app/business/${businessId}/locations/${place.id}/hours` : null;
   const at = place && places && places.length > 1 ? `Pickup at ${placeName(place)}` : null;
@@ -308,7 +326,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
       : <button type="button" onClick={() => void offer()} disabled={busy} className={MAIN} data-testid="batch-offer">{busy ? 'One moment…' : goesOn ? 'Save the change' : 'Put it on the page'}</button>
   ) : step === 'what' ? (
     <>{wrong}<button type="button" className={MAIN} disabled={!fresh.name.trim() || !fresh.price.trim()} onClick={goOnWithNew} data-testid="batch-new-item">Next</button></>
-  ) : batch ? (
+  ) : now?.batch && !unread ? (
     goesOn ? <button type="button" onClick={() => setSharing(true)} className={MAIN}>Link and code</button>
       : <button type="button" onClick={() => fill(batch)} disabled={busy} className={MAIN} data-testid="batch-again">Offer it again</button>
   ) : undefined;
@@ -326,7 +344,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
                 {matching.map((row) => (
                   <li key={row.id}>
                     <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-app-text hover:bg-app-hover"
-                      onClick={() => { setItem(row); setProblem(null); if (row.batch) { setNow(null); setStep('live'); void read(row.id); } else fill(null); }}>
+                      onClick={() => { setItem(row); setProblem(null); setStep('live'); void read(row.id); }}>
                       <span className="min-w-0"><span className="block truncate font-medium">{row.name}</span>{row.batch?.state === 'open' && <span className="block text-xs text-app-text-secondary">{row.batch.pickup_line}</span>}</span>
                       <span className="shrink-0 text-app-text-secondary">{formatCents(row.price_cents)}</span>
                     </button>
