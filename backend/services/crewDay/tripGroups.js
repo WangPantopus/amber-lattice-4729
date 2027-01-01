@@ -338,8 +338,14 @@ async function keepsOf(offer, request, members) {
   return each.every((cents) => Number.isInteger(cents)) ? sum(each, (cents) => cents) : null;
 }
 
+// Only the digest goes to the editor. Picking a different route or
+// changing its members or equipment requires a fresh look at the group.
+function assignment(team) {
+  return team?.team_id ? [team.team_id, teams.idsOf(team.assigned_user_ids).sort(), teams.idsOf(team.equipment_ids).sort()] : null;
+}
+
 /** The group as its crew reads it. */
-async function view(offer, request, { changed = false, known = null } = {}) {
+async function view(offer, request, { changed = false, known = null, draft = null } = {}) {
   const members = known || await membersOf(offer);
   const [homes, needs] = [members.length, needsOf(offer)];
   const short = homes < needs;
@@ -348,11 +354,18 @@ async function view(offer, request, { changed = false, known = null } = {}) {
   const work = new Map();
   for (const { option } of members) for (const item of option.line_items) work.set(item.label, (work.get(item.label) || 0) + 1);
   const checked = await checkedGroup(offer, members);
-  const blocked = checked?.enough === false;
+  const team = checked?.enough && offer.team_id
+    ? await teams.pick(offer.business_user_id, { team_id: offer.team_id }).catch(() => null) : null;
+  const blocked = Boolean(checked && (!checked.enough || (offer.team_id && !team) ||
+    !(Date.now() < Date.parse(offer.confirm_by)) ||
+    members.some(({ reservation }) => !(Date.now() < Date.parse(reservation.protected_until))) ||
+    (draft && !require('node:util').isDeepStrictEqual(assignment(team), assignment(draft)))));
   const net = checked ? checked.cents : await keepsOf(offer, request, members);
-  const version = checked ? require('./tries').digest('crew-group-v1', [
-    offer.id, offer.updated_at, offer.worth, net, members.map(({ reservation: r, option }) =>
-      [r.id, r.updated_at, r.user_id, r.home_id, r.address_key, r.payment_method_id, r.assigned_option_id, r.consent_at, option]),
+  const version = checked ? require('./tries').digest('crew-group-v2', [
+    offer, net, assignment(team), request.id, request.service, request.timezone, request.street_label, request.city, request.state,
+    request.center_latitude, request.center_longitude, request.pilot?.barriers,
+    members.map(({ reservation: r, option }) => [r.id, r.updated_at, r.user_id, r.home_id, r.address_key, r.payment_method_id,
+      r.assigned_option_id, r.protected_until, r.consent_at, r.consent_text, option]),
   ]).slice(0, 16) : versionOf(members);
   // Somebody at Pantopus dropped out while the crew checked: its time doesn't run, and nothing can be said yes to.
   const waits = offers().lacksDuty(offer, request);
@@ -400,15 +413,18 @@ async function mustBeRead(offer, request, body = {}) {
 
 // The same protected group must still be there inside the route claim. No
 // reassignment or release from this check. A different group needs a new yes.
-async function stillAgreed(offer, request, body) {
-  if (!isOn() || !pool.isPooled(request) || !isGroup(offer) || !roomOf(offer)) return false;
+async function stillAgreed(offer, request, body, draft) {
+  if (!draft || draft.status !== 'draft' || draft.business_user_id !== offer.business_user_id ||
+      !isOn() || !pool.isPooled(request) || !isGroup(offer) || !roomOf(offer)) return false;
   const members = await membersOf(offer);
   if (!members.length || members.some(({ reservation }) => !(Date.now() < Date.parse(reservation.protected_until))) ||
       !await stillTogether(offer, request, members)) return false;
   const blocks = await streetBlocks.between(members.map(m => m.reservation.user_id), [offer.business_user_id]);
   if (members.some(m => blocks.has(m.reservation.user_id, offer.business_user_id))) return false;
-  const now = await view(offer, request, { known: members });
-  return now.can.accept && now.version === body.version && now.stops === body.stops && now.total_cents === body.total_cents;
+  const now = await view(offer, request, { known: members, draft });
+  const at = Date.now();
+  return at < Date.parse(offer.confirm_by) && members.every(({ reservation }) => at < Date.parse(reservation.protected_until)) &&
+    now.can.accept && now.version === body.version && now.stops === body.stops && now.total_cents === body.total_cents;
 }
 
 // ── The clock ──────────────────────────────────────────────────

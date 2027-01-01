@@ -736,13 +736,11 @@ async function confirm(offerId, userId, body = {}) {
     // For fewer homes than it said it comes all the same.
     const checkGroup = group && worthwhile.specified(offer) ? async (draft) => {
       const [latest, street] = await Promise.all([load(offer.id), store.getDay(request.id, { kind: 'request' })]);
-      if (latest?.status !== 'opened' || latest.crew_day_id !== draft.id || latest.chosen_at !== offer.chosen_at ||
-          latest.confirm_by !== offer.confirm_by || latest.business_user_id !== offer.business_user_id ||
-          latest.request_id !== request.id || latest.created_by !== offer.created_by ||
-          !require('node:util').isDeepStrictEqual(latest.worth, offer.worth) ||
-          !require('node:util').isDeepStrictEqual(latest.price_options, offer.price_options) ||
-          !await tripGroups().stillAgreed(offer, street, body)) throw refuse('GROUP_CHANGED', 'Check the homes once more before opening.');
       await days.editorOf(offer.business_user_id, userId);
+      // Only the claim, its timestamp and the draft link may have changed.
+      const expected = { ...offer, status: 'opened', crew_day_id: draft.id, updated_at: latest?.updated_at };
+      if (!require('node:util').isDeepStrictEqual(latest, expected) || !street ||
+          !await tripGroups().stillAgreed(offer, street, body, draft)) throw refuse('GROUP_CHANGED', 'Check the homes once more before opening.');
     } : null;
     day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body, checkGroup);
   } catch (err) {

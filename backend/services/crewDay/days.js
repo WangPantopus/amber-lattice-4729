@@ -513,7 +513,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
   // Everything above was asked for the date that was read first.
-  if (newest?.service_date !== day.service_date || ((worthwhile.specified(day) || worthwhile.specified(newest)) && newest.updated_at !== day.updated_at)) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
+  if (newest?.service_date !== day.service_date || ((checkGroup || worthwhile.specified(day) || worthwhile.specified(newest)) && newest.updated_at !== day.updated_at)) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
   const began = Date.now();
