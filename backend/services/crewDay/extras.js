@@ -16,7 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
-const { agreedMinutes, toldAt } = require('./dayTime');
+const { agreedMinutes, ownMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -54,19 +54,19 @@ const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is 
  * must also end before the crew's next other job.
  */
 async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra, option_id')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
-  const each = day.minutes_per_home || 0;
   // Extra work a household agreed to before is part of what its home takes.
-  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  const left = (b) => Math.max(0, (day.minutes_per_home ? ownMinutes(b, day) + agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   // On its way there, the crew begins when it told this home it comes.
   const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
   const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
-  const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
+  // A home's hours say when the crew comes. The work may go on until the day's own end, also when every home agreed to an earlier arrival.
+  const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
   const busy = booking.service_date === day.service_date ? day.busy || [] : [];
@@ -113,7 +113,7 @@ function last(booking, side, { seesMoney = true } = {}) {
   const status = lapsed ? 'expired' : extra.status;
   if (!ENDS.includes(status)) return null;
   return { id: extra.id, status, description: extra.description, amount_cents: seesMoney ? extra.amount_cents : null, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
-    text: `${extra.description}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
+    text: `${rules.inLine(extra.description)}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
 }
 
 /** What a worker told whoever sets prices. The crew's alone. */
@@ -140,6 +140,13 @@ function foundFrom(booking, body) {
   return { description, minutes: minutesFrom(body.minutes), photo_paths: paths };
 }
 
+/** Extra work is a new paid commitment: both people at Pantopus have to be on duty for this day. */
+function mustBeCovered(day, booking) {
+  if (!pilot.binds(day) || pilot.dutyStands(day, booking.service_date)) return;
+  require('./checks').refused({ day, booking, gate: 'people' });
+  throw new CrewDayError(409, 'NEEDS_DUTY', 'Extra work can\'t be added right now. Nothing was added, and the agreed work stays as it is.');
+}
+
 /** POST /homes/:id/extra { description, amount_cents, minutes?, photo_paths? }: more work, as a proposal that ends by itself. */
 async function propose(bookingId, userId, body = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -152,9 +159,10 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
-  await paidRoutes.mustBeOpen('crew', { cents: amount });
-  pilot.mustAllowExtras();
+  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
+  await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
+  pilot.mustAllowExtras(day);
+  mustBeCovered(day, booking);
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
@@ -227,11 +235,12 @@ async function answer(bookingId, who, body = {}) {
     await end(booking, day, 'no_time');
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
-  pilot.mustAllowExtras('household');
+  pilot.mustAllowExtras(day, 'household');
+  mustBeCovered(day, booking);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
   // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.
   await claims.mustBeSettled(booking.id, 'extra');
-  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
+  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, about: { day, booking }, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
     claim: () => claims.write(booking.id, 'extra', (now) => now.extra?.id === extra.id && now.extra.status === 'open' && ON_ROUTE.includes(now.status)) });
   // Written before the bank is asked. Whoever settles it meanwhile takes the mark away, and then nothing is added here.
   const mine = await claims.asking(booking.id, 'extra', mark);
@@ -240,7 +249,8 @@ async function answer(bookingId, who, body = {}) {
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(mine, day, {
     card, guard: (q) => claims.stands('extra', mark)(sameOpen(extra.id)(q)),
-    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
+    // `on`: the card it is held on, only to be named. Another card for the visit later leaves this hold where it is.
+    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents, on: { payment_method_id: (card || booking).payment_method_id, card_brand: (card || booking).card_brand, card_last4: (card || booking).card_last4 } },
     fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },
@@ -382,4 +392,15 @@ async function run() {
   return result;
 }
 
-module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+/** The report of the work names the extra work that was approved, and is paid with it, also when whoever wrote it left it out. Amounts stay out of it. */
+function inReport(booking, said) {
+  const names = (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => rules.withoutAmounts(item.label)).filter(Boolean);
+  const left = [...new Set(names)].filter((name) => !said.toLowerCase().includes(name.toLowerCase()));
+  if (!left.length) return said;
+  const line = `Approved extra work: ${left.join(', ')}`.slice(0, 240).replace(/[.\s]+$/, '');
+  // The database keeps 500 characters of a report.
+  const room = 500 - line.length - 3;
+  return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
+}
+
+module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

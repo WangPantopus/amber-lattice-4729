@@ -25,6 +25,8 @@
  *    One this engine archived comes back if the provider lists it again; one the owner archived stays archived.
  *  - sync_catalog off: nothing is created, renamed, repriced or archived; only stock moves. sync_inventory off: stock
  *    is set when an item first arrives and left alone after.
+ *  - A register never hears by itself what was sold here (an order handed to it carries no item of its own), so its count is of the shelf: what customers
+ *    have ordered here and not picked up yet is taken off it. Once it is handed over, the register's count is the shop's to keep right.
  *  - A provider's photo is copied into Pantopus's own storage (never linked to), and only when its address changed
  *    (its hash is kept in details.external_image_hash).
  */
@@ -32,7 +34,10 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
+const { keepSoldOut } = require('../businessCommerce/storefront');
+const { saveRegisterOptions } = require('../businessCommerce/itemSaves');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
+const { batchOf } = require('../businessCommerce/batch');
 
 const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
 const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
@@ -41,6 +46,9 @@ const MAX_GROUPS = 8;
 const MAX_OPTIONS = 20;
 const MAX_PHOTOS_A_RUN = 50;
 const PAGE = 1000;
+// Orders whose pieces are still at the shop; one that is being paid holds its pieces too.
+const OPEN_ORDERS = ['pending_payment', 'placed', 'accepted', 'preparing', 'ready'];
+const COUNT_TRIES = 4;
 // Item writes of one sync that go to the database at a time: a menu repriced at the provider is a write for every item.
 const WRITES_AT_ONCE = 8;
 const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, price_max_cents, status, image_url, modifiers, track_inventory, '
@@ -162,6 +170,47 @@ function hashOf(url) {
   return require('../catalogImport/imageRehost').imageUrlHash(url);
 }
 
+/** How many of each item customers have ordered here and not picked up yet: item id → pieces. */
+async function heldPieces(itemIds) {
+  const held = new Map();
+  for (let i = 0; i < itemIds.length; i += 100) {
+    const ids = itemIds.slice(i, i + 100);
+    const lines = await readAll(() => supabaseAdmin.from('BusinessOrderItem').select('id, catalog_item_id, quantity, order:order_id!inner(status)')
+      .in('catalog_item_id', ids).eq('stock_decremented', true).in('order.status', OPEN_ORDERS).order('id'));
+    for (const line of lines) held.set(line.catalog_item_id, (held.get(line.catalog_item_id) || 0) + line.quantity);
+  }
+  return held;
+}
+
+/**
+ * Writes the register's count of one item, less what is held for customers here. An order placed or cancelled in the same moment changes the item: then it
+ * is worked out again, so that no piece is sold twice. Answers whether anything changed.
+ */
+async function writeCount(itemId, { counted, inStock, now, extra = {} }) {
+  for (let attempt = 0; attempt < COUNT_TRIES; attempt += 1) {
+    const { data: row, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, track_inventory, stock_quantity, in_stock, updated_at').eq('id', itemId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) return false;
+    const left = Math.max(0, counted - ((await heldPieces([itemId])).get(itemId) || 0));
+    const next = { track_inventory: true, stock_quantity: left, in_stock: inStock && left > 0 };
+    if (Object.keys(next).every((key) => row[key] === next[key])) {
+      // The same count, said again now.
+      if (extra.last_synced_at) {
+        const { error: stampError } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: extra.last_synced_at }).eq('id', itemId);
+        if (stampError) throw new Error(stampError.message);
+      }
+      return false;
+    }
+    const { data: saved, error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, ...extra, updated_at: now })
+      .eq('id', itemId).eq('updated_at', row.updated_at).select('id');
+    if (writeError) throw new Error(writeError.message);
+    if (saved?.length) return true;
+  }
+  // Left as it is: the next notice or sync says it again.
+  logger.warn('posSync.count_kept', { itemId });
+  return false;
+}
+
 /** Makes sure each named category exists for this business; answers external id → category id. */
 async function syncCategories(businessUserId, provider, categories, mayWrite) {
   const existing = await readAll(() => supabaseAdmin.from('BusinessCatalogCategory')
@@ -239,6 +288,8 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   const syncCatalog = settings.sync_catalog !== false;
   const syncInventory = settings.sync_inventory !== false;
   const knows = { modifiers: true, stock: true, ...snapshot.knows };
+  // A register at one of several places: what it brings is sold there alone (registerPlace.js, which also moves what is here already).
+  const soldAt = settings.place ? { available_at_location_ids: [settings.place] } : {};
   const now = new Date().toISOString();
   const incoming = new Map();
   // More items than one run writes: what was cut off is not "removed at the provider".
@@ -262,12 +313,13 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   // New items, in the provider's order after what the catalog already holds.
   const fresh = syncCatalog ? [...incoming.values()].filter((item) => !have.has(keyOf(item.external_id, item.external_variation_id))) : [];
   // An item the business already has under the same name and with no provider behind it (typed in, imported, or kept
-  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name.
+  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name, and never one that is
+  // offered as a batch (businessCommerce/batch.js): its count is that batch's own.
   if (fresh.length) {
     const own = await readAll(() => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
       .eq('business_user_id', businessUserId).is('external_provider', null).neq('status', 'archived').order('id'));
     const byName = new Map();
-    for (const row of own) {
+    for (const row of own.filter((one) => !batchOf(one))) {
       const key = String(row.name || '').trim().toLowerCase();
       byName.set(key, byName.has(key) ? null : row);
     }
@@ -279,7 +331,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       adopted.add(row.id);
       updated += 1;
       const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
-        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, updated_at: now,
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, updated_at: now,
       }).eq('id', row.id).is('external_provider', null);
       if (error) throw new Error(error.message);
       // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
@@ -314,7 +366,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         status: 'active', sort_order: order, image_url: imageUrl,
         // Set once, here: something sold over a counter at a fixed price can be ordered for pickup.
         is_orderable: ORDERABLE_KINDS.has(item.kind) && Number.isInteger(item.price_cents) && item.price_cents >= 100,
-        fulfillment_modes: ['pickup'],
+        fulfillment_modes: ['pickup'], ...soldAt,
         modifiers: item.modifiers, track_inventory: item.track_inventory, stock_quantity: item.stock_quantity, in_stock: item.in_stock,
         external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id,
         external_version: item.external_version, last_synced_at: now,
@@ -330,6 +382,15 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   }
 
   const changedIds = [];
+  // Read now, after the photos: orders may have come in meanwhile.
+  const countedIds = !knows.stock ? [] : [...incoming].filter(([key, item]) => item.track_inventory && have.has(key)).map(([key]) => have.get(key).id);
+  const held = await heldPieces(countedIds);
+  const counts = new Map();
+  for (let i = 0; i < countedIds.length; i += 100) {
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, track_inventory, stock_quantity, in_stock').in('id', countedIds.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const one of data || []) counts.set(one.id, one);
+  }
   // Items already here: only what the provider owns, and only when it differs.
   await inTurns([...incoming], async ([key, item]) => {
     const row = have.get(key);
@@ -344,7 +405,6 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.price_cents !== item.price_cents) change.price_cents = item.price_cents;
       // The provider's price is one amount: a range from before it was connected goes.
       if (row.price_max_cents != null) change.price_max_cents = null;
-      if (knows.modifiers && !same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
       const categoryId = categoryIds.get(item.category_external_id);
       if (categoryId && row.category_id !== categoryId) change.category_id = categoryId;
       if (row.status === 'archived' && details.archived_by_sync === true) {
@@ -365,9 +425,16 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if ((row.external_version || null) !== item.external_version) change.external_version = item.external_version;
     }
     const comesBack = change.status === 'active';
+    let count = null;
     if (!knows.stock) {
       // Archived here, it was taken out of stock: back, it is as its own count says.
       if (comesBack) change.in_stock = !(row.track_inventory && row.stock_quantity === 0);
+    } else if (item.track_inventory && (syncInventory || comesBack)) {
+      // Never back in stock while it stays archived.
+      const inStock = item.in_stock && (row.status !== 'archived' || comesBack);
+      const one = counts.get(row.id) || row;
+      const left = Math.max(0, item.stock_quantity - (held.get(row.id) || 0));
+      if (one.track_inventory !== true || one.stock_quantity !== left || one.in_stock !== (inStock && left > 0)) count = { counted: item.stock_quantity, inStock, now };
     } else if (syncInventory || comesBack) {
       if (row.track_inventory !== item.track_inventory) change.track_inventory = item.track_inventory;
       if ((row.stock_quantity ?? null) !== item.stock_quantity) change.stock_quantity = item.stock_quantity;
@@ -376,9 +443,15 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.in_stock !== inStock) change.in_stock = inStock;
     }
     if (detailsChanged) change.details = details;
-    if (!Object.keys(change).length) return;
-    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
-    if (error) throw new Error(error.message);
+    const changes = Object.keys(change).length > 0;
+    if (changes) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
+      if (error) throw new Error(error.message);
+    }
+    const moved = count ? await writeCount(row.id, count) : false;
+    // "Sold out" on one size is the shop's own word: the register doesn't tell it, so it stays, also one said while this runs.
+    const chosen = syncCatalog && knows.modifiers && !same(row.modifiers, keepSoldOut(item.modifiers, row.modifiers)) && await saveRegisterOptions(businessUserId, row.id, item.modifiers, same);
+    if (!changes && !moved && !chosen) return;
     if (['name', 'description', 'price_cents', 'price_max_cents', 'status'].some((key) => change[key] !== undefined)) changedIds.push(row.id);
     if (!adopted.has(row.id)) updated += 1;
   });
@@ -387,6 +460,14 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);
+  }
+  // Of a part of it (some items, or the first of very many): only those were looked at. A count nobody renews is called old (storefront.oldCount).
+  if (!everything && knows.stock) {
+    const seen = [...incoming.keys()].filter((key) => have.has(key)).map((key) => have.get(key).id);
+    for (let i = 0; i < seen.length; i += 100) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now }).in('id', seen.slice(i, i + 100)).neq('status', 'archived');
+      if (error) throw new Error(error.message);
+    }
   }
 
   // Removed at the provider: archived here.
@@ -436,10 +517,14 @@ async function applyStock({ businessUserId, provider, changes }) {
     for (const row of rows || []) {
       const quantity = change.stock_quantity == null ? null : Math.max(0, Math.trunc(Number(change.stock_quantity)));
       const tracked = Number.isFinite(quantity);
-      const inStock = change.in_stock !== false && !(tracked && quantity === 0) && row.status !== 'archived';
-      const next = { in_stock: inStock, ...(tracked ? { track_inventory: true, stock_quantity: quantity } : {}) };
-      if (row.in_stock === next.in_stock && (!tracked || (row.stock_quantity === quantity && row.track_inventory === true))) continue;
-      const { error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, last_synced_at: now, updated_at: now }).eq('id', row.id);
+      if (tracked) {
+        const inStock = change.in_stock !== false && row.status !== 'archived';
+        if (await writeCount(row.id, { counted: quantity, inStock, now, extra: { last_synced_at: now } })) moved += 1;
+        continue;
+      }
+      const inStock = change.in_stock !== false && row.status !== 'archived';
+      if (row.in_stock === inStock) continue;
+      const { error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ in_stock: inStock, last_synced_at: now, updated_at: now }).eq('id', row.id);
       if (writeError) throw new Error(writeError.message);
       moved += 1;
     }
@@ -475,4 +560,4 @@ async function detachItems({ businessUserId, provider, keepItems = true }) {
   if (categoryError) throw new Error(categoryError.message);
 }
 
-module.exports = { applySnapshot, applyStock, syncedCount, detachItems, cleanItem, cleanModifiers };
+module.exports = { applySnapshot, applyStock, syncedCount, detachItems, followBookings, cleanItem, cleanModifiers };

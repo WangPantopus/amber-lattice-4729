@@ -14,6 +14,8 @@ final class CrewDayHomeModel {
     /// The steps that ask for more than a press.
     enum Step: String, Identifiable {
         case quote, decline, release, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in"
+        /// One more photo while a price is worked out, and a home that asks for another day.
+        case askPhoto = "ask_photo", agreeDate = "agree_date", keepDate = "keep_date"
 
         var id: String {
             rawValue
@@ -29,6 +31,8 @@ final class CrewDayHomeModel {
         case problem
         /// Extra work, with its price for the household or without one for a manager.
         case extra(prices: Bool)
+        /// "What was done?", on stopped work.
+        case stopReport
         /// Damage that was there before the crew came.
         case damage
         /// The crew's answer to a report.
@@ -43,6 +47,10 @@ final class CrewDayHomeModel {
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
     var problem: String?
+    /// The code of the last refusal, where more than its words helps.
+    private(set) var problemCode: String?
+    /// What the server says is left to do about it: `new_time` or `release`.
+    private(set) var problemNext: String?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// What the page was opened for comes up by itself, once.
@@ -60,8 +68,11 @@ final class CrewDayHomeModel {
     func load() async {
         guard busy == nil else { return }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
+            let answer: CrewDayHomeAnswer = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
+            }
             guard busy == nil else { return }
+            CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
@@ -73,7 +84,7 @@ final class CrewDayHomeModel {
             return
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses(ofHome: homeId)
+            case .forbidden, .notFound: CrewDayReports.shared.lost(home: homeId)
             default: break
             }
             phase = .after(error, showing: phase)
@@ -86,7 +97,9 @@ final class CrewDayHomeModel {
 
     /// Only what the server still offers for this home.
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
-        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time"]
+        let steps: [CrewDayHomeOpening: String] = [
+            .report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .release: "release", .stopReport: "stop_report"
+        ]
         sheet = nil
         if asked == .damage, page.home.offers("stop") { return open(.damage) }
         // Extra work is priced by whoever may, and told to them by everybody else.
@@ -118,21 +131,37 @@ final class CrewDayHomeModel {
         sheet = nil
     }
 
-    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async {
+    /// `said` where the words depend on what the server made of it.
+    func run(
+        _ key: String,
+        _ endpoint: Endpoint,
+        done: String? = nil,
+        said: (@MainActor (CrewDayHomePageDTO) -> String)? = nil
+    ) async {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemCode = nil
         defer { busy = nil }
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
-            if let done { toast = ToastMessage(text: done, kind: .success) }
+            if let words = said?(answer.home) ?? done { toast = ToastMessage(text: words, kind: .success) }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
-            problem = CrewDayErrors.message(error)
-            if CrewDayErrors.code(error) == "CHANGED" {
+            problemCode = CrewDayErrors.code(error)
+            problemNext = CrewDayErrors.next(error)
+            // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
+            if problemCode == "HOME_ASKED" {
+                sheet = nil
+                toast = ToastMessage(text: CrewDayErrors.message(error), kind: .neutral)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            } else {
+                problem = CrewDayErrors.message(error)
+            }
+            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE"].contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
                 if let now { phase = .loaded(now.home) }
             }
@@ -160,7 +189,13 @@ final class CrewDayHomeModel {
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
+        case "ask_address":
+            return {
+                Task { await self.run(key, CrewDayCrewEndpoints.ask(home: self.homeId, kind: "address"), done: "Asked. They decide.") }
+            }
+        case "stop_report": return { self.open(.stopReport) }
         default:
+            // "stop" is the red button's, which asks why first.
             guard let tap = CrewDayTap(key) else { return nil }
             return { Task { await self.run(key, tap.endpoint(home: self.homeId), done: tap.said) } }
         }
@@ -182,7 +217,7 @@ extension CrewDayHomeDTO {
 
 /// A step that a tap does, with nothing to write, and what is said after it.
 enum CrewDayTap: String {
-    case here, skip, accessRestored = "access_restored"
+    case here, skip, accessRestored = "access_restored", resume
 
     init?(_ key: String) {
         self.init(rawValue: key)
@@ -193,6 +228,7 @@ enum CrewDayTap: String {
         case .here: "They know you're here."
         case .skip: "Skipped for now. It's last on today's route."
         case .accessRestored: "You can go back in."
+        case .resume: "Work goes on."
         }
     }
 
@@ -201,6 +237,7 @@ enum CrewDayTap: String {
         case .here: CrewDayStopEndpoints.here(home: id)
         case .skip: CrewDayStopEndpoints.skip(home: id)
         case .accessRestored: CrewDayStopEndpoints.accessRestored(home: id)
+        case .resume: CrewDayStopEndpoints.resume(home: id)
         }
     }
 }

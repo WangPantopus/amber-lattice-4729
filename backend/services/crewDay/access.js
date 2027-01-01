@@ -44,6 +44,8 @@ function returning(booking) {
 }
 
 const CLOSED = { open: false, at: null };
+/** From when whoever works a route has what they need for it: 5 PM the evening before, on that street. */
+const eveningBefore = (date, timezone) => DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).set({ hour: EVENING_HOUR });
 
 /** Open now, or from when: { open, at }. `at` is null when it is open, or won't open as things stand. */
 function from(instants, booking, day, now) {
@@ -64,7 +66,7 @@ function readable(booking, day, { canEdit, onRoute }, date = new Date()) {
   if (again) booking = { ...booking, service_date: again.date, window_start: again.window_start, started_at: null }; // eslint-disable-line no-param-reassign
   const now = DateTime.fromJSDate(date);
   const starts = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
-  const evening = DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: EVENING_HOUR });
+  const evening = eveningBefore(booking.service_date, day.timezone);
   return {
     role,
     address: from([...(canEdit ? [starts.minus({ hours: PLANNER_HOURS })] : []), ...(onRoute ? [evening] : [])], booking, day, now),
@@ -89,4 +91,7 @@ function view(booking, day, reader, date = new Date()) {
   };
 }
 
-module.exports = { PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };
+/** Why whoever reads this home's address or its access note now may: for the record (./people.js). */
+const reasonOf = (booking, { canEdit }) => (rules.ASKING.includes(booking.status) ? 'price' : returning(booking) ? 'return_visit' : booking.started_at ? 'at_work' : canEdit ? 'planning' : 'route');
+
+module.exports = { reasonOf, awaited, eveningBefore, PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };

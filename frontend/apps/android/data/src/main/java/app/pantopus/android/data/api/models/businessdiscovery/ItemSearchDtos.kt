@@ -34,6 +34,14 @@ data class ItemSearchBusinessDto(
     @Json(name = "ordering_enabled") val orderingEnabled: Boolean? = null,
     /** The nearest of its places that sells the thing, which the distance and the hours are about; null for a business with one. */
     val location: ItemSearchPlaceDto? = null,
+    /** As the answer for another shop beside something sold out gives it. */
+    val town: String? = null,
+)
+
+/** `GET /api/businesses/:businessId/items/:itemId/elsewhere`: one thing like it at one other shop, or none. */
+@JsonClass(generateAdapter = true)
+data class ItemElsewhereResponse(
+    val item: ItemSearchHitDto? = null,
 )
 
 /** One of a business's places, by name: "East, Washougal". */
@@ -56,8 +64,14 @@ data class ItemSearchHitDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
-    /** Searched with a time ("quiche by 5 pm"): when it can be picked up, in words. */
+    /** By the rule of the shop's own page; how many they are is never told. */
+    @Json(name = "low_stock") val lowStock: Boolean? = null,
+    /** Searched with a time or a day ("quiche by 5 pm", "bread on Saturday"): when it can be picked up, in words. */
     @Json(name = "ready_text") val readyText: String? = null,
+    /** With it, until when it can be ordered for then: "Order before 3:45 PM on Saturday". */
+    @Json(name = "order_by_text") val orderByText: String? = null,
+    /** Asked for "gluten free" or "vegan": that it is the shop that says so. To be shown with it. */
+    @Json(name = "says_so_text") val saysSoText: String? = null,
     val bookable: Boolean? = null,
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
     val business: ItemSearchBusinessDto,

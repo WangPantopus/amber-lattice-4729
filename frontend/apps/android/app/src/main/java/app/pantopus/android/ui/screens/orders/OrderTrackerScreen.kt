@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -208,7 +209,7 @@ private fun Tracker(
             )
         }
         PickupCode(order, renewingCode, actions.newCode)
-        if (order.wasPickedUp) PickedUp(order, actions)
+        if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
             if (order.isOpen) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -241,7 +242,7 @@ private fun Tracker(
         }
         if (order.help != null) help()
         ReceiptCard(order)
-        if (!order.isOpen && !order.wasPickedUp) {
+        if (!order.isOpen && !order.asksHow) {
             CommerceButton(
                 title = "Order again",
                 onClick = actions.again,
@@ -277,7 +278,8 @@ private fun Tracker(
     }
 }
 
-private val BuyerOrderDto.wasPickedUp: Boolean get() = status == OrderStatus.COMPLETED && !isUnconfirmed
+/** Picked up, or closed by the clock where the server still lets them review: they may well have it. */
+private val BuyerOrderDto.asksHow: Boolean get() = status == OrderStatus.COMPLETED && (!isUnconfirmed || canReview == true)
 
 /** The four digits the buyer says at the counter, once the order is ready. The shop types them in and never sees them. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -444,7 +446,8 @@ private fun StepBar(step: Int) {
                 Text(
                     label,
                     color = if (index <= step) palette.text else palette.textSecondary,
-                    fontSize = 12.sp,
+                    // Four names side by side: any larger and "Accepted" breaks in the middle of the word.
+                    fontSize = with(LocalDensity.current) { (12 * fontScale.coerceAtMost(1.35f)).dp.toSp() },
                     fontWeight = if (index == step) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                 )
@@ -493,7 +496,7 @@ private fun PickedUp(
     actions: OrderTrackerActions,
 ) {
     CommerceBanner(
-        title = "Picked up! How was ${order.businessName}?",
+        title = (if (order.isUnconfirmed) "" else "Picked up! ") + "How was ${order.businessName}?",
         text =
             when {
                 order.canReview != true -> "Thanks for ordering."

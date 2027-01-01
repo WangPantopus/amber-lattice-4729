@@ -1638,6 +1638,10 @@ public struct HubTabRoot: View {
                             )
                         }
                     )
+                    // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+                    .crewDayKeptWork(of: business.id, shows: business.access == nil && business.accessFailed) {
+                        path.append(.crewDay(.crewList(businessId: business.id)))
+                    }
                 }
             }
             .id(business.id)
@@ -5025,6 +5029,7 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
+                .id("\(id)|\(businessId ?? "")")
                 .pushedPage("\(id)|\(businessId ?? "")")
         case let .compareBids(gigId, bidId):
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })

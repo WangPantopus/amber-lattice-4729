@@ -6,10 +6,13 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
+import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
@@ -22,6 +25,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
@@ -29,11 +35,15 @@ import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopAnswerDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
@@ -46,10 +56,15 @@ import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStatementResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
@@ -58,6 +73,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
@@ -66,6 +84,7 @@ import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -85,6 +104,10 @@ interface CrewDayOpenedApi {
 
 /** Crew Day: the invitation and a household's own visits. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDaysApi {
+    /** Whether Ask Pantopus knows Crew Days here. */
+    @GET("api/ai/health")
+    suspend fun askReads(): CrewDayAskReadsDto
+
     /** The invitation, with where the person stands on it. Route backend/routes/crewDays.js:38 */
     @GET("api/crew-days/public/{code}")
     suspend fun invitation(
@@ -169,6 +192,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCheckBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */
@@ -271,6 +295,13 @@ interface CrewDaysApi {
         @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
+    /** What became of the tap with this number. One that never arrived is closed in the same step. */
+    @POST("api/crew-days/visits/{id}/tries/{tryId}/settle")
+    suspend fun settleTry(
+        @Path("id") bookingId: String,
+        @Path("tryId") tryId: String,
+    ): CrewDayVisitResponse
+
     /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
     @POST("api/crew-days/visits/{id}/pay")
     suspend fun pay(
@@ -290,6 +321,20 @@ interface CrewDaysApi {
     suspend fun setPhotos(
         @Path("id") bookingId: String,
         @Body body: CrewDayPhotosBody,
+    ): CrewDayVisitResponse
+
+    /** Whether, and after how many months, the home is asked about the same work again. */
+    @POST("api/crew-days/visits/{id}/reminder")
+    suspend fun setReminder(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayReminderBody,
+    ): CrewDayVisitResponse
+
+    /** This crew alone may tell the home about its next days nearby. */
+    @POST("api/crew-days/visits/{id}/hear-again")
+    suspend fun setHearAgain(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayHearAgainBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:107 */
@@ -351,6 +396,13 @@ interface CrewDaysApi {
         @Body body: CrewDayRecommendBody,
     ): CrewDayRequestPageDto
 
+    /** A home's own yes to one offer, its first choice, or its yes taken back. It books nothing. Route backend/routes/crewDays.js */
+    @POST("api/crew-days/offers/{id}/works")
+    suspend fun sayWorks(
+        @Path("id") offerId: String,
+        @Body body: CrewDayWorksBody,
+    ): CrewDayRequestPageDto
+
     /** What a home is asked for each kind of work. An older server has no such page. */
     @GET("api/crew-days/questions")
     suspend fun questions(): CrewDayQuestionsResponse
@@ -370,6 +422,18 @@ interface CrewDaysApi {
 
 /** Crew Day for the crew that runs it. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDayCrewApi {
+    /** This person's own coming stops, without anything of whose homes they are. Route backend/routes/crewDays.js */
+    @GET("api/crew-days/business/{businessId}/my-stops")
+    suspend fun myStops(
+        @Path("businessId") businessId: String,
+    ): CrewDayMyStopsResponse
+
+    /** Whether a report of that home would be taken, whatever its date. It leaves no trace. */
+    @GET("api/crew-days/my-stops/{id}")
+    suspend fun myStop(
+        @Path("id") homeId: String,
+    ): CrewDayMyStopAnswerDto
+
     /** Offers to come for a street that asked. Route backend/routes/crewDays.js, `requests/:id/offers` */
     @POST("api/crew-days/requests/{id}/offers")
     suspend fun makeOffer(
@@ -425,7 +489,23 @@ interface CrewDayCrewApi {
     suspend fun jobs(
         @Path("businessId") businessId: String,
         @Query("date") date: String,
+        /** The day being changed, so that it isn't in its own way. */
+        @Query("day") dayId: String? = null,
+        /** The day's own date, when [date] is to be its rain date. */
+        @Query("rain_for") rainFor: String? = null,
+        /** The hours of the form, `10:00`, to be told about daylight and the team. */
+        @Query("start") start: String? = null,
+        @Query("end") end: String? = null,
+        /** The team being planned: `team_id`, `equipment_ids`, `service`, `latitude`, `longitude`, `radius_m`. */
+        @retrofit2.http.QueryMap team: Map<String, String> = emptyMap(),
     ): CrewDayJobsResponse
+
+    /** Whether the discounts of a form are worth it to the crew. It keeps nothing. */
+    @POST("api/crew-days/business/{businessId}/worth")
+    suspend fun worth(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): CrewDayWorthDto
 
     /** A new day, as a draft or opened now. Route backend/routes/crewDays.js:135 */
     @POST("api/crew-days")
@@ -487,10 +567,70 @@ interface CrewDayCrewApi {
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
 
-    /** Route backend/routes/crewDays.js:148 */
-    @POST("api/crew-days/{id}/invite-past")
-    suspend fun invitePast(
+    /** The coming days that still take homes, and what can be done for each. */
+    @GET("api/crew-days/business/{businessId}/grow")
+    suspend fun grow(
+        @Path("businessId") businessId: String,
+    ): CrewDayGrowDto
+
+    /** Finished days, the newest first; [before]: `next_before` of the last answer, for earlier ones. */
+    @GET("api/crew-days/business/{businessId}/results")
+    suspend fun results(
+        @Path("businessId") businessId: String,
+        @Query("before") before: String?,
+    ): CrewDayResultsDto
+
+    @GET("api/crew-days/business/{businessId}/results/seasons")
+    suspend fun seasons(
+        @Path("businessId") businessId: String,
+    ): CrewDaySeasonsDto
+
+    @GET("api/crew-days/business/{businessId}/guest-ratings")
+    suspend fun guestRatings(
+        @Path("businessId") businessId: String,
+    ): CrewDayGuestRatingsDto
+
+    @GET("api/crew-days/{id}/result")
+    suspend fun result(
         @Path("id") dayId: String,
+    ): CrewDayResultResponse
+
+    @PUT("api/crew-days/{id}/own-costs")
+    suspend fun setOwnCosts(
+        @Path("id") dayId: String,
+        @Body body: CrewDayOwnCostsBody,
+    ): CrewDayResultResponse
+
+    @GET("api/crew-days/{id}/statement")
+    suspend fun statement(
+        @Path("id") dayId: String,
+    ): CrewDayStatementResponse
+
+    /** The same rows as a spreadsheet: a text/csv attachment. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/crew-days/{id}/statement.csv")
+    suspend fun statementCsv(
+        @Path("id") dayId: String,
+    ): ResponseBody
+
+    /** Whether homes may join on the day itself. */
+    @PUT("api/crew-days/{id}/walk-ups")
+    suspend fun setWalkUps(
+        @Path("id") dayId: String,
+        @Body body: CrewDayWalkUpsBody,
+    ): CrewDayStepResponse
+
+    /** Past customers with a yes who may still hear about this day. */
+    @GET("api/crew-days/{id}/past-customers")
+    suspend fun pastCustomers(
+        @Path("id") dayId: String,
+    ): CrewDayPastCustomersDto
+
+    /** Only the homes named. An address of its own: a server from before the choice would write to everybody at the old one. */
+    @POST("api/crew-days/{id}/invite-chosen")
+    suspend fun inviteChosen(
+        @Path("id") dayId: String,
+        @Body body: CrewDayChosenBody,
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:149 */

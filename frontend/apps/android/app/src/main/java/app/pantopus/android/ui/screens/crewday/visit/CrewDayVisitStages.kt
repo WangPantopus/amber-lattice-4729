@@ -11,9 +11,9 @@ import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
-import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
@@ -52,7 +52,7 @@ internal fun CrewDayVisitDto.stage(): CrewDayVisitStage =
 internal fun CrewDayVisitDto.pageTitle(): String =
     if (stop != null && stage() == CrewDayVisitStage.Finished) "Work stopped" else stage().title
 
-private val CrewDayVisitDto.crewName: String get() = day.crew?.name ?: "the crew"
+internal val CrewDayVisitDto.crewName: String get() = day.crew?.name ?: "the crew"
 
 /** The photos and the note beside what was agreed, so both can be compared before anything is paid. */
 @Composable
@@ -63,8 +63,10 @@ internal fun FinishedWork(
     onStep: (String) -> Unit,
     onPay: (CrewDayPayDto) -> Unit,
     report: @Composable () -> Unit,
+    /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
+    payUnknown: Boolean,
 ) {
-    CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
@@ -125,7 +127,9 @@ internal fun Receipt(
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
-    onRemind: (Boolean) -> Unit,
+    onReceipt: (invoiceId: String) -> Unit,
+    /** What the home may be written about later. */
+    later: @Composable () -> Unit,
     report: @Composable () -> Unit,
 ) {
     val steps = visit.pageSteps()
@@ -152,22 +156,26 @@ internal fun Receipt(
             )
             TaxInside(terms)
         }
-        Steps(visit, steps.filter { it.key == "receipt" }, busy, onStep)
+        val receipts = visit.receipts.orEmpty().filter { it.path != null }
+        if (receipts.size > 1) {
+            receipts.forEach { one ->
+                CrewDayButton(
+                    "Receipt: ${one.label}, ${crewDollars(one.amountCents)}",
+                    { onReceipt(one.invoiceId) },
+                    Modifier.testTag("crewDay.receipt.${one.invoiceId}"),
+                    CrewDayButtonStyle.Secondary,
+                )
+            }
+        } else {
+            Steps(visit, steps.filter { it.key == "receipt" }, busy, onStep)
+        }
     }
     Private("Private to you. Other people in your home can't see it.")
     CrewDayProblem(problem)
     report()
     Steps(visit, steps.filter { it.key != "receipt" && it.key != "report" }, busy, onStep)
     Work(visit, "The finished work")
-    if (visit.status == "paid") {
-        CrewDayChoice(
-            checked = visit.remindNextSeason,
-            onPick = { onRemind(!visit.remindNextSeason) },
-            title = "Remind me next season",
-            detail = "We ask first. Nothing is ever booked for you.",
-            multiple = true,
-        )
-    }
+    later()
     if (help.isNotEmpty()) {
         CrewDayCard(title = "Need help with this visit?") {
             CrewDayQuiet("Tell us and Pantopus support looks into it. The crew hears too, so it can put it right.")

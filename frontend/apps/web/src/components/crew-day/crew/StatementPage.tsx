@@ -7,6 +7,7 @@ import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
+import { useShown } from '../newest';
 import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
 
 type Statement = crewDays.CrewDayStatement;
@@ -32,15 +33,16 @@ function HomeRows({ home }: { home: Home }) {
 
 /** Every dollar of one day, by home. The amounts come from the payments themselves; nothing is added up here. */
 export default function StatementPage({ businessId, dayId }: { businessId: string; dayId: string }) {
-  const [now, setNow] = useState<Statement | null>(null);
+  const [now, setNow, begin] = useShown<Statement | null>(null);
   const [problem, setProblem] = useState<{ text: string; status?: number } | null>(null);
   const [again, setAgain] = useState(false);
-  const load = useCallback(() => crewDays.readStatement(dayId).then((r) => { setNow(r.statement); setProblem(null); }).catch((error) => {
+  const load = useCallback(() => { const turn = begin(); return crewDays.readStatement(dayId).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
+    if (!turn.wanted()) return;
     const { message, status } = apiError(error);
     // Somebody who may not see money any more: what was open before goes too.
     if (status === 403) setNow(null);
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
-  }), [dayId]);
+  }); }, [dayId, begin, setNow]);
   useEffect(() => { void load(); const back = () => { if (document.visibilityState === 'visible') void load(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); }, [load]);
   const dayHref = `/app/businesses/${businessId}/crew-days/d/${dayId}`;
   const page = `mx-auto max-w-5xl px-4 py-5 lg:py-8 ${besideRound}`;

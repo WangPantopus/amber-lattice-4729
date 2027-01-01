@@ -155,6 +155,7 @@ async function tooLate(booking, day, userId, { reason, note, paths, pressed }, w
   await store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind: 'late_stop_sent', data: { reason, why, ...(note && !secret ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) }, visibleTo: 'crew' });
   const waits = why === 'reported' && await holdTheCharge(booking.id, reason).catch((err) => { logger.error('crewDay.late_stop_charge_not_held', { bookingId: booking.id, error: err.message }); return false; });
   const after = await bookings.loadBooking(booking.id);
+  require('./alarms').soon();
   await notices.stoppedLate(day, after, { reason: REASONS[reason], secret: reason === 'hurt', why: LATE[why], byUserId: userId, waits, times: timesText({ captured_at: pressed, at: nowIso() }, day) }).catch((err) => logger.error('crewDay.late_stop_not_told', { bookingId: booking.id, error: err.message }));
   return { taken: 'support', text: `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}` };
 }
@@ -205,7 +206,7 @@ async function stop(bookingId, userId, body = {}) {
       proposal: { ...withStop(booking, { id: crypto.randomUUID(), reason: body.reason, note, photo_paths: paths, at: nowIso(), by: userId, captured_at: pressed, report: was?.report || null, cleared_at: null }),
         case: { ...(reported || worse ? booking.proposal?.case : {}), stopped: true, original_total_cents: booking.price_cents } },
       ...(reported ? {} : { problem_status: 'open', problem_kind: reason.kind, problem_note: null, problem_photo_paths: [], problem_opened_at: booking.problem_opened_at && worse ? booking.problem_opened_at : nowIso(), problem_resolved_at: null, problem_resolution: null,
-        problem_due_at: reason.urgent ? urgentDue() : require('./problems').nextBusinessDayFivePm(theirDay.timezone) }),
+        problem_due_at: reason.urgent ? urgentDue() : require('./problems').dueAt(booking, theirDay) }),
     }, asRead(booking));
     first = true;
     return { booking: now, day: theirDay };
@@ -231,6 +232,7 @@ async function stop(bookingId, userId, body = {}) {
   if (secret) await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'stop_note', data: { note }, visibleTo: 'operator' });
   // A question about more work makes no sense any more.
   if (rules.extraOpen(after)) await require('./extras').withdraw(after.id, userId).catch((err) => logger.warn('crewDay.extra_left_open', { bookingId: after.id, error: err.message }));
+  if (reason.urgent) require('./alarms').soon();
   await notices.workStopped(day, after, { reason, quiet: quiet(after), byUserId: userId, times: timesText(stopOf(after), day) }).catch(() => {});
   return { booking: after, sent };
 }
@@ -334,7 +336,7 @@ async function clear(booking, day, operatorId, note) {
   if (answered && !uncleared(booking)) return booking;
   if (!stopped(booking) || !REASONS[reason].urgent) throw refuse('NOT_STOPPED', 'This visit doesn\'t wait for a clearance.');
   if (already) return booking;
-  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').nextBusinessDayFivePm(day.timezone) }, asRead(booking));
+  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').dueAt(booking, day) }, asRead(booking));
   await store.addEvent({ day, booking: cleared, actorUserId: operatorId, actorRole: 'operator', kind: 'stop_cleared', data: { note }, visibleTo: 'crew' });
   await notices.stopCleared(day, cleared, note).catch(() => {});
   return cleared;

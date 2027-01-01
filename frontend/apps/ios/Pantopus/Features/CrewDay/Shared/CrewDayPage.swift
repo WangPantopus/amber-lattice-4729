@@ -120,6 +120,18 @@ struct CrewDayDock<Content: View>: View {
     }
 }
 
+/// The box being typed in, in a sheet. With the keyboard up only a little room is left above the pinned bar, and a box
+/// that fills with words would run on behind it: the sheet scrolls as far as it takes to show all of the box.
+@Observable @MainActor
+final class CrewDaySheetTyping {
+    private(set) var box = ""
+    private(set) var turn = 0
+
+    func show(_ box: String) {
+        (self.box, turn) = (box, turn + 1)
+    }
+}
+
 /// A short sheet of a page: its title, a line under it, its words and its buttons. What `dock` holds stays at the foot; at
 /// the accessibility text sizes, where it would take half the screen, it ends the page instead.
 struct CrewDaySheet<Content: View, Dock: View>: View {
@@ -130,45 +142,52 @@ struct CrewDaySheet<Content: View, Dock: View>: View {
     var holdsWork = false
     var isBusy = false
     var detents: Set<PresentationDetent> = [.medium, .large]
+    /// False while the dock has nothing in it: an empty bar would cover the page's last rows.
+    var hasDock = true
     let onClose: @MainActor () -> Void
     @ViewBuilder let content: () -> Content
     @ViewBuilder let dock: () -> Dock
     @State private var height: CGFloat = 320
     @State private var dockHeight: CGFloat = 0
+    @State private var typing = CrewDaySheetTyping()
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var pinsDock: Bool {
-        Dock.self != EmptyView.self && !typeSize.isAccessibilitySize
+        Dock.self != EmptyView.self && hasDock && !typeSize.isAccessibilitySize
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let line { CrewDayWords(text: line, isQuiet: true) }
-                    content()
-                    if !pinsDock { dock() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        if let line { CrewDayWords(text: line, isQuiet: true) }
+                        content()
+                        if !pinsDock { dock() }
+                    }
+                    .padding(Spacing.s4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
-                if pinsDock {
-                    CrewDayDock(content: dock)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if pinsDock {
+                        CrewDayDock(content: dock)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                    }
                 }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(closes, action: onClose).disabled(isBusy)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: typing.turn) { proxy.scrollTo(typing.box) }
+                .background(Theme.Color.appBg)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(closes, action: onClose).disabled(isBusy)
+                    }
                 }
             }
         }
+        .environment(typing)
         .crewDayShowsPartsAtTop()
         .quoteCardHeight(height + (pinsDock ? dockHeight : 0))
         .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)

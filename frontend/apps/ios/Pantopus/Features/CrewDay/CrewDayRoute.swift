@@ -9,8 +9,8 @@
 import SwiftUI
 
 public enum CrewDayRoute: Hashable, Sendable {
-    /// A street's invitation, by its code.
-    case invitation(code: String)
+    /// A street's invitation, by its code, and where the person really came from.
+    case invitation(code: String, via: CrewDayVia? = nil)
     /// A household's own visit; `reviews` opens the reservation on it, right after a price was accepted.
     case visit(id: String, reviews: Bool = false)
     /// Your Crew Days.
@@ -25,21 +25,51 @@ public enum CrewDayRoute: Hashable, Sendable {
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
     /// One day for its crew; `homeId` opens beside it on a big screen.
-    case crewDay(businessId: String, dayId: String, homeId: String? = nil)
+    /// `opens` is what it was opened for.
+    case crewDay(businessId: String, dayId: String, homeId: String? = nil, opens: CrewDayDayOpening? = nil)
+    /// The coming days that still take homes, and how to fill them.
+    case grow(businessId: String)
     /// One home, where a list and a home don't stand side by side. `opens` is what it was opened for; `hidesMoney` for somebody
     /// who works the route and doesn't run it.
     case crewHome(homeId: String, opens: CrewDayHomeOpening? = nil, hidesMoney: Bool = false)
     case newDay(businessId: String, start: CrewDayStart)
     case editDay(businessId: String, dayId: String)
+    /// How finished days went, opened on one of them; and every dollar of one day.
+    case results(businessId: String, dayId: String? = nil)
+    case statement(businessId: String, dayId: String)
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
+    /// The crew's teams, vehicles and barriers, and each team's week.
+    case teams(businessId: String)
+    case schedule(businessId: String)
+}
+
+/// What a day's page is opened for: the sheet comes up with it, where it still applies.
+public enum CrewDayDayOpening: Hashable, Sendable {
+    case share, invite
+}
+
+/// How a household came to an invitation. It goes along with its first request, and no page says anything about it.
+public enum CrewDayVia: String, Hashable, Sendable {
+    /// The link or the card the crew shares, and the invitation a household passes on.
+    case crew, neighbor
+    /// From inside Pantopus: days near the home, a street that asked, an invitation of a crew that was here before, or the
+    /// crew's own page.
+    case nearby, request, invite, search
+
+    /// The one mark of a link. Marks that contradict each other say nothing, one without a word among them included, and neither
+    /// does a word we don't know.
+    static func inLink(_ query: [URLQueryItem]?) -> CrewDayVia? {
+        let marks = Set((query ?? []).filter { $0.name == "via" }.map { $0.value ?? "" })
+        return marks.count == 1 ? marks.first.flatMap(CrewDayVia.init(rawValue:)) : nil
+    }
 }
 
 /// What a home's page is opened for, from the route: the page comes up with it.
 public enum CrewDayHomeOpening: String, Hashable, Sendable {
-    case report, cantGetIn, newTime, extra, messages
-    /// Damage that was there before the crew came.
-    case damage
+    case report, cantGetIn, newTime, release, extra, messages
+    /// What was done before the work stopped, and damage that was there before.
+    case stopReport, damage
 }
 
 /// What a new day starts from.
@@ -86,7 +116,7 @@ extension CrewDayRoute {
     /// The screen of a person's own link; nil for a crew's, whose stack its business makes.
     init?(_ destination: DeepLinkRouter.Destination) {
         switch destination {
-        case let .crewDayInvitation(code): self = .invitation(code: code)
+        case let .crewDayInvitation(code, via): self = .invitation(code: code, via: via)
         case let .crewDayVisit(id): self = .visit(id: id)
         case .crewDays: self = .mine
         case let .crewDayAsk(businessId): self = .ask(businessId: businessId, crewName: nil)
@@ -134,8 +164,8 @@ struct CrewDayScreen: View {
 
     @ViewBuilder private var screen: some View {
         switch route {
-        case let .invitation(code):
-            CrewDayInvitationView(code: code, onBack: onBack, open: open)
+        case let .invitation(code, via):
+            CrewDayInvitationView(code: code, via: via, onBack: onBack, open: open)
         case let .visit(id, reviews):
             CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
         case .mine:
@@ -152,8 +182,8 @@ struct CrewDayScreen: View {
                 CrewDaysTabView(businessId: businessId, open: open)
             }
             .environment(\.mainButtonKind, .business)
-        case let .crewDay(businessId, dayId, homeId):
-            CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, onBack: onBack, open: open)
+        case let .crewDay(businessId, dayId, homeId, opens):
+            CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, opens: opens, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         case let .crewHome(homeId, opens, hidesMoney):
             CrewDayHomeView(homeId: homeId, opens: opens, hidesMoney: hidesMoney, onBack: onBack)
@@ -164,8 +194,23 @@ struct CrewDayScreen: View {
         case let .editDay(businessId, dayId):
             CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
+        case let .grow(businessId):
+            CrewDayGrowView(businessId: businessId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .results(businessId, dayId):
+            CrewDayResultsView(businessId: businessId, dayId: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .statement(businessId, dayId):
+            CrewDayStatementView(businessId: businessId, dayId: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
         case let .calendarCheck(businessId, offerId):
             CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .teams(businessId):
+            CrewDayTeamsView(businessId: businessId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .schedule(businessId):
+            CrewDayScheduleView(businessId: businessId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         }
     }

@@ -38,6 +38,13 @@ async function resume(campaign) {
   if (campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now()) {
     throw fail(409, 'CAMPAIGN_ENDED', 'This campaign has reached its end date.');
   }
+  // Resumed with its item still sold out, it would only be paused again.
+  const { sell_item_id: itemId, pause_when_sold_out: pauses } = campaign.creative_payload || {};
+  if (pauses && itemId) {
+    const remaining = require('../mailCampaigns/remaining');
+    const item = await remaining.itemFor(campaign.business_user_id, itemId);
+    if (!item || item.sold_out) throw fail(409, 'ITEM_SOLD_OUT', `${item?.name || 'Its item'} ${remaining.gone(item).why}. ${remaining.gone(item).todo} first, then resume.`);
+  }
   const row = await shared.moveCampaign(campaign.id, 'paused', 'active');
   if (!row) throw fail(409, 'CAMPAIGN_NOT_PAUSED', "This campaign isn't paused.");
   return row;
@@ -392,9 +399,9 @@ async function notifyClosed(campaign, refundCents, finalStatus, feeCents = 0, re
 
 // ─── Jobs ──────────────────────────────────────────────────────────────────
 
-/** Campaigns that reached their end date, ran out of slots, or got a slot back. */
+/** Campaigns that reached their end date, ran out of slots, got a slot back, or sold out of what they are about. */
 async function sweepLifecycle() {
-  const out = { ended: 0, exhausted: 0, reopened: 0 };
+  const out = { ended: 0, exhausted: 0, reopened: 0, sold_out: 0 };
   const nowIso = new Date().toISOString();
   const due = must(await supabaseAdmin.from('AdCampaign').select('id')
     .in('status', ['scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'])
@@ -413,6 +420,7 @@ async function sweepLifecycle() {
       if (await shared.moveCampaign(row.id, 'budget_exhausted', 'active')) out.reopened += 1;
     }
   }
+  out.sold_out = await require('../mailCampaigns/remaining').pauseSoldOut();
   return out;
 }
 
@@ -543,6 +551,8 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
   } else if (dispute.status === 'lost') {
     // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
     await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
+    // It stays `disputed`, as nothing is left to settle; why says that the bank has decided (resultsPage).
+    must(await supabaseAdmin.from('AdCampaign').update({ close_reason: shared.DISPUTE_LOST }).eq('id', campaign.id).eq('status', 'disputed'), 'dispute.lost');
     // eslint-disable-next-line global-require
     await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
     must(await supabaseAdmin.from('CampaignBudgetShard')

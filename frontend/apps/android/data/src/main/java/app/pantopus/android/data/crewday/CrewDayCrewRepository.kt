@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
@@ -15,28 +16,44 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
+import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopAnswerDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
+import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
+import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -59,11 +76,35 @@ open class CrewDayCrewRepository
     ) {
         open suspend fun list(businessId: String): NetworkResult<CrewDayListDto> = crewDayCall { api.list(businessId) }
 
+        /** Null: the server couldn't read them. */
+        open suspend fun myStops(businessId: String): NetworkResult<CrewDayMyStopsDto?> = crewDayCall { api.myStops(businessId).myStops }
+
+        open suspend fun myStop(homeId: String): NetworkResult<CrewDayMyStopAnswerDto> = crewDayCall { api.myStop(homeId) }
+
         /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
         open suspend fun jobs(
             businessId: String,
             date: String,
-        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date).jobs }
+            team: Map<String, String> = emptyMap(),
+        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date, team = team).jobs }
+
+        /** What the pilot says about [date], for a day of its own or the rain date of the one on [rainFor]; null: nothing. */
+        open suspend fun pilotDay(
+            businessId: String,
+            date: String,
+            dayId: String?,
+            rainFor: String?,
+        ): NetworkResult<CrewDayPilotDayDto?> = crewDayCall { api.jobs(businessId, date, dayId, rainFor).pilotDay }
+
+        /** What else speaks for or against [date] from [start] to [end]: daylight, and the saved day's people. */
+        open suspend fun look(
+            businessId: String,
+            date: String,
+            dayId: String?,
+            start: String,
+            end: String,
+            team: Map<String, String> = emptyMap(),
+        ): NetworkResult<CrewDayJobsResponse> = crewDayCall { api.jobs(businessId, date, dayId, start = start, end = end, team = team) }
 
         /** A new day from [form]; [open]: opened for booking now, else kept as a draft. */
         open suspend fun create(
@@ -94,9 +135,13 @@ open class CrewDayCrewRepository
             form: CrewDayForm,
             note: String,
             hours: Int,
+            /** On a street where homes decide one by one, in place of [hours]. */
+            days: Int? = null,
         ): NetworkResult<CrewDayMyOfferDto> =
             crewDayCall {
-                val body = form.offer(note, hours).put("business_id", businessId).body()
+                val offer = form.offer(note, hours).put("business_id", businessId)
+                days?.let { offer.put("days", it) }
+                val body = offer.body()
                 requireNotNull(api.makeOffer(requestId, body).offer) { "no offer in the answer" }
             }
 
@@ -106,9 +151,11 @@ open class CrewDayCrewRepository
         open suspend fun confirmOffer(
             offerId: String,
             discoverable: Boolean,
+            teamId: String? = null,
         ): NetworkResult<String> =
             crewDayCall {
-                requireNotNull(api.confirmOffer(offerId, CrewDayConfirmOfferBody(discoverable)).crewDay) { "no day in the answer" }.id
+                val body = CrewDayConfirmOfferBody(discoverable, teamId)
+                requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
             }
 
         open suspend fun declineOffer(
@@ -123,10 +170,53 @@ open class CrewDayCrewRepository
             form: CrewDayForm,
         ): NetworkResult<Unit> = crewDayCall { api.saveTemplate(businessId, form.service, form.template().body()).close() }
 
+        /** What an hour leaves the crew by itself and on this trip, for [form] as it stands. It keeps nothing. */
+        open suspend fun worth(
+            businessId: String,
+            form: CrewDayForm,
+            dayId: String?,
+        ): NetworkResult<CrewDayWorthDto> =
+            crewDayCall { api.worth(businessId, form.worth().apply { dayId?.let { put("crew_day_id", it) } }.body()) }
+
         open suspend fun deleteTemplate(
             businessId: String,
             service: String,
         ): NetworkResult<Unit> = crewDayCall { api.deleteTemplate(businessId, service).close() }
+
+        /** What can still be done for the coming days. */
+        open suspend fun grow(businessId: String): NetworkResult<CrewDayGrowDto> = crewDayCall { api.grow(businessId) }
+
+        // ── What days brought in ──
+
+        open suspend fun results(
+            businessId: String,
+            before: String?,
+        ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
+
+        open suspend fun seasons(businessId: String): NetworkResult<CrewDaySeasonsDto> = crewDayCall { api.seasons(businessId) }
+
+        open suspend fun guestRatings(businessId: String): NetworkResult<CrewDayGuestRatingsDto> =
+            crewDayCall { api.guestRatings(businessId) }
+
+        open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }
+
+        /** An empty [costs] takes them away for good. */
+        open suspend fun setOwnCosts(
+            dayId: String,
+            costs: CrewDayOwnCostsBody,
+        ): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.setOwnCosts(dayId, costs).result) { "no result in the answer" } }
+
+        open suspend fun statement(dayId: String): NetworkResult<CrewDayStatementDto> =
+            crewDayCall { requireNotNull(api.statement(dayId).statement) { "no statement in the answer" } }
+
+        /** The spreadsheet's text, read off the main thread. */
+        open suspend fun statementCsv(dayId: String): NetworkResult<String> =
+            crewDayCall {
+                val body = api.statementCsv(dayId)
+                withContext(Dispatchers.IO) { body.use { it.string() } }
+            }
 
         // ── One day ──
 
@@ -137,7 +227,7 @@ open class CrewDayCrewRepository
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
-        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).body()) }
+        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).also(form::teamInto).body()) }
 
         open suspend fun setTeam(
             dayId: String,
@@ -167,7 +257,20 @@ open class CrewDayCrewRepository
             text: String,
         ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
 
-        open suspend fun invitePast(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.invitePast(dayId) }
+        /** Whether homes may join on the day itself, and the minutes kept free after each. */
+        open suspend fun setWalkUps(
+            dayId: String,
+            on: Boolean,
+            spareMinutes: Int,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setWalkUps(dayId, CrewDayWalkUpsBody(on, spareMinutes)) }
+
+        /** Past customers with a yes who may still hear about this day. */
+        open suspend fun pastCustomers(dayId: String): NetworkResult<CrewDayPastCustomersDto> = crewDayCall { api.pastCustomers(dayId) }
+
+        open suspend fun inviteChosen(
+            dayId: String,
+            homeIds: List<String>,
+        ): NetworkResult<CrewDayStep> = stepOf { api.inviteChosen(dayId, CrewDayChosenBody(homeIds)) }
 
         open suspend fun setOrder(
             dayId: String,

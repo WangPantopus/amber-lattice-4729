@@ -25,6 +25,15 @@ enum CrewDayClock {
         days.string(from: date)
     }
 
+    /// The day it is where the street is; by this phone's clock where the server named no zone.
+    static func day(_ date: Date, in zone: String?) -> String {
+        guard let there = zone.flatMap(TimeZone.init(identifier:)) else { return day(date) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = there
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
     static func date(_ day: String?) -> Date? {
         day.flatMap { days.date(from: String($0.prefix(10))) }
     }
@@ -130,7 +139,6 @@ struct CrewDayTimeBox: View {
                 .datePickerStyle(.compact)
                 .tint(Theme.Color.business)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .accessibilityLabel(label)
         }
     }
 }

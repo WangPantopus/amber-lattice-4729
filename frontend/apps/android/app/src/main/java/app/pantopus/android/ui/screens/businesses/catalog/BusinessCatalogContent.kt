@@ -4,7 +4,9 @@ package app.pantopus.android.ui.screens.businesses.catalog
 
 import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -100,6 +102,10 @@ data class BusinessCatalogItemRow(
     val options: List<CatalogModifierGroupDto> = emptyList(),
     /** The locations it is sold at; empty is every one. */
     val soldAt: List<String> = emptyList(),
+    /** Offered as one batch, open or over. */
+    val batch: ItemBatchDto? = null,
+    /** Its count is old, or nobody has said when it was made; null for one to go by, and for a register's. */
+    val countAsk: CountAsk? = null,
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -272,6 +278,7 @@ data class BusinessCatalogItemDraft(
             isOrderable = orderable?.let { it && canBeOrdered },
             stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
             sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
+            seenQuantity = stockWas.trim().toIntOrNull(),
             imageUrl = imageUrl,
             imageFileId = imageFileId.takeIf { imageUrl != null },
             sendsPhoto = imageUrl != imageWas,
@@ -433,3 +440,39 @@ data class BusinessCatalogFilter(
         }
     }
 }
+
+/** An item as the server has it, as the catalog draws it. */
+internal fun BusinessCatalogManagedItemDto.asRow(): BusinessCatalogItemRow =
+    BusinessCatalogItemRow(
+        id = id,
+        name = name,
+        description = description,
+        kind = BusinessCatalogKind.from(kind),
+        status = BusinessCatalogStatus.from(status),
+        priceCents = priceCents,
+        priceMaxCents = priceMaxCents,
+        priceUnit = priceUnit,
+        durationMinutes = durationMinutes,
+        isFeatured = isFeatured == true,
+        taxDeductible = taxDeductible == true,
+        suggestedAmounts = suggestedAmounts.orEmpty(),
+        categoryId = categoryId,
+        categoryName = category?.name,
+        booksOnline = booking?.on == true,
+        orderable = isOrderable,
+        inStock = inStock != false,
+        stockLeft = stockQuantity.takeIf { trackInventory == true },
+        syncedBy = externalProvider,
+        imageUrl = imageUrl,
+        imageFileId = imageFileId,
+        prepMinutes = prepMinutes,
+        options = modifiers.orEmpty(),
+        soldAt = soldAt.orEmpty(),
+        batch = batch,
+        countAsk =
+            when {
+                oldCount?.byHand == true -> CountAsk.Old(details?.countedAt)
+                countUndated == true -> CountAsk.Undated
+                else -> null
+            },
+    )

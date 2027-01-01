@@ -683,6 +683,8 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   /** Both null: the photo is taken off. */
   image_file_id: string | null;
   image_url: string | null;
+  /** Beside a changed count: the one the form opened with (null: uncounted). 409 COUNT_CHANGED when it has moved. */
+  seen_quantity: number | null;
   gallery_file_ids: string[];
   status: string;
   is_featured: boolean;
@@ -1351,6 +1353,13 @@ export interface NearbyShop {
   /** The day its listing was last renewed. */
   listed_on: string | null;
 }
+
+/** One other shop's thing, as the item search answers it: `distance_miles` is from the first shop. */
+export type ElsewhereItem = ItemSearchResult & { low_stock?: boolean; ready_text?: string; order_by?: string; order_by_text?: string; business: { town?: string | null } };
+
+/** Something like a thing that can't be ordered at its shop now, at one other shop near it; null for none. Signed in or out. */
+export const itemElsewhere = (businessId: string, itemId: string, locationId: string | null, options?: { signal?: AbortSignal }) =>
+  get<{ item: ElsewhereItem | null }>(`/api/businesses/${businessId}/items/${itemId}/elsewhere`, locationId ? { location_id: locationId } : undefined, options);
 
 export async function searchItemsNearby(params: {
   /** 2 to 80 characters. */

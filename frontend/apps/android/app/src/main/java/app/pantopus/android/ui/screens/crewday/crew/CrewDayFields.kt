@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,11 @@ internal fun CrewPane(content: @Composable () -> Unit) = CompositionLocalProvide
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
+private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+/** "2027-01-14" as "Jan 14". */
+internal fun shortDay(date: String): String = runCatching { LocalDate.parse(date).format(SHORT_DAY) }.getOrDefault(date)
+
 /** "2027-01-14" as "Thu, Jan 14". */
 internal fun dayWords(date: String): String = runCatching { LocalDate.parse(date).format(DAY) }.getOrDefault("")
 
@@ -80,7 +86,8 @@ internal fun CrewDayPickField(
 ) {
     val shape = RoundedCornerShape(Radii.md)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        Text(label, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+        // The field says these words itself, and what is picked with them.
+        Text(label, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary, modifier = Modifier.clearAndSetSemantics {})
         Row(
             modifier =
                 Modifier
@@ -99,7 +106,7 @@ internal fun CrewDayPickField(
                 value.ifEmpty { placeholder },
                 style = PantopusTextStyle.body,
                 color = if (value.isEmpty()) PantopusColors.appTextMuted else PantopusColors.appText,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).clearAndSetSemantics {},
             )
             PantopusIconImage(icon, null, size = 18.dp, tint = PantopusColors.appTextSecondary)
         }
@@ -114,6 +121,7 @@ internal fun CrewDayDateField(
     onDate: (String) -> Unit,
     modifier: Modifier = Modifier,
     earliest: LocalDate? = null,
+    latest: LocalDate? = null,
     hint: String? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +137,7 @@ internal fun CrewDayDateField(
             },
             onDismiss = { picking = false },
             earliest = earliest,
+            latest = latest,
             confirmLabel = "Done",
         )
     }

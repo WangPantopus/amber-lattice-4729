@@ -89,7 +89,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-2xl font-extrabold tracking-tight text-app-text">{order.order_number}</h3>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : WORDS[order.status] ?? order.status}</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : WORDS[order.status] ?? order.status}</span>
             {minutesLeft !== null && (
               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesLeft <= 5 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} data-testid="accept-countdown">
                 <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, new Date(now), order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
@@ -140,11 +140,11 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
       {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
-      {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day without a pickup code.</p>}
+      {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day: nobody marked it as picked up.</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
-      {order.external_sync && (
-        <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>
-          {order.external_sync.error ? `Not in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'} yet: ${order.external_sync.error}` : `Also in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'}`}
+      {order.external_sync && (order.external_sync.todo || order.external_sync.error || order.external_sync.external_order_id) && (
+        <p className={`mt-2 text-xs ${order.external_sync.todo || order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`} data-testid="register-line">
+          {order.external_sync.todo || order.external_sync.error || `Also in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'}`}
         </p>
       )}
 

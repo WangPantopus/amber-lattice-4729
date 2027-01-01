@@ -4,14 +4,14 @@
  * Crew Day photos: completion photos, what it found and its answer to a report from the crew, and the household's own (for a price or a problem),
  * stored without their metadata (services/photoMetadata.js: no location, camera or time; HEIC becomes JPEG) in the
  * existing private completion bucket (GIG_COMPLETION_BUCKET) under crew-day/<crew_day_id>/<booking_id>/, and read
- * only through short-lived signed URLs by that household, the crew and the operator.
+ * only through short-lived signed URLs by that household, the crew and the operator. One that is left out is deleted (./photoGone.js).
  */
 
 const crypto = require('crypto');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { removePhotoMetadata, PhotoNotCleanedError } = require('../photoMetadata');
+const { removePhotoMetadata, MediaNotCleanedError } = require('../photoMetadata');
 const { CrewDayError } = require('./rules');
 
 const SIGNED_URL_SECONDS = 60 * 60;
@@ -42,19 +42,33 @@ function prefixFor(booking, purpose) {
   return `crew-day/${booking.crew_day_id}/${booking.id}/${purpose}-`;
 }
 
-/** Stores one photo for a booking and answers its path. */
-async function store({ booking, purpose, buffer }) {
+/** The sign in a photo's name of who sent it. Nobody can read a person from it, and only the same person's identity gives it again. */
+const signsOf = (id, sender) => require('./guests').photoSigns(id, sender);
+/** Whether this path is one of this booking's, for one of these purposes, and was sent by `sender`. By its name alone. */
+function sentBy(booking, purposes, path, sender) {
+  const [, id, sign, extension] = (typeof path === 'string' && /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_([0-9a-f]{24})\.(jpg|png)$/.exec(path)) || [];
+  return Boolean(id) && purposes.some((purpose) => path === `${prefixFor(booking, purpose)}${id}_${sign}.${extension}`) && signsOf(id, sender).some((one) => crypto.timingSafeEqual(Buffer.from(sign), Buffer.from(one)));
+}
+/** Takes one photo out of the storage. One that isn't there is as good as deleted. */
+async function remove(path) {
+  const { error } = await (await bucket()).remove([path]);
+  if (error) throw new Error(error.message);
+}
+
+/** Stores one photo for a booking and answers its path. `sender`: who sends it (./photoGone.js). */
+async function store({ booking, purpose, buffer, sender = null }) {
   if (!PURPOSES.includes(purpose)) throw new CrewDayError(422, 'VALIDATION', 'Say what the photo is for.', { field: 'purpose' });
   let cleaned;
   try {
     cleaned = await removePhotoMetadata(buffer);
   } catch (error) {
-    if (error instanceof PhotoNotCleanedError) throw new CrewDayError(error.status, error.code, error.message);
+    if (error instanceof MediaNotCleanedError) throw new CrewDayError(error.status, error.code, error.message);
     throw error;
   }
   const extension = EXTENSIONS[cleaned.mimetype];
   if (!extension) throw new CrewDayError(415, 'PHOTO_TYPE', 'Send a JPEG, PNG or HEIC photo.');
-  const path = `${prefixFor(booking, purpose)}${crypto.randomUUID()}.${extension}`;
+  const id = crypto.randomUUID();
+  const path = `${prefixFor(booking, purpose)}${id}${sender ? `_${signsOf(id, sender)[0]}` : ''}.${extension}`;
   const target = await bucket();
   const { error } = await target.upload(path, cleaned.buffer, { contentType: cleaned.mimetype, cacheControl: '0', upsert: false });
   if (error) {
@@ -86,4 +100,4 @@ async function signedUrls(paths = []) {
   }
 }
 
-module.exports = { store, validPaths, signedUrls, PURPOSES };
+module.exports = { store, sentBy, remove, validPaths, signedUrls, PURPOSES };

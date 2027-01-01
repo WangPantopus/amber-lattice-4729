@@ -108,16 +108,25 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
         public let id: String
         public let name: String
         public let priceDeltaCents: Int
+        /// This one is sold out, the rest of the item isn't. Nil when it can be had, and never sent with an item's form: the server
+        /// keeps the mark where the form doesn't say.
+        public var soldOut: Bool?
+
+        public var isSoldOut: Bool {
+            soldOut == true
+        }
 
         private enum CodingKeys: String, CodingKey {
             case id, name
             case priceDeltaCents = "price_delta_cents"
+            case soldOut = "sold_out"
         }
 
-        public init(id: String, name: String, priceDeltaCents: Int = 0) {
+        public init(id: String, name: String, priceDeltaCents: Int = 0, soldOut: Bool? = nil) {
             self.id = id
             self.name = name
             self.priceDeltaCents = priceDeltaCents
+            self.soldOut = soldOut
         }
 
         public init(from decoder: any Decoder) throws {
@@ -125,7 +134,13 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
             id = try c.decode(String.self, forKey: .id)
             name = try c.decode(String.self, forKey: .name)
             priceDeltaCents = c.lenient(Int.self, forKey: .priceDeltaCents) ?? 0
+            soldOut = c.lenient(Bool.self, forKey: .soldOut)
         }
+    }
+
+    /// What can be chosen now.
+    public var left: [Option] {
+        options.filter { !$0.isSoldOut }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -161,13 +176,17 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let lowStock: Bool
     /// The shop counted it by hand a while ago, and it may have run out since.
     public let stockUnsure: Bool
+    /// Where orders are accepted right away, one with this waits for the shop.
+    public let looksFirst: Bool
     public let prepMinutes: Int?
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     public let soldAt: [String]?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    public let batch: ItemBatchDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case modifiers
+        case modifiers, batch
         case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
         case categoryName = "category_name"
@@ -175,6 +194,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         case inStock = "in_stock"
         case lowStock = "low_stock"
         case stockUnsure = "stock_unsure"
+        case looksFirst = "looks_first"
         case prepMinutes = "prep_minutes"
     }
 
@@ -186,9 +206,11 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
         lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
         stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+        looksFirst = c.lenient(Bool.self, forKey: .looksFirst) ?? false
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         modifiers = c.lossyList(StorefrontModifierGroupDTO.self, forKey: .modifiers)
         soldAt = c.lenient([String].self, forKey: .soldAt)
+        batch = c.lenient(ItemBatchDTO.self, forKey: .batch)
     }
 
     init(
@@ -198,17 +220,21 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         inStock: Bool = true,
         lowStock: Bool = false,
         stockUnsure: Bool = false,
+        looksFirst: Bool = false,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
-        soldAt: [String]? = nil
+        soldAt: [String]? = nil,
+        batch: ItemBatchDTO? = nil
     ) {
         self.soldAt = soldAt
+        self.batch = batch
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable
         self.inStock = inStock
         self.lowStock = lowStock
         self.stockUnsure = stockUnsure
+        self.looksFirst = looksFirst
         self.prepMinutes = prepMinutes
         self.modifiers = modifiers
     }

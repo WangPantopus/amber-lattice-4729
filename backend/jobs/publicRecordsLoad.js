@@ -23,7 +23,7 @@ function due(source, entry, now) {
 }
 
 // A registry has bad nights; this many days past its due date with no good load, somebody has to look.
-const STOPPED_AFTER_DAYS = 3;
+const { STOPPED_AFTER_DAYS } = config;
 
 /**
  * Says that a source has stopped answering: on its third day past due, and once a week from then on. (A quarantined read says

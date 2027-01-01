@@ -15,7 +15,7 @@
 //   - Frame 3 partial-series: warn banner + 'unavailable' rows + dual CTA.
 //   - Frame 4 recap: 34×34 accent tile + repeat icon + session count header + per-row remove.
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -34,12 +34,15 @@ import {
 import clsx from "clsx";
 import type { SlotConflict } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
+import { dateFromToday, uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
+import { requestId } from "@/components/money/money";
 import {
   decodeError,
   asSlotConflict,
   SlotConflictAlternatives,
   useSchedulingOwner,
 } from "@/components/scheduling";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import EmptyState from "@/components/ui/EmptyState";
 import {
   formatDay,
@@ -47,7 +50,6 @@ import {
   money,
   durationLabel,
   viewerTimezone,
-  tzAbbrev,
 } from "./edgeUtils";
 
 type Interval = "weekly" | "biweekly" | "monthly";
@@ -69,24 +71,53 @@ const WEEKDAY_LABELS = [
   "Saturday",
 ];
 
-function addInterval(d: Date, interval: Interval, steps: number): Date {
-  const next = new Date(d);
-  if (interval === "monthly") next.setMonth(next.getMonth() + steps);
-  else
-    next.setDate(next.getDate() + steps * (interval === "biweekly" ? 14 : 7));
-  return next;
+// Dates belong to the appointment zone. UTC here is only a calendar for
+// counting weekdays. Resolve each date separately before showing or sending it.
+function firstVisit(start: string | null, zone: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    if (!start) return { date: dateFromToday(1, zone), time: "14:00" };
+    const at = new Date(start);
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(start) || !Number.isFinite(at.getTime())) return null;
+    return wallTime(at, zone);
+  } catch {
+    return null;
+  }
 }
 
-/** Shift a date to a given weekday (0=Sun…6=Sat) within the same week. */
-function shiftToWeekday(d: Date, targetDay: number): Date {
-  const result = new Date(d);
-  const current = result.getDay();
-  const diff = targetDay - current;
-  result.setDate(result.getDate() + diff);
-  return result;
+function visitDates(
+  first: ReturnType<typeof firstVisit>,
+  zone: string,
+  weekday: number,
+  interval: Interval,
+  count: number,
+): { visits: Date[]; problem?: string } {
+  if (!first) {
+    return { visits: [], problem: "Open the appointment again to check its time and time zone." };
+  }
+  const anchor = new Date(first.date + "T00:00:00Z");
+  // Choose the next matching date, never one before the requested start.
+  anchor.setUTCDate(anchor.getUTCDate() + (weekday - anchor.getUTCDay() + 7) % 7);
+  const visits: Date[] = [];
+  for (let i = 0; i < count; i++) {
+    const day = new Date(anchor);
+    if (interval === "monthly") {
+      day.setUTCMonth(anchor.getUTCMonth() + i);
+      if (day.getUTCDate() !== anchor.getUTCDate()) {
+        return { visits: [], problem: "That day is missing in a shorter month. Pick a first visit from the 1st to the 28th or change how often you repeat." };
+      }
+    } else {
+      day.setUTCDate(anchor.getUTCDate() + i * (interval === "biweekly" ? 14 : 7));
+    }
+    const date = day.toISOString().slice(0, 10);
+    const instant = uniqueWallTime(date, first.time, zone);
+    if (instant === null) {
+      return { visits: [], problem: `The clocks change on ${formatDay(day.toISOString(), "UTC")}. Pick another day or return to the appointment to choose a different time.` };
+    }
+    visits.push(new Date(instant));
+  }
+  return { visits };
 }
-
-// ─── Occurrence status from server (simulated — real server returns availability) ─
 
 type OccStatus = "open" | "conflict" | "unavailable";
 
@@ -176,23 +207,18 @@ function TimeChip({ time }: { time: string }) {
 }
 
 function OccurrenceRow({
-  date,
+  dayLabel,
   time,
   status,
   onRemove,
 }: {
-  date: Date;
+  dayLabel: string;
   time: string;
   status: OccStatus;
   onRemove?: () => void;
 }) {
   const conflict = status === "conflict";
   const unavail = status === "unavailable";
-  const dayLabel = date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
 
   return (
     <div
@@ -212,7 +238,7 @@ function OccurrenceRow({
             ? "bg-app-warning-bg text-app-warning"
             : unavail
               ? "bg-app-surface-muted text-app-text-muted"
-              : "bg-app-success-bg text-app-success",
+              : "bg-app-surface-muted text-app-text-secondary",
         )}
       >
         {conflict ? (
@@ -220,7 +246,7 @@ function OccurrenceRow({
         ) : unavail ? (
           <CalendarX className="h-4 w-4" aria-hidden />
         ) : (
-          <CalendarCheck className="h-4 w-4" aria-hidden />
+          <Clock className="h-4 w-4" aria-hidden />
         )}
       </span>
       <div className="min-w-0 flex-1">
@@ -252,9 +278,9 @@ function OccurrenceRow({
         </span>
       ) : (
         <>
-          <span className="inline-flex items-center gap-1 rounded-full border border-app-success-light bg-app-success-bg px-2 py-0.5 text-[10px] font-bold uppercase text-app-success">
-            <CheckCircle2 className="h-2.5 w-2.5" aria-hidden />
-            Open
+          <span className="inline-flex items-center gap-1 rounded-full border border-app-border bg-app-surface-muted px-2 py-0.5 text-[10px] font-bold uppercase text-app-text-secondary">
+            <Clock className="h-2.5 w-2.5" aria-hidden />
+            Planned
           </span>
           {onRemove && (
             <button
@@ -275,25 +301,20 @@ function OccurrenceRow({
 // ─── Frame 4 recap row ────────────────────────────────────────────────────────
 
 function RecapRow({
-  date,
+  dayLabel,
   time,
   priceCents,
   currency,
   onRemove,
   last,
 }: {
-  date: Date;
+  dayLabel: string;
   time: string;
   priceCents: number;
   currency: string;
   onRemove: () => void;
   last?: boolean;
 }) {
-  const dayLabel = date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
   return (
     <div
       className={clsx(
@@ -323,6 +344,38 @@ function RecapRow({
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
+type VisitResult = {
+  start: string;
+  outcome: "Booked" | "Pending approval" | "Unavailable" | "Check calendar";
+};
+
+// A series can succeed for only some dates. Match instants, not array positions or
+// timestamp spellings. A lost or incomplete reply is never permission to send again.
+function visitResults(
+  sessions: string[],
+  result?: Awaited<ReturnType<typeof scheduling.createRecurringBookings>>,
+): VisitResult[] {
+  return sessions.map((start) => {
+    const time = Date.parse(start);
+    const visit = result?.created?.find((row) => Date.parse(row.start_at) === time);
+    const failure = result?.failed?.find((row) => Date.parse(row.start) === time);
+    let outcome: VisitResult["outcome"] = "Check calendar";
+    if (!failure && visit?.status === "confirmed") outcome = "Booked";
+    else if (!failure && visit?.status === "pending") outcome = "Pending approval";
+    else if (!visit && failure && ["SLOT_UNAVAILABLE", "SLOT_TAKEN", "SLOT_FULL", "HOST_UNAVAILABLE"].includes(failure.error)) {
+      outcome = "Unavailable";
+    }
+    return { start, outcome };
+  });
+}
+
+function watchEntry(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+const submittedEntry = () => Boolean(window.history.state?.recurringRequest);
+
 export default function RecurringSetup() {
   const owner = useSchedulingOwner();
   const searchParams = useSearchParams();
@@ -339,44 +392,32 @@ export default function RecurringSetup() {
   const priceCents = Number(params.get("price")) || 0;
   const currency = params.get("currency") || "USD";
 
-  // Base start: provided ?start, else the next round hour a day out.
-  const baseStart = useMemo(() => {
-    const fromQuery = params.get("start");
-    if (fromQuery) {
-      const d = new Date(fromQuery);
-      if (!Number.isNaN(d.getTime())) return d;
-    }
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    d.setHours(14, 0, 0, 0);
-    return d;
-  }, [params]);
-
+  const first = useMemo(() => firstVisit(params.get("start"), tz), [params, tz]);
   const [interval, setInterval] = useState<Interval>("weekly");
   const [count, setCount] = useState(6);
-  const [weekday, setWeekday] = useState<number>(baseStart.getDay());
+  const [chosenDay, setWeekday] = useState<number | null>(null);
+  const weekday = chosenDay ?? (first ? new Date(first.date + "T00:00:00Z").getUTCDay() : 0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const sending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [doneCount, setDoneCount] = useState<number | null>(null);
+  const [result, setReceipt] = useState<VisitResult[] | null>(null);
+  // Never reconstruct a submitted series from the URL. The operator may have
+  // removed dates or changed the cadence before confirming.
+  const submitted = useSyncExternalStore(watchEntry, submittedEntry, () => false);
+  const receipt = result ?? (submitted && !submitting ? [] : null);
+
   // Frame 4 recap state
   const [reviewing, setReviewing] = useState(false);
   const [removedIndices, setRemovedIndices] = useState<Set<number>>(new Set());
   // Partial-series (unavailable occurrences — in production these come from the API)
   const [unavailableIndices] = useState<Set<number>>(new Set());
 
-  // Derive base date aligned to selected weekday
-  const alignedStart = useMemo(
-    () => shiftToWeekday(baseStart, weekday),
-    [baseStart, weekday],
+  const { visits: allOccurrences, problem } = useMemo(
+    () => visitDates(first, tz, weekday, interval, count),
+    [first, tz, weekday, interval, count],
   );
-
-  const allOccurrences = useMemo(() => {
-    return Array.from({ length: count }, (_, i) =>
-      addInterval(alignedStart, interval, i),
-    );
-  }, [alignedStart, interval, count]);
 
   // Active occurrences = all minus removed (recap step)
   const activeOccurrences = useMemo(
@@ -397,35 +438,55 @@ export default function RecurringSetup() {
 
   const rangeLabel =
     activeOccurrences.length > 0
-      ? `${activeOccurrences[0].toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${activeOccurrences[activeOccurrences.length - 1].toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+      ? `${activeOccurrences[0].toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })} – ${activeOccurrences[activeOccurrences.length - 1].toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}`
       : "";
 
-  const timeLabel = formatTime(alignedStart.toISOString(), tz);
+  const timeLabel = first ? formatTime(first.date + "T" + first.time + ":00Z", "UTC") : "Check time";
 
   const confirm = async () => {
-    if (!eventTypeId) return;
+    if (!eventTypeId || sending.current || receipt || problem || !activeOccurrences.length) return;
+    sending.current = true;
     setSubmitting(true);
     setConflict(null);
     setError(null);
     const sessions = activeOccurrences
       .filter((_, i) => !unavailableIndices.has(i))
       .map((d) => d.toISOString());
+    // Keep only the random attempt ID on this history entry. Back or reload after
+    // a lost reply must not reserve another seat, even against an older server.
+    const attempt = requestId();
     try {
+      if (submittedEntry()) {
+        setReceipt([]);
+        return;
+      }
+      window.history.replaceState({ ...window.history.state, recurringRequest: attempt }, "");
       const res = await scheduling.createRecurringBookings(
         {
           event_type_id: eventTypeId,
+          client_request_id: attempt,
           sessions,
           invitee_timezone: tz,
         },
         owner,
       );
-      setDoneCount(res.bookings?.length ?? sessions.length);
+      setReceipt(visitResults(sessions, res));
     } catch (err) {
+      const status = (err as { statusCode?: number } | null)?.statusCode;
       const decoded = decodeError(err);
+      const alreadySent = decoded.kind === "error" && decoded.code === "SERIES_ALREADY_SUBMITTED";
+      if (!status || status >= 500 || status === 408 || alreadySent) {
+        setReceipt(alreadySent ? [] : visitResults(sessions));
+        return;
+      }
+      if (window.history.state?.recurringRequest === attempt) {
+        window.history.replaceState({ ...window.history.state, recurringRequest: null }, "");
+      }
       const c = asSlotConflict(decoded);
       if (c) setConflict(c);
       else setError(decoded.message);
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
@@ -449,24 +510,49 @@ export default function RecurringSetup() {
     );
   }
 
-  // Done state
-  if (doneCount != null) {
+  if (receipt) {
+    const booked = receipt.filter((row) => row.outcome === "Booked").length;
+    const uncertain = !receipt.length || receipt.some((row) => row.outcome === "Check calendar");
+    const complete = booked > 0 && booked === receipt.length;
+    const calendar = schedulingHref("/app/scheduling/bookings", owner);
     return (
-      <div className="mx-auto max-w-md py-10 text-center">
-        <span className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-app-success-bg">
-          <CheckCircle2 className="h-8 w-8 text-app-success" aria-hidden />
-        </span>
-        <h1 className="text-xl font-bold text-app-text-strong">
-          {doneCount} {doneCount === 1 ? "session" : "sessions"} booked
-        </h1>
-        <p className="mx-auto mt-2 max-w-xs text-sm text-app-text-muted">
-          Your series is set. We'll send a confirmation for each session.
-        </p>
+      <div className="mx-auto max-w-md space-y-4 py-6">
+        <div role="status" className="text-center">
+          {complete ? (
+            <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-app-success" aria-hidden />
+          ) : (
+            <AlertCircle className="mx-auto mb-3 h-8 w-8 text-app-warning" aria-hidden />
+          )}
+          <h2 className="text-xl font-bold text-app-text-strong">
+            {uncertain ? "Check your calendar" : `${booked} of ${receipt.length} booked`}
+          </h2>
+          <p className="mt-2 text-sm text-app-text-muted">
+            {!receipt.length
+              ? "A series was submitted from this page. Check your bookings before setting up another one."
+              : uncertain
+              ? "We couldn’t verify every date. Check your bookings before trying again."
+              : complete
+                ? "All dates are confirmed."
+                : "Only dates marked Booked are confirmed. Check the other dates before making changes."}
+          </p>
+        </div>
+        <ul className="divide-y divide-app-border rounded-2xl border border-app-border bg-app-surface px-3">
+          {receipt.map(({ start, outcome }) => (
+            <li key={start} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+              <time dateTime={start} className="text-app-text">
+                {formatDay(start, tz)} · {formatTime(start, tz)}
+              </time>
+              <span className={outcome === "Booked" ? "font-semibold text-app-success" : "font-semibold text-app-warning"}>
+                {outcome}
+              </span>
+            </li>
+          ))}
+        </ul>
         <Link
-          href="/app/scheduling/my-bookings"
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-app-personal-solid px-4 py-2.5 text-sm font-bold text-white"
+          href={calendar}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white"
         >
-          View my bookings
+          View bookings
           <ArrowRight className="h-4 w-4" aria-hidden />
         </Link>
       </div>
@@ -475,7 +561,7 @@ export default function RecurringSetup() {
 
   // ─── Frame 4: Series recap/review (before confirm) ────────────────────────
 
-  if (reviewing) {
+  if (reviewing && !problem) {
     const recapOccurrences = activeOccurrences.filter(
       (_, i) => !unavailableIndices.has(i),
     );
@@ -497,20 +583,28 @@ export default function RecurringSetup() {
           </div>
         </div>
 
+        <p className="text-sm text-app-text-secondary">
+          Times in {tz}. If a date is unavailable, the other visits can still be booked.
+        </p>
+
         {/* Recap card with per-row remove buttons */}
         <div className="rounded-2xl border border-app-border bg-app-surface p-3 shadow-sm">
           {recapOccurrences.map((d, i) => (
             <RecapRow
               key={d.toISOString()}
-              date={d}
+              dayLabel={formatDay(d.toISOString(), tz)}
               time={timeLabel}
               priceCents={priceCents}
               currency={currency}
               onRemove={() => {
+                if (sending.current) return;
                 // Map back to allOccurrences index
                 const allIdx = allOccurrences.indexOf(d);
                 if (allIdx >= 0) handleRemove(allIdx);
-                if (recapOccurrences.length - 1 === 0) setReviewing(false);
+                if (recapOccurrences.length === 1) {
+                  setRemovedIndices(new Set());
+                  setReviewing(false);
+                }
               }}
               last={i === recapOccurrences.length - 1}
             />
@@ -551,10 +645,15 @@ export default function RecurringSetup() {
             </button>
             <button
               type="button"
-              onClick={() => setReviewing(false)}
+              disabled={submitting}
+              onClick={() => {
+                // A different pattern has different dates. Never transfer a skip by row number.
+                setRemovedIndices(new Set());
+                setReviewing(false);
+              }}
               className="flex w-full items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text hover:bg-app-hover"
             >
-              Adjust the series
+              {removedIndices.size ? "Reset dates and adjust the series" : "Adjust the series"}
             </button>
           </div>
         </div>
@@ -567,8 +666,7 @@ export default function RecurringSetup() {
   return (
     <div className="mx-auto max-w-md space-y-4 pb-28">
       <p className="px-1 text-sm text-app-text-secondary">
-        Book the whole series in one go. We'll use the same time each week and
-        flag any that's taken.
+        Review your dates first. When you confirm, each available date can be booked even if others are taken.
       </p>
 
       {/* Recurrence controls card */}
@@ -629,7 +727,7 @@ export default function RecurringSetup() {
               ))}
             </div>
             <p className="text-xs text-app-text-muted">
-              We'll find {timeLabel} each time and flag any that's taken.
+              Availability at {timeLabel} is checked when you confirm.
             </p>
           </div>
         )}
@@ -670,43 +768,52 @@ export default function RecurringSetup() {
         </div>
       )}
 
-      {/* Occurrence list */}
-      <div>
-        <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
-          {isPartial
-            ? `${openCount} open · ${unavailCount} full`
-            : `${count} ${count === 1 ? "session" : "sessions"}`}
+      {problem ? (
+        <p role="alert" className="rounded-xl border border-app-warning-light bg-app-warning-bg p-3 text-sm text-app-text">
+          {problem}
         </p>
-        <div className="space-y-2">
-          {allOccurrences.map((d, i) => {
-            const status: OccStatus = unavailableIndices.has(i)
-              ? "unavailable"
-              : "open";
-            return (
-              <OccurrenceRow
-                key={d.toISOString()}
-                date={d}
-                time={`${timeLabel} · ${durationLabel(durationMin)}`}
-                status={status}
-              />
-            );
-          })}
-        </div>
-      </div>
+      ) : (
+        <>
+          {/* Occurrence list */}
+          <div>
+            <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
+              {isPartial
+                ? `${openCount} open · ${unavailCount} full`
+                : `${count} ${count === 1 ? "session" : "sessions"}`}
+            </p>
+            <div className="space-y-2">
+              {allOccurrences.map((d, i) => {
+                const status: OccStatus = unavailableIndices.has(i)
+                  ? "unavailable"
+                  : "open";
+                return (
+                  <OccurrenceRow
+                    key={d.toISOString()}
+                    dayLabel={formatDay(d.toISOString(), tz)}
+                    time={`${timeLabel} · ${durationLabel(durationMin)}`}
+                    status={status}
+                  />
+                );
+              })}
+            </div>
+          </div>
 
-      {/* Summary chip */}
-      <div className="flex items-center gap-3 rounded-xl border border-app-personal/30 bg-app-personal-bg p-3">
-        <Repeat className="h-4 w-4 shrink-0 text-app-personal" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-bold text-app-personal">
-            {count} sessions · {timeLabel}
-          </p>
-          <p className="mt-0.5 truncate text-[11px] tabular-nums text-app-text-muted">
-            {rangeLabel}
-            {total > 0 ? ` · ${money(total, currency)} total` : ""}
-          </p>
-        </div>
-      </div>
+          {/* Summary chip */}
+          <div className="flex items-center gap-3 rounded-xl border border-app-personal/30 bg-app-personal-bg p-3">
+            <Repeat className="h-4 w-4 shrink-0 text-app-personal" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-app-personal">
+                {count} sessions · {timeLabel}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] tabular-nums text-app-text-muted">
+                {rangeLabel}
+                {total > 0 ? ` · ${money(total, currency)} total` : ""}
+              </p>
+            </div>
+          </div>
+
+        </>
+      )}
 
       {/* Sticky footer */}
       <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-10 border-t border-app-border bg-app-surface/95 px-4 py-3 backdrop-blur">
@@ -717,6 +824,7 @@ export default function RecurringSetup() {
               <button
                 type="button"
                 onClick={() => setReviewing(true)}
+                disabled={!!problem}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white"
               >
                 Book the {openCount} that work
@@ -735,7 +843,7 @@ export default function RecurringSetup() {
             <button
               type="button"
               onClick={() => setReviewing(true)}
-              disabled={count === 0}
+              disabled={!!problem || count === 0}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
             >
               Review {count} bookings
@@ -744,7 +852,7 @@ export default function RecurringSetup() {
           )}
           <p className="text-center text-[11px] text-app-text-muted">
             {eventName}
-            {hostName ? ` · with ${hostName}` : ""} · times in {tzAbbrev(tz)}
+            {hostName ? ` · with ${hostName}` : ""} · times in {tz}
           </p>
         </div>
       </div>
