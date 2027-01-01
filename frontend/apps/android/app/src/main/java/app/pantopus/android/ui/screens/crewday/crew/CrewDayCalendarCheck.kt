@@ -63,6 +63,7 @@ data class CrewDayOfferPage(
     val roster: CrewTeamsDto,
     val request: CrewDayRequestDto?,
     val service: CrewDayServiceDto?,
+    val holdText: String?,
     // Structural equality alone cannot distinguish omitted terms from explicit empty objects or lists.
     val protectedTrip: Boolean = check.offer.hasTripConditions,
 ) {
@@ -90,6 +91,15 @@ internal fun CrewDayListDto.listsOffer(
     val listed = requests.flatMap { it.offersWithId(id) }
     val matches = listed.all { it.requestId == requestId } && (allowArchived || listed.isNotEmpty())
     return canEdit && requestId.isNotBlank() && id.isNotBlank() && matches
+}
+
+/** The same offer can occur both as the primary offer and inside a pooled street. */
+internal fun CrewDayListDto.withdrawal(id: String): List<CrewDayRequestDto>? {
+    val streets = requests.filter { it.offersWithId(id).isNotEmpty() }
+    val offers = streets.flatMap { it.offersWithId(id) }
+    val request = offers.firstOrNull()?.requestId ?: return null
+    if (!listsOffer(id, request)) return null
+    return streets.takeIf { offers.all { it.can.withdraw && it.status == "pending" } }
 }
 
 private fun CrewDayCalendarCheckDto.forEditor(
@@ -159,12 +169,18 @@ class CrewDayCalendarViewModel
             if (!current() || !check.forEditor(businessId, id, crew)) return denied(NetworkError.Forbidden)
             val request = crew.requests.firstOrNull { it.offersWithId(id).isNotEmpty() }
             val service = crew.services.firstOrNull { it.key == request?.service }
+            val holdText =
+                when (check.offer.commitment) {
+                    "guaranteed" -> crew.holdTexts?.guaranteed
+                    "conditional" -> crew.holdTexts?.conditional
+                    else -> null
+                }
             val roster = crews.teams(businessId)
             if (!current()) return NetworkResult.Failure(NetworkError.Forbidden)
             return when {
-                roster is NetworkResult.Success -> NetworkResult.Success(CrewDayOfferPage(check, roster.data, request, service))
+                roster is NetworkResult.Success -> NetworkResult.Success(CrewDayOfferPage(check, roster.data, request, service, holdText))
                 roster is NetworkResult.Failure && roster.error == NetworkError.NotFound ->
-                    NetworkResult.Success(CrewDayOfferPage(check, CrewTeamsDto(), request, service))
+                    NetworkResult.Success(CrewDayOfferPage(check, CrewTeamsDto(), request, service, holdText))
                 else -> denied((roster as NetworkResult.Failure).error)
             }
         }
@@ -295,6 +311,7 @@ fun CrewDayCalendarScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
                 OfferState(check)
+                page.holdText?.let { CrewDayQuiet(it) }
                 if (page.choosesTeam) {
                     WhichTeam(page.teams, offer, other) { if (busy == null) picked = it }
                 }

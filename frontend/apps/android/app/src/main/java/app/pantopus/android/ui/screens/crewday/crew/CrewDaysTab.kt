@@ -212,12 +212,10 @@ class CrewDaysTabViewModel
         }
 
         fun withdrawOffer(offerId: String) {
-            val request = state.value.loaded?.requests?.singleOrNull { it.myOffer?.id == offerId } ?: return
-            val offer = request.myOffer ?: return
-            if (!offer.can.withdraw) return
-            answer("$WITHDRAW$offerId", "Taken back.", { list ->
-                request in list.requests && list.listsOffer(offerId, offer.requestId.orEmpty())
-            }) { repository.withdrawOffer(offerId) }
+            val shown = state.value.loaded?.withdrawal(offerId) ?: return
+            answer("$WITHDRAW$offerId", "Taken back.", { it.withdrawal(offerId) == shown }) {
+                repository.withdrawOffer(offerId)
+            }
         }
 
         fun deleteTemplate(service: String) {
@@ -293,7 +291,7 @@ private fun CrewDaysList(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    val streets = state.loaded?.takeIf { it.canEdit }?.requests
+    val streets = state.loaded?.editableStreets()
     var declining by remember(streets) { mutableStateOf<String?>(null) }
     var takingBack by remember(streets) { mutableStateOf<String?>(null) }
     // The street being declined asked for any crew: passing on it, with nobody to tell.
@@ -518,6 +516,16 @@ private fun AskingStreet(
         CrewDayButton(if (request.anyCrew) "Not for us" else "Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
     }
 }
+
+private fun CrewDayListDto.editableStreets(): List<CrewDayRequestDto> =
+    if (!canEdit) {
+        emptyList()
+    } else {
+        requests.filter { street ->
+            val offer = street.myOffer
+            offer == null || listsOffer(offer.id, offer.requestId.orEmpty())
+        }
+    }
 
 private val CrewDayMyOfferDto.forReview get() = can.confirm || group != null
 
