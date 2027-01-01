@@ -98,7 +98,7 @@ async function named(card, intent, booking) {
   const use = await useFor(current, day).catch(() => null);
   if (!use || !matches(wallet, intent, current, day, use, proven()) ||
       terms(booking, day, use, intent.metadata.wallets) !== intent.metadata.wallet_terms) throw refused();
-  if (tooOld(intent)) throw new CrewDayError(422, 'WALLET_FORM_OLD', 'This form was open too long. Open it again. Nothing was asked of your card.');
+  if (tooOld(intent)) throw new CrewDayError(422, 'WALLET_FORM_OLD', 'This form was open too long. Open it again. Nothing was asked of your card this time.');
   return `${NAMES[wallet]} (${String(card.brand || 'card').replace(/^\w/, (c) => c.toUpperCase())})`.slice(0, 40);
 }
 

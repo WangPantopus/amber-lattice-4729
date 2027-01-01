@@ -42,17 +42,23 @@ async function setupFor(customer, about) {
 }
 
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
+/** The bank's form an app sends, or null where there is none by that number. Not being able to read it says nothing about the card, so that is a 503. */
+async function formOf(id) {
+  if (!/^seti_[A-Za-z0-9_]+$/.test(String(id))) return null;
+  try {
+    return await stripe().setupIntents.retrieve(String(id), { expand: ['payment_method'] });
+  } catch (err) {
+    if (err?.code === 'resource_missing' || err?.type === 'StripeInvalidRequestError') return null;
+    require('../../utils/logger').error('crewDay.card_form_unread', { error: err?.message });
+    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card. Please try again in a moment.");
+  }
+}
 
 /** The card the household chose: { payment_method_id, card_brand, card_last4 } to keep on the booking. */
 async function chosen(booking, body = {}, { readRepeat = false } = {}) {
   if (body.setup_intent_id) {
-    if (!/^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id))) throw notSaved();
-    let intent;
-    try {
-      intent = await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] });
-    } catch (_) {
-      throw notSaved();
-    }
+    const intent = await formOf(body.setup_intent_id);
+    if (!intent) throw notSaved();
     const customer = typeof intent.customer === 'string' ? intent.customer : intent.customer?.id;
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
@@ -84,7 +90,7 @@ function label(booking) {
 async function chosenFor(userId, about, body = {}) {
   if (body.setup_intent_id) {
     const customer = await stripeService().getOrCreateCustomer(userId);
-    const intent = /^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id)) ? await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] }).catch(() => null) : null;
+    const intent = await formOf(body.setup_intent_id);
     const theirs = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id;
     if (!intent || theirs !== customer || Object.entries(about).some(([key, value]) => intent.metadata?.[key] !== String(value)) || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     // An advance reservation has no visit wallet offer.
