@@ -61,12 +61,14 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         if (review) return@LaunchedEffect
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
+                val rechecked = now.recheck(context, viewModel.wallet)
+                if (viewModel.cardAsk.value !== now) return@LaunchedEffect
                 viewModel.cardAskShown()
                 // The person agrees to save a card "for this visit only": a card from another visit, or the one just
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
                     setupIntentClientSecret = now.setup.clientSecret,
-                    configuration = now.configuration(context),
+                    configuration = now.configuration(context, rechecked),
                 )
             }
             is CrewDayCardAsk.Bank -> {
