@@ -8,7 +8,7 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
-import { besideRound, quietButton, secondaryButton } from '../parts';
+import { privateTrip, besideRound, quietButton, secondaryButton } from '../parts';
 import DayForm, { blankForm, dropKept, withTemplate } from './DayForm';
 
 /** A day's saved form, to edit it or to start another like it (a repeat takes a new date and its hours, not its old jobs). */
@@ -39,6 +39,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
   const [problem, setProblem] = useState('');
+  const [hideMinimum, setHideMinimum] = useState(false);
   const denied = () => {
     setStart(null);
     setDay(null);
@@ -55,6 +56,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
         return;
       }
       setList(found);
+      setHideMinimum(Boolean(saved && privateTrip(saved)));
       if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return; }
       const asked = found.requests.find((r) => r.id === request);
       // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise in the form.
@@ -84,7 +86,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm onDenied={denied} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
+        <DayForm hideMinimum={hideMinimum} onDenied={denied} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
           onSubmit={async (form, open, said) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;

@@ -8,7 +8,7 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton, whenIn } from './parts';
+import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton, whenIn, ENOUGH_WORK, publicMinimum } from './parts';
 import SentPhotos, { type TakeOut } from './SentPhotos';
 import { askingAs, isPerson, personOf } from './lostTap';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
@@ -428,12 +428,13 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
   useEffect(() => { if (arrived && window.location.hash.startsWith('#visit-')) { const at = document.getElementById(window.location.hash.slice(1)); at?.scrollIntoView(); at?.focus({ preventScroll: true }); } }, [arrived]);
   if (!page) return <div className="p-4">{problem ? <Problem>{problem}</Problem> : <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}</div>;
   const { day, money, visits } = page;
+  const minimum = publicMinimum(day);
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4">
       <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}>Back to Crew Days</Link>
       <div><h1 className="text-2xl font-bold text-app-text">{day.title}</h1><p className="text-sm text-app-text-secondary">{[day.crew?.name, day.date_text, day.window_text].filter(Boolean).join(', ')}</p></div>
       <Card title={day.state.title} aside={<Chip tone={day.state.tone}>{day.state.label}</Chip>}>
-        <Rows rows={[{ label: 'Crew', value: day.crew ? `${day.crew.name}: ${day.crew.verified ? 'documents verified' : 'documents not verified'}, ${day.crew.payouts_enabled ? 'payouts on' : 'no payouts'}` : 'Unknown' }, { label: 'Goes ahead', value: day.commitment === 'guaranteed' ? 'Guaranteed' : `With ${day.min_homes} homes by ${day.decide_by_text}` }, { label: 'Homes', value: `${day.committed} of ${day.capacity}` },
+        <Rows rows={[{ label: 'Crew', value: day.crew ? `${day.crew.name}: ${day.crew.verified ? 'documents verified' : 'documents not verified'}, ${day.crew.payouts_enabled ? 'payouts on' : 'no payouts'}` : 'Unknown' }, { label: 'Goes ahead', value: day.commitment === 'guaranteed' ? 'Guaranteed' : minimum === null ? ENOUGH_WORK : `With ${minimum} homes${day.decide_by_text ? ` by ${day.decide_by_text}` : ''}` }, { label: 'Homes', value: `${day.committed} of ${day.capacity}` },
           ...day.price_options.map((o) => ({ label: o.label, value: o.needs_look ? 'Private quote' : dollars(o.price_cents ?? 0) })), ...day.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.needs_look ? 'Private quote' : dollars(o.price_cents ?? 0) })), { label: 'Included', value: day.included.join('; ') || 'Nothing listed' }, { label: 'Before the visit', value: day.prep_note || 'Nothing' }]} />
       </Card>
       {day.status === 'pending_review' && <Card title="Open this day?"><div className="space-y-3"><Field label="Note to the crew" hint="Needed when you ask for changes.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><div className="flex gap-2.5"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('yes', () => crewDays.adminReview(day.id, true, note.trim()))}><Busy on={busy === 'yes'}>Approve and open</Busy></button><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => void run('no', () => crewDays.adminReview(day.id, false, note.trim()))}><Busy on={busy === 'no'}>Ask for changes</Busy></button></div></div></Card>}

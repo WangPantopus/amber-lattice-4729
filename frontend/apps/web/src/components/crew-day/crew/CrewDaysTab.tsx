@@ -8,7 +8,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
-import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, publicMinimum, crewButton, quietButton, secondaryButton } from '../parts';
 import ConnectedCalendars from './ConnectedCalendars';
 import { useCrewTeams } from './RouteTeam';
 import { onlyPayouts } from './pilot';
@@ -18,6 +18,7 @@ const FILL = 'Offer guaranteed visits around the jobs you have. One home is enou
 const dayHref = (businessId: string, dayId: string) => `/app/businesses/${businessId}/crew-days/d/${dayId}`;
 
 function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDayCard }) {
+  const minimum = publicMinimum(day);
   return (
     <Link href={dayHref(businessId, day.id)} className="block p-4 first:rounded-t-2xl last:rounded-b-2xl hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-business">
       <span className="flex items-start gap-3">
@@ -27,7 +28,7 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
       </span>
-      {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block">{day.state.progress ? <Progress committed={day.state.progress.done} needed={day.state.progress.of} label={day.state.title} /> : <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</span>}
+      {day.state.key === 'forming' && minimum !== null && <span className="mt-3 block">{day.state.progress ? <Progress committed={day.state.progress.done} needed={day.state.progress.of} label={day.state.title} /> : <Progress committed={Math.min(day.committed, minimum)} needed={minimum} />}</span>}
     </Link>
   );
 }

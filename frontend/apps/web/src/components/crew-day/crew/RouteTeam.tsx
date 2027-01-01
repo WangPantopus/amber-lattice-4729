@@ -90,7 +90,7 @@ export function useRouteTeam(businessId: string | null, initial: Assignment, off
     setPicked(null);
     refresh();
   };
-  return { assignment, why, team, teams, people, equipment, ids, things, page, loading, error, needsTeam, setPicked, refused, refresh, offer };
+  return { actor, assignment, why, team, teams, people, equipment, ids, things, page, loading, error, needsTeam, setPicked, refused, refresh, offer };
 }
 
 type Route = ReturnType<typeof useRouteTeam>;

@@ -12,7 +12,8 @@ import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
 import { useShown } from '../newest';
-import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, quietButton, secondaryButton } from '../parts';
+import { isPerson } from '../lostTap';
+import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, dollars, privateTrip, footBar, quietButton, secondaryButton } from '../parts';
 import { FEW_YET } from './CrewDaysTab';
 import { RouteTeam, useRouteTeam } from './RouteTeam';
 import DayStrip from './DayStrip';
@@ -23,17 +24,24 @@ const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending
 const groupKey = (group: crewDays.CrewDayGroup) => group.version ?? JSON.stringify([group.state, group.stops, group.total_cents, group.net_cents, group.minutes, group.minutes_text, group.work, group.can]);
 
 /** What the crew weighs, in a few words. */
-const inShort = (group: crewDays.CrewDayGroup) => `${group.stops} ${group.stops === 1 ? 'home' : 'homes'}${group.net_cents === undefined || group.net_cents === null ? '' : `, ${dollars(group.net_cents)} left for you`}`;
+const countText = (n: number) => Number.isSafeInteger(n) && n > 0 ? `${n} ${n === 1 ? 'home' : 'homes'}` : 'No current count';
+const inShort = (group: crewDays.CrewDayGroup) => countText(group.stops);
 
 /** The homes that are ready, as the crew may know them: work and money, never whose. */
-function Group({ group, clash, held }: { group: crewDays.CrewDayGroup; clash: boolean; /** When the homes' cards are held. */ held?: string | null }) {
+function Group({ group, clash, held, protectedTrip }: { protectedTrip: boolean; group: crewDays.CrewDayGroup; clash: boolean; /** When the homes' cards are held. */ held?: string | null }) {
   return (
     <>
       <StateCard tone={group.waits_for_pantopus ? 'info' : group.state === 'short' || clash ? 'warn' : 'good'} title={group.title} body={group.text} deadline={group.short?.until_text ?? group.answer_by_text ?? null} />
       {group.changed_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{group.changed_text}</p>}
       {clash && <StateCard tone="warn" title="You already have work then" body="You can't say yes to these homes over it. Free that time, or let them know." />}
-      {group.work && group.work.length > 0 && <Card title="The work"><Rows rows={group.work.map((one) => ({ label: one.label, value: `${one.homes} ${one.homes === 1 ? 'home' : 'homes'}` }))} />{group.minutes_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.minutes_text}</p>}</Card>}
-      {(group.total_cents !== undefined || held) && <Card title="About the money">{group.total_cents !== undefined && <><Rows rows={[{ label: 'Homes pay', value: dollars(group.total_cents) }, ...(group.net_cents === undefined ? [] : [{ label: 'Left for you', value: dollars(group.net_cents), strong: true }])]} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.net_cents === undefined && group.net_text ? `${group.net_text}. ` : 'After fees. '}Nothing is paid before the work.</p></>}{held && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{held}</p>}</Card>}
+      {group.work && group.work.length > 0 && <Card title="The work"><Rows rows={group.work.map((one) => ({ label: one.label, value: countText(one.homes) }))} />{group.minutes_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.minutes_text}</p>}</Card>}
+      {(group.total_cents !== undefined || held) && <Card title="About the money">
+        {typeof group.total_cents === 'number' && <Rows rows={[{ label: 'Total for the homes', value: dollars(group.total_cents) }]} />}
+        <p className="mt-3 text-sm leading-5 text-app-text-secondary">
+          {protectedTrip ? 'The amount left for you is unavailable. The day still needs its scheduled check.' : group.net_text || 'The amount left for you is unavailable.'}
+        </p>
+        {held && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{held}</p>}
+      </Card>}
     </>
   );
 }
@@ -70,8 +78,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const unread = useRef(false);
   const load = useCallback(() => {
     const turn = begin();
-    crewDays.checkOffer(offerId).then((r) => { if (!turn.show(r)) return; keepSeen(r); if (unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
-  }, [offerId, begin, keepSeen]);
+    crewDays.checkOffer(offerId).then((r) => { if (!turn.show(r)) return; keepSeen(r); if (unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setNow(null); setSeen(null); setProblem(apiError(error).message); } });
+  }, [offerId, begin, keepSeen, setNow]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   const act = async (key: string, step: () => Promise<void>) => {
     if (busy) return;
@@ -92,6 +100,10 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const back = <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>;
   if (!now) return <div className="mx-auto max-w-3xl px-4 py-4">{back}{problem ? <div className="py-4"><Problem>{problem}</Problem></div> : <p role="status" className="py-6 text-sm text-app-text-secondary">Opening your offer…</p>}</div>;
   const { offer } = now;
+  const protectedTrip = privateTrip(offer);
+  if (offer.id !== offerId || (protectedTrip && !isPerson(null, team.actor))) {
+    return <div className="px-4 py-4">{back}<Problem>Reload this offer to check your access.</Problem></div>;
+  }
   // In a pool nobody chooses: homes say yes for themselves, and the crew opens its day when it likes.
   const pool = offer.status === 'pending' && offer.pooled ? offer : null;
   // Homes reserved before this yes, and enough of them are ready: the crew says yes to exactly this group.
@@ -114,7 +126,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          {group && <div ref={groupTop} tabIndex={-1} className="scroll-mt-20 space-y-5 outline-none"><Group group={group} clash={now.clash} held={held} />{stuck && <StateCard tone="warn" title="This day can't open now" body={now.text} />}</div>}
+          {group && <div ref={groupTop} tabIndex={-1} className="scroll-mt-20 space-y-5 outline-none"><Group protectedTrip={protectedTrip} group={group} clash={now.clash} held={held} />{stuck && <StateCard tone="warn" title="This day can't open now" body={now.text} />}</div>}
           {!group && <StateCard tone={pool?.enough && !now.clash ? 'good' : waits ? 'info' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />}
           {!group && offer.reserved_text && <p className="px-1 text-sm font-semibold leading-5 text-app-text">{offer.reserved_text}</p>}
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
@@ -128,6 +140,9 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
         </div>
         <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
+          {Array.isArray(offer.worth_text) && offer.worth_text.length > 0 && (
+            <Card title="Your private trip conditions"><ul className="space-y-2 text-sm text-app-text">{offer.worth_text.map((line, i) => <li key={i}>{line}</li>)}</ul></Card>
+          )}
           <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
           {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
           {(opens || (group && !now.clash && !stuck && !waits) || (deciding && offer.can.confirm && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
@@ -136,7 +151,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
               {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. {seen && inShort(seen) !== inShort(group) ? `Before: ${inShort(seen)}. Now: ${inShort(group)}.` : 'Read how it stands now before you answer.'}</p> : !stuck && !waits && !now.clash && <p className="text-sm leading-5 text-app-text-strong"><span className="font-semibold text-app-text">{inShort(group)}.</span>{!group.can.accept && ' Saying yes means you come, even if another home leaves.'}</p>}
               <Problem>{problem}</Problem>
               {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(group); setResting(true); setTimeout(() => setResting(false), 900); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
-              {!changed && !stuck && !waits && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await calendar.check((checked) => crewDays.confirmOffer(offerId, found, { ...checked, stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) })); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
+              {!changed && !stuck && !waits && group.stops > 0 && (group.can.accept === true || (!protectedTrip && group.can.guarantee === true)) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await calendar.check((checked) => crewDays.confirmOffer(offerId, found, { ...checked, stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) })); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
               {!changed && group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy) || resting} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
             </div>
           )}

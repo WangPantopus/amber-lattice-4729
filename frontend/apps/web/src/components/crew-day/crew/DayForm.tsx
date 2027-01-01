@@ -10,13 +10,13 @@ import DateLook from './DateLook';
 import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
 import { concernsTeam, RouteTeam, useRouteTeam } from './RouteTeam';
 import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
-import OfferPreview, { clock } from './OfferPreview';
+import OfferPreview, { clock, previewForHomes } from './OfferPreview';
 import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import SameWork, { askAgain } from './SameWork';
 import WorthIt from './WorthIt';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
-import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
+import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, ENOUGH_WORK, privateTrip, publicMinimum, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
 type Form = crewDays.CrewDayForm;
 type Price = crewDays.CrewDayPriceInput;
@@ -167,10 +167,10 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, hideMinimum = false, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
-  initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
+  hideMinimum?: boolean; initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
@@ -526,6 +526,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   );
   // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
   // A gap is a trip the crew makes anyway. Only when the pilot asks for a minimum is it said and shown.
+  const privateTemplate = !dayId && list.templates?.some((one) => one.service === form.service && privateTrip(one));
+  const privateConditions = hideMinimum || privateTemplate || privateTrip(form);
+  const publicCount = privateConditions ? null : publicMinimum(form);
+  const tripText = publicCount === null ? ENOUGH_WORK : `Goes ahead with ${publicCount} homes`;
   const commitment = can('commitment') && (!fill || form.commitment === 'conditional') && (
     <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Are you already coming here?</legend>
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
@@ -534,7 +538,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const minimum = form.commitment === 'conditional' && can('min_homes') && (
     <Card title="How many homes make it worth the trip?"><div className="space-y-4">
       {can('min_homes') && <>
-        <Pills legend="Homes you need" name="crew-day-minimum" values={Array.from({ length: max - 1 }, (_, i) => i + 2)} value={form.min_homes ?? 2} onPick={(n) => set({ min_homes: n, capacity: Math.max(n, form.capacity) })} hint="The day confirms by itself at this number. You can confirm sooner at the same prices." />
+        <Pills legend="Homes you need" name="crew-day-minimum" values={Array.from({ length: max - 1 }, (_, i) => i + 2)} value={form.min_homes ?? 2} onPick={(n) => set({ min_homes: n, capacity: Math.max(n, form.capacity) })} hint={privateConditions ? 'Only the scheduled check of card holds can confirm this day.' : 'You can confirm early at the same prices.'} />
         {can('decide_by') && <Field label="Decide by" hint="At least two days before. Empty: a week before.">{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={form.service_date || undefined} value={form.decide_by ? form.decide_by.slice(0, 10) : ''} onChange={(e) => set({ decide_by: e.target.value ? new Date(`${e.target.value}T18:00:00`).toISOString() : null })} />}</Field>}
       </>}
     </div></Card>
@@ -555,7 +559,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
-        {!pantopus && businessId && <WorthIt businessId={businessId} form={form} taxBp={rateOf(tax) ?? 0} onPrices={(price_options) => set({ price_options })} />}
+        {!privateConditions && !pantopus && businessId && <WorthIt businessId={businessId} form={form} taxBp={rateOf(tax) ?? 0} onPrices={(price_options) => set({ price_options })} />}
     </>
   );
   const taxAndReply = (
@@ -679,10 +683,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <div className={columns}>
           <Card title="What homes will see">
             {offering ? <div className="space-y-3"><When>{form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}` : 'No date yet'}</When>
-              <OfferTerms offer={{ price_options: form.price_options.filter((o) => o.label.trim()).map((o, i) => ({ ...o, id: String(i) })), add_ons: form.add_ons.filter((o) => o.label.trim()).map((o, i) => ({ ...o, id: String(i) })), needs_text: form.commitment === 'guaranteed' ? 'Comes for one home' : `Goes ahead with ${form.min_homes} homes`, included: form.included.filter((v) => v.trim()), excluded: form.excluded.filter((v) => v.trim()), outside_only: form.outside_only, prep_note: form.prep_note || null,
+              <OfferTerms offer={{ price_options: form.price_options.filter((o) => o.label.trim()).map(({ label, price_cents, needs_look }, i) => ({ label, price_cents, needs_look, id: String(i) })), add_ons: form.add_ons.filter((o) => o.label.trim()).map(({ label, price_cents, needs_look }, i) => ({ label, price_cents, needs_look, id: String(i) })), needs_text: form.commitment === 'guaranteed' ? 'Comes for one home' : tripText, included: form.included.filter((v) => v.trim()), excluded: form.excluded.filter((v) => v.trim()), outside_only: form.outside_only, prep_note: form.prep_note || null,
                 rain_date: form.rain_date ? { date: form.rain_date.date, window_start: form.rain_date.window_start ?? form.window_start, window_end: form.rain_date.window_end ?? form.window_end, date_text: short(form.rain_date.date), window_text: `${clock(form.rain_date.window_start ?? form.window_start)} to ${clock(form.rain_date.window_end ?? form.window_end)}` } : null }} />
               {note.trim() && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{note.trim()}”</p>}</div>
-            : <OfferPreview picture offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} feePct={null} />}
+            : <OfferPreview picture offer={previewForHomes({ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: publicCount })} feePct={null} />}
           </Card>
           <div className={side}>
             {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body={list.readiness?.offer_text ?? 'Publish your page, set up payouts and have Pantopus check your documents first.'} />}
@@ -693,11 +697,11 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               <Field label="A note to the homes (optional)" hint="Phone numbers and email addresses are taken out.">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're on the next street that morning." />}</Field>
               <Field label={pool ? 'How long your offer stands' : 'It lasts'}>{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
             {!offering && !blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
-            {priced.length > 0 && feePct !== null && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0) ?? 0) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
+            {!privateConditions && priced.length > 0 && feePct !== null && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0) ?? 0) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
               ...(homesThatFit > 0 ? [{ label: <>{homesThatFit === 1 ? 'If one home books' : `If ${homesThatFit} homes book`}<span className="block text-[0.8125rem] font-normal text-app-text-secondary">{priced[0].label}{cost ? ', after your costs' : ', before your costs'}</span></>, value: signed(homesThatFit * leaves(priced[0].price_cents ?? 0)), strong: true }] : []),
               ...(homesThatFit > 1 && form.commitment === 'guaranteed' ? [{ label: 'If only one books', value: signed(leaves(priced[0].price_cents ?? 0)) }] : [])]} />
               <div className="mt-3"><Field label="What one stop costs you (optional)" hint="Labor, fuel, dumping. It stays on this page.">{(p) => <DollarInput {...p} cents={cost} parse={parseDollars} placeholder="85" onCents={setCost} />}</Field></div><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">For customers new to you, after Pantopus&apos;s {feePct}%. Pantopus pays the card&apos;s fee. Customers who paid you before have another rate. {rate > 0 ? 'Sales tax is still inside what you keep for each home, yours to report and pay.' : said.none ? 'You said that this work isn\'t taxed.' : 'You report and pay any tax.'} Your other jobs are never on the invitation.</p></Card>}
-            <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
+            <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : tripText }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
             {cancelLine}
             {blocked && offering ? null : blocked || paused ? (
               <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>

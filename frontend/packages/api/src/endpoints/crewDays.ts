@@ -241,8 +241,15 @@ export interface CrewDayOfferTerms {
 export interface CrewDayWorks { yes: boolean; first: boolean; price_state: 'listed' | 'asked' | 'quoted' | 'approved'; price_cents: number | null; option_label: string | null; since: string; text: string }
 /** What a crew reads of its offer in a pool: "5+ homes say this works", never fewer and never who. All left out where there is no pool. */
 export interface CrewDayPooled { pooled?: boolean; works_text?: string | null; /** Enough said yes for this trip. */ enough?: boolean; booking_open?: boolean; can_open?: boolean; open_text?: string; /** "2+ homes have reserved"; one home alone is never told. */ reserved_text?: string | null; /** The homes that are ready for this trip, without a name or an address. */ group?: CrewDayGroup | null }
+/** Private trip terms belong to an editor's detail views, never to public offer terms or list cards. */
+export interface CrewDayTripConditions {
+  min_proceeds_cents?: number; max_stops?: number; minutes?: number; travel_minutes?: number;
+  stories?: number[]; packages?: string[]; accepts_itself?: boolean;
+}
+export interface CrewDayPrivateTrip { worth?: CrewDayTripConditions; worth_text?: string[] }
+export interface CrewDayTripControls { least_proceeds: boolean; accepts_itself: boolean }
 export interface CrewDayGroup {
-  state: string; /** Stands for these homes, their work and the sums. Goes back with the yes. */ version?: string; title: string; text: string; changed_text?: string | null; stops: number; minutes?: number; minutes_text?: string | null; work?: { label: string; homes: number }[]; total_cents?: number; net_cents?: number; net_text?: string | null;
+  state: string; /** Stands for these homes, their work and the sums. Goes back with the yes. */ version?: string; title: string; text: string; changed_text?: string | null; stops: number; minutes?: number; minutes_text?: string | null; work?: { label: string; homes: number }[]; total_cents?: number; net_cents?: number | null; net_text?: string | null;
   answer_by_text?: string | null; short?: { needs: number; until_text: string | null } | null; /** Nobody at Pantopus is on duty for it right now: the crew's time doesn't run, and there is no yes to give. */ waits_for_pantopus?: boolean; can: { accept: boolean; /** Come for fewer homes than the trip needed. */ guarantee: boolean; decline: boolean };
 }
 export interface CrewDayOffered extends CrewDayOfferTerms {
@@ -540,7 +547,7 @@ export interface CrewDayPhone { text: string; number: string }
 export interface CrewDayPilot {
   on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null; /** What the pilot's next paid day has to be, or null when nothing is asked of it. `open: false`: a day can be saved and not opened. */ next_route?: { open: boolean; text: string | null; commitment: 'guaranteed' | 'conditional' | null; capacity: number | null; min_homes: number | null } | null; /** Which hours count from when on: to begin with, never to refuse. */ hours?: { first: string | null; last: string | null; from: string; to: string }[];
 }
-export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
+export interface CrewDayDetail extends CrewDayPrivateTrip, Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   /** The button to go ahead early, its sheet, and the number that goes back with the tap: the homes that are sure. Null when none is; left out by an older server. */
   confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
@@ -567,6 +574,7 @@ export interface CrewDayStreet {
   homes_text?: string | null; my_offer?: CrewDayMyOffer | null; /** The street is a pool: how many days an offer may stand there. */ pool?: { days: { least: number; usual: number }; text?: string | null } | null; /** A home asks whether this crew is still free. */ asked_again?: boolean; can_offer?: boolean; months_text?: string; fit_text?: string | null; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
+  worth_controls?: CrewDayTripControls;
   /** Left out by an older server. */ pilot?: CrewDayPilot | null;
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean; /** Whether offers may be sent to streets, and in words what is still missing. */ can_offer?: boolean; offer_missing?: string[]; offer_text?: string | null }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
@@ -621,8 +629,8 @@ const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 
 /** What a crew charges and does for one kind of work, kept to start a day or an offer from. Nothing of a street, a date or a home. */
 export type CrewDayTemplateInput = Pick<CrewDayForm, 'price_options' | 'add_ons' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'tax_rate_bp' | 'capacity' | 'radius_m' | 'minutes_per_home'>;
-export type CrewDayTemplate = CrewDayTemplateInput & { service: string; updated_at?: string };
-export interface CrewDayOfferCheck { offer: CrewDayMyOffer; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; clash: boolean; hours_left: number | null; can_confirm: boolean; text: string }
+export type CrewDayTemplate = CrewDayTemplateInput & CrewDayPrivateTrip & { service: string; updated_at?: string };
+export interface CrewDayOfferCheck { offer: CrewDayMyOffer & CrewDayPrivateTrip; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; clash: boolean; hours_left: number | null; can_confirm: boolean; text: string }
 export const packagePrices = (businessId: string, service: string) => get<CrewDayPackages>(`${base}/business/${id(businessId)}/packages/${id(service)}`);
 const templates = (businessId: string) => `${base}/business/${id(businessId)}/templates`;
 export const listTemplates = (businessId: string) => get<{ templates: CrewDayTemplate[] }>(templates(businessId));

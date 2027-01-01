@@ -13,7 +13,8 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from '../AskLine';
 import { useShown } from '../newest';
-import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
+import { isPerson } from '../lostTap';
+import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine, privateTrip, publicMinimum } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { DayPrices, AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
@@ -21,7 +22,7 @@ import RainMove from './RainMove';
 import { SavingsWaiting } from './SameWork';
 import { RouteTeam, concernsTeam, useRouteTeam } from './RouteTeam';
 import RouteTime from './RouteTime';
-import OfferPreview from './OfferPreview';
+import OfferPreview, { previewForHomes } from './OfferPreview';
 import { ManagerCall } from './Stop';
 import ShareCard from './ShareCard';
 import WalkUps from './WalkUps';
@@ -32,9 +33,10 @@ type Day = crewDays.CrewDayDetail;
 // Occupied spots include homes whose card still needs attention. Only the server can say who is sure.
 function early(day: Day) {
   if (day.status !== 'open' || day.confirmed !== false || day.can_edit !== true || day.can?.confirm_early !== true) return null;
+  // Private conditions are decided only by the scheduled server check.
+  if (privateTrip(day)) return null;
   if (!Object.hasOwn(day, 'confirm_with')) {
-    // A day with private trip conditions must wait for an explicit server decision.
-    if (Object.hasOwn(day, 'worth') || Object.hasOwn(day, 'worth_text') || day.editable_fields?.includes('worth')) return null;
+    if (day.editable_fields?.includes('worth')) return null;
     // Older days give only occupied spots. A current response never falls back to those spots.
     const homes = day.committed;
     if (!Number.isSafeInteger(homes) || homes <= 0) return null;
@@ -336,7 +338,12 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   };
   if (!day) return <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">{problem ? <><p role="alert" className="text-sm text-app-text">{problem}</p><button type="button" className={secondaryButton} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Opening the Crew Day…</p>}</div>;
 
+  if (privateTrip(day) && (!day.can_edit || !isPerson(null, team.actor) || day.id !== dayId || day.business_user_id !== businessId)) {
+    return <Problem>Reload the day to check your access.</Problem>;
+  }
+  if (privateTrip(day) && unread) return <div className="space-y-3 p-4"><Problem>{problem}</Problem><button className={secondaryButton} type="button" onClick={() => void load()}>Refresh this day</button></div>;
   const { state, can } = day;
+  const minimum = publicMinimum(day);
   const bound = boundBy(day.pilot);
   const shownRoute = day.routes.find((r) => r.date === route) ?? day.routes.find((r) => r.done < r.total) ?? day.routes[0];
   const onDay = day.status === 'in_progress' || day.routes.some((r) => r.stops.some((s) => s.address));
@@ -372,7 +379,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const count = !unread && day.id === dayId ? early(day) : null;
   const sure = count?.occupied ? undefined : count?.homes;
   const homesIn = `${sure} ${sure === 1 ? 'home' : 'homes'}`;
-  const enoughIn = Boolean(day.decided_by_cards && day.min_homes && sure && sure >= day.min_homes);
+  const enoughIn = Boolean(day.decided_by_cards && minimum && sure && sure >= minimum);
   const fixing = count?.fixing_text;
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
@@ -406,9 +413,12 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       <DayPrices.Provider value={day.price_options}>
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="space-y-5">
-          {!calm && <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && (state.progress ? <Progress committed={state.progress.done} needed={state.progress.of} label={state.title} /> : <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />)}</StateCard>}
+          {!calm && <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && minimum !== null && (state.progress ? <Progress committed={state.progress.done} needed={state.progress.of} label={state.title} /> : <Progress committed={Math.min(day.committed, minimum)} needed={minimum} />)}</StateCard>}
           {!sheet && <Problem>{problem}</Problem>}
           {unread && !sheet && <button type="button" className={secondaryButton} onClick={() => void load()}>Refresh this day</button>}
+          {day.can_edit && !unread && day.id === dayId && Array.isArray(day.worth_text) && day.worth_text.length > 0 && (
+            <Card title="Your private trip conditions"><ul className="space-y-2 text-sm text-app-text">{day.worth_text.map((line, i) => <li key={i}>{line}</li>)}</ul></Card>
+          )}
           {day.team && <Card title={day.team.name}>
             {day.team.equipment.length > 0 && <p className="text-sm text-app-text-secondary">{day.team.equipment.map((e) => e.name).join(', ')}</p>}
             {day.team.needs.map((text, i) => <p key={i} className="mt-2 rounded-xl bg-app-warning-bg p-2 text-sm text-app-text">{text}</p>)}
@@ -431,7 +441,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {day.could_go && <StateCard tone="info" title="Homes that need another day" body={day.could_go.text} />}
           {nextStop && !(wide && homeId === nextStop.id) && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
           {worker && day.manager_phone && <ManagerCall phone={day.manager_phone} />}
-          {can.open && <Card title="What homes will see"><OfferPreview offer={{ ...day, crew_name: day.crew?.name ?? null }} feePct={day.money?.fee_pct ?? null} /></Card>}
+          {can.open && <Card title="What homes will see"><OfferPreview offer={previewForHomes({ ...day, min_homes: minimum, crew_name: day.crew?.name ?? null })} feePct={privateTrip(day) ? null : day.money?.fee_pct ?? null} /></Card>}
           {onDay && shownRoute && shownRoute.total + shownRoute.off_route.length > 0 && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">{worker && nextStop ? 'Other stops' : 'Route'} <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}><Clock className="h-4 w-4" aria-hidden />Running late</button>}</div>
@@ -458,7 +468,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={count?.title ?? 'Confirm this day'}>
         <div className="space-y-4 pb-4">
           {count && reviewed?.id === day.id && count.homes === reviewed.homes && count.occupied === reviewed.occupied ? <>
-            <p className="text-sm leading-5 text-app-text-strong">{count.occupied ?? (enoughIn ? `${homesIn} ${sure === 1 ? 'is' : 'are'} in. Their cards decide by ${day.decide_by_text} whether the day goes ahead.` : `You asked for ${day.min_homes} homes. You would come for ${homesIn}.`)} If you confirm now, you come even if a card can’t be held or a home cancels. You can’t go back to a minimum afterwards.</p>
+            <p className="text-sm leading-5 text-app-text-strong">{count.occupied ?? (enoughIn ? `${homesIn} ${sure === 1 ? 'is' : 'are'} in. Their cards decide${day.decide_by_text ? ` by ${day.decide_by_text}` : ''} whether the day goes ahead.` : minimum ? `You asked for ${minimum} homes. You would come for ${homesIn}.` : `You would come for ${homesIn}.`)} If you confirm now, you come even if a card can’t be held or a home cancels. You can’t go back to a minimum afterwards.</p>
             <p className="text-sm leading-5 text-app-text-strong">Every home keeps its agreed price.</p>
             {fixing && <p className="text-sm leading-5 text-app-text-strong">{fixing}</p>}
             {day.money && <Rows rows={[{ label: 'Projected for you', value: dollars(day.money.projected_net_cents), strong: true }]} />}

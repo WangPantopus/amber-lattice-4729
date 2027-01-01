@@ -50,6 +50,14 @@ export function StateCard({ tone, title, body, deadline, heading: Heading = 'h2'
   );
 }
 
+// An editor may also see a home minimum on a private trip. It never goes onto a public card.
+export const privateTrip = (value: object) => Object.hasOwn(value, 'worth') || Object.hasOwn(value, 'worth_text');
+export function publicMinimum(trip: { min_homes?: number | null }) {
+  const count = trip.min_homes;
+  return !privateTrip(trip) && typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : null;
+}
+export const ENOUGH_WORK = 'Goes ahead once enough work is booked on this street.';
+
 /** "3 of 5 homes committed", drawn. */
 export function Progress({ committed, needed, label }: { committed: number; needed: number; /** What it counts, where that isn't homes. */ label?: string }) {
   return (
