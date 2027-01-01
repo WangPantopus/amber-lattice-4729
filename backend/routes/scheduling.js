@@ -47,7 +47,8 @@ const { isBlocked } = require('../services/blockService');
 const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
-const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
+const { chosenHost } = require('../services/scheduling/hostChoice');
+const { findPage, ensurePage, uniqueViolation, publicEventType } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { ilikeContains } = require('../utils/escapeIlike');
 const guestCheckout = require('../services/guestCheckout');
@@ -2241,6 +2242,7 @@ const reviewedOpening = Joi.object({
   event_type_id: Joi.string().uuid().required(),
   // Older clients reviewed the time and price without the assignment mode.
   assignment_mode: Joi.string().valid('one_on_one', 'collective', 'round_robin', 'group'),
+  requested_host_id: Joi.string().uuid(),
   ...openingTimes,
   price_cents: Joi.number().integer().min(0).required(),
   currency: Joi.string().valid('USD').required(),
@@ -2291,14 +2293,25 @@ async function checkWaitlistOpening(req, res, next) {
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
   if (pageError) throw pageError;
   if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
+  const named = entry.requested_public_host_id;
+  // The exact same person must be shown on review, on send and on the
+  // customer's opening link. An older client cannot confirm a named offer.
+  let provider;
+  if (named && (!entry.invitee_user_id || !entry.reviewed_terms_revision
+    || !entry.requested_duration_min || (req.method === 'POST' && !expected)
+    || (await publicEventType(et, true)).terms_revision !== entry.reviewed_terms_revision)) return unavailable();
   try {
+    if (named) {
+      provider = await chosenHost(et, named);
+      await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", provider.userId);
+    }
     await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
     if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
       return unavailable();
     }
     await bookingService.assertMayBookFor(et, entry.invitee_email, req.user.id);
   } catch (err) {
-    if (err.code === 'UNABLE_TO_BOOK') return unavailable();
+    if (err.code === 'UNABLE_TO_BOOK' || err.code === 'HOST_NOT_OFFERED') return unavailable();
     throw err;
   }
 
@@ -2317,7 +2330,9 @@ async function checkWaitlistOpening(req, res, next) {
     if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
     throw err;
   }
+  if (expected && (expected.requested_host_id ?? null) !== (named ?? null)) return unavailable();
   const terms = {
+    ...(named ? { requested_host_id: named } : {}),
     event_type_id: et.id,
     service_name: et.name,
     price_cents: et.price_cents,
@@ -2336,7 +2351,9 @@ async function checkWaitlistOpening(req, res, next) {
 
   // The service-wide list may look for the next available duration. A
   // specific occurrence or a reviewed offer must fit in its entirety.
-  const durations = exact ? [minutes]
+  if (named && (!lengths.includes(entry.requested_duration_min)
+    || (exact && minutes !== entry.requested_duration_min))) return unavailable();
+  const durations = named ? [entry.requested_duration_min] : exact ? [minutes]
     : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
   let opening;
   for (const durationMin of durations) {
@@ -2345,7 +2362,8 @@ async function checkWaitlistOpening(req, res, next) {
       from: new Date(start).toISOString(),
       to: new Date(end).toISOString(),
     });
-    const match = slots.find(slot => !exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end));
+    const match = slots.find(slot => (!provider || slot.eligibleHosts?.includes(provider.userId))
+      && (!exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end)));
     if (match) {
       opening = { ...terms, assignment_mode: et.assignment_mode, start_at: match.start, end_at: match.end };
       break;
@@ -2371,26 +2389,33 @@ async function checkWaitlistOpening(req, res, next) {
     if (reviewedOpening.validate(opening).error) return unavailable();
     return res.json({ opening });
   }
-  res.locals.waitlist = { entry, page, et, opening, reviewed: expected ? opening : null };
+  res.locals.waitlist = { entry, page, et, opening, provider, actorId: req.user.id, reviewed: expected ? opening : null };
   next();
 }
 
-async function claimWaitlistOpening({ entry, et, opening }) {
+async function claimWaitlistOpening({ entry, et, opening, provider, page, actorId }) {
   if (et.owner_type === 'business' && entry.invitee_user_id) {
     // Even a legacy send has a concrete opening. Check for this customer's
     // booking at that start in the same operation that claims the notice.
     try {
-      const { data, error } = await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+      const params = {
         p_entry_id: entry.id,
         p_business_id: et.owner_id,
         p_event_type_id: et.id,
-        p_invitee_user_id: entry.invitee_user_id,
-        p_invitee_email: entry.invitee_email ?? null,
-        p_desired_from: entry.desired_from ?? null,
-        p_desired_to: entry.desired_to ?? null,
         p_start_at: opening.start_at,
         p_end_at: opening.end_at,
-      });
+      };
+      const { data, error } = provider
+        ? await supabaseAdmin.rpc('claim_provider_waitlist_opening', {
+          ...params, p_actor: actorId, p_customer: entry.invitee_user_id,
+          p_provider: provider.userId, p_public_host: entry.requested_public_host_id,
+          p_terms_revision: entry.reviewed_terms_revision, p_service: et,
+          p_page_slug: page.slug, p_timezone: page.timezone,
+        })
+        : await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+          ...params, p_invitee_user_id: entry.invitee_user_id, p_invitee_email: entry.invitee_email ?? null,
+          p_desired_from: entry.desired_from ?? null, p_desired_to: entry.desired_to ?? null,
+        });
       return !error && typeof data === 'boolean' ? data : null;
     } catch {
       // A lost response may mean the claim already succeeded. Never claim twice.
