@@ -88,12 +88,15 @@ private val CrewDayVisitDto.offersReplacement: Boolean
     get() =
         status in setOf("booked", "on_the_way", "payment_failed") && !bankWaiting && paidRoutes?.open != false &&
             (walkUp == null || walkUp?.state == "asking") && numbers(CrewDayPayTap.Card) &&
-            actions.any { it.key == "fix_card" } && (cardTerms?.totalCents ?: 0) > 0
+            actions.singleOrNull { it.key == "fix_card" } != null && (cardTerms?.totalCents ?: 0) > 0 &&
+            (day.viewer == null || day.viewer?.role == "household")
 
 /** The same card action must still be offered, on the same terms, after the refusal. */
 internal fun CrewDayVisitDto.canReplaceCardFrom(before: CrewDayVisitDto): Boolean =
     before.offersReplacement && offersReplacement && id == before.id && day.id.isNotBlank() && day.id == before.day.id &&
-        status == before.status && walkUp?.state == before.walkUp?.state && cardTerms == before.cardTerms &&
+        day.viewer?.role == before.day.viewer?.role && status == before.status && walkUp?.state == before.walkUp?.state &&
+        actions.singleOrNull { it.key == "fix_card" } == before.actions.singleOrNull { it.key == "fix_card" } &&
+        cardTerms == before.cardTerms &&
         agreement == before.agreement && approvalTerms() == before.approvalTerms()
 
 /**
