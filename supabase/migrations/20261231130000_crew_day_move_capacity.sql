@@ -66,7 +66,8 @@ BEGIN
       RAISE EXCEPTION 'CREW_DAY_OFFER_OVER' USING ERRCODE = 'P0001';
     END IF;
     taken := public.crew_day_places_taken(day.id, NULL) + public.crew_day_places_kept(day.id);
-    IF taken >= day.capacity THEN RAISE EXCEPTION 'CREW_DAY_FULL' USING ERRCODE = 'P0001'; END IF;
+    -- When the minimum pads capacity above the calendar's room, no new home fits (places.leftOf).
+    IF day.pilot->'places'->>'none' = 'true' OR taken >= day.capacity THEN RAISE EXCEPTION 'CREW_DAY_FULL' USING ERRCODE = 'P0001'; END IF;
   ELSE
     SELECT count(*) INTO taken FROM public."CrewDayReservation" r JOIN public."CrewDayReservationOption" o ON o.id = r.assigned_option_id
       WHERE o.proposal_id = offer.id AND r.status = 'assigned' AND r.id <> NEW.id;
@@ -131,7 +132,8 @@ BEGIN
   IF NOT (NEW.status = ANY (committed)) THEN
     RETURN NEW;
   END IF;
-  IF moves AND NEW.crew_day_id = OLD.crew_day_id AND (NEW.service_date, NEW.window_start, NEW.window_end) IS NOT DISTINCT FROM (OLD.service_date, OLD.window_start, OLD.window_end) THEN
+  IF moves AND NEW.crew_day_id = OLD.crew_day_id
+    AND (NEW.service_date, NEW.window_start, NEW.window_end) IS NOT DISTINCT FROM (OLD.service_date, OLD.window_start, OLD.window_end) THEN
     RETURN NEW;
   END IF;
   IF moves AND NEW.crew_day_id = OLD.crew_day_id AND NOT EXISTS (SELECT 1 FROM public."CrewDay" d WHERE d.id = NEW.crew_day_id
@@ -139,9 +141,12 @@ BEGIN
     RETURN NEW;
   END IF;
   SELECT * INTO day FROM public."CrewDay" WHERE id = NEW.crew_day_id FOR NO KEY UPDATE;
-  -- Before the day goes ahead for sure it never gave its place away.
+  -- A home changing days takes a new place. On the same day, only a home that
+  -- actually gave up its place needs another. Whole-day rain keeps existing places.
   comes_back := moves AND (NEW.crew_day_id <> OLD.crew_day_id OR
-    (day.confirmed_at IS NOT NULL AND NEW.service_date = day.service_date AND OLD.service_date <> day.service_date));
+    (day.confirmed_at IS NOT NULL AND NEW.service_date = day.service_date AND OLD.service_date <> day.service_date
+      AND ((day.proposed_dates IS NULL AND day.pilot->'duty'->(day.service_date::text)->>'off_at' IS NULL)
+        OR COALESCE(OLD.new_date_choice, OLD.proposal)->>'left_day' = 'true')));
   IF NOT moves THEN
     IF day.id IS NULL OR day.kind <> 'offer' OR day.status NOT IN ('open', 'in_progress')
       OR (day.confirmed_at IS NULL AND day.decide_by IS NOT NULL AND day.decide_by <= clock_timestamp()) THEN
@@ -157,7 +162,7 @@ BEGIN
       SELECT 1 FROM public."CrewDayReservation" WHERE id = NEW.reservation_id AND status = 'assigned') THEN
       kept := kept - 1;
     END IF;
-    IF taken + kept >= day.capacity THEN
+    IF day.pilot->'places'->>'none' = 'true' OR taken + kept >= day.capacity THEN
       RAISE EXCEPTION 'CREW_DAY_FULL' USING ERRCODE = 'P0001';
     END IF;
   END IF;
@@ -209,6 +214,7 @@ DECLARE
   b public."CrewDayBooking";
   there public."CrewDay";
   here public."CrewDay";
+  moved_at timestamptz;
   taken integer;
 BEGIN
   IF p_booking IS NULL OR p_updated_at IS NULL OR p_hold_attempts IS NULL THEN RETURN 'changed'; END IF;
@@ -232,20 +238,23 @@ BEGIN
     OR there.service IS DISTINCT FROM here.service OR there.booking_closes_at <= clock_timestamp()
     OR (there.confirmed_at IS NULL AND there.decide_by IS NOT NULL AND there.decide_by <= clock_timestamp()) THEN RETURN 'closed'; END IF;
   taken := public.crew_day_places_taken(p_to, NULL);
-  IF taken + public.crew_day_places_kept(p_to) >= there.capacity
+  IF there.pilot->'places'->>'none' = 'true' OR taken + public.crew_day_places_kept(p_to) >= there.capacity
     OR EXISTS (SELECT 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_to AND address_key = b.address_key
       AND status NOT IN ('unverified', 'question', 'cancelled', 'declined', 'refunded')) THEN RETURN 'full'; END IF;
   -- A transaction may have started before closing and waited past it. Check again at the write.
+  -- A mark that the home left its old date does not follow it to the destination.
+  WITH decision AS (SELECT clock_timestamp() AS at)
   UPDATE public."CrewDayBooking" SET crew_day_id = p_to, status = 'booked', service_date = there.service_date, window_start = there.window_start,
     window_end = there.window_end, eta_start = NULL, eta_end = NULL, eta_updated_at = NULL, route_position = NULL, reminder_sent_at = NULL,
-    missed_at = NULL, cant_get_in_at = NULL, gate_ready_at = NULL, new_date_choice = NULL, proposal = p_proposal,
-    hold_attempts = b.hold_attempts + 1, updated_at = clock_timestamp()
-    WHERE id = p_booking AND there.booking_closes_at > clock_timestamp()
-      AND (there.confirmed_at IS NOT NULL OR there.decide_by IS NULL OR there.decide_by > clock_timestamp());
+    missed_at = NULL, cant_get_in_at = NULL, gate_ready_at = NULL, new_date_choice = NULL, proposal = p_proposal - 'left_day',
+    hold_attempts = b.hold_attempts + 1, updated_at = decision.at
+    FROM decision WHERE id = p_booking AND there.booking_closes_at > decision.at
+      AND (there.confirmed_at IS NOT NULL OR there.decide_by IS NULL OR there.decide_by > decision.at)
+    RETURNING decision.at INTO moved_at;
   IF NOT FOUND THEN RETURN 'closed'; END IF;
   -- As a new home would: the one that makes it enough confirms the day. One that is decided by cards that hold waits for them.
   IF there.commitment = 'conditional' AND there.confirmed_at IS NULL AND taken + 1 >= there.min_homes AND there.pilot->>'minimum' IS DISTINCT FROM 'held' THEN
-    UPDATE public."CrewDay" SET confirmed_at = now(), confirmed_by = 'minimum', updated_at = now() WHERE id = there.id;
+    UPDATE public."CrewDay" SET confirmed_at = moved_at, confirmed_by = 'minimum', updated_at = moved_at WHERE id = there.id;
   END IF;
   RETURN 'moved';
 EXCEPTION WHEN raise_exception THEN
