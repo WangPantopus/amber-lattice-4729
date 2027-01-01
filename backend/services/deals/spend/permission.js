@@ -21,16 +21,17 @@ const { hadSince } = require('../../featureFlagService');
 
 const HOUR = 60 * 60 * 1000;
 const MOST = { purchase: 25000, month: 50000 };
-const TEXT_VERSION = 4;
-// Never changed once somebody may have read it: another text is another number, and what somebody read is kept with their permission. (Nobody but us has read 1 to 3.) A line break is a new paragraph.
+const TEXT_VERSION = 5;
+// Never changed once somebody may have read it: another text is another number, and what somebody read is kept with their permission. (Nobody but us has read 1 to 4.) A line break is a new paragraph.
 const ENDS = 'Pausing, changing or stopping the search ends it too. An offer that Pantopus sent for me is taken back then. If the seller has said yes already and no card is held yet, taking this back or stopping the search cancels that. After a pause or a change I decide about it myself.';
 const TEXTS = {
-  4: ({ card, thing, until, purchase, month, hours }) => [
+  5: ({ card, thing, until, purchase, month, hours }) => [
     `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there. This ends on ${until}.`,
     `It costs ${purchase} at most: the price and the delivery that were agreed with the seller, and nothing is added to it.`,
     `${hours} I can change this: on the page of this search, or by taking this back and allowing it again.`,
     `It never holds the card when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.`,
     'A hold is not a charge. I am charged only when I confirm that I have it: by tapping that, or by giving the seller my code. I can cancel for free until the handover: for 30 minutes without a reason, after that with one.',
+    'Canceling after those 30 minutes counts as late, unless I say that the seller changed something or it isn’t as described, that Pantopus made a mistake, that there is an emergency or that I don’t feel safe. After two late cancellations in 30 days, Pantopus holds nothing for me by itself for the next 30 days. I can still reserve and pay myself.',
     `Until the card is held I can take this back at any time, on the page of this search. ${ENDS}`,
   ].join('\n\n'),
 };
