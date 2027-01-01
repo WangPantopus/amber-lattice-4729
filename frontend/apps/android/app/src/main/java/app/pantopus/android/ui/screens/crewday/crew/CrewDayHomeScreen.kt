@@ -9,6 +9,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -149,7 +150,7 @@ fun CrewDayHomeScreen(
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
             // Over a photo of a sent report stands the way to take it out, for whoever the server lets.
             val takeable =
-                home.photoOut?.let { out ->
+                viewModel.permittedPhotos(home)?.let { out ->
                     CrewDayPhotoOut(out.paths) { path ->
                         open(null)
                         viewModel.insteadPhotos.clear()
@@ -169,10 +170,14 @@ fun CrewDayHomeScreen(
         CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
     }
     val path = taking
-    val out = home?.photoOut
+    val out = home?.let(viewModel::permittedPhotos)
     if (path != null && out != null && path in out.paths) {
+        DisposableEffect(viewModel, path) { onDispose { viewModel.cancelPhotoCheck() } }
         CrewPane {
-            CrewDayPhotoOutSheet(path in out.only, viewModel, busy != null, problem, { taking = null }) { viewModel.takePhotoOut(path) }
+            CrewDayPhotoOutSheet(path in out.only.orEmpty(), viewModel, busy != null, problem, {
+                viewModel.cancelPhotoCheck()
+                taking = null
+            }) { viewModel.takePhotoOut(path) }
         }
     }
 }
