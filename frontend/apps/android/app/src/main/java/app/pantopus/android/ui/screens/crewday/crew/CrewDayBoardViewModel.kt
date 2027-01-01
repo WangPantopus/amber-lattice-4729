@@ -8,15 +8,20 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
 import app.pantopus.android.data.crewday.CrewTeamsRepository
+import app.pantopus.android.data.crewday.NOT_ON_ROUTE_TEAM
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +39,21 @@ data class CrewDayTeammate(
     val id: String,
     val name: String,
 )
+
+/** A day can identify a draft even if this home has no morning left to keep. */
+internal fun CrewDayDetailDto.reportDays(): Map<String, String> =
+    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).associate { it.id to id }
+
+/** The same day without [homes] this person may not open any more; itself where none of them is on it. */
+private fun CrewDayDetailDto.without(homes: Set<String>): CrewDayDetailDto {
+    if (reportDays().keys.none { it in homes }) return this
+
+    fun List<CrewDayHomeDto>.left() = filterNot { it.id in homes }
+    return copy(
+        routes = routes.map { it.copy(stops = it.stops.left(), offRoute = it.offRoute.left()) },
+        groups = groups.map { it.copy(homes = it.homes.left()) },
+    )
+}
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
 @HiltViewModel
@@ -67,14 +87,105 @@ class CrewDayBoardViewModel
             }
         }
 
+        private val reader by lazy { reports.beforeReading() }
+
+        private fun stillReading(): Boolean {
+            if (accessLost) return false
+            if (reports.routeAccess.current(reader, reports.beforeReading(), businessId, "", dayId)) return true
+            closeBoard(NetworkError.Forbidden)
+            return false
+        }
+
+        private fun closeBoard(error: NetworkError) {
+            if (!closeIfDenied(error)) return
+            clearRoute()
+        }
+
+        val routeAvailable: Boolean get() = !accessLost
+
+        override fun mayStep(): Boolean = stillReading()
+
+        private var heard = reports.routeAccess.changes.value
+
+        /**
+         * A loss any page found, with or without signal. Of the day or its crew: this page closes. Of one home: that home
+         * goes, and the day is read again, since its planners may still have it. For somebody who only works the route it can
+         * be the first word of a larger loss (off the team reads like a visit that isn't there), so every home waits for that read.
+         */
+        private fun hear(lost: Map<String, Int>) {
+            val new = lost.filter { (id, at) -> at > (heard[id] ?: 0) }.keys
+            heard = lost
+            if (new.isEmpty() || !stillReading()) return
+            val day = state.value.loaded ?: return
+            val left = day.without(new)
+            if (left === day) return
+            if (day.canEdit) show(left) else hide()
+            viewModelScope.launch { refresh(quiet = day.canEdit) }
+        }
+
+        /** An answer asked for before a home was lost doesn't bring that home back, and counts for nothing to who only works the route. */
+        private suspend fun CrewDayDetailDto.asOf(asked: CrewDayReadTicket): NetworkResult<CrewDayDetailDto> {
+            val left = without(reports.routeAccess.changes.value.filterValues { it > asked.losses }.keys)
+            return if (canEdit || left === this) NetworkResult.Success(left) else read()
+        }
+
+        /** A step can be the first to hear that this person is off the route, or that the day or the home at [homeId] isn't there for them. */
+        private suspend fun refusedStep(
+            error: NetworkError,
+            asked: CrewDayReadTicket,
+            homeId: String? = null,
+        ) {
+            if (!error.takesAway) return
+            val wholeDay = homeId == null || error.crewDayCode == NOT_ON_ROUTE_TEAM
+            if (wholeDay) return reports.dayRefused(dayId, businessId, error, asked)
+            if (stillReading()) reports.homeRefused(homeId.orEmpty(), error)
+        }
+
+        /** A former worker may see the date and title, but this entry can never regain its private children. */
+        private suspend fun observeDay(
+            day: CrewDayDetailDto,
+            asked: CrewDayReadTicket,
+        ) {
+            if (accessLost || day.id != dayId) return
+            if (day.canEdit || day.onRoute) return reports.rememberDays(businessId, day.reportDays(), asked)
+            val summary =
+                CrewDayDetailDto(
+                    id = day.id,
+                    title = day.title,
+                    dateText = day.dateText,
+                    windowText = day.windowText,
+                    status = day.status,
+                    onRoute = false,
+                )
+            retire(CrewDayUiState.Loaded(summary))
+            clearRoute()
+            reports.dayRefused(dayId, businessId, NetworkError.Forbidden, asked)
+        }
+
+        private fun clearRoute() {
+            _team.value = null
+            _past.value = null
+            _outOfReach.value = null
+            reach = CrewDayReachDto()
+        }
+
         override suspend fun read(): NetworkResult<CrewDayDetailDto> {
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.day(dayId).also {
-                when (it) {
-                    is NetworkResult.Success -> reports.keepDay(dayId, it.data.mornings(businessId), asked)
-                    is NetworkResult.Failure -> reports.dayRefused(dayId, it.error)
+            val result = repository.day(dayId)
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            when (result) {
+                is NetworkResult.Success -> {
+                    observeDay(result.data, asked)
+                    if (!accessLost && result.data.id == dayId) reports.keepDay(dayId, result.data.mornings(businessId), asked)
+                }
+                is NetworkResult.Failure -> {
+                    closeBoard(result.error)
+                    reports.dayRefused(dayId, businessId, result.error, asked)
                 }
             }
+            if (result !is NetworkResult.Success) return result
+            return if (stillReading()) result.data.asOf(asked) else NetworkResult.Failure(NetworkError.Forbidden)
         }
 
         fun openDay(notTaxed: Boolean = false) =
@@ -111,14 +222,23 @@ class CrewDayBoardViewModel
         /** Null until asked for and read. */
         val past: StateFlow<CrewDayPastCustomersDto?> = _past.asStateFlow()
 
+        init {
+            viewModelScope.launch { reports.routeAccess.changes.collect { hear(it) } }
+        }
+
         /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
         fun loadPast() {
+            if (accessLost) return
             _past.value = null
             clearProblem()
+            val asked = reports.beforeReading()
             viewModelScope.launch {
                 when (val result = repository.pastCustomers(dayId)) {
-                    is NetworkResult.Success -> _past.value = result.data
-                    is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                    is NetworkResult.Success -> if (stillReading()) _past.value = result.data
+                    is NetworkResult.Failure -> {
+                        refusedStep(result.error, asked)
+                        if (stillReading()) say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                    }
                 }
             }
         }
@@ -134,7 +254,7 @@ class CrewDayBoardViewModel
 
         /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
         fun loadTeam(asked: Boolean = true) {
-            if (_team.value != null) return
+            if (accessLost || _team.value != null) return
             if (asked) clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
@@ -146,7 +266,7 @@ class CrewDayBoardViewModel
                                         CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
                                     }
                                 },
-                            )
+                            ).takeIf { stillReading() }
                     // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
                     is NetworkResult.Failure -> if (asked) say(result.error.crewDayMessage)
                 }
@@ -171,37 +291,47 @@ class CrewDayBoardViewModel
         ) {
             var said = CrewDayHomeViewModel.TOLD
             stepSaying(ARRIVING, { said }) {
+                val asked = reports.beforeReading()
                 val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
+                refused?.let { refusedStep(it, asked, homeId) }
+                if (!stillReading()) return@stepSaying NetworkResult.Failure(NetworkError.Forbidden)
                 val outside = refused?.offersAnotherDay == true
                 _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
                 // Asked whether that is fine: that is done, and nothing to try again.
                 if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
-                if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
+                if (refused == null || refused.crewDayCode == HOME_ASKED) read() else NetworkResult.Failure(refused)
             }
         }
 
-        fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+        fun startWork(homeId: String) = atHome(homeId, START, null) { repository.startWork(homeId) }
 
         fun simple(
             homeId: String,
             key: String,
-        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
+        ) = atHome(homeId, key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
             home: CrewDayHomeDto,
             day: CrewDayDetailDto,
-        ) = reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
+        ) {
+            if (!stillReading() || day.id != dayId) return
+            if (day.canEdit || day.onRoute) {
+                reports.begin(home, businessId, home.agreedWork(day.included, day.addOns), dayId = dayId)
+            }
+        }
 
         /** A step at one home, then the day as it is after it. */
         private fun atHome(
+            homeId: String,
             key: String,
             notice: String?,
             call: suspend () -> NetworkResult<CrewDayHomeDto>,
         ) = step(key, notice) {
+            val asked = reports.beforeReading()
             when (val result = call()) {
-                is NetworkResult.Success -> repository.day(dayId)
-                is NetworkResult.Failure -> result
+                is NetworkResult.Success -> read()
+                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked, homeId) }
             }
         }
 
@@ -210,12 +340,14 @@ class CrewDayBoardViewModel
             notice: (CrewDayReachDto) -> String?,
             call: suspend () -> NetworkResult<CrewDayStep>,
         ) = stepSaying(key, { notice(reach) }) {
+            val asked = reports.beforeReading()
             when (val result = call()) {
                 is NetworkResult.Success -> {
-                    reach = result.data.reach
-                    NetworkResult.Success(result.data.day)
+                    observeDay(result.data.day, asked)
+                    if (!accessLost) reach = result.data.reach
+                    result.data.day.asOf(asked)
                 }
-                is NetworkResult.Failure -> result
+                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked) }
             }
         }
 
