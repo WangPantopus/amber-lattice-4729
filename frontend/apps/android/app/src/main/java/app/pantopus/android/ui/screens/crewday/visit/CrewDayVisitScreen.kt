@@ -144,7 +144,7 @@ fun CrewDayVisitScreen(
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
         if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
         if (next == CrewDayVisitSheet.Card) viewModel.cardTerms.begin(visit)
-        if (sheet == CrewDayVisitSheet.Card) viewModel.leaveCard()
+        if (sheet == CrewDayVisitSheet.Card || sheet == CrewDayVisitSheet.Reserve) viewModel.leaveCard()
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
