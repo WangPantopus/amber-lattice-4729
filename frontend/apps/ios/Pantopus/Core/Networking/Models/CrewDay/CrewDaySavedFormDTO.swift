@@ -7,7 +7,35 @@
 
 import Foundation
 
+struct CrewDayPoint: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+}
+
+/// Offered to editors only. Missing either field invalidates the whole offer. Neither field gives advance consent.
+struct CrewDayTripControls: Decodable, Hashable {
+    let leastProceeds: Bool
+    let acceptsItself: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case leastProceeds = "least_proceeds"
+        case acceptsItself = "accepts_itself"
+    }
+}
+
 extension CrewDayDetailDTO {
+    /// An editor can see a second minimum on a private day. Never repeat it to households or use it to decide the trip.
+    var publicMinimum: Int? {
+        guard !hasTripConditions, form.commitment == "conditional", let count = offer.minHomes, count > 0 else { return nil }
+        return count
+    }
+
+    var publicCondition: String {
+        if let text = publicStanding?.text, !text.isEmpty { return text }
+        if let text = offer.standing?.text, !text.isEmpty { return text }
+        return "Goes ahead once enough work is booked on this street."
+    }
+
     /// The day's saved form, to change it or start another like it.
     struct Form: Decodable, Hashable {
         @KeptPart var center: CrewDayPoint?

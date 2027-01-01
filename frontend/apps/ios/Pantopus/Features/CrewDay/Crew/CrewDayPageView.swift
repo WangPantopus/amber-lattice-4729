@@ -245,7 +245,7 @@ struct CrewDayPageView: View {
         let state = day.card.state
         return VStack(spacing: Spacing.s3) {
             CrewDayStateCard(tone: state.tone, title: state.title, words: state.body) {
-                CrewDayProgress(day.card, minHomes: day.offer.minHomes)
+                if !day.hasTripConditions { CrewDayProgress(day.card, minHomes: day.publicMinimum) }
             }
             if model.sheet == nil, model.problemAt == nil,
                model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
@@ -301,10 +301,10 @@ struct CrewDayPageView: View {
         }
     }
 
-    /// Only a day that waits for enough homes says how many; a guaranteed one goes ahead even before it opens.
-    private func goesAhead(_ offer: CrewDayOfferDTO) -> String {
-        guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
-        return "With \(CrewDayCount.homes(needed)), by \(offer.decideByText ?? "")"
+    private func goesAhead(_ day: CrewDayDetailDTO) -> String {
+        if day.offer.confirmed { return "Yes" }
+        guard let needed = day.publicMinimum else { return day.publicCondition }
+        return "With \(CrewDayCount.homes(needed)), by \(day.offer.decideByText ?? "")"
     }
 
     private func facts(_ day: CrewDayDetailDTO) -> some View {
@@ -322,7 +322,7 @@ struct CrewDayPageView: View {
         // Not of a day that was called off, nor of one that isn't sure yet.
         if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
             label: "Goes ahead",
-            value: goesAhead(day.offer)
+            value: goesAhead(day)
         )) }
         if let standing = day.publicStanding, !standing.label.isEmpty {
             // The same sentence isn't said again where the page has it already.

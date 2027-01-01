@@ -69,8 +69,13 @@ struct CrewDayPrintCard: View {
 
     private var below: [String] {
         let price = day.offer.priceOptions.first { !$0.needsLook && $0.priceCents != nil }
-        let going = day.offer.confirmed ? "\(day.offer.crew?.name ?? "The crew") is coming that day."
-            : "It goes ahead with \(day.offer.minHomes ?? 0) homes by \(day.offer.decideByText ?? ""). No charge if it falls through."
+        let going: String = if day.offer.confirmed {
+            "\(day.offer.crew?.name ?? "The crew") is coming that day."
+        } else if let minimum = day.publicMinimum {
+            "It goes ahead with \(minimum) homes by \(day.offer.decideByText ?? ""). No charge if it falls through."
+        } else {
+            day.publicCondition
+        }
         return [
             price
                 .map { "\($0.label) homes \(CrewDayMoney.text($0.priceCents ?? 0))\(day.offer.taxIncluded ? " including tax" : "")" } ?? "",
