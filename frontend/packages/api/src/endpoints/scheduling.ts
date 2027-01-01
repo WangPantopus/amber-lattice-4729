@@ -831,6 +831,8 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
 
 /** Only active requests attached to this signed-in customer. No host or guest lookup. */
 export interface MyWaitlistEntry {
+  /** A hidden name still means the request is for just one provider. */
+  provider_request?: { name: string | null; duration_min: number };
   id: string;
   service_name: string | null;
   business_name: string | null;

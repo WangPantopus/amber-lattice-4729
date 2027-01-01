@@ -1053,8 +1053,9 @@ const joinWaitlist = named => asyncHandler(async (req, res) => {
   const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
   const lengths = waitlistLengths(eventType);
   const shortest = named ? req.body.duration_min : lengths[0];
-  if (named && !lengths.includes(shortest)) {
-    return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Check the service length again.' });
+  if (named && (!lengths.includes(shortest) || !(eventType.price_cents > 0)
+    || String(eventType.currency || 'USD').toUpperCase() !== 'USD')) {
+    return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Check the service price and length again.' });
   }
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });

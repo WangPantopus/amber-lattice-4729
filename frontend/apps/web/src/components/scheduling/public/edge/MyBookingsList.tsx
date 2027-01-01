@@ -428,9 +428,11 @@ function localTime(iso: string, tz: string) {
 }
 
 function waitlistTime(entry: scheduling.MyWaitlistEntry, tz: string) {
-  const { desired_from: from, desired_to: by } = entry;
-  if (!from && !by) return "Any date and time";
+  const { desired_from: from, desired_to: by, provider_request: provider } = entry;
   return [
+    provider && (provider.name ? `Only ${provider.name}` : "Only the person you chose"),
+    provider && `${provider.duration_min} min`,
+    !from && !by && "Any date and time",
     from && `From ${localTime(from, tz)}`,
     by && `Done by ${localTime(by, tz)}`,
   ].filter(Boolean).join(" · ");

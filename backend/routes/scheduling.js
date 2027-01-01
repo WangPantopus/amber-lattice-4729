@@ -47,7 +47,7 @@ const { isBlocked } = require('../services/blockService');
 const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
-const { chosenHost } = require('../services/scheduling/hostChoice');
+const { chosenHost, hostChoices } = require('../services/scheduling/hostChoice');
 const { findPage, ensurePage, uniqueViolation, publicEventType } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { ilikeContains } = require('../utils/escapeIlike');
@@ -2018,8 +2018,8 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   res.set('Cache-Control', 'private, no-store');
   const now = new Date().toISOString();
   const entries = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist')
-    .select('id, owner_id, desired_from, desired_to, created_at, '
-      + 'event:EventType!event_type_id(owner_id, owner_type, name, visibility, is_active, '
+    .select('id, owner_id, desired_from, desired_to, created_at, requested_public_host_id, requested_duration_min, '
+      + 'event:EventType!event_type_id(id, owner_id, owner_type, name, assignment_mode, visibility, is_active, '
       + 'page:BookingPage!page_id(owner_id, owner_type, is_live))', { count: 'exact' })
     .eq('invitee_user_id', req.user.id).eq('owner_type', 'business')
     .eq('status', 'waiting').is('notified_at', null)
@@ -2032,16 +2032,46 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   const names = await readByIds(published.map(p => p.business_user_id), ids => supabaseAdmin.from('User')
     .select('id, name').eq('account_type', 'business').in('id', ids));
   const businesses = new Map(names.map(row => [row.id, row.name]));
-  const waitlist = entries.map(({ id, owner_id, created_at, desired_from, desired_to, event }) => {
+  // A delisted service, a removed worker or an unreadable roster never turns a
+  // named request into "anyone". Keep the withdrawal available without a name.
+  // Resolve each service and provider once, in order, even across repeated requests.
+  const rosters = new Map();
+  const providers = new Map();
+  async function publicName(event, requested) {
+    const key = event.id + ':' + requested;
+    if (!providers.has(key)) {
+      let name = null;
+      if (!rosters.has(event.id)) rosters.set(event.id, await hostChoices(event).catch(() => []));
+      const person = rosters.get(event.id).find(({ view }) => view.id === requested);
+      if (person) {
+        try {
+          await bookingService.assertMayBook(event, req.user, person.userId);
+          name = person.view.name;
+        } catch {
+          // Do not disclose a block or prevent the customer from leaving.
+        }
+      }
+      providers.set(key, name);
+    }
+    return providers.get(key);
+  }
+  const waitlist = [];
+  for (const entry of entries) {
+    const { id, owner_id, created_at, desired_from, desired_to, event } = entry;
     const page = event?.page;
     const visible = businesses.has(owner_id) && event?.owner_type === 'business' && event.owner_id === owner_id
       && event.is_active && event.visibility === 'public' && page?.owner_type === 'business' && page.owner_id === owner_id && page.is_live;
-    return {
+    const request = entry.requested_public_host_id;
+    waitlist.push({
       id, desired_from, desired_to, created_at,
       service_name: visible ? event.name : null,
       business_name: visible ? businesses.get(owner_id) : null,
-    };
-  });
+      ...(request ? { provider_request: {
+        name: visible ? await publicName(event, request) : null,
+        duration_min: entry.requested_duration_min,
+      } } : {}),
+    });
+  }
   res.json({ waitlist });
 }));
 
