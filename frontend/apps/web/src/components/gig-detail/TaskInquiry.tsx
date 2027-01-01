@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, LockKeyhole, MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
+import TaskQuotes from '@/components/quotes/TaskQuotes';
 import { stopId } from './gigStopRecovery';
 import {
   draftQuestion, inquirySlot, requestFor, sameTask, sendQuestion,
@@ -348,6 +349,7 @@ function Inquiry({ initial }: { initial: Preview }) {
               </li>
             ))}
           </ul>
+          <TaskQuotes actorId={preview.actorId} gigId={preview.gigId} asked={view.businesses.filter((b) => b.sentAt)} />
         </>
       )}
       {warning}
