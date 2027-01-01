@@ -572,7 +572,14 @@ export interface AdminCrewDayProof {
   case_no?: string; sum: { ends_at: string; ends_text: string; parts: { key: string; hours: number; text: string }[]; left_hours: number; verdict: 'covers' | 'check' | 'not_enough'; text: string } | null;
   /** `text` is null for what hasn't happened. */ steps: { key: string; label: string; at: string | null; text: string | null }[]; untold: boolean; reached: { at: string; note: string | null; text: string } | null; can: { tell: boolean; reached: boolean };
 }
+export interface CrewDayDebit {
+  state: 'chosen' | 'asked' | 'pending' | 'settled' | 'failed' | 'returned';
+  text: string;
+  account: string | null;
+}
+export type CrewDayBankDecision = 'card' | 'nobody';
 export interface AdminCrewDayVisit {
+  bank?: (CrewDayDebit & { can_decide: boolean }) | null;
   /** How a guest found it, from the first word on. */ guest_rating?: { stars: number; comment: string | null; changed: boolean } | null;
   /** In the list of payments, where a person has to look. */ proof?: AdminCrewDayProof | null;
   /** Who brought this home, written with its first invoice. */ brought_by?: { text: string; unsure?: boolean } | null;
@@ -787,6 +794,8 @@ export const adminReview = (dayId: string, approve: boolean, note: string) => po
 export const adminCancel = (dayId: string, reason: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/cancel`, { reason });
 export const adminPilot = (dayId: string, data: Record<string, number | string>) => patch<{ pilot: Record<string, number | string> }>(`${admin}/${id(dayId)}/pilot`, data);
 export const adminPrepare = (data: CrewDayForm & { crew: string; /** The street that asked: its work and place win over the form's. */ request_id?: string }) => post<{ id: string }>(admin, data);
+export const adminBankReturned = (visitId: string, how: CrewDayBankDecision, note: string) =>
+  post<{ visit: AdminCrewDayVisit }>(`${admin}/visits/${id(visitId)}/bank-returned`, { how, note });
 export const adminProblem = (visitId: string, data: { action: 'note' | 'clear' | 'release' | 'refund' | 'resolve'; amount_cents?: number; note: string }) => post<{ visit: AdminCrewDayVisit }>(`${admin}/visits/${id(visitId)}/problem`, data);
 /** Whether somebody at Pantopus is on duty for a return visit. The household is asked only after a yes. */
 export const adminCover = (visitId: string, data: { offer_id: string; on_duty: boolean; note?: string }) => post<{ visit: AdminCrewDayVisit }>(`${admin}/visits/${id(visitId)}/problem`, { action: 'cover', ...data });
