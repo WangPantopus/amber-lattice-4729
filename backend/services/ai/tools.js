@@ -665,10 +665,7 @@ async function _getUserContext(userId) {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
     const [gigsRes, listingsRes, postsRes] = await Promise.all([
-      // Gig and Listing name their owner user_id (posted_by / seller_id do not
-      // exist, which made both counts read as zero).
-      supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).gte('created_at', thirtyDaysAgo),
+      require('../gig/publication').countPostedTasks(userId, thirtyDaysAgo),
       supabaseAdmin.from('Listing').select('id', { count: 'exact', head: true })
         .eq('user_id', userId).gte('created_at', thirtyDaysAgo),
       supabaseAdmin.from('Post').select('id', { count: 'exact', head: true })
@@ -692,7 +689,9 @@ async function _getUserContext(userId) {
         state: p.state,
       })),
       recent_activity: {
-        gigs_posted: gigsRes.count || 0,
+        // An older database may not yet have the private invitation fields.
+        // Omit an unavailable count rather than reporting zero posts.
+        ...(gigsRes.error || !Number.isSafeInteger(gigsRes.count) ? {} : { gigs_posted: gigsRes.count }),
         listings_posted: listingsRes.count || 0,
         posts_made: postsRes.count || 0,
       },

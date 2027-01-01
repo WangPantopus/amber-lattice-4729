@@ -2,11 +2,11 @@
 
 // W9 · E8 — Group Event Roster & Seats. Loads the booking + its event type
 // (for the seat cap) + the event-type waitlist, derives capacity, and renders
-// the roster: seated attendees, the promotable waitlist, "Message all" (E11
+// the roster: seated attendees, the class waitlist, "Message all" (E11
 // group nudge), and a seat-cap stepper. 1:1 bookings (seat cap ≤ 1) get a calm
 // "not a group event" state rather than an empty roster.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, CloudOff, RotateCw } from "lucide-react";
@@ -15,16 +15,18 @@ import type {
   BookingAttendee,
   BookingDetail,
   EventType,
-  WaitlistEntry,
+  SchedulingOwnerRef,
 } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { toast } from "@/components/ui/toast-store";
 import {
   ownerFromQuery,
+  ownerKey,
   ownerQueryString,
 } from "@/components/scheduling/bookings/owners";
 import { pillarForOwner } from "@/components/scheduling/pillarTokens";
 import { decodeError } from "@/components/scheduling/decodeError";
+import WaitlistManager from "@/components/scheduling/bookings-extras/WaitlistManager";
 import RosterSeats from "@/components/scheduling/bookings-extras/RosterSeats";
 import NudgeSheet from "@/components/scheduling/bookings-extras/NudgeSheet";
 import { PillarBadge } from "@/components/scheduling/bookings-extras/ui";
@@ -35,7 +37,6 @@ import { businessAccessQuery } from "@/components/business/useBusinessData";
 const SEARCH_PATH = "/app/scheduling/bookings/search";
 
 export default function RosterPage() {
-  const router = useRouter();
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const id = params?.id;
@@ -50,6 +51,12 @@ export default function RosterPage() {
       ),
     [ownerType, ownerId],
   );
+  if (!id) return null;
+  return <ClassRoster key={JSON.stringify([ownerKey(owner), id])} id={id} owner={owner} />;
+}
+
+function ClassRoster({ id, owner }: { id: string; owner: SchedulingOwnerRef }) {
+  const router = useRouter();
   const backToBookings = `${SEARCH_PATH}${ownerQueryString(owner)}`;
   const pillar = pillarForOwner(owner.ownerType);
   // The roster's controls are for who the server lets use them: adding, messaging and promoting for whoever runs a
@@ -68,21 +75,24 @@ export default function RosterPage() {
   const [detail, setDetail] = useState<Exclude<BookingDetail, { participant: unknown }> | null>(null);
   const [eventType, setEventType] = useState<EventType | null>(null);
   const [attendees, setAttendees] = useState<BookingAttendee[]>([]);
-  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
-  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [waitlist, setWaitlist] = useState<api.scheduling.HostWaitlistEntry[]>([]);
+  const [revision, setRevision] = useState(0);
   const [nudgeOpen, setNudgeOpen] = useState(false);
 
-  const load = useCallback(() => {
-    if (!id) return;
-    let alive = true;
+  const load = () => {
     setPhase("loading");
     setDetail(null);
+    setRevision((n) => n + 1);
+  };
+
+  useEffect(() => {
+    let alive = true;
     api.scheduling
       .getBooking(id, owner)
       .then(async (d) => {
         if (!alive) return;
         // The participant detail capability never grants roster/owner access.
-        if (d.participant) throw new Error("Owner access is required for the roster.");
+        if (d.participant || d.booking.id !== id) throw new Error("Owner access is required for the roster.");
         setDetail(d);
         const etId = d.booking.event_type_id;
         if (etId) {
@@ -91,12 +101,19 @@ export default function RosterPage() {
             api.scheduling.getEventType(etId, owner).catch(() => null),
             api.scheduling
               .getEventTypeWaitlist(etId, owner)
-              .catch(() => ({ waitlist: [] as WaitlistEntry[] })),
+              .catch(() => ({ waitlist: [] })),
             api.scheduling.listBookings({ event_type_id: etId, from: start, to: start }, owner),
           ]);
           if (!alive) return;
+          if (etDetail && etDetail.eventType.id !== etId) throw new Error("The class has changed.");
           setEventType(etDetail?.eventType ?? null);
-          setWaitlist(wl.waitlist ?? []);
+          // This list belongs to the service. Only show requests whose window fits this whole class.
+          const first = Date.parse(start);
+          const last = Date.parse(d.booking.end_at);
+          setWaitlist((wl.waitlist ?? []).filter((entry) => entry.event_type_id === etId
+            && entry.status === "waiting"
+            && (!entry.desired_from || Date.parse(entry.desired_from) <= first)
+            && (!entry.desired_to || Date.parse(entry.desired_to) >= last)));
           setAttendees(classPeople(sameClass.bookings ?? []));
         } else {
           setEventType(null);
@@ -111,24 +128,7 @@ export default function RosterPage() {
     return () => {
       alive = false;
     };
-  }, [id, owner]);
-
-  useEffect(() => load(), [load]);
-
-  const promote = async (entry: WaitlistEntry) => {
-    setPromotingId(entry.id);
-    try {
-      await api.scheduling.promoteWaitlist(entry.id, owner);
-      toast.success(
-        `${entry.invitee_name ?? "They"}’re promoted — we let them know a seat opened.`,
-      );
-      setWaitlist((list) => list.filter((w) => w.id !== entry.id));
-    } catch (err) {
-      toast.error(decodeError(err).message);
-    } finally {
-      setPromotingId(null);
-    }
-  };
+  }, [id, owner, revision]);
 
   const adjustCapacity = async (next: number) => {
     if (!eventType) return;
@@ -148,8 +148,7 @@ export default function RosterPage() {
   };
 
   const seatCap = eventType?.seat_cap ?? 1;
-  const waiting = waitlist.filter((w) => w.status === "waiting");
-  const capacity = computeCapacity(attendees, seatCap, waiting.length);
+  const capacity = computeCapacity(attendees, seatCap, waitlist.length);
   const isGroup = seatCap > 1;
   const title = detail?.eventType?.name ?? "Booking";
 
@@ -237,9 +236,18 @@ export default function RosterPage() {
           pillar={pillar}
           capacity={capacity}
           attendees={attendees}
-          waitlist={waiting}
-          promotingId={promotingId}
-          onPromote={runsBookings ? promote : undefined}
+          waitlist={waitlist.length > 0 && eventType && (
+            <WaitlistManager
+              key={JSON.stringify([id, eventType.id, detail.booking.start_at, detail.booking.end_at, capacity.open, runsBookings])}
+              owner={owner}
+              pillar={pillar}
+              eventTypeName={title}
+              waitlist={waitlist}
+              seats={seatCap}
+              occurrence={{ booking: detail.booking, open: capacity.open, canInvite: runsBookings && eventType.assignment_mode === "group" }}
+              onRefresh={load}
+            />
+          )}
           onMessageAll={runsBookings ? () => setNudgeOpen(true) : undefined}
           onAdjustCapacity={may("catalog.edit") ? adjustCapacity : undefined}
           onAddAttendee={runsBookings ? () => {
