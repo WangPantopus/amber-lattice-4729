@@ -20,7 +20,8 @@
  * which the server checks before answering (a CRITICAL alert if it is ever off by a cent). A payment refunded in full
  * counts nothing to anyone. Tips are on their own line with their share of the card fee: round(card fee × tip ÷ total)
  * inside a bill or invoice (WA L&I), the whole fee for a tip on its own. Pass-through sales tax (`tax_cents`) is the
- * business's as seller; Pantopus takes nothing on it. `deal_cents` is what the plans' deals took off.
+ * business's as seller; Pantopus takes nothing on it, nor on what customers paid to have an order brought or sent (`fulfillment_cents`, and
+ * in it `item_charges_cents`, what big items cost on top): those two are there only in a month that has any. `deal_cents` is what the plans' deals took off.
  *
  * What the business paid for its mail campaigns is a section of its own (`marketing_spend`): it is money the business
  * spent, never part of a sale, so it is in none of the figures above.
@@ -28,7 +29,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment } = require('./businessMoney/shared');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
   'refund_pending', 'disputed'];
@@ -143,9 +144,15 @@ function lineOf(p) {
   const fee = full ? 0 : (p.amount_platform_fee || 0);
   const card = businessCardFee(p);
   const share = full ? 0 : (p.amount_total - refunded - fee - card);
+  const { total: paidToSend, itemCharges } = orderFulfillment(p);
+  // Refunds consume goods, delivery, large-item charges, tax and tip in order.
+  const left = full ? 0 : Math.max(0, p.amount_total - refunded);
   const tip = full ? 0 : (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type) ? p.amount_total : (p.tip_cents || 0));
   const tax = full ? 0 : Number(p.metadata?.tax_cents || 0);
-  return { full, refunded, fee, card, share, tip, tax, tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
+  const fulfillment = Math.min(paidToSend, Math.max(0, left - tip - tax));
+  return { full, refunded, fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
+    tax: paidToSend ? Math.min(tax, Math.max(0, left - tip)) : tax,
+    ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
 }
 
 /** The month's payments to and for the business (deduplicated), never a task's payment. */
@@ -366,6 +373,10 @@ async function statementFor(businessId, monthParam) {
     totals.tips_cents += l.tip;
     totals.tip_card_fee_cents += l.tipCard;
     totals.tax_cents += l.tax;
+    if (l.fulfillment) {
+      totals.fulfillment_cents = (totals.fulfillment_cents || 0) + l.fulfillment;
+      totals.item_charges_cents = (totals.item_charges_cents || 0) + l.itemCharges;
+    }
     if (!l.full) totals.deal_cents += discountOf.get(p.sold_id) || 0;
 
     const feature = featureOf(p);
@@ -471,7 +482,7 @@ async function statementFor(businessId, monthParam) {
         payment_id: p.id, on: dayIn(p.captured_at, range.time_zone), feature: featureOf(p), what: whatOf(p),
         customer: p.payer_id ? names.get(String(p.payer_id))?.first || 'Customer' : 'Guest', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
         rate_pct: p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null,
-        paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, pantopus_fee_cents: l.fee,
+        paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, ...(l.fulfillment ? { fulfillment_cents: l.fulfillment, item_charges_cents: l.itemCharges } : {}), pantopus_fee_cents: l.fee,
         card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket,
       };
     }),
@@ -495,11 +506,15 @@ function dollars(cents) {
 /** The month's statement as CSV: one row a sale, then the totals and payouts. */
 function statementCsv(statement) {
   const rows = [['Date', 'What', 'Feature', 'Customer', 'Brought by', 'Rate %', 'Paid', 'Refunded', 'Tip', 'Sales tax', 'Pantopus fee', 'Card fee', 'Yours', 'Payout']];
+  // At the end, and only in a month with such orders: every other month's file stays as it was.
+  const { fulfillment_cents: sent = 0, item_charges_cents: charges = 0 } = statement.totals;
+  if (sent) rows[0].push('Delivery and shipping fee', 'Big item charges');
   for (const s of statement.sales) {
     rows.push([s.on, s.what, FEATURE_LABELS[s.feature] || s.feature, s.customer, s.brought_by === 'own' ? 'You' : 'Pantopus',
       s.rate_pct ?? '', dollars(s.paid_cents), dollars(s.refunded_cents), dollars(s.tip_cents), dollars(s.tax_cents),
       dollars(s.pantopus_fee_cents), dollars(s.card_fee_cents), dollars(s.yours_cents),
-      { paid_out: 'Paid out', waiting: 'On its way', disputed_held: 'Held (dispute)' }[s.payout]]);
+      { paid_out: 'Paid out', waiting: 'On its way', disputed_held: 'Held (dispute)' }[s.payout],
+      ...(sent ? [dollars((s.fulfillment_cents || 0) - (s.item_charges_cents || 0)), dollars(s.item_charges_cents)] : [])]);
   }
   const t = statement.totals;
   rows.push([]);
@@ -507,12 +522,13 @@ function statementCsv(statement) {
   for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
     ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
-    ['Sales tax collected', t.tax_cents], ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
+    ['Sales tax collected', t.tax_cents], ...(sent ? [['Delivery and shipping fees', sent - charges], ['Big item charges', charges]] : []), ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
   if (statement.gift_card_orders) {
     const g = statement.gift_card_orders;
     rows.push(['Orders paid with gift cards (not in the totals above)', dollars(g.paid_cents)]);
     rows.push(['Sales tax in those orders', dollars(g.tax_cents)]);
     rows.push(['Tips in those orders', dollars(g.tips_cents)]);
+    if (g.fulfillment_cents) rows.push(['Delivery and shipping in those orders', dollars(g.fulfillment_cents)]);
   }
   rows.push([]);
   rows.push(['Payouts', 'Sent on', 'To']);

@@ -1260,6 +1260,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // Cleanup depends on the stored deadline and holds, even when delivery
+  // has since been switched off or the key is unavailable. The database
+  // locks each due order and skips rows another worker is processing.
+  scheduleCron('34 * * * *', wrapJob('orderAddressSweep', () => require('../services/businessCommerce/orderAddress').sweep()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Refunds asked for on an order ───
   // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
   // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.

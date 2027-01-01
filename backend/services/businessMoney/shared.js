@@ -20,6 +20,29 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 
+/**
+ * The card's delivery or shipping charge includes its share of large-item fees.
+ * Only a catalog order can exclude these amounts from the sale. Reject a
+ * broken split before it can change the price, a refund or a statement.
+ * Nothing charged is right for every order, a pickup too.
+ */
+function orderFulfillment(payment) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order'
+    || (meta.fulfillment_cents === undefined && meta.item_charges_cents === undefined)) {
+    return { total: 0, itemCharges: 0 };
+  }
+  const { fulfillment_cents: total, item_charges_cents: itemCharges = 0 } = meta;
+  const { amount_total: paid, tip_cents: tip = 0 } = payment;
+  const tax = meta.tax_cents ?? 0;
+  if (meta.type !== 'catalog_order' || (total !== 0 && !['local_delivery', 'shipping'].includes(meta.fulfillment_mode))
+    || ![paid, total, itemCharges, tax, tip ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
+    || itemCharges > total || total > paid - (tip ?? 0) - tax) {
+    throw new Error('Inconsistent order fulfillment amounts');
+  }
+  return { total, itemCharges };
+}
+
 function money(cents) {
   const n = Number(cents || 0);
   const sign = n < 0 ? '−' : '';
@@ -95,7 +118,11 @@ async function feeBasisFor({ businessUserId, customerUserId, gigId = null, disco
   const { data: task, error: taskError } = await supabaseAdmin.from('Gig').select('id')
     .eq('id', gigId).eq('user_id', customerUserId).eq('accepted_by', businessUserId)
     .not('accepted_at', 'is', null).in('status', ['assigned', 'in_progress', 'completed']).maybeSingle();
-  return !taskError && task ? 'pantopus' : 'own';
+  if (taskError) {
+    logger.warn('businessMoney.fee_basis_task_read_failed', { businessUserId, gigId, error: taskError.message });
+    return 'own';
+  }
+  return task ? 'pantopus' : 'own';
 }
 
 // A deposit and its balance are one sale. Only scheduling can identify that
@@ -243,7 +270,63 @@ async function readByIds(ids, read, size = 100) {
   return answers.flatMap((a) => a.data || []);
 }
 
+/**
+ * Validate a shop order against an independent server determination, without
+ * choosing a collector, inferring a rate or changing today's checkout.
+ *
+ * The caller supplies the priced order and an opaque server quote_id covering
+ * the exact items, discounts, tender, destination and terms. Change any of them
+ * and the caller must request a new decision. Never accept either input from
+ * the client. A null result stops a new checkout that requires a determination.
+ * Existing receipts and retries use their original snapshot, never today's rules.
+ */
+function orderTaxTerms(order, decision) {
+  const { isUuid, isIsoTime } = require('../../utils/pagingValues');
+  const { DateTime } = require('luxon');
+  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && DateTime.fromISO(value, { zone: 'utc' }).isValid;
+  const cents = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647;
+  const code = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(value);
+  if (!order || !decision || decision.exact !== true || !isUuid(order.quote_id)
+    || !isUuid(order.business_user_id) || !isUuid(order.location_id) || !day(order.order_day)
+    || !['pickup', 'curbside', 'local_delivery', 'shipping'].includes(order.fulfillment_mode)
+    || !['prepaid', 'pay_at_pickup'].includes(order.payment_mode)) return null;
+
+  const { subtotal_cents: subtotal, discount_cents: discount, fulfillment_fee_cents: fee,
+    item_charges_cents: charges, tip_cents: tip, tax_cents: tax, total_cents: total } = order;
+  if (![subtotal, discount, fee, charges, tip, tax, total].every(cents)
+    || subtotal === 0 || discount > subtotal || total !== subtotal - discount + fee + charges + tip + tax) return null;
+  const pickup = ['pickup', 'curbside'].includes(order.fulfillment_mode);
+  if (pickup && (fee !== 0 || charges !== 0)) return null;
+  if (order.payment_mode === 'pay_at_pickup' && (!pickup || tip !== 0)) return null;
+
+  const fields = ['quote_id', 'business_user_id', 'location_id', 'order_day', 'payment_mode', 'fulfillment_mode',
+    'subtotal_cents', 'discount_cents', 'fulfillment_fee_cents', 'item_charges_cents', 'tip_cents', 'tax_cents', 'total_cents'];
+  if (!fields.every(field => decision[field] === order[field])) return null;
+  const { version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through } = decision;
+  if (!['pantopus', 'shop'].includes(tax_collected_by) || !code(version) || !code(jurisdiction_code)
+    || !day(effective_from) || !day(effective_through) || effective_from > order.order_day || effective_through < order.order_day
+    || !isIsoTime(checked_at) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(checked_at)
+    || !DateTime.fromISO(checked_at, { setZone: true }).isValid || Date.parse(checked_at) > Date.now()) return null;
+
+  // A zero rate in a shop's settings is not a determination. Neither a tip
+  // nor an unallocated cent can silently become tax on a delivery charge.
+  const { goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents } = decision;
+  if (![goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents].every(cents)
+    || goods_tax_cents + fulfillment_fee_tax_cents + item_charges_tax_cents !== tax
+    || (fee === 0 && fulfillment_fee_tax_cents !== 0) || (charges === 0 && item_charges_tax_cents !== 0)
+    || (tax === 0 ? decision.zero_tax_confirmed !== true : ![undefined, false].includes(decision.zero_tax_confirmed))) return null;
+
+  // Order identity, amounts and tender already live on the order. Do not copy
+  // a destination, buyer, item description or raw provider result into this record.
+  return Object.freeze({
+    quote_id: order.quote_id.toLowerCase(), version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
+    goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents, zero_tax_confirmed: tax === 0,
+  });
+}
+
 module.exports = {
+  orderTaxTerms,
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };
