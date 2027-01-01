@@ -123,9 +123,13 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
         read = true;
         const ask = detail.participant ? null : detail.pay_link;
         if (detail.participant || !ask) { toast.info("There's nothing to ask for on this booking now."); return; }
+        if (!detail.booking.id || (ask.booking_id && ask.booking_id !== detail.booking.id)) {
+          toast.error('Reload the booking to check the balance before making a link.');
+          return;
+        }
         chatReturn.current = bookingHref(businessId, linkForBooking);
         setForm({
-          mode: 'link', label: detail.booking.invitee_name || '', email: detail.booking.invitee_email || '', bookingId: ask.booking_id || null,
+          mode: 'link', label: detail.booking.invitee_name || '', email: detail.booking.invitee_email || '', bookingId: detail.booking.id,
           lines: [{ description: ask.label, amount: (ask.amount_cents / 100).toFixed(2), quantity: '1' }],
         });
       })

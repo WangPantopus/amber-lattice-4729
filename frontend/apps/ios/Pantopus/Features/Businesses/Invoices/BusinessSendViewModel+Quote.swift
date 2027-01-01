@@ -19,13 +19,14 @@ public extension BusinessSendViewModel {
     /// Changes whenever something the quote depends on changes.
     var quoteInput: String {
         let lines = lineItems.map { "\($0.amount)|\($0.quantity)" }.joined(separator: ";")
-        return "\(tab.rawValue)#\(recipient?.id ?? "")#\(lines)#\(offersTipsAndTax ? taxText : "")"
+        return "\(bookingId ?? "")#\(tab.rawValue)#\(recipient?.id ?? "")#\(lines)#\(offersTipsAndTax ? taxText : "")"
     }
 
     /// Asks the server again about 300 ms after the last change. An unreadable
     /// or empty amount clears the quote (the form says what is wrong on Send).
     func scheduleQuote() {
         quoteTask?.cancel()
+        if bookingId != nil { quote = nil }
         guard canManage, case let .success(items) = parsedLineItems(allowingBlankDescriptions: true),
               case let .success(tax) = parsedTax()
         else {
@@ -37,7 +38,8 @@ public extension BusinessSendViewModel {
             recipientUserId: tab == .named ? recipient?.id : nil,
             lineItems: items,
             taxCents: tax,
-            payLink: tab != .named
+            payLink: tab != .named,
+            bookingId: bookingId
         )
         quoteTask = Task { [weak self, api, businessId] in
             do {
@@ -48,6 +50,12 @@ public extension BusinessSendViewModel {
                 guard !Task.isCancelled, let self, currentAccount else { return }
                 quote = answer.quote
                 quoteError = nil
+                // Older servers could quote a generic link for a booking. Drop
+                // that response on the main actor before the sheet renders.
+                if body.bookingId != bookingId || answer.quote.bookingId != bookingId {
+                    quote = nil
+                    quoteError = "Couldn’t confirm the booking balance. Reload the booking."
+                }
             } catch {
                 guard !Task.isCancelled, let self, currentAccount else { return }
                 guard !accessDenied(error) else { return }
