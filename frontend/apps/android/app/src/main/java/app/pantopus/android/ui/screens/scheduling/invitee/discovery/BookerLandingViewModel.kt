@@ -151,9 +151,10 @@ class BookerLandingViewModel
 
         /** Require a fresh service and slot choice. A link's original service and time no longer apply. */
         fun reviewChangedTerms() {
-            if (isOneOff || _confirming.value == null) return
+            if (_confirming.value == null) return
             savedStateHandle[TERMS_REFRESH] = termsRefresh + 1
             publicPage = null
+            oneOffEventType = null
             _state.value = BookerLandingUiState.Loading
             _picking.value = null
             leaveConfirming()
@@ -286,6 +287,7 @@ class BookerLandingViewModel
                 placeTimezone = null,
                 detectedTimezone = detectedTimezone,
                 pillar = pillarForOwnerType(eventType.ownerTypeShown),
+                termsRefresh = termsRefresh,
             )
 
         /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
@@ -314,6 +316,7 @@ class BookerLandingViewModel
                 tz = selection.timezone,
                 host = selection.host,
                 termsRefresh = termsRefresh,
+                reviewerId = user?.id,
                 prefill = user?.displayName?.takeIf { it.isNotBlank() }?.let { InviteePrefill(name = it, email = user.email) },
             )
         }

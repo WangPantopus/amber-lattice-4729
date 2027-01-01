@@ -95,6 +95,8 @@ data class InviteeConfirmArgs(
     val host: BookableHostDto? = null,
     /** A fresh choice after changed terms starts a new review, even for the same time. */
     val termsRefresh: Int = 0,
+    /** The signed-in reviewer, even when booking for someone else. */
+    val reviewerId: String? = null,
 ) {
     /** "Maria, Juniper Home Care" when someone was asked for, else just whose service it is. */
     val withWhom: String get() = host?.let { "${it.name}, $hostName" } ?: hostName

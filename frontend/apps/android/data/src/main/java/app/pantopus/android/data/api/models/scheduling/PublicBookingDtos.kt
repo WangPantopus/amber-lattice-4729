@@ -269,8 +269,9 @@ data class PublicCreateBookingRequest(
     @Json(name = "credit_id") val creditId: String? = null,
     /** Who they want to do it, from [PublicSlotsResponse.hosts]; left out for anyone. */
     @Json(name = "requested_host_id") val requestedHostId: String? = null,
-    /** Echo only the service terms reviewed for a regular booking. */
+    /** The review applies to the same account and terms, including on a one-use invitation. */
     @Json(name = "terms_revision") val termsRevision: String? = null,
+    @Json(name = "expected_actor_id") val expectedActorId: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */
