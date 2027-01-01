@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { businessIam, crewDays } from '@pantopus/api';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { businessIam, crewDays, onTokenChange } from '@pantopus/api';
+import { isServerBehind } from '@/lib/optionalRead';
 import { apiError } from '@/components/money/money';
 import { askingAs, isPerson, personOf } from '../lostTap';
 import { Choice, Field, Problem, inputClass, quietButton } from '../parts';
@@ -25,6 +26,7 @@ export function useCrewTeams(businessId: string | null) {
       live = false;
       setAnswer({ key, error: 'Your sign-in changed. Reload the page to check who can go.' });
     };
+    const unsubscribe = onTokenChange(changed);
     window.addEventListener('storage', changed);
     window.addEventListener('focus', changed);
     askingAs(() => live && isPerson(null, actor))(() => crewDays.readTeams(businessId)).then((data) => {
@@ -34,11 +36,11 @@ export function useCrewTeams(businessId: string | null) {
       }
       if (live) setAnswer({ key, page: data.on === true ? data : undefined });
     }).catch((error) => {
-      const { status, message } = apiError(error);
-      if (live) setAnswer({ key, error: status === 404 ? undefined : message });
+      if (live) setAnswer({ key, error: isServerBehind(error) ? undefined : apiError(error).message });
     });
     return () => {
       live = false;
+      unsubscribe();
       window.removeEventListener('storage', changed);
       window.removeEventListener('focus', changed);
     };
@@ -95,6 +97,43 @@ export function useRouteTeam(businessId: string | null, initial: Assignment, off
     ...(!offer && (team || ids.length || initial.assigned_user_ids) ? { assigned_user_ids: ids } : {}),
     ...(!offer && team ? { equipment_ids: things } : {}),
   };
+  // Saved choices are usable only while both the roster and this particular selection still match.
+  const version = JSON.stringify([key, page, assignment, why, needsTeam]);
+  const visible = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    visible.current = version;
+    return () => { visible.current = null; };
+  }, [version]);
+  const verify = async () => {
+    if (!businessId) return;
+    const current = () => visible.current === version && isPerson(null, actor);
+    const read = askingAs(current);
+    const changed = () => Object.assign(new Error('The team changed. Check who and what goes before trying again.'), {
+      code: team || needsTeam ? 'TEAM_NEEDED' : 'TEAM_CHANGED',
+    });
+    if (why || !current()) throw changed();
+    try {
+      const fresh = await read(() => crewDays.readTeams(businessId)).catch((failure) => {
+        if (isServerBehind(failure)) return { on: false } as const;
+        throw failure;
+      });
+      if (fresh.on !== false && fresh.on !== true) throw changed();
+      if (JSON.stringify(fresh.on ? fresh : undefined) !== JSON.stringify(page)) throw changed();
+      if (!fresh.on && byName && ids.length) {
+        const { members } = await read(() => businessIam.getTeamMembers(businessId));
+        const stillHere = members.flatMap(({ user }) => user ? [user.id] : []);
+        if (ids.some((id) => !stillHere.includes(id))) throw changed();
+      }
+      if (!current()) throw changed();
+    } catch (failure) {
+      if (current()) {
+        if (team) setNeedsTeam(true);
+        setPicked(null);
+        refresh();
+      }
+      throw failure;
+    }
+  };
   const refused = (failure: unknown) => {
     const { code, status } = apiError(failure);
     const denied = status === 401 || status === 403;
@@ -103,7 +142,7 @@ export function useRouteTeam(businessId: string | null, initial: Assignment, off
     setPicked(null);
     refresh();
   };
-  return { assignment, why, team, teams, people, equipment, ids, things, page, loading, error, unconfirmed, setPicked, refused, refresh, offer };
+  return { assignment, verify, version, why, team, teams, people, equipment, ids, things, page, loading, error, unconfirmed, setPicked, refused, refresh, offer };
 }
 
 type Route = ReturnType<typeof useRouteTeam>;
