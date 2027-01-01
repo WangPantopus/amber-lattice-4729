@@ -919,8 +919,18 @@ class CrewDayVisitViewModel
 
         // ── Another card, with a yes to the terms beside the button ──
 
+        /** Only in memory while reviewing the direct refusal. Never open the refused setup again. */
+        private class Replacement(
+            val payer: String,
+            val visit: CrewDayVisitDto,
+            val retired: String,
+        ) {
+            fun allows(setup: CrewDayCardSetupDto): Boolean =
+                setup.setupIntentId.isNotBlank() && setup.setupIntentId != retired && setup.clientSecret.isNotBlank()
+        }
+
         private var reviewVersion = 0
-        private var replacement: CardRequest? = null
+        private var replacement: Replacement? = null
 
         /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
         fun takeCard() {
@@ -929,7 +939,7 @@ class CrewDayVisitViewModel
         }
 
         private fun checkReplacement(
-            review: CardRequest?,
+            review: Replacement?,
             result: NetworkResult<CrewDayVisitDto>,
         ) {
             if (review == null || review !== replacement) return
@@ -954,7 +964,7 @@ class CrewDayVisitViewModel
 
         /** A resume read can still be in flight. Each replacement tap needs its own read, including after the card sheet. */
         private suspend fun confirmReplacement(
-            review: CardRequest?,
+            review: Replacement?,
             version: Int,
             consent: CrewDayYesTermsDto? = null,
         ): Boolean {
@@ -984,7 +994,7 @@ class CrewDayVisitViewModel
 
         /** Writing the new number can suspend while the person leaves or another read closes the review. */
         private fun stillReviewed(
-            typed: CardRequest?,
+            typed: Replacement?,
             version: Int,
             note: CrewDayPayNote,
         ): Boolean {
@@ -1019,8 +1029,9 @@ class CrewDayVisitViewModel
                 val answer =
                     sending(note) {
                         val result = repository.changeCard(id, body)
-                        if (result is NetworkResult.Failure && result.error.refusedCrewWallet(note.tryId)) {
-                            offerReplacement(note, seen, terms, version, result.error)
+                        val refusal = (result as? NetworkResult.Failure)?.error
+                        if (typed == null && refusal?.refusedCrewWallet(note.tryId) == true) {
+                            offerReplacement(note, seen, terms, version, refusal, card)
                             null
                         } else {
                             result
@@ -1051,6 +1062,7 @@ class CrewDayVisitViewModel
             terms: CrewDayYesTermsDto,
             version: Int,
             error: NetworkError,
+            retired: String,
         ) {
             cardTerms.drop()
             if (!sameCardPayer()) return
@@ -1059,13 +1071,14 @@ class CrewDayVisitViewModel
             if (cardReadDenied(note.accountId, result) != null) return discardChange()
             val now = (result as? NetworkResult.Success)?.data
             val current = front && !accessLost && version == reviewVersion && visit === seen && note == notes.of(id)
-            val reviewed = note.accountId == sentBy && terms == cardTerms.read.value?.terms && terms == seen.cardTerms
+            val reviewed =
+                note.accountId == sentBy && retired.isNotBlank() && terms == cardTerms.read.value?.terms && terms == seen.cardTerms
             if (now != null) show(now)
             if (current && reviewed && now?.canReplaceCardFrom(seen) == true) {
                 notes.forget(id, note)
                 if (notes.of(id) == null && sameCardPayer()) {
                     _payNote.value = null
-                    replacement = CardRequest(note.accountId, now, forTerms = true)
+                    replacement = Replacement(note.accountId, now, retired)
                     cardTerms.beginReplacement(now)
                     say(error.crewDayMessage)
                     working(null)
@@ -1193,7 +1206,14 @@ class CrewDayVisitViewModel
                     val setup = repository.cardSetup(id, ready != null)
                     if (!stillAsking(request)) return@launch
                     when (setup) {
-                        is NetworkResult.Success -> _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, button)
+                        is NetworkResult.Success -> {
+                            if (typed?.allows(setup.data) == false) {
+                                leaveCard()
+                                discardChange()
+                            } else {
+                                _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, button)
+                            }
+                        }
                         is NetworkResult.Failure -> {
                             pendingForm = null
                             working(null)
