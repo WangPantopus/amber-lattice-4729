@@ -60,6 +60,8 @@ export interface PublicBusinessCatalogItem {
   category_name?: string | null;
   is_orderable?: boolean;
   in_stock?: boolean;
+  stock_unsure?: boolean;
+  fulfillment_modes?: string[];
   /** One batch with a last moment to order; absent for an item without one. */
   batch?: ItemBatch;
 }
@@ -296,23 +298,38 @@ const SCHEMA_ITEMS = 100;
 // The kinds of place whose menu a search engine reads as one (schema.org's FoodEstablishment).
 const FOOD_PLACES = new Set(['FoodEstablishment', 'Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
 
+// The public page knows whether pickup is open now, but not whether a future slot is free.
+// Keep the item link even when the shop cannot confirm a time, a price or a count.
+function pickupAvailability(item: PublicBusinessCatalogItem, commerce: StorefrontCommerce | null | undefined, now: number) {
+  if (commerce?.ordering_enabled !== true || commerce.catalog_unread || commerce.open_for_orders_now !== true) return null;
+  if (commerce.paused_until !== null && !(Date.parse(commerce.paused_until) <= now)) return null;
+  if (item.is_orderable !== true || !item.fulfillment_modes?.includes('pickup')) return null;
+  const cents = item.price_cents;
+  if (cents == null || !Number.isSafeInteger(cents) || cents < 50 || item.price_max_cents != null) return null;
+  if (commerce.prepaid_available !== true &&
+      !(commerce.pay_at_pickup_available === true && cents <= commerce.pay_at_pickup_cap_cents)) return null;
+  if (item.in_stock === false) return 'OutOfStock';
+  if (item.in_stock !== true || item.stock_unsure) return null;
+  if (item.batch && (item.batch.state !== 'open' || !(Date.parse(item.batch.order_until) > now))) return null;
+  return 'InStock';
+}
+
 /** One catalog item's offer: its own link, its price (or its range), and whether it can be had where people order it here. */
-function offerOf(item: PublicBusinessCatalogItem, ordering: boolean, pageUrl: string) {
+function offerOf(item: PublicBusinessCatalogItem, availability: ReturnType<typeof pickupAvailability>, pageUrl: string) {
   const price = (cents: number) => (cents / 100).toFixed(2);
   const known = typeof item.price_cents === 'number' && Number.isFinite(item.price_cents) && item.price_cents >= 0;
   const currency = item.currency || 'USD';
   const ranged = known && typeof item.price_max_cents === 'number' && item.price_max_cents > item.price_cents!;
-  const ordered = ordering && item.is_orderable === true;
-  const inStock = item.in_stock !== false;
+  const inStock = availability === 'InStock';
   return {
     '@type': 'Offer',
     // The link the shop itself hands out for this item (business/catalog/ItemShare): it opens on the item.
-    url: `${pageUrl}?${ordered ? 'order=1&' : ''}item=${item.id}`,
+    url: `${pageUrl}?${inStock ? 'order=1&' : ''}item=${item.id}`,
     ...(ranged
       ? { priceSpecification: { '@type': 'PriceSpecification', minPrice: price(item.price_cents!), maxPrice: price(item.price_max_cents!), priceCurrency: currency } }
       : known ? { price: price(item.price_cents!), priceCurrency: currency } : {}),
-    ...(ordered ? {
-      availability: `https://schema.org/${inStock ? 'InStock' : 'OutOfStock'}`,
+    ...(availability ? {
+      availability: `https://schema.org/${availability}`,
       availableDeliveryMethod: 'https://schema.org/OnSitePickup',
       // A batch's last moment to order: said only while it can still be had.
       ...(inStock && item.batch?.state === 'open' ? { availabilityEnds: item.batch.order_until } : {}),
@@ -450,7 +467,8 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
   // What it sells (Wave D): a menu's dishes as a Menu with its sections, everything else as offers of a product or a
   // service, and how to order for pickup while the business takes orders.
   const businessType = schemaTypeFor(data);
-  const ordering = data.commerce?.ordering_enabled === true;
+  const now = Date.now();
+  const pickup = (item: PublicBusinessCatalogItem) => pickupAvailability(item, data.commerce, now);
   const sold = (data.catalog || []).slice(0, SCHEMA_ITEMS);
   const aboutItem = (item: PublicBusinessCatalogItem) => ({
     name: item.name,
@@ -459,7 +477,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
   });
   const dishes = FOOD_PLACES.has(businessType) ? sold.filter((item) => item.kind === 'menu_item') : [];
   const offerFor = (item: PublicBusinessCatalogItem) => ({
-    ...offerOf(item, ordering, mainUrl),
+    ...offerOf(item, pickup(item), mainUrl),
     itemOffered: { '@type': item.kind === 'product' || item.kind === 'menu_item' ? 'Product' : 'Service', ...aboutItem(item) },
   });
   const offerGroups = inGroups(sold.filter((item) => !dishes.includes(item)));
@@ -468,7 +486,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
     ? offerGroups.map((group) => ({ '@type': 'OfferCatalog', name: group.name ?? 'More', itemListElement: group.items.map(offerFor) }))
     : (offerGroups[0]?.items ?? []).map(offerFor);
   const menuId = `${mainUrl}#menu`;
-  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, ordering, mainUrl) });
+  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, pickup(item), mainUrl) });
   const menuSections = inGroups(dishes);
   const menu = dishes.length ? {
     '@type': 'Menu',
@@ -545,7 +563,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
             }
           : {}),
         ...(menu ? { hasMenu: { '@id': menuId } } : {}),
-        ...(ordering && sold.some((item) => item.is_orderable)
+        ...(sold.some((item) => pickup(item) === 'InStock')
           ? {
               potentialAction: {
                 '@type': 'OrderAction',
