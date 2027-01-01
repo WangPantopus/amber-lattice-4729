@@ -263,6 +263,22 @@ enum CrewDayCrewEndpoints {
         }
     }
 
+    /// `POST /homes/:id/photos/take-out`: one photo of a report that was sent. `instead` takes its place where it was the
+    /// report's only one. Route `backend/routes/crewDays.js:333`.
+    static func takeOutPhoto(home id: String, path: String, instead: String?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/photos/take-out", body: TakenOut(path: path, photoPaths: instead.map { [$0] }))
+    }
+
+    private struct TakenOut: Encodable {
+        let path: String
+        let photoPaths: [String]?
+
+        private enum CodingKeys: String, CodingKey {
+            case path
+            case photoPaths = "photo_paths"
+        }
+    }
+
     /// `POST /homes/:id/problem-appeal`: support's decision looked at again, once.
     static func appeal(home id: String, note: String) -> Endpoint {
         Endpoint(method: .post, path: "\(home(id))/problem-appeal", body: ["note": note])

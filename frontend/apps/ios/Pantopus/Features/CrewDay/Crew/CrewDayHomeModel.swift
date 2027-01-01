@@ -37,6 +37,8 @@ final class CrewDayHomeModel {
         case damage
         /// The crew's answer to a report.
         case answer(CrewDayCaseStep)
+        /// "Take this photo out?", of the work report or of a return visit's.
+        case takeOut(CrewDayPhotoDTO, ofReturn: Bool)
 
         var id: Self {
             self
@@ -161,7 +163,8 @@ final class CrewDayHomeModel {
             } else {
                 problem = CrewDayErrors.message(error)
             }
-            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE"].contains(problemCode) {
+            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE", "PHOTO_NOT_IN_REPORT", "LAST_PHOTO"]
+                .contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
                 if let now { phase = .loaded(now.home) }
             }

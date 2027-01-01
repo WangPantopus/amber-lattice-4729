@@ -266,6 +266,13 @@ struct CrewDayPhotoDTO: Decodable, Hashable, Identifiable {
     }
 }
 
+/// The photos of a sent report that this person may take out. Those in `only` are some report's only photo, so another one
+/// has to take their place.
+struct CrewDayPhotoOutDTO: Decodable, Hashable {
+    @KeptList var paths: [String]
+    @KeptList var only: [String]
+}
+
 struct CrewDayAddressDTO: Decodable, Hashable {
     @Kept var line: String
     @KeptPart var city: String?

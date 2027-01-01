@@ -86,6 +86,7 @@ struct CrewDayHomeView: View {
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
+        case let .takeOut(photo, ofReturn): CrewDayPhotoOutSheet(photo: photo, ofReturn: ofReturn, page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
                 work: .init(page.home, dayId: page.day.id, asked: page.included),
@@ -141,7 +142,7 @@ struct CrewDayHomeView: View {
         if let problem = home.problem { theCase(problem, page) }
         if !page.photos.isEmpty {
             CrewDayPanel(title: "Your report", identifier: "crewDay.home.report") {
-                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true)
+                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true, takeOut: takeOut(page))
                 if let summary = page.summary { CrewDayWords(text: summary) }
             }
             .crewDaySection(.leading, 5)
@@ -193,9 +194,7 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 4)
         }
-        if let offer = problem.offer, offer.status != "replaced" {
-            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false).crewDaySection(.leading, 4)
-        }
+        offered(problem, page)
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
     }
 
@@ -353,6 +352,23 @@ struct CrewDayHomeView: View {
 }
 
 private extension CrewDayHomeView {
+    /// The report's photos that the server says can be taken out, and the question that comes first.
+    func takeOut(_ page: CrewDayHomePageDTO, ofReturn: Bool = false) -> CrewDayPhotoTakeOut? {
+        page.photoOut.map { out in
+            CrewDayPhotoTakeOut(paths: Set(out.paths)) { model.open(.takeOut($0, ofReturn: ofReturn)) }
+        }
+    }
+
+    /// What the crew offered and, once it went back, what it reports of that visit.
+    @ViewBuilder
+    func offered(_ problem: CrewDayProblemDTO, _ page: CrewDayHomePageDTO) -> some View {
+        if let offer = problem.offer, offer.status != "replaced" {
+            let out = takeOut(page, ofReturn: true)
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false, takeOut: out)
+                .crewDaySection(.leading, 4)
+        }
+    }
+
     /// Work that stopped here: on this phone still, or with the server, and what was done until then.
     @ViewBuilder
     func stopped(_ page: CrewDayHomePageDTO) -> some View {
