@@ -1143,9 +1143,20 @@ class CrewDayDebitBody(
     }
 }
 
+@JsonClass(generateAdapter = true)
+data class CrewDayCardDeviceBody(val device: Map<String, String>? = null)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayPayWithDto(
+    val use: String? = null,
+    val wallets: List<String> = emptyList(),
+    val text: String? = null,
+)
+
 /** `POST /api/crew-days/visits/:id/card-setup`: what the card sheet opens with. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCardSetupDto(
+    @Json(name = "pay_with") val payWith: CrewDayPayWithDto? = null,
     @Json(name = "setup_intent_id") val setupIntentId: String = "",
     @Json(name = "client_secret") val clientSecret: String = "",
     @Json(name = "customer_id") val customerId: String? = null,

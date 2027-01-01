@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardDeviceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
@@ -167,7 +168,14 @@ open class CrewDaysRepository
             body: CrewDayDebitBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.endDebit(id, body) }
 
-        open suspend fun cardSetup(id: String): NetworkResult<CrewDayCardSetupDto> = crewDayCall { api.cardSetup(id) }
+        open suspend fun cardSetup(
+            id: String,
+            googlePay: Boolean = false,
+        ): NetworkResult<CrewDayCardSetupDto> =
+            crewDayCall {
+                val device = if (googlePay) mapOf("google_pay" to "now") else null
+                api.cardSetup(id, CrewDayCardDeviceBody(device))
+            }
 
         /** Reserves with the card just saved, for exactly the total that was shown. */
         open suspend fun reserve(
