@@ -165,7 +165,6 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
 
   // The coupon is held for this checkout for as long as the booking waits to be paid. Another checkout has it: this
   // payment is let go and the booking isn't made.
-  let couponVersion;
   if (coupon) {
     const kept = await coupons().reserve({
       redemptionId: coupon.redemption.id, paymentIntentId: res.paymentIntentId, attach: { booking_id: booking.id }, holdMinutes: COUPON_HOLD_MINUTES,
@@ -178,15 +177,9 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
       if (kept.error === 'unavailable') return { success: false, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
       return { success: false, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
     }
-    // Only this successful reservation identifies the hold for this checkout.
-    // A later read could describe a replacement, even for the same intent.
-    couponVersion = kept.reservation_version;
   }
 
-  return {
-    success: true, clientSecret: res.clientSecret, paymentId: res.paymentId,
-    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
-  };
+  return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
 }
 
 const coupons = () => require('../coupons/offerRedemptions');
