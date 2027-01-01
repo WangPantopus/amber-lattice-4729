@@ -14,6 +14,7 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     let businessId: String
     let businessName: String
     var places: [Storefront.Place] = []
+    var openNow: [String: Bool] = [:]
     /// The locations of each item that isn't sold at all of them.
     var soldAt: [String: [String]] = [:]
     var takesCards = true
@@ -39,6 +40,7 @@ extension StorefrontCheckoutTarget {
             businessId: page.businessId,
             businessName: page.header.displayName,
             places: storefront.places,
+            openNow: storefront.openNow,
             soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
@@ -70,6 +72,7 @@ struct StorefrontCheckoutSheet: View {
     /// The sheet's width, for the bag in two columns on a wide sheet.
     @State private var width: CGFloat = 0
     let missing: String?
+    private let openNow: [String: Bool]
     private let onClose: (@MainActor () -> Void)?
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
@@ -84,6 +87,7 @@ struct StorefrontCheckoutSheet: View {
             pickupAt: target.pickupAt
         ))
         missing = target.missing
+        openNow = target.openNow
         self.onClose = onClose
     }
 
@@ -280,11 +284,18 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    if let preview = model.preview, !model.isScheduling {
-                        let ready = preview.estimatedPrepMinutes.map { "Ready in about \($0) min" }
-                        Text([preview.storeOpenNow ? "Open now" : nil, ready].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.Color.success)
+                    if let preview = model.preview, preview.storeOpenNow, !model.isScheduling {
+                        if let place = model.pickupPlace, openNow[place.id] == nil {
+                            Text("Pickup hours are unavailable. Check with the shop before you go.")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if model.pickupPlace.flatMap({ openNow[$0.id] }) == true {
+                            let ready = preview.estimatedPrepMinutes.map { " · Ready in about \($0) min" } ?? ""
+                            Text("Open now\(ready)")
+                                .scaledFont(13, weight: .semibold)
+                                .foregroundStyle(Theme.Color.success)
+                        }
                     }
                     if let words = model.preview?.pickupInstructions, !words.isEmpty {
                         Text(words)
