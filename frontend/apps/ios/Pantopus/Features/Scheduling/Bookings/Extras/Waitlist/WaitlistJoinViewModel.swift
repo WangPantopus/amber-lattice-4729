@@ -102,6 +102,8 @@ final class WaitlistJoinViewModel: Identifiable {
     let eventTypeSlug: String
     private let expectedEventTypeID: String?
     private let termsRevision: String?
+    /// What the service says of itself. The server still decides for each person when they join.
+    private let takesProvider: Bool
     let provider: BookingHostDTO?
     let service: String
     let business: String
@@ -143,6 +145,7 @@ final class WaitlistJoinViewModel: Identifiable {
         eventTypeSlug: String,
         expectedEventTypeID: String? = nil,
         termsRevision: String? = nil,
+        takesProvider: Bool = false,
         provider: BookingHostDTO? = nil,
         requests: WaitlistRequests = WaitlistRequests(),
         service: String,
@@ -156,6 +159,7 @@ final class WaitlistJoinViewModel: Identifiable {
         self.eventTypeSlug = eventTypeSlug
         self.expectedEventTypeID = expectedEventTypeID
         self.termsRevision = termsRevision
+        self.takesProvider = takesProvider
         self.provider = provider
         self.requests = requests
         self.service = service
@@ -252,7 +256,7 @@ final class WaitlistJoinViewModel: Identifiable {
     var canJoin: Bool {
         guard currentSession, !isJoining, !showsResult, acceptsNotice,
               case .valid = window.check(at: Date()) else { return false }
-        if provider != nil { return usesAccount }
+        if provider != nil { return usesAccount && takesProvider }
         guard !usesAccount || address == initialEmail, name.count <= 200, validEmail else { return false }
         return true
     }
@@ -298,7 +302,7 @@ final class WaitlistJoinViewModel: Identifiable {
                   !Task.isCancelled else { throw CancellationError() }
         }
         if let provider {
-            guard let accountID, let expectedEventTypeID, let termsRevision else { throw CancellationError() }
+            guard takesProvider, let accountID, let expectedEventTypeID, let termsRevision else { throw CancellationError() }
             let request = ProviderWaitlistRequest(
                 actorID: accountID,
                 serviceID: expectedEventTypeID,
@@ -354,7 +358,8 @@ extension PublicEventTypeView {
         guard let provider else {
             return (durations ?? [defaultDuration].compactMap { $0 }).filter { $0 > 0 }.min()
         }
-        guard UUID(uuidString: provider.id) != nil, roster.filter({ $0.id == provider.id }).count == 1,
+        guard waitlistWithProvider == true, UUID(uuidString: provider.id) != nil,
+              roster.filter({ $0.id == provider.id }).count == 1,
               !provider.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               priceText?.isEmpty == false, termsRevision?.isEmpty == false,
               let minutes = defaultDuration ?? durations?.first, (5...1440).contains(minutes),
