@@ -111,6 +111,7 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
 
     private enum OfferKeys: String, CodingKey {
         case worth, group
+        case reservedText = "reserved_text"
         case worthText = "worth_text"
     }
 
@@ -126,7 +127,8 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
         let detail = try values.nestedContainer(keyedBy: OfferKeys.self, forKey: .offer)
         hasTripConditions = detail.contains(.worth) || detail.contains(.worthText)
         timing = try values.decode(Timing.self, forKey: .offer)
-        needsGroupReview = detail.contains(.group)
+        let reserved = detail.contains(.reservedText) && (try? detail.decodeNil(forKey: .reservedText)) != true
+        needsGroupReview = detail.contains(.group) || reserved
         group = try detail.decodeIfPresent(Group.self, forKey: .group)
         preference = try? detail.decode(Preference.self, forKey: .worth)
         terms = try? detail.decode(CrewDayTripTerms.self, forKey: .worth)

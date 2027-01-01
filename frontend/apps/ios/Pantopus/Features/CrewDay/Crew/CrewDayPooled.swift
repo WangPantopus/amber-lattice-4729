@@ -11,8 +11,7 @@ import SwiftUI
 enum CrewDayPooledWords {
     /// One home alone is never told, so "nobody" would say too much.
     static let fewYet = "When several homes with a listed price say this works, you read it here."
-    static let opening = "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total "
-        + "for itself."
+    static let opening = "Homes that said yes hear about the day when you open it."
 }
 
 /// Takes an offer back. On a street that shares its offers every home's yes goes with it, so it is asked first.

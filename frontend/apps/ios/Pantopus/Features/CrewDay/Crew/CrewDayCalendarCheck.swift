@@ -113,16 +113,12 @@ final class CrewDayCalendarCheckModel {
     }
 
     func mayOpen(_ check: CrewDayCalendarCheckDTO) -> Bool {
-        guard current, check == phase.value, !check.needsGroupReview,
-              !needsTeam || picked != nil, picked == nil || teams.contains(where: { $0.id == picked }) else { return false }
-        if check.hasTripConditions {
-            guard check.hasReadableTerms,
-                  check.offer.status == "chosen", check.offer.can?.confirm == true else { return false }
-            return check.canConfirm
-        }
         let offer = check.offer
-        guard offer.can?.confirm == true || (offer.isPooled && offer.status == "pending") else { return false }
-        return check.canConfirm || otherTeam != nil
+        guard current, check == phase.value, check.canConfirm, check.clash == nil, check.hasReadableTerms,
+              !check.needsGroupReview, offer.can != nil, !offer.waitsForPantopus,
+              !needsTeam || picked != nil, picked == nil || teams.contains(where: { $0.id == picked }) else { return false }
+        if offer.isPooled { return offer.status == "pending" && offer.canOpen && !check.hasTripConditions }
+        return offer.status == "chosen" && offer.can?.confirm == true
     }
 
     private func unchanged(_ expected: CrewDayCalendarCheckDTO, team: String?) async throws -> Bool {
@@ -265,7 +261,7 @@ struct CrewDayCalendarCheckView: View {
             ContentDetailTopBar(title: isAnswering ? "Check your calendar" : "Your offer", onBack: onBack, action: nil, scalesType: true)
             if let check = model.phase.value {
                 CrewDayColumns(onRefresh: model.refresh) { sections(check) }
-                if hasSteps(check.offer) { dock(check) }
+                if hasSteps(check) { dock(check) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
             }
@@ -302,8 +298,8 @@ struct CrewDayCalendarCheckView: View {
     }
 
     /// While it waits for Pantopus there is no yes yet, but there is a no. And once a home takes its choice back, the offer can be too.
-    private func hasSteps(_ offer: CrewDayProposalDTO) -> Bool {
-        offer.can?.confirm == true || offer.can?.decline == true || offer.can?.withdraw == true
+    private func hasSteps(_ check: CrewDayCalendarCheckDTO) -> Bool {
+        mayOpen(check) || check.offer.can?.decline == true || check.offer.can?.withdraw == true
     }
 
     @ViewBuilder
@@ -315,12 +311,12 @@ struct CrewDayCalendarCheckView: View {
             CrewDayStateCard(
                 tone: offer.status == "chosen" && !check.canConfirm && !offer.waitsForPantopus ? "warn" : "info",
                 title: offer.title ?? "They chose you",
-                words: offer.text ?? "The day isn't open and nobody is booked."
+                words: offer.text ?? check.text
             )
             .crewDaySection(.leading, 0)
         }
         // An offer that ended under the tap has no foot any more, and why nothing happened still has to be read.
-        if !hasSteps(offer), model.problem != nil || model.heard != nil {
+        if !hasSteps(check), model.problem != nil || model.heard != nil {
             answered.frame(maxWidth: .infinity, alignment: .leading).crewDaySection(.leading, 0)
         }
         // A yes whose answer was lost on the way: the day is there all the same.
@@ -362,7 +358,7 @@ struct CrewDayCalendarCheckView: View {
                 .disabled(model.busy != nil)
                 .crewDaySection(.trailing, 3)
         }
-        if offer.status == "chosen" {
+        if offer.status == "chosen", !check.needsGroupReview, !offer.isPooled {
             CrewDayQuietLine(
                 icon: .info,
                 text: "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
@@ -371,7 +367,7 @@ struct CrewDayCalendarCheckView: View {
         }
     }
 
-    /// With another team picked the server looks again when the day is opened, and says what is in the way.
+    /// A different team never overrides the current calendar decision.
     private func mayOpen(_ check: CrewDayCalendarCheckDTO) -> Bool {
         model.mayOpen(check)
     }
@@ -415,13 +411,15 @@ struct CrewDayCalendarCheckView: View {
                     await opens()
                 }
                 .accessibilityIdentifier("crewDay.calendarCheck.confirm")
-                GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
-                    .accessibilityIdentifier("crewDay.calendarCheck.decline")
-            } else if check.offer.waitsForPantopus {
+                if check.offer.can?.decline == true {
+                    GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
+                        .accessibilityIdentifier("crewDay.calendarCheck.decline")
+                }
+            } else if check.offer.can?.decline == true, check.offer.waitsForPantopus {
                 // Nothing is asked of the crew yet, so no is there but isn't what stands out.
                 GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
                     .accessibilityIdentifier("crewDay.calendarCheck.decline")
-            } else {
+            } else if check.offer.can?.decline == true {
                 PrimaryButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
                     .accessibilityIdentifier("crewDay.calendarCheck.decline")
             }
@@ -472,7 +470,7 @@ private struct CrewDayOfferDeclineSheet: View {
     var body: some View {
         CrewDaySheet(
             title: "Tell them you can't come",
-            line: "They can look at other offers right away. Nobody was booked.",
+            line: "They can look at other offers right away.",
             holdsWork: !note.isEmpty,
             isBusy: model.busy != nil,
             onClose: onClose
