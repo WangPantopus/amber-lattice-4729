@@ -87,6 +87,7 @@ class CrewDayHomeViewModel
             say(null)
             viewModelScope.launch {
                 val result = repository.checkScope(id, answers)
+                if (result is NetworkResult.Failure) heardNo(result.error)
                 if (!stillReading() || checking !== check) return@launch
                 checking = null
                 working(null)
