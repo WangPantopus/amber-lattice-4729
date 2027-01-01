@@ -303,6 +303,14 @@ DECLARE
   targets constant text[] := ARRAY['question','waitlisted','price_pending','price_offered','booked','new_dates','on_the_way'];
   day public."CrewDay";
   i public."BusinessInvoice";
+  m jsonb;
+  next_mark jsonb;
+  release_key text;
+  bill_id uuid;
+  detaching boolean;
+  changed_identity boolean;
+  clearing boolean;
+  iso_stamp constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{3}Z$';
   p public."Payment";
 BEGIN
   IF NEW.status = ANY(targets) AND (TG_OP = 'INSERT' OR OLD.crew_day_id <> NEW.crew_day_id
@@ -312,47 +320,112 @@ BEGIN
       RAISE EXCEPTION 'CREW_DAY_NOT_OPEN' USING ERRCODE = 'P0001';
     END IF;
   END IF;
-  IF TG_OP <> 'UPDATE' OR NEW.status <> 'cancelled' OR NEW.cancelled_by IS DISTINCT FROM 'system'
-    OR NEW.cancel_reason IS DISTINCT FROM 'minimum_not_met' OR NOT OLD.status = ANY(targets) THEN RETURN NEW; END IF;
-
-  SELECT * INTO day FROM public."CrewDay" WHERE id = OLD.crew_day_id AND worth ? 'min_proceeds_cents' FOR SHARE NOWAIT;
-  IF NOT FOUND THEN RETURN NEW; END IF;
-  IF day.status <> 'cancelled' OR day.cancelled_by IS DISTINCT FROM 'system' OR day.cancel_reason IS DISTINCT FROM 'minimum_not_met'
-    OR day.confirmed_at IS NOT NULL OR NEW.crew_day_id <> OLD.crew_day_id
-    OR NEW.started_at IS NOT NULL OR NEW.hold_claimed_at IS NOT NULL OR NEW.charge_claimed_at IS NOT NULL
-    OR NEW.extra IS DISTINCT FROM OLD.extra OR NEW.proposal ?| ARRAY['claim','late_holds']
-    OR (
-      OLD.started_at IS NOT NULL OR OLD.done_at IS NOT NULL OR OLD.paid_at IS NOT NULL OR OLD.refunded_cents <> 0
-      OR OLD.hold_claimed_at IS NOT NULL OR OLD.charge_claimed_at IS NOT NULL
-      OR OLD.extra ? 'claim' OR (OLD.extra ? 'holds' AND OLD.extra->'holds' <> '[]'::jsonb)
-      OR OLD.proposal ?| ARRAY['claim','letting_go','late_holds']
-      OR (OLD.status <> 'booked' AND OLD.hold_state IS NOT NULL)
-      OR (OLD.hold_state IS DISTINCT FROM 'placed' AND (OLD.invoice_id IS NOT NULL OR OLD.hold_expires_at IS NOT NULL))
-    ) THEN RETURN NULL; END IF;
-  IF OLD.hold_state IS DISTINCT FROM 'placed' THEN
-    IF NEW.invoice_id IS NOT NULL OR NEW.hold_state IS DISTINCT FROM OLD.hold_state OR NEW.hold_expires_at IS NOT NULL
-      OR NEW.proposal ? 'letting_go' THEN RETURN NULL; END IF;
+  -- Only a locked detach can originate an instruction. A later proposal
+  -- write may record one notice, or remove the exact closed instruction.
+  next_mark := NEW.proposal->'letting_go';
+  IF TG_OP = 'INSERT' THEN
+    IF next_mark ? 'release_key' OR (next_mark IS NOT NULL AND NEW.status = 'cancelled'
+        AND NEW.cancelled_by = 'system' AND NEW.cancel_reason = 'minimum_not_met'
+        AND EXISTS (SELECT FROM public."CrewDay" WHERE id = NEW.crew_day_id AND worth ? 'min_proceeds_cents'))
+    THEN RETURN NULL; END IF;
     RETURN NEW;
   END IF;
+  m := OLD.proposal->'letting_go';
+  detaching := OLD.status = ANY(targets) AND NEW.status = 'cancelled'
+    AND NEW.cancelled_by IS NOT DISTINCT FROM 'system' AND NEW.cancel_reason IS NOT DISTINCT FROM 'minimum_not_met';
+  changed_identity := (NEW.id, NEW.crew_day_id, NEW.price_cents, NEW.payment_method_id,
+      NEW.household_user_id, NEW.card_customer_id, NEW.contact_email)
+    IS DISTINCT FROM (OLD.id, OLD.crew_day_id, OLD.price_cents, OLD.payment_method_id,
+      OLD.household_user_id, OLD.card_customer_id, OLD.contact_email);
+  -- Once the day falls short, the booked hold cannot be reassigned first
+  -- and detached in a separate write with a different identity.
+  IF NOT detaching AND OLD.status = 'booked' AND OLD.hold_state = 'placed'
+    AND (changed_identity OR (NEW.invoice_id, NEW.hold_state, NEW.hold_expires_at)
+      IS DISTINCT FROM (OLD.invoice_id, OLD.hold_state, OLD.hold_expires_at))
+    AND EXISTS (SELECT FROM public."CrewDay" WHERE id = OLD.crew_day_id AND worth ? 'min_proceeds_cents'
+      AND status = 'cancelled' AND cancelled_by = 'system' AND cancel_reason = 'minimum_not_met')
+  THEN RETURN NULL; END IF;
+  IF NOT detaching AND NOT (
+      (m ? 'release_key') IS TRUE OR (next_mark ? 'release_key') IS TRUE
+      OR ((m IS NOT NULL OR next_mark IS NOT NULL) AND (
+        (OLD.status = 'cancelled' AND OLD.cancelled_by IS NOT DISTINCT FROM 'system' AND OLD.cancel_reason IS NOT DISTINCT FROM 'minimum_not_met')
+        OR (NEW.status = 'cancelled' AND NEW.cancelled_by IS NOT DISTINCT FROM 'system' AND NEW.cancel_reason IS NOT DISTINCT FROM 'minimum_not_met')))
+    ) THEN RETURN NEW; END IF;
 
-  -- Only the exact durable release instruction may replace this hold.
+  SELECT * INTO day FROM public."CrewDay" WHERE id = OLD.crew_day_id AND worth ? 'min_proceeds_cents' FOR SHARE NOWAIT;
+  IF NOT FOUND THEN
+    IF m ? 'release_key' OR next_mark ? 'release_key' THEN RETURN NULL; END IF;
+    RETURN NEW;
+  END IF;
+  IF day.kind <> 'offer' OR day.status <> 'cancelled' OR day.cancelled_by IS DISTINCT FROM 'system'
+    OR day.cancel_reason IS DISTINCT FROM 'minimum_not_met' OR day.confirmed_at IS NOT NULL
+    OR changed_identity OR NEW.status <> 'cancelled'
+    OR NEW.cancelled_by IS DISTINCT FROM 'system' OR NEW.cancel_reason IS DISTINCT FROM 'minimum_not_met'
+    OR NEW.started_at IS NOT NULL OR NEW.done_at IS NOT NULL OR NEW.paid_at IS NOT NULL OR NEW.refunded_cents <> 0
+    OR NEW.hold_claimed_at IS NOT NULL OR NEW.charge_claimed_at IS NOT NULL
+    OR NEW.extra IS DISTINCT FROM OLD.extra OR NEW.proposal ?| ARRAY['claim','late_holds']
+    OR OLD.started_at IS NOT NULL OR OLD.done_at IS NOT NULL OR OLD.paid_at IS NOT NULL OR OLD.refunded_cents <> 0
+    OR OLD.hold_claimed_at IS NOT NULL OR OLD.charge_claimed_at IS NOT NULL
+    OR OLD.extra ? 'claim' OR (OLD.extra ? 'holds' AND OLD.extra->'holds' <> '[]'::jsonb)
+    OR OLD.proposal ?| ARRAY['claim','late_holds']
+    OR (OLD.status <> 'booked' AND OLD.hold_state IS NOT NULL)
+    OR (OLD.hold_state IS DISTINCT FROM 'placed' AND (OLD.invoice_id IS NOT NULL OR OLD.hold_expires_at IS NOT NULL))
+  THEN RETURN NULL; END IF;
+
+  clearing := next_mark IS NULL;
+  IF detaching THEN
+    IF m IS NOT NULL THEN RETURN NULL; END IF;
+    IF OLD.hold_state IS DISTINCT FROM 'placed' THEN
+      IF NEW.invoice_id IS NOT NULL OR NEW.hold_state IS DISTINCT FROM OLD.hold_state OR NEW.hold_expires_at IS NOT NULL
+        OR NOT clearing THEN RETURN NULL; END IF;
+      RETURN NEW;
+    END IF;
+    bill_id := OLD.invoice_id;
+    m := next_mark;
+    IF OLD.hold_expires_at IS NULL OR m IS DISTINCT FROM
+        jsonb_build_object('invoice_id', bill_id, 'since', m->>'since', 'lost', true)
+    THEN RETURN NULL; END IF;
+  ELSE
+    -- Never reconstruct a legacy or missing binding from today's payment.
+    IF OLD.status <> 'cancelled' OR OLD.cancelled_by IS DISTINCT FROM 'system'
+      OR OLD.cancel_reason IS DISTINCT FROM 'minimum_not_met'
+      OR jsonb_typeof(m) IS DISTINCT FROM 'object'
+      OR pg_input_is_valid(m->>'invoice_id', 'uuid') IS NOT TRUE
+      OR (m->>'release_key' ~ '^[0-9a-f]{64}$') IS NOT TRUE
+    THEN RETURN NULL; END IF;
+    bill_id := (m->>'invoice_id')::uuid;
+    IF (m - 'told_at') IS DISTINCT FROM jsonb_build_object('invoice_id', bill_id,
+        'since', m->>'since', 'lost', true, 'release_key', m->>'release_key')
+      OR (NOT clearing AND (jsonb_typeof(next_mark) IS DISTINCT FROM 'object'
+        OR (next_mark - 'told_at') IS DISTINCT FROM (m - 'told_at')
+        OR (m ? 'told_at' AND next_mark IS DISTINCT FROM m)))
+    THEN RETURN NULL; END IF;
+  END IF;
   IF NEW.invoice_id IS NOT NULL OR NEW.hold_state IS NOT NULL OR NEW.hold_expires_at IS NOT NULL
-    OR NEW.proposal#>'{letting_go,lost}' IS DISTINCT FROM 'true'::jsonb
-    OR NEW.proposal#>>'{letting_go,invoice_id}' IS DISTINCT FROM OLD.invoice_id::text
-    OR coalesce(NEW.proposal#>>'{letting_go,since}', '') = ''
-    OR NEW.proposal->'letting_go' ? 'also' THEN RETURN NULL; END IF;
-  SELECT * INTO i FROM public."BusinessInvoice" WHERE id = OLD.invoice_id FOR SHARE NOWAIT;
+    OR (m->>'since' ~ iso_stamp) IS NOT TRUE OR NOT pg_input_is_valid(m->>'since', 'timestamptz')
+  THEN RETURN NULL; END IF;
+  IF NOT clearing THEN m := next_mark; END IF;
+  IF m ? 'told_at' THEN
+    IF jsonb_typeof(m->'told_at') IS DISTINCT FROM 'string' OR m->>'told_at' !~ iso_stamp
+      OR NOT pg_input_is_valid(m->>'told_at', 'timestamptz') THEN RETURN NULL; END IF;
+    IF (m->>'told_at')::timestamptz < (m->>'since')::timestamptz + interval '30 minutes'
+      OR (m->>'told_at')::timestamptz > clock_timestamp() THEN RETURN NULL; END IF;
+  END IF;
+  SELECT * INTO i FROM public."BusinessInvoice" WHERE id = bill_id FOR SHARE NOWAIT;
   SELECT * INTO p FROM public."Payment" WHERE id = i.payment_id FOR UPDATE NOWAIT;
   PERFORM 1 FROM public."PaymentRefundRequest" WHERE payment_id = p.id ORDER BY id FOR SHARE NOWAIT;
   PERFORM 1 FROM public."PaymentRefundReceipt" WHERE payment_id = p.id ORDER BY provider_refund_id FOR SHARE NOWAIT;
   PERFORM 1 FROM public."Refund" WHERE payment_id = p.id ORDER BY id FOR SHARE NOWAIT;
   IF (
-    OLD.status = 'booked' AND OLD.price_cents > 0 AND OLD.hold_expires_at IS NOT NULL
-    AND i.id = OLD.invoice_id AND i.crew_day_booking_id = OLD.id AND i.business_user_id = day.business_user_id
-    AND i.status IN ('sent','viewed','overdue') AND i.paid_at IS NULL AND i.total_cents = OLD.price_cents
+    OLD.price_cents > 0 AND i.id = bill_id AND i.crew_day_booking_id = OLD.id AND i.business_user_id = day.business_user_id
+    AND CASE WHEN clearing THEN p.payment_status = 'canceled' AND i.status = 'void'
+      WHEN detaching THEN p.payment_status = 'authorized' AND i.status IN ('sent','viewed','overdue')
+      ELSE (p.payment_status = 'authorized' AND i.status IN ('sent','viewed','overdue'))
+        OR (p.payment_status = 'canceled' AND i.status IN ('sent','viewed','overdue','void')) END
+    AND i.paid_at IS NULL AND i.total_cents = OLD.price_cents
     AND p.id = i.payment_id AND p.payee_id = day.business_user_id AND p.amount_total = OLD.price_cents
     AND lower(p.currency) = 'usd' AND lower(i.currency) = 'usd'
-    AND p.sold_type = 'invoice' AND p.sold_id = i.id AND p.payment_status = 'authorized'
+    AND p.sold_type = 'invoice' AND p.sold_id = i.id AND p.payment_type = 'gig_payment' AND p.gig_id IS NULL AND p.booking_id IS NULL
     AND p.metadata->>'type' = 'invoice_payment' AND p.metadata->>'invoice_id' = i.id::text
     AND p.metadata->>'crew_day_booking_id' = OLD.id::text
     AND btrim(p.stripe_payment_intent_id) <> '' AND p.stripe_payment_intent_id = i.stripe_payment_intent_id
@@ -365,17 +438,28 @@ BEGIN
         AND i.recipient_user_id IS NULL AND btrim(i.guest_token_hash) <> ''
         AND p.metadata->>'guest_ref' = left(i.guest_token_hash, 32) AND lower(i.guest_email) = lower(OLD.contact_email) END
     AND p.captured_at IS NULL AND p.refunded_amount = 0 AND p.dispute_id IS NULL AND p.dispute_status IS NULL
-    AND NOT EXISTS (SELECT FROM public."PaymentRefundRequest" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
-    AND NOT EXISTS (SELECT FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status NOT IN ('failed','canceled'))
+    AND NOT EXISTS (SELECT FROM public."PaymentRefundRequest" r WHERE r.payment_id = p.id AND (r.status IN ('failed','canceled')) IS NOT TRUE)
+    AND NOT EXISTS (SELECT FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND (r.status IN ('failed','canceled')) IS NOT TRUE)
     AND NOT EXISTS (SELECT FROM public."Refund" r WHERE r.payment_id = p.id AND (r.refund_status IN ('failed','canceled')) IS NOT TRUE)
   ) IS NOT TRUE THEN RETURN NULL; END IF;
+  -- Store only the digest, never the raw payment or provider references.
+  release_key := encode(sha256(convert_to(jsonb_build_array(OLD.id, i.id, p.id, p.stripe_payment_intent_id,
+    p.amount_total, p.payee_id, p.payer_id, p.stripe_customer_id, p.stripe_payment_method_id,
+    p.metadata->>'guest_ref', m->>'since')::text, 'UTF8')), 'hex');
+  IF detaching THEN
+    NEW.proposal := jsonb_set(NEW.proposal, '{letting_go,release_key}', to_jsonb(release_key));
+  ELSIF m->>'release_key' IS DISTINCT FROM release_key THEN
+    RETURN NULL;
+  END IF;
   RETURN NEW;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.crew_day_guard_worth_release() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE TRIGGER crew_day_guard_worth_release
-  BEFORE INSERT OR UPDATE OF status, crew_day_id ON public."CrewDayBooking"
+  BEFORE INSERT OR UPDATE OF status, crew_day_id, cancelled_by, cancel_reason, proposal, id, price_cents,
+    payment_method_id, household_user_id, card_customer_id, contact_email, invoice_id, hold_state, hold_expires_at
+  ON public."CrewDayBooking"
   FOR EACH ROW EXECUTE FUNCTION public.crew_day_guard_worth_release();
 
 -- Keep 400821's count-only behavior, including the early window. Older
