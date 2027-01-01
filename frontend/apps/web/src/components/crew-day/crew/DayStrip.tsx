@@ -20,7 +20,7 @@ export default function DayStrip({ date, from = null, to = null, jobs, label = '
         <div className="relative h-9 rounded-lg bg-app-surface-sunken">{jobs.map((job) => <span key={job.id} className="absolute inset-y-0 rounded-lg border border-app-surface bg-app-text-secondary/60" style={place(job.start, job.end)} />)}</div>
         <div className="flex justify-between text-xs text-app-text-secondary"><span>{hour(first)}</span><span>{hour(last)}</span></div>
       </div>
-      {jobs.length > 0 ? <ul className="mt-3 divide-y divide-app-border-subtle">{jobs.map((job) => <li key={job.id} className="flex justify-between gap-3 py-2 text-sm leading-5"><span className="min-w-0 break-words text-app-text">{job.what}</span><span className="flex-none text-app-text-secondary">{job.time_text}</span></li>)}</ul>
+      {jobs.length > 0 ? <ul className="mt-3 divide-y divide-app-border-subtle">{jobs.map((job) => <li key={job.id} className="flex flex-wrap justify-between gap-x-3 py-2 text-sm leading-5"><span className="min-w-[min(8rem,100%)] flex-1 break-words text-app-text">{job.what}</span><span className="flex-none text-app-text-secondary">{job.time_text}</span></li>)}</ul>
         : <p className="mt-3 text-sm leading-5 text-app-text-secondary">Nothing is on your Pantopus calendar that day.</p>}
     </Card>
   );

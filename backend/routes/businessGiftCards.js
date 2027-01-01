@@ -9,6 +9,7 @@
  * buyerRouter, mounted at /api/gift-cards:
  *   POST /claim                         { code }: put a card on the signed-in person's account
  *   GET  /mine                          the signed-in person's cards and balances
+ *   PUT  /low-balance                   { on }: their reminder when a card gets low (giftCardReminder.js), off until turned on
  *   POST /:giftCardId/confirm           the payment sheet closed: the card once Stripe says it is paid for, for
  *                                       whoever paid (signed in, or a guest's `guest_receipt_token`); 404 for anyone else
  *
@@ -29,6 +30,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const guestCheckout = require('../services/guestCheckout');
 const giftCards = require('../services/businessCommerce/giftCards');
+const reminder = require('../services/businessCommerce/giftCardReminder');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -118,6 +120,14 @@ buyerRouter.get('/mine', member, async (req, res) => {
     res.json(await giftCards.mine(req.user.id));
   } catch (err) {
     sendError(res, err, 'Gift cards read error');
+  }
+});
+
+buyerRouter.put('/low-balance', member, async (req, res) => {
+  try {
+    res.json(await reminder.set(req.user.id, req.body || {}));
+  } catch (err) {
+    sendError(res, err, 'Gift card reminder error');
   }
 });
 

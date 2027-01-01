@@ -31,7 +31,7 @@ const homesText = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
 
 // ── What this crew's own days show ─────────────────────────────
 
-/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, failed, back }. What can't be told is null. */
+/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, least_minutes_at (its quickest day), failed, back }, and which days with how many homes, from which date on. What can't be told is null. */
 function learnedFrom(days) {
   const sum = (list) => list.reduce((total, one) => total + one, 0);
   const at = days.map(({ day, rows }) => ({ minutes: worth.atHomes(rows, day), homes: worth.worked(rows).length })).filter((one) => one.minutes !== null);
@@ -41,7 +41,8 @@ function learnedFrom(days) {
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
   const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((total, item) => total - item.price_cents, 0);
   const asked = sum(paid.map((b) => b.price_cents + off(b)));
-  return { days: days.length, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
+  return { days: days.length, since: days.map(({ day }) => day.service_date).sort()[0], day_ids: days.map(({ day }) => day.id), homes_of: Object.fromEntries(days.map(({ day, rows }) => [day.id, worth.worked(rows).length])),
+    least_minutes_at: at.length >= LEARN.least ? Math.min(...at.map((one) => one.minutes / one.homes)) : null, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
     failed: done + failed ? failed / (done + failed) : 0, back: asked ? sum(paid.map((b) => off(b) + (b.refunded_cents || 0))) / asked : null };
 }
 
@@ -60,14 +61,19 @@ async function learned(businessId, service) {
 
 // ── One more home ──────────────────────────────────────────────
 
-/** The price most homes of this day pay, or its lowest fixed one: { price_cents, tax_cents, usual } or null when it has none. */
+/** The price most homes of this day pay, or its lowest fixed one: { price_cents, tax_cents, usual, minutes } or null when it has none. `minutes`: what homes of that price take. */
 function priceOf(day, rows) {
   const count = new Map();
-  for (const b of rows.filter((one) => rules.COMMITTED.includes(one.status) && one.price_cents)) { const { price_cents: price } = rules.basePart(b); count.set(price, (count.get(price) || 0) + 1); }
+  const { ownMinutes } = require('./dayTime');
+  // Two kinds may cost the same: then the longer one, so that an hour never looks better than it is.
+  const takes = new Map();
+  const longer = (price, minutes) => takes.set(price, Math.max(takes.get(price) || 0, minutes || 0));
+  for (const b of rows.filter((one) => rules.COMMITTED.includes(one.status) && one.price_cents)) { const { price_cents: price } = rules.basePart(b); count.set(price, (count.get(price) || 0) + 1); longer(price, ownMinutes(b, day)); }
   const most = [...count].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
   const lowest = day.price_options.filter((option) => !option.needs_look && option.price_cents).map((option) => option.price_cents).sort((a, b) => a - b)[0];
   const price = most || lowest;
-  return price ? { price_cents: price, tax_cents: rules.taxInside(price, day.tax_rate_bp), usual: Boolean(most) } : null;
+  if (!most) for (const option of day.price_options.filter((one) => !one.needs_look && one.price_cents === lowest)) longer(lowest, option.minutes || day.minutes_per_home);
+  return price ? { minutes: takes.get(price) || null, price_cents: price, tax_cents: rules.taxInside(price, day.tax_rate_bp), usual: Boolean(most) } : null;
 }
 
 async function oneMore(day, rows, knows) {
@@ -78,7 +84,7 @@ async function oneMore(day, rows, knows) {
   const back = knows?.back ?? 0;
   const keeps = Math.round((share.net_cents - price.tax_cents) * (1 - failed) * (1 - back));
   const whole = knows && knows.minutes_at !== null && knows.minutes_between !== null;
-  const minutes = whole ? knows.minutes_at + knows.minutes_between : day.minutes_per_home;
+  const minutes = whole ? knows.minutes_at + knows.minutes_between : price.minutes;
   const perHour = minutes ? Math.round((keeps * 60) / minutes) : null;
   const percent = (part) => `${Math.max(1, Math.round(part * 100))}%`;
   return {
@@ -88,7 +94,7 @@ async function oneMore(day, rows, knows) {
     counted: knows ? [whole ? `${Math.round(knows.minutes_at)} minutes at a home and ${Math.round(knows.minutes_between)} to the next` : null, failed ? `You couldn't work at ${percent(failed)} of homes` : null, back ? `${percent(back)} was taken off or went back` : null].filter(Boolean) : [],
     assumes: [
       price.usual ? `Assumes ${m(price.price_cents)}, what most homes on this day pay, and a home that is new to you.` : `Assumes ${m(price.price_cents)}, this day's lowest price, and a home that is new to you.`,
-      whole ? null : minutes ? `Goes by the ${day.minutes_per_home} minutes you set for one home. Driving to it isn't in this, unless you counted it there.` : 'You didn\'t say how long a home takes, so there is no amount for an hour.',
+      whole ? null : minutes ? `Goes by the ${price.minutes} minutes you set for ${price.minutes === day.minutes_per_home ? 'one home' : 'such a home'}. Driving to it isn't in this, unless you counted it there.` : 'You didn\'t say how long a home takes, so there is no amount for an hour.',
       knows ? null : `Homes where you couldn't work and money you give back aren't in this. We know that after ${LEARN.least} finished days of this work.`,
       knows && knows.back === null ? 'Money you give back isn\'t in this: none of those days is paid yet.' : null,
     ].filter(Boolean),
@@ -122,14 +128,14 @@ async function wanting(day, room) {
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
   const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
-  const places = Math.max(0, day.capacity - card.committed);
+  const places = require('./places').leftOf(day, card.committed);
   const { free, longest } = reads.freeOn(day, rows);
   const enough = day.minutes_per_home ? longest >= day.minutes_per_home : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
   const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, day.minutes_per_home)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
-  const canAdd = Boolean(reader.canEdit && waiting && !places && enough && day.capacity < rules.CAPACITY.max);
+  const canAdd = Boolean(reader.canEdit && waiting && !places && enough && !day.pilot?.places?.wanted && day.capacity < rules.CAPACITY.max);
   // On a full day free minutes only say something to who could add a place.
   const time = day.minutes_per_home && (places || canAdd);
   return {
@@ -168,4 +174,4 @@ async function page(businessId, userId) {
   return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
-module.exports = { page, learnedFrom };
+module.exports = { page, learned, learnedFrom };

@@ -106,6 +106,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const iAmWorkerAssigned = isWorker && isAssigned;
   const iAmWorkerInProgress = isWorker && isInProgress;
   const iAmWorkerCompleted = isWorker && isCompleted;
+  const isDelivery = gig.task_archetype === 'delivery_errand' || Boolean(gig.pickup_address && gig.dropoff_address);
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
@@ -521,6 +522,15 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The poster picked you.'} ${isCompleted
                   ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
+          {isDelivery && (iAmWorkerAssigned || iAmWorkerInProgress) && (
+            <details className="mb-4 rounded-lg bg-app-surface p-3 text-sm text-app-text">
+              <summary className="cursor-pointer font-semibold">Trouble with pickup or drop-off?</summary>
+              <p className="mt-2">If the item is wrong or damaged, ask the poster before taking it.</p>
+              <p className="mt-2">If nobody answers, keep the item safe. Only leave it where the poster agreed.
+                Message the poster before changing the plan. Mark the task done only after drop-off.</p>
+              <p className="mt-2">Leave right away if you feel unsafe.</p>
+            </details>
+          )}
           <div className="flex gap-2">
             <button
               onClick={onOpenChat}

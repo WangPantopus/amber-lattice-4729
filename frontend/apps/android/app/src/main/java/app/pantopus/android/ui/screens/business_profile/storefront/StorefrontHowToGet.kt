@@ -58,6 +58,21 @@ internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): S
     return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
 }
 
+/** Its name, on its own page; null over a Moment, where there is no page to ask. */
+@Composable
+internal fun shopNameHere(): String? = shopOnThisPage()?.name
+
+/** Whether the shop of this page has something else that can be ordered now. */
+@Composable
+internal fun sellsMoreHere(
+    itemId: String,
+    page: BusinessProfileViewModel = hiltViewModel(),
+): Boolean {
+    val state by page.state.collectAsStateWithLifecycle()
+    val items = (state as? BusinessProfileUiState.Loaded)?.content?.storefront?.items
+    return items.orEmpty().any { it.id != itemId && it.canAdd }
+}
+
 /** "How you can get it" on a shop's own page: over the bag, the bag says where and when; over a Moment there is no page to ask. */
 @Composable
 internal fun HowToGetHere(
@@ -121,7 +136,8 @@ internal fun StorefrontHowToGet(
     val commerce = shop.commerce
     val place = shop.places.places.firstOrNull { shop.places.isSold(item.id, it) }
     val prep = item.prepMinutes ?: commerce.defaultPrepMinutes
-    val later = commerce.scheduledPickupEnabled == true && commerce.pausedUntil == null
+    // A batch is picked up in its own window, which stands above this.
+    val later = commerce.scheduledPickupEnabled == true && commerce.pausedUntil == null && item.batch == null
     val first by produceState<FirstPickup?>(null, shop.businessId, place?.id, prep, later) {
         value = if (later) viewModel.first(shop.businessId, place?.id, prep) else null
     }
@@ -148,9 +164,9 @@ internal fun StorefrontHowToGet(
         Column(
             modifier = Modifier.fillMaxWidth().border(1.dp, palette.border, RoundedCornerShape(Radii.lg)).padding(horizontal = Spacing.s3),
         ) {
-            HowRow(PantopusIcon.Store, "Pickup, free", listOf(whenWords(commerce, prep, later, first), address.orEmpty()))
+            HowRow(PantopusIcon.Store, "Pickup, free", listOf(whenOf(item, commerce, prep, later, first), address.orEmpty()))
             HorizontalDivider(color = palette.borderSubtle)
-            HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop)))
+            HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop, item)))
         }
     }
 }
@@ -173,6 +189,19 @@ private fun HowRow(
         }
     }
 }
+
+private fun whenOf(
+    item: StorefrontItem,
+    commerce: StorefrontCommerceDto,
+    prep: Int?,
+    later: Boolean,
+    first: FirstPickup?,
+): String =
+    if (item.batch != null && commerce.pausedUntil == null) {
+        "You choose a time in that window when you order."
+    } else {
+        whenWords(commerce, prep, later, first)
+    }
 
 private fun whenWords(
     commerce: StorefrontCommerceDto,
@@ -202,8 +231,11 @@ private fun aheadWords(
     commerce.minScheduleLeadMinutes?.takeIf { later }?.let { "To choose a time, order at least ${noticeWords(it)} before it" }
         ?: "Changed your mind?"
 
-private fun cancelWords(shop: StorefrontShop): String =
-    if (shop.commerce.acceptsAtOnce == true) {
+private fun cancelWords(
+    shop: StorefrontShop,
+    item: StorefrontItem,
+): String =
+    if (shop.commerce.acceptsAtOnce == true && !item.looksFirst) {
         "${shop.name} accepts card orders right away, so you can't cancel after you pay."
     } else {
         "Cancel free until ${shop.name} accepts."

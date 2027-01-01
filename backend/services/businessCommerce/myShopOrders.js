@@ -16,7 +16,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const pricing = require('./pricing');
 const settingsOf = require('./settings');
-const { openLocations } = require('./soldAt');
+const { openLocations, isShown, pickupAt } = require('./soldAt');
 const views = require('./orderViews');
 
 const MOST_OPEN = 8;
@@ -147,8 +147,10 @@ const soldOut = (answer) => answer.warnings.find(({ code }) => code === 'OUT_OF_
 /** Where an earlier order would be picked up now: { id, moved }, as the checkout chooses it when the place it was is gone. */
 async function placeNow(order, profile) {
   const open = await openLocations(order.business_user_id);
-  if (open.some(({ id }) => id === order.location_id)) return { id: order.location_id, moved: false };
-  const next = open.find(({ id }) => id === profile.primary_location_id) || open.find((one) => one.is_primary) || open[0];
+  const was = open.find(({ id }) => id === order.location_id);
+  const next = pickupAt(open, profile.primary_location_id);
+  // It went to the shop's own home once: the bag wouldn't go there now.
+  if (was && (isShown(was) || was.id === next.id)) return { id: was.id, moved: false };
   return { id: next?.id || null, moved: Boolean(order.location_id && next) };
 }
 
@@ -184,18 +186,18 @@ async function nowOf(order, view, userId, until) {
         businessUserId: order.business_user_id, settings, body: { items: [lineOf(line)] }, viewer: { id: userId }, paymentMode: 'prepaid', locationId: place.id, cardOrders: false,
       }).catch((err) => {
         if (!isRefusal(err)) throw err;
-        Object.assign(line, { quantity: 0, why: err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
+        Object.assign(line, { quantity: 0, why: err.details?.option_sold_out ? `${err.details.option_sold_out} is sold out` : err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
       })));
     }
     answer = await bag();
   }
   if (answer && soldOut(answer).length) {
     // Two of the three croissants are still something. A thing on two lines shares what is left.
-    for (const { catalog_item_id: id, available } of soldOut(answer)) {
+    for (const { catalog_item_id: id, available, closed } of soldOut(answer)) {
       let rest = available || 0;
       for (const line of left().filter(({ item }) => item.catalog_item_id === id)) {
         const quantity = Math.min(line.quantity, rest);
-        if (quantity < line.quantity) Object.assign(line, { quantity, why: available > 0 ? `only ${available} left` : 'sold out' });
+        if (quantity < line.quantity) Object.assign(line, { quantity, why: closed ? "isn't offered right now" : available > 0 ? `only ${available} left` : 'sold out' });
         rest -= quantity;
       }
     }
@@ -212,6 +214,15 @@ async function nowOf(order, view, userId, until) {
   // Held to paying by card, which this shop doesn't take.
   if (!counter || limit?.code === 'PAY_AT_PICKUP_RESTRICTED') return null;
   return { lines, answer: counter, place, pay: limit ? counterOnly(limit) : null };
+}
+
+/** What stands in the way just now, the most lasting first: a batch's own pickup time (batch.js) tells more than that the shop is shut tonight. */
+function shopLine(warnings) {
+  for (const code of ['NO_SHARED_PICKUP_TIME', 'PICKUP_TIME_NEEDED', 'STORE_PAUSED', 'STORE_CLOSED']) {
+    const found = warnings.find((warning) => warning.code === code);
+    if (found) return found.message;
+  }
+  return null;
 }
 
 /**
@@ -245,7 +256,7 @@ async function lastOrderAgain(userId, { now = Date.now() } = {}) {
           price_line: `${answer.subtotal_text} before tax and tip${answer.subtotal_cents === before ? ', the same as then' : `. It was ${money(before)} then`}.`,
           // Not which: a shop may hide its address, and the bag says where.
           place_line: place.moved ? "It can't be picked up at the same place any more. The bag shows where." : null,
-          shop_line: answer.warnings.find(({ code }) => ['STORE_CLOSED', 'STORE_PAUSED'].includes(code))?.message || null,
+          shop_line: shopLine(answer.warnings),
           pay_line: pay, skipped_text: skipped,
         };
       }

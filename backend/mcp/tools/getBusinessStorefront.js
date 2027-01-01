@@ -70,7 +70,8 @@ async function bookingPages(businessUserId) {
     if (!page || !page.is_live || page.is_paused || !page.slug) return [];
     const { data: types, error: typesError } = await supabaseAdmin.from('EventType')
       .select('slug, name, default_duration, price_cents, currency, sort_order')
-      .eq('page_id', page.id).eq('is_active', true).eq('visibility', 'public').order('sort_order', { ascending: true }).limit(50);
+      .eq('page_id', page.id).eq('owner_type', 'business').eq('owner_id', businessUserId)
+      .eq('is_active', true).eq('visibility', 'public').order('sort_order', { ascending: true }).limit(50);
     if (typesError) throw typesError;
     const eventTypes = (types || []).filter((type) => type.slug).map((type) => ({
       slug: type.slug,

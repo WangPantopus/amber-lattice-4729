@@ -28,6 +28,7 @@ import BusinessCommandCenter from '@/components/business/home/BusinessCommandCen
 import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
 import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
+import { PayoutHelpForTeam } from '@/components/business/tabs/PaymentsTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
@@ -147,7 +148,7 @@ export default function BusinessDashboardPage() {
     toast.info(`New order ${order.order_number}${order.customer?.first_name ? ` from ${order.customer.first_name}` : ''}.`, 10_000,
       { label: 'Open', onClick: () => router.push(businessTabHref(businessId, 'orders')) });
   }, [onOrders, router, businessId]);
-  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived);
+  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived, refresh);
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
   const asked = useBusinessWaiting(businessId, {
@@ -408,6 +409,7 @@ export default function BusinessDashboardPage() {
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || (!loyaltySetup.isLoading && !loyaltyOff)) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
+        {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
         {tabAllowed && tab === 'overview' && business && (
           <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />

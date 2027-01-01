@@ -286,7 +286,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, sellItemId = null, onOrderingSettings = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -297,6 +297,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   openOn?: mailCampaigns.CampaignDraftStep | null;
   /** What a new one starts as, when the button that opened it was for that ("Write them a free note"). */
   startAs?: Form['format'] | null;
+  /** What a new one is about, when a link said it ("Draft a mail for my squash"): an item with a count that can be ordered now. */
+  sellItemId?: string | null;
   /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
   madeFrom?: string | null;
   /** The kind of coupon a new draft starts with, when the totals page suggested one. */
@@ -344,6 +346,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const formatLocked = Boolean(saved) && Boolean(draft);
   const left = help?.remaining?.items.length ? help.remaining : null;
   const [choosingLeft, setChoosingLeft] = useState(false);
+  // Once, as soon as the list is here: chosen as if tapped, and theirs to change.
+  const [takenUp, setTakenUp] = useState(false);
   const sellItem = left?.items.find((item) => item.id === form.sellItemId) ?? null;
   /** The mail as it starts for one item that is left: its words unless they wrote their own, and what it opens. */
   const forItem = (f: Form, item: RemainingItem): Form => {
@@ -353,6 +357,11 @@ export default function CampaignComposer({ businessId, business, verified, locat
       orderTarget: { type: 'catalog_item', id: item.id }, ...(f.format === 'postcard' ? { ctaLabel: 'Order now', ctaUrl: item.url } : {}),
     };
   };
+  const asked = !draft && !takenUp ? help?.remaining?.items.find((item) => item.id === sellItemId) : undefined;
+  if (asked) {
+    setTakenUp(true);
+    setForm((f) => (f.sellItemId ? f : forItem(f, asked)));
+  }
   /** The mail without its item again: what choosing it brought goes with it, words of their own stay. */
   const withoutItem = (f: Form): Form => {
     const id = f.sellItemId;

@@ -17,6 +17,12 @@ const rules = require('./rules');
 const cards = require('./cards');
 
 const { CrewDayError } = rules;
+// Before the work: the hold went and nobody can say that its bank ended it. Its home confirms its card again.
+const LOST = 'hold_lost';
+// The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
+const CONFIRM = 'card_confirm';
+/** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
+const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -50,8 +56,8 @@ function endsAt(b) {
   if (b.hold_state !== 'placed' || !b.hold_expires_at) return null;
   return [b.hold_expires_at, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.expires_at)].filter(Boolean).sort((x, y) => Date.parse(x) - Date.parse(y))[0];
 }
-/** Something is really held for this visit now. */
-const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now;
+/** Something is really held for this visit now. Not while its bank is asked whether a hold that is lost still stands. */
+const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now && !b.proposal?.letting_go?.lost;
 /** What is or was held for what is still due, in cents; null when nothing ever was. */
 const heldCents = (b) => (b.hold_state === 'placed' ? rules.dueCents(b) : payOf(b)?.held_cents ?? null);
 
@@ -78,7 +84,11 @@ function approved(b) {
 }
 
 /** A yes is on record and the bank's answer isn't: nobody can say yet whether money moved, and nobody pays a second time. */
-const checking = (b, now = Date.now()) => b.status === 'payment_failed' && approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS;
+/** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
+const asksBank = (b) => Boolean(b.proposal?.letting_go);
+/** Its card is being asked this very moment, before the work: nobody has refused it, and nothing is held yet. Whatever an earlier card did is no news now. */
+const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.hold_state !== 'placed' && !asksBank(b) && require('./money').claimLive(b.hold_claimed_at);
+const checking = (b, now = Date.now()) => (b.status === 'done' && asksBank(b)) || (b.status === 'payment_failed' && (asksBank(b) || (approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS)));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
@@ -91,7 +101,9 @@ function mark(b, total, { by, said = null }) {
 
 /** Extra work that was charged from its own hold before the rest had to wait, in cents. */
 const apart = (b) => b.price_cents - rules.dueCents(b);
-const nothing = (b) => (apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
+/** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
+const CARD_ASKED = 'Being checked';
+const nothing = (b) => (asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
@@ -129,6 +141,7 @@ function household(b, crewName, gone) {
   const pay = payOf(b);
   const due = m(rules.dueCents(b));
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
+  if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
   if (checking(b)) return { title: 'We\'re checking your payment', body: `We couldn't reach your bank just now. We check what happened before your card is asked again, so please don't pay a second time. We'll tell you how it went.` };
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
@@ -147,4 +160,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

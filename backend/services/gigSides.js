@@ -12,10 +12,12 @@ const { hasPermission, getTeamMembersWithPermissions } = require('../utils/busin
 
 // Direct reads and new offers follow the same boundary as discovery.
 // PostgreSQL compares the full timestamp against its own clock.
+function onlyReleasedGigs(query) {
+  return query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
+}
+
 function releasedGigs(columns) {
-  return supabaseAdmin.from('Gig').select(columns)
-    .neq('status', 'draft')
-    .or('undo_expires_at.is.null,undo_expires_at.lte.now');
+  return onlyReleasedGigs(supabaseAdmin.from('Gig').select(columns));
 }
 
 function releasedGig(id, columns) {
@@ -121,4 +123,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs };

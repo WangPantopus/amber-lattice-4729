@@ -251,6 +251,63 @@ struct QuotePayoutsBanner: View {
     }
 }
 
+struct QuoteVisitFields: View {
+    @Binding var terms: QuoteVisitTerms
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("Price the first visit above, including any setup or deep clean. Leave out addresses and entry instructions.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            field("What’s included each visit", $terms.included, "Rooms and work you can offer", "included")
+            field("What’s excluded", $terms.excluded, "Other rooms or tasks", "excluded")
+            field("First visit setup", $terms.setup, "Describe it or enter “None”", "setup")
+            Picker("Visits you offer", selection: $terms.cadence) {
+                ForEach(QuoteVisitTerms.Cadence.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("quoteSheet.visits.cadence")
+            if terms.cadence != .once {
+                PantopusTextField(
+                    "Total per repeat visit, including tax",
+                    text: $terms.repeatTotal,
+                    placeholder: "Leave blank for a separate quote",
+                    keyboardType: .decimalPad,
+                    identifier: "quoteSheet.visits.repeatTotal",
+                    leadingText: "$"
+                )
+            }
+            field("Who will come, if known", $terms.team, "Same team or subject to availability", "team")
+            field("Moving, skipping or cancelling", $terms.changes, "Notice and any fees", "changes")
+        }
+    }
+
+    private func field(_ label: String, _ value: Binding<String>, _ hint: String, _ key: String) -> some View {
+        PantopusTextField(label, text: value, placeholder: hint, identifier: "quoteSheet.visits.\(key)", axis: .vertical)
+    }
+}
+
+struct QuoteVisitPreview: View {
+    let words: String
+    let showText: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if showText {
+                Text("What the customer will see").scaledFont(14, weight: .semibold)
+                Text(words).scaledFont(14).textSelection(.enabled)
+            }
+            Text("\(words.utf16.count) of 1,000 characters")
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .foregroundStyle(Theme.Color.appText)
+        .accessibilityIdentifier("quoteSheet.visits.preview")
+    }
+}
+
 extension View {
     /// The white box a part of the sheet sits in.
     func quotePanel() -> some View {

@@ -90,7 +90,7 @@ fun SlotPickerScreen(
         onContinue = {
             val slot = viewModel.selectedSlot()
             val content = state as? SlotPickerUiState.Content
-            if (slot != null && content != null) {
+            if (slot != null && content != null && content == viewModel.state.value) {
                 onContinue(
                     SlotSelection(
                         slug = args.slug,
@@ -178,11 +178,13 @@ private fun SlotPickerLoaded(
     onSelectHost: (String?) -> Unit,
 ) {
     val accent = state.pillar.accent
-    Box(modifier = Modifier.fillMaxSize()) {
+    // Measure the action bar first so the scroll viewport ends above it, even with larger text.
+    Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -205,10 +207,6 @@ private fun SlotPickerLoaded(
                 onSeeNextAvailable = onSeeNextAvailable,
             )
             SlotRegion(state = state, accent = accent, onSelectSlot = onSelectSlot, onSeeNextAvailable = onSeeNextAvailable)
-            // bottom spacer so the docked Continue bar never covers the last row
-            if (state.selectedSlotStart != null) Box(modifier = Modifier.size(72.dp))
-            // extra spacer when a taken-toast is visible (Frame 6)
-            if (state.takenSlotStart != null && state.selectedSlotStart == null) Box(modifier = Modifier.size(60.dp))
         }
         if (state.selectedSlotStart != null) {
             ContinueBar(
@@ -216,12 +214,13 @@ private fun SlotPickerLoaded(
                 timeLabel = state.daySlots.firstOrNull { it.start == state.selectedSlotStart }?.let(::slotTimeLabel).orEmpty(),
                 accent = accent,
                 onContinue = onContinue,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        // Frame 6: floating WARN toast when a slot was taken by a race condition.
+        // Keep the taken-time message clear of the remaining times too.
         if (state.takenSlotStart != null && state.selectedSlotStart == null) {
-            SlotTakenToast(modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Spacing.s4).padding(bottom = Spacing.s5))
+            SlotTakenToast(
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = Spacing.s4).padding(bottom = Spacing.s5),
+            )
         }
     }
 }
@@ -551,6 +550,7 @@ private fun SlotRegion(
                 onSelect = onSelectSlot,
                 accent = accent,
                 disabledStarts = setOfNotNull(state.takenSlotStart),
+                revealSelection = true,
             )
         }
     }

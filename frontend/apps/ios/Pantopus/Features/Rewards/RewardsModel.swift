@@ -90,6 +90,13 @@ final class RewardsModel {
     private(set) var cardsOff = false
     /// The gift cards couldn't be read, and none were before: the screen says so.
     private(set) var giftCardsFailed = false
+    /// Where the gift cards work and what comes back on them, in the server's words.
+    private(set) var giftCardsAbout: String?
+    private(set) var reminder: GiftCardReminderDTO?
+    /// What the switch was just set to, until the server has answered.
+    private(set) var reminderAsked: Bool?
+    /// Goes up as a change of the reminder begins and as it ends: a read that began before either says nothing about it.
+    private var reminderTurn = 0
     private(set) var isAdding = false
     private(set) var codeProblem: String?
     var toast: ToastMessage?
@@ -105,11 +112,12 @@ final class RewardsModel {
     }
 
     func load() async {
+        let turn = reminderTurn
         async let cardsRead = readCards()
         async let giftsRead = readGiftCards()
         let (foundCards, foundGifts) = await (cardsRead, giftsRead)
         guard !Task.isCancelled else { return }
-        apply(foundGifts)
+        apply(foundGifts, asOf: turn)
         apply(foundCards)
     }
 
@@ -121,16 +129,18 @@ final class RewardsModel {
     }
 
     private enum GiftCardsRead {
-        case found([GiftCardDTO])
+        case found(MyGiftCardsResponse)
         /// Not found: gift cards are off for this person.
         case off
         case failed
     }
 
-    private func apply(_ found: GiftCardsRead) {
+    private func apply(_ found: GiftCardsRead, asOf turn: Int) {
         switch found {
-        case let .found(cards):
-            giftCards = cards
+        case let .found(answer):
+            giftCards = answer.giftCards
+            giftCardsAbout = answer.aboutText
+            if turn == reminderTurn { reminder = answer.lowBalance }
             giftCardsFailed = false
         case .off:
             giftCards = nil
@@ -175,12 +185,36 @@ final class RewardsModel {
     private func readGiftCards() async -> GiftCardsRead {
         do {
             let answer: MyGiftCardsResponse = try await StorefrontAPI.send(GiftCardEndpoints.mine(), api: api)
-            return .found(answer.giftCards)
+            return .found(answer)
         } catch let failure as StorefrontFailure {
             return failure.refusal?.status == 404 ? .off : .failed
         } catch {
             return .failed
         }
+    }
+
+    /// Turns the reminder on or off; it stays as it was when the server doesn't say yes.
+    func setReminder(_ on: Bool) async {
+        guard reminderAsked == nil, reminder?.on != on else { return }
+        reminderAsked = on
+        reminderTurn += 1
+        do {
+            let answer: GiftCardReminderResponse = try await StorefrontAPI.send(GiftCardEndpoints.lowBalance(on: on), api: api)
+            reminder = answer.lowBalance
+            settleReminder()
+        } catch {
+            let words = "Couldn't save that. Please try again."
+            toast = ToastMessage(text: (error as? StorefrontFailure)?.message(or: words) ?? words, kind: .error)
+            settleReminder()
+            // It may have been saved all the same: the server says how it stands.
+            let turn = reminderTurn
+            await apply(readGiftCards(), asOf: turn)
+        }
+    }
+
+    private func settleReminder() {
+        reminderAsked = nil
+        reminderTurn += 1
     }
 
     /// A code from an email goes on this account. False when it was refused.

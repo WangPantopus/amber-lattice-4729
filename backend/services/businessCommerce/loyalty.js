@@ -160,7 +160,33 @@ async function usedRewards(businessUserId, orders) {
 }
 
 /**
- * What became of the reward an order used: { name, state, kept, first, full, stamped, open }, state "used", "ran_out" (used, and by now too old to come
+ * For the page of an order that ended without being picked up: order id → what its punch card shows of the reward it used, in endedWords.js's words.
+ * Orders that used none are left out; so are those that can't be read. Never throws.
+ */
+async function endedRewards(orders) {
+  const out = new Map();
+  const mine = orders.filter((order) => order.loyalty_reward_applied && order.customer_user_id);
+  if (!mine.length) return out;
+  try {
+    const cards = await shared.readByIds([...new Set(mine.map((order) => order.business_user_id))], (some) => supabaseAdmin.from('CustomerLoyaltyCard')
+      .select('business_user_id, user_id, last_earned_at, recent_events').in('business_user_id', some).in('user_id', [...new Set(mine.map((order) => order.customer_user_id))]));
+    const programs = new Map(await Promise.all([...new Set(mine.map((order) => order.business_user_id))].map(async (id) => [id, await readProgram(id)])));
+    for (const order of mine) {
+      const card = cards.find((one) => one.business_user_id === order.business_user_id && one.user_id === order.customer_user_id);
+      const known = knownOf(card?.recent_events, order.id);
+      // One that was never sent may never have taken it: it is on the card as before.
+      if (!known) out.set(order.id, !order.placed_at ? 'back' : (card?.recent_events || []).some((e) => e.ref === lostRef(order.id)) ? 'unknown' : 'not_shown');
+      else if (known.state !== 'back') out.set(order.id, 'later');
+      else out.set(order.id, ranOut(programs.get(order.business_user_id), card) ? 'ran_out' : 'back');
+    }
+  } catch (err) {
+    logger.warn('loyalty.ended_rewards_unread', { error: err.message });
+  }
+  return out;
+}
+
+/**
+ * What became of the reward an order used: { name, state, kept, over, first, full, stamped, open }, `over`: the card's rewards have run out by now, state "used", "ran_out" (used, and by now too old to come
  * back) or "back" (knownOf). Null when the card doesn't know it (any more). Throws when it can't be read.
  */
 async function rewardOfOrder({ businessUserId, userId, orderId }) {
@@ -169,7 +195,7 @@ async function rewardOfOrder({ businessUserId, userId, orderId }) {
   if (found.error) throw unavailable();
   const known = knownOf(found.data?.recent_events, orderId);
   if (!program || !known) return null;
-  return { ...known, name: rewardName(program), kept: known.state === 'kept', state: known.state === 'kept' || (known.state === 'used' && ranOut(program, found.data)) ? 'ran_out' : known.state };
+  return { ...known, name: rewardName(program), kept: known.state === 'kept', over: ranOut(program, found.data), state: known.state === 'kept' || (known.state === 'used' && ranOut(program, found.data)) ? 'ran_out' : known.state };
 }
 
 // ── The owner's setup ────────────────────────────────────────
@@ -481,6 +507,8 @@ const note = ({ businessUserId, userId, ref }) => reverse({ businessUserId, user
 const toldRef = (key, back = false) => `told:${key}${back ? ':back' : ''}`;
 /** The word that an order's reward had run out when its refund was through: it stays used, whatever they buy later. */
 const keptRef = (orderId) => toldRef(`refund:${orderId}:kept`);
+/** The word that an order ended and its reward couldn't be put back, as the card didn't show it any more (orderTender.closedReward). */
+const lostRef = (orderId) => toldRef(`ended:${orderId}:lost`);
 
 async function isNoted({ businessUserId, userId, refs }) {
   const { data, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select('recent_events').eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle();
@@ -570,6 +598,6 @@ async function afterPaymentRefund(payment, { kind, businessUserId, looking = fal
 
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
-  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, giveBack, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, refundsMade,
+  readProgram, readCard, endedRewards, lostRef, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, giveBack, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, refundsMade,
   usedRewards, rewardOfOrder, note, isNoted, toldRef, keptRef,
 };

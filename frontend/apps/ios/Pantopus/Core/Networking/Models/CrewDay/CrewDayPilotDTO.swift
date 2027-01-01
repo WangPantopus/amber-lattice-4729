@@ -18,6 +18,23 @@ struct CrewDayPilotDTO: Decodable, Hashable {
         @Kept var text: String
     }
 
+    /// What the next day has to look like before it may open, in the server's words. Only a server that asks for it sends one.
+    struct NextRoute: Decodable, Hashable {
+        /// False: none may open yet. A draft can be saved.
+        @Kept var isOpen: Bool
+        @KeptPart var text: String?
+        /// `guaranteed` or `conditional`.
+        @KeptPart var commitment: String?
+        @KeptPart var capacity: Int?
+        @KeptPart var minHomes: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case text, commitment, capacity
+            case isOpen = "open"
+            case minHomes = "min_homes"
+        }
+    }
+
     @Kept var isOn: Bool
     /// Whether they hold for the dates of the day this came with. One opened before them keeps its own rule; nil where nobody says.
     @KeptPart var bindsDay: Bool?
@@ -37,6 +54,7 @@ struct CrewDayPilotDTO: Decodable, Hashable {
     @Kept var rainDays: [Int]
     @KeptPart var rainText: String?
     @Kept var maxRadiusM: Int
+    @KeptPart var nextRoute: NextRoute?
 
     private enum CodingKeys: String, CodingKey {
         case services, days, from, to, hours
@@ -48,6 +66,7 @@ struct CrewDayPilotDTO: Decodable, Hashable {
         case rainDays = "rain_days"
         case rainText = "rain_text"
         case maxRadiusM = "max_radius_m"
+        case nextRoute = "next_route"
     }
 
     /// The hours of a date, "2027-02-15"; the usual ones where nothing more is said.

@@ -51,7 +51,7 @@ struct CrewDayStopReportSheet: View {
             title: "What was done?",
             line: "The price for the finished part goes by this. The household can read it too.",
             holdsWork: isChanged,
-            isBusy: model.busy != nil || tray.isBusy,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

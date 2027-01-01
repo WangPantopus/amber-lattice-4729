@@ -20,6 +20,8 @@ final class CrewDayResultsModel {
     private(set) var hasMore = false
     /// None from an older server, or where there is nothing settled.
     private(set) var seasons: CrewDaySeasonsDTO?
+    /// Nil where an older server has none, or this person may not see reviews.
+    private(set) var guests: CrewDayGuestRatingsDTO?
     /// The day that was asked for isn't one of this crew's.
     private(set) var isMissing = false
     private(set) var busy: String?
@@ -91,6 +93,7 @@ final class CrewDayResultsModel {
         if case .kept = after {
             costs = nil
             seasons = nil
+            guests = nil
         }
         problem = after.value == nil ? nil : CrewDayErrors.message(error)
         phase = after
@@ -100,6 +103,15 @@ final class CrewDayResultsModel {
         guard phase.value != nil else { return }
         let read: CrewDaySeasonsDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.seasons(businessId: businessId))
         if let read { seasons = read }
+    }
+
+    func loadGuests() async {
+        guard phase.value != nil else { return }
+        do {
+            guests = try await APIClient.shared.request(CrewDayCrewEndpoints.guestRatings(businessId: businessId))
+        } catch {
+            if CrewDayErrors.isGone(error) { guests = nil }
+        }
     }
 
     func more() async {

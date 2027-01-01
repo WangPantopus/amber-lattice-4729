@@ -346,7 +346,8 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 }
 
 /** The customer, signed in, may book this. */
-const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
+const assertMayBook = (eventType, user, chosenWorkerId = null) =>
+  assertNoBlock(eventType, user?.id, "You can't book with this business.", chosenWorkerId);
 
 // How many of a business's earlier bookings under one email are read for the accounts that made them.
 const EARLIER_BOOKINGS = 50;
@@ -474,6 +475,52 @@ async function confirmedEmailOf(user) {
   const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
   if (error) throw error;
   return data?.user?.email_confirmed_at && normalizeEmail(data.user.email) === email ? email : null;
+}
+
+/** Reservation copies block time only. Contact, intake and guest access stay on the primary. */
+async function insertTeam(row, others) {
+  const id = row.id || crypto.randomUUID();
+  const primary = { ...row, id, cohost_of_booking_id: null };
+  const shadows = others.map(host => ({
+    ...ownerColumns(row.owner_type, row.owner_id),
+    id: crypto.randomUUID(),
+    cohost_of_booking_id: id,
+    host_user_id: host,
+    page_id: row.page_id,
+    event_type_id: row.event_type_id,
+    start_at: row.start_at,
+    end_at: row.end_at,
+    status: row.status,
+    location_mode: row.location_mode,
+    buffer_before_min: row.buffer_before_min,
+    buffer_after_min: row.buffer_after_min,
+    enforce_exclusive: row.enforce_exclusive,
+    recurrence_group_id: row.recurrence_group_id,
+    created_via: row.created_via,
+    intake_answers: {},
+    policy_snapshot: {},
+  }));
+  // Different services can share the same hosts in opposite priority order.
+  // Take host locks in a consistent order without changing the lead host.
+  const rows = [primary, ...shadows].sort((a, b) => a.host_user_id.localeCompare(b.host_user_id));
+  const { data, error } = await supabaseAdmin.from('Booking').insert(rows).select('*');
+  if (error) return { error };
+  // PostgREST does not promise that the first returned row is the primary.
+  const received = new Map(Array.isArray(data) ? data.map(booking => [booking?.id, booking]) : []);
+  const complete = expected => {
+    const saved = received.get(expected.id);
+    return saved && saved.cohost_of_booking_id === expected.cohost_of_booking_id
+      && saved.host_user_id === expected.host_user_id && saved.status === row.status
+      && saved.owner_id === row.owner_id && saved.owner_type === row.owner_type
+      && saved.event_type_id === row.event_type_id && Date.parse(saved.start_at) === Date.parse(row.start_at)
+      && Date.parse(saved.end_at) === Date.parse(row.end_at)
+      && saved.buffer_before_min === row.buffer_before_min && saved.buffer_after_min === row.buffer_after_min
+      && saved.enforce_exclusive === row.enforce_exclusive;
+  };
+  if (data?.length !== rows.length || received.size !== rows.length || !rows.every(complete)) {
+    throw new BookingError("We couldn't verify the whole team. Check your bookings before trying again.", 503, 'BOOKING_UNAVAILABLE');
+  }
+  return { data: received.get(id) };
 }
 
 /**
@@ -616,7 +663,13 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     created_by: actorUserId,
   };
 
-  const { data: inserted, error } = await supabaseAdmin.from('Booking').insert(row).select('*').single();
+  // The primary and every required host reserve time in one statement. A last-host
+  // conflict rolls back the statement, without a compensating delete that could
+  // cascade into a newer reservation or leave a partial meeting on timeout.
+  const others = [...new Set(attendees)].filter(uid => uid && uid !== hostUserId);
+  const { data: inserted, error } = others.length
+    ? await insertTeam(row, others)
+    : await supabaseAdmin.from('Booking').insert(row).select('*').single();
   let booking = inserted;
   if (error) {
     if (isOverlapViolation(error) || (id && error.code === '23505')) {
@@ -631,41 +684,6 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     }
     logger.error('[bookingService] insert failed', { error: error.message, errorCode: error.code });
     throw new BookingError('Could not create the booking.', 500, 'CREATE_FAILED');
-  }
-
-  // Collective events: every required co-host must hold a DB-visible reservation. Both overlap
-  // guards key on host_user_id (the Booking_no_overlap constraint and the busy engine), and
-  // neither sees BookingAttendee rows — so without sibling rows the co-hosts' time stayed
-  // bookable everywhere else. One sibling Booking per non-primary required member, linked via
-  // cohost_of_booking_id (FK ON DELETE CASCADE: siblings die with the primary, including the
-  // payment-failure rollback delete below). NOT best-effort: a co-host who lost their slot in
-  // the pre-check race means the meeting cannot be held, so the whole booking aborts.
-  if (mode === 'collective') {
-    const coHosts = [...new Set(attendees)].filter((uid) => uid && uid !== hostUserId);
-    if (coHosts.length) {
-      const { error: sibErr } = await supabaseAdmin.from('Booking').insert(
-        coHosts.map((uid) => ({
-          ...row,
-          ...(id ? { id: crypto.randomUUID() } : {}),
-          host_user_id: uid,
-          cohost_of_booking_id: booking.id,
-          // Reservation shadows keep the meeting facts but no invitee identity/contact —
-          // notify + reminder fan-outs key on these and would double-send to the invitee.
-          invitee_user_id: null,
-          invitee_email: null,
-          invitee_phone: null,
-          guest_checkout_token_hash: null,
-        }))
-      );
-      if (sibErr) {
-        await supabaseAdmin.from('Booking').delete().eq('id', booking.id); // cascades to any siblings
-        if (isOverlapViolation(sibErr)) {
-          throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
-        }
-        logger.error('[bookingService] co-host reservation insert failed', { bookingId: booking.id, error: sibErr.message });
-        throw new BookingError('Could not create the booking.', 500, 'CREATE_FAILED');
-      }
-    }
   }
 
   // The time is theirs: now one session of their package is taken for it, and only then is it booked.
@@ -1298,7 +1316,8 @@ async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, sub
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
   const { data: eventType } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
-  if (!eventType || eventType.owner_type !== 'business' || !payments.isPriced(eventType) || eventType.requires_approval
+  if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
+    || !payments.isPriced(eventType) || eventType.requires_approval
     || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;
   const { money } = require('../businessMoney/shared');
   const booked = pricedWithCoupon(eventType, netCents);
@@ -1341,11 +1360,12 @@ async function couponForBooking(eventType, invitee, offerRedemptionId) {
  * The customer calls off the checkout of a booking they made with a coupon and haven't paid for: it gives its time
  * back and the coupon is theirs again. One whose card is already held or charged is left as it is.
  */
-async function letGoCouponCheckout(bookingId) {
-  const ctx = await getBookingContext(bookingId);
-  if (!ctx || ctx.booking.status !== 'pending' || !ctx.booking.payment_id) return;
-  if (await payments.isHeldOrPaid(ctx.booking.payment_id, { ask: true })) return;
-  await cancelBooking(bookingId, null, 'Checkout cancelled.', 'system', { quiet: true });
+async function letGoCouponCheckout(bookingId, expected) {
+  const updated = await payments.cancelPendingCouponCheckout(bookingId, expected);
+  if (!updated) return;
+  wakeQuoteCard(updated);
+  await syncCohostSiblings(bookingId, { status: 'cancelled' });
+  await bookingMoney.settleBillOnCancel(updated);
 }
 
 async function approveBooking(bookingId, actorUserId) {
@@ -1681,6 +1701,17 @@ function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
   return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
 }
 
+// A suggestion does not reserve a slot. Check the same visit length, buffers and
+// staff as a move, both before asking the customer and when they say yes.
+function assertSuggestedTime(hostId, avail) {
+  if (hostId && !avail.eligibleHosts.includes(hostId)) {
+    throw new BookingError('That person is not available at this time.', 409, 'SLOT_UNAVAILABLE');
+  }
+  if (!avail.available && !avail.eligibleHosts.length) {
+    throw new BookingError('That time is not available.', 409, 'SLOT_UNAVAILABLE');
+  }
+}
+
 // A proposed time asks the customer about the time alone. Check the person both when suggesting it and at acceptance.
 async function moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested) {
   if (selectedHostOnly(booking) && (!booking.host_user_id || eventType?.assignment_mode !== 'round_robin'
@@ -1698,8 +1729,9 @@ async function moveAvailability(booking, eventType, newStartIso, requestedHostId
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
-    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
+    // Keep ordinary notice on both proposal and reply. Only the chosen provider's
+    // own suggestion has the existing exception, including on the booking link.
+    eventType: suggested && selectedHostOnly(booking) ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
@@ -1742,6 +1774,9 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     }
   }
   const { avail, newStartMs, newEndIso } = await moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested);
+  if (actorRole === 'system' && booking.owner_type === 'business') {
+    assertSuggestedTime(requestedHostId, avail);
+  }
   // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
   // booking hosted by the business itself, or one whose host has left the team. Collective visits keep the same team.
   const switchesHost = !avail.available && avail.eligibleHosts.length > 0
@@ -1918,26 +1953,58 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   return updated;
 }
 
+// The first date that actually books claims the request, even if earlier dates are full.
+// The primary key also protects concurrent submissions to a group with spare seats.
+// Never refill a partial series on retry, even after a cancellation or a change of dates.
+async function assertNewSeries(firstId) {
+  if (!firstId) return;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id').eq('id', firstId).maybeSingle();
+  if (error) throw new BookingError('Check your calendar before trying again.', 503, 'BOOKING_UNAVAILABLE');
+  if (data) throw new BookingError('This series was already submitted. Check your calendar.', 409, 'SERIES_ALREADY_SUBMITTED');
+}
+
 /**
  * Create a recurring / multi-session series — one booking per session, linked by a shared
  * recurrence_group_id. Sessions that conflict are skipped (returned in `failed`).
  * @returns {Promise<{ recurrenceGroupId, created: object[], failed: Array<{start, error}> }>}
  */
-async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null }) {
+async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null, clientRequestId = null }) {
   if (!Array.isArray(sessions) || !sessions.length) throw new BookingError('No sessions provided.', 400, 'NO_SESSIONS');
   if (sessions.length > 52) throw new BookingError('Too many sessions (max 52).', 400, 'TOO_MANY_SESSIONS');
+  const starts = sessions.map((start) => Date.parse(start));
+  if (!starts.every(Number.isFinite)) throw new BookingError('Invalid start time.', 400, 'BAD_START');
+  if (new Set(starts).size !== starts.length) {
+    throw new BookingError('Choose each visit time only once.', 400, 'DUPLICATE_SESSION');
+  }
+
+  const firstId = clientRequestId && actorUserId
+    ? require('../businessMoney/invoicePayments').uuidFrom(
+      `booking-series:${eventType.owner_type}:${eventType.owner_id}:${actorUserId}:${clientRequestId.toLowerCase()}`)
+    : null;
+  await assertNewSeries(firstId);
   const recurrenceGroupId = crypto.randomUUID();
   const created = [];
   const failed = [];
   for (const startIso of sessions) {
     try {
-      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address });
+      const result = await createBooking({
+        eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address,
+        id: created.length ? null : firstId,
+      });
       created.push(result.booking);
     } catch (err) {
+      // A write may already have committed. Do not report unavailable or start another write.
+      if (!(err instanceof BookingError) || err.statusCode >= 500) {
+        throw new BookingError('Check your calendar before trying again.', 503, 'SERIES_UNCERTAIN');
+      }
+      if (err.statusCode !== 409 && !created.length) throw err;
       failed.push({ start: startIso, error: err.code || 'ERROR', message: err.message });
     }
   }
-  if (!created.length) throw new BookingError('None of the requested times were available.', 409, 'ALL_SESSIONS_UNAVAILABLE');
+  if (!created.length) {
+    await assertNewSeries(firstId);
+    throw new BookingError('None of the requested times were available.', 409, 'ALL_SESSIONS_UNAVAILABLE');
+  }
   return { recurrenceGroupId, created, failed };
 }
 
@@ -1949,16 +2016,29 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   await assertNoBlock(ctx.booking, ctx.booking.invitee_user_id, CANT_MOVE, actorUserId);
   if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
-  const team = await holdsTeam(ctx.booking, ctx.eventType);
-  if (team || selectedHostOnly(ctx.booking)) {
-    const { avail } = await moveAvailability(ctx.booking, ctx.eventType, newStartIso, hostId, true);
-    if (team && (!avail.available || (hostId && hostId !== ctx.booking.host_user_id))) {
+  const { booking, eventType } = ctx;
+  const business = booking.owner_type === 'business';
+  if (business) {
+    const start = Date.parse(newStartIso);
+    const original = Date.parse(booking.start_at);
+    const now = Date.now();
+    if (!eventType || original <= now || start <= now || start === original) {
+      throw new BookingError('Choose a different upcoming time for this visit.', 409, 'SLOT_UNAVAILABLE');
+    }
+    const team = await holdsTeam(booking, eventType);
+    const { avail } = await moveAvailability(booking, eventType, newStartIso, hostId, true);
+    if (team && (!avail.available || (hostId && hostId !== booking.host_user_id))) {
       throw new BookingError('That time is not available with this team.', 409, 'SLOT_UNAVAILABLE');
     }
+    assertSuggestedTime(hostId, avail);
+    await assertBookingLimits(eventType, start, {}, { excludeBookingId: booking.id });
+    // A retry after losing the response must not send a second notification.
+    if (start === Date.parse(booking.proposed_start_at) && (hostId || null) === booking.proposed_host_id
+      && actorUserId === booking.proposed_by) return booking;
   }
-  const { data: updated, error } = await updateWithChoice(ctx.booking, {
+  const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
-  }).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
+  }, business ? booking.updated_at : undefined).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
@@ -1976,7 +2056,7 @@ async function acceptProposedReschedule(bookingId, actorUserId) {
   assertNotStarted(ctx.booking, 'move');
   // The move clears its own proposal. A second write could erase a new suggestion.
   return rescheduleBooking(bookingId, actorUserId, ctx.booking.proposed_start_at, 'system', ctx.booking.proposed_host_id, {
-    suggested: selectedHostOnly(ctx.booking),
+    suggested: true,
     expectedVersion: ctx.booking.updated_at,
   });
 }

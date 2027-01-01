@@ -76,6 +76,10 @@ async function run(args) {
       is_orderable: item.is_orderable === true,
       in_stock: inStock,
       low_stock: stock ? storefront.lowStock(stock) : false,
+      // Only where the words named a time or a day: when it can be picked up, and until when it can be ordered for then.
+      pickup_text: item.ready_text || null,
+      order_by_text: item.order_by_text || null,
+      order_by: item.order_by || null,
       bookable: item.bookable === true,
       duration_minutes: Number.isSafeInteger(stock?.duration_minutes) ? stock.duration_minutes : null,
       business: {
@@ -102,7 +106,7 @@ async function run(args) {
 module.exports = {
   name: 'search_local_items',
   title: 'Search local items',
-  description: 'Search real-time catalog items (food, products, bookable services, quotable services) sold by published local businesses near a location. Give lat and lon together, or location_text. Stock is reported as in_stock and low_stock only. Results follow Pantopus\'s organic order; nothing is sponsored.',
+  description: 'Search real-time catalog items (food, products, bookable services, quotable services) sold by published local businesses near a location. Give lat and lon together, or location_text. Stock is reported as in_stock and low_stock only. The query may name a time or a day it is wanted (\'bread by 5 pm\', \'bread on Saturday\', \'what can I still get on Saturday\'): then only what can be picked up then is returned, with pickup_text and the last moment to order. Results follow Pantopus\'s organic order; nothing is sponsored.',
   inputSchema,
   cache: 'public',
   run,
