@@ -194,7 +194,7 @@ async function heard(debit, intent) {
   const means = bank.meaning(intent);
   if (!means) return debit;
   const at = nowIso();
-  const reason = intent.status;
+  const reason = intent.last_payment_error?.code || intent.status;
   const fields = { ...(intent ? { intent_id: intent.id } : {}), ...(means === 'settled' ? { settled_at: at } : means === 'failed' ? { ended_at: at, reason: String(reason).slice(0, 200) } : {}) };
   if (means === debit.state) return debit.intent_id ? debit : await move(debit, [debit.state], fields) || byId(debit.id);
   return await move(debit, UNDER_WAY, { state: means, ...fields }) || byId(debit.id);
@@ -229,9 +229,10 @@ async function follow(debit) {
   let now = debit;
   if (UNDER_WAY.includes(now.state)) {
     if (!bank.RULES.agreed) return 'waits';
-    const intent = await bank.find(now);
-    // Reconciliation is read-only at the provider. An empty page or a
-    // nonterminal response is never permission to submit again or take a card.
+    // Reconciliation asks for no money. An empty page or a nonterminal response
+    // is never permission to submit again or take a card. Only a debit the bank
+    // has turned down is canceled there, so that the card can pay as agreed.
+    const intent = await bank.closed(await bank.find(now), now);
     now = await heard(now, intent);
   }
   if (!now || (now.state === 'failed' && await blocksCard(now))) return 'waits';

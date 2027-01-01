@@ -93,6 +93,15 @@ async function ask(debit) {
   return verified(await rail().crewVisitDebit.start({ debit, terms, attemptKey: `${PURPOSE}_${debit.id}` }), debit);
 }
 
+/**
+ * A debit the bank turned down, for example for want of money: Stripe keeps its request open and could take it again. It is canceled first, and only the
+ * bank's own word that it is canceled ends it. Anything else stays as it is. When canceling fails nothing changes, and the next run reads it anew.
+ */
+async function closed(intent, debit) {
+  if (intent?.status !== 'requires_payment_method' || !intent.last_payment_error) return intent;
+  return verified(await bank().paymentIntents.cancel(intent.id, { expand: ['latest_charge'] }), debit);
+}
+
 // Neither a missing reply nor a request for action is proof of cancellation.
 const meaning = intent => ({ processing: 'pending', succeeded: 'settled', canceled: 'failed' }[intent?.status] || null);
 
@@ -124,5 +133,5 @@ async function record(day, booking, debit) {
   return invoice;
 }
 
-module.exports = { RULES, PURPOSE, ready, verified, matchingId, setup, saved, lost, find, ask, meaning, record,
+module.exports = { RULES, PURPOSE, ready, verified, matchingId, setup, saved, lost, find, ask, closed, meaning, record,
   label: (debit) => cards.label({ card_brand: debit.bank_name, card_last4: debit.bank_last4 }) };
