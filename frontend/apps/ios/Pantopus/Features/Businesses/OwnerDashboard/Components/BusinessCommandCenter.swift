@@ -24,6 +24,28 @@ public struct BusinessHomeActions {
     var markSoldOut: (@MainActor () -> Void)?
     var sendInvoice: (@MainActor () -> Void)?
     var openQuotes: (@MainActor () -> Void)?
+
+    /// A tab can still have its earlier role after returning from another screen. Only remove actions here.
+    @MainActor
+    func limited(to dashboard: BusinessTeamAccessDTO) -> Self {
+        guard dashboard.hasAccess else { return Self() }
+        let access = NavigationDrawerAccess(
+            hasAccess: true,
+            isOwner: dashboard.isOwner == true,
+            permissions: Set(dashboard.permissions)
+        )
+        var available = self
+        if !access.allows(.orders) { available.openOrders = nil }
+        if !access.allows(.inbox) { available.openInbox = nil }
+        if !access.allows(.quotes) {
+            available.openQuoteRequests = nil
+            available.openQuotes = nil
+        }
+        if !access.business("finance.view") { available.takePayment = nil }
+        if !access.business("finance.manage") { available.sendInvoice = nil }
+        if !BusinessCatalogRights(access).changesStock { available.markSoldOut = nil }
+        return available
+    }
 }
 
 struct BusinessCommandCenter: View {
