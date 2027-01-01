@@ -8,6 +8,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
+import { CADENCES, FIRST_VISIT, NEXT_VISIT, nextVisitNote, repeatOffer } from './repeatOffer';
 import type { QuoteDialog } from './QuoteContext';
 import { quoteProblem, setQuoteCard, useBusinessQuoteDetail } from './useBusinessQuote';
 import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/LineItemRows';
@@ -35,7 +36,7 @@ const INVITE_FIELDS: Record<string, string> = {
 };
 
 export type QuoteFormDialog =
-  | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
+  | { kind: 'new'; businessId: string; customer: { id: string; name: string }; after?: string }
   | { kind: 'invite'; businessId: string; invite: InviteTarget }
   | Extract<QuoteDialog, { kind: 'change' | 'bill' | 'visit' }>;
 
@@ -47,6 +48,7 @@ interface FormProps {
 
 /** The business's forms: a new quote, a changed one, and an accepted quote's final bill. */
 export default function QuoteForms({ dialog, ...rest }: FormProps & { dialog: QuoteFormDialog }) {
+  if (dialog.kind === 'new' && dialog.after) return <NextVisitQuote businessId={dialog.businessId} customer={dialog.customer} after={dialog.after} {...rest} />;
   if (dialog.kind === 'new') return <QuoteForm businessId={dialog.businessId} customer={dialog.customer} {...rest} />;
   if (dialog.kind === 'invite') return <InviteQuote businessId={dialog.businessId} invite={dialog.invite} {...rest} />;
   if (dialog.kind === 'bill') return <FinalBill card={dialog.card} {...rest} />;
@@ -68,7 +70,6 @@ type QuoteLine = LineDraft & { serviceId?: string };
 
 // The quote and its price cover one visit. Future terms travel as part of the same private
 // note on every client, never as another line item, booking, or authorization to charge.
-const FIRST_VISIT = 'The quoted total covers the first visit only.';
 interface VisitTerms {
   included: string;
   excluded: string;
@@ -97,6 +98,26 @@ function visitNote(terms: VisitTerms, scheduled: boolean) {
     'Team — ' + (terms.team.trim() || 'To be confirmed'),
     'Changes and cancellations — ' + terms.changes.trim(),
   ].join('\n');
+}
+
+/**
+ * The visit terms a sent note starts with, back in their fields, and the business's own words after them. Null for a
+ * note without them, or with words changed by hand: that one stays plain text, exactly as the customer read it.
+ */
+function readVisitNote(note: string): { terms: VisitTerms; rest: string } | null {
+  const [head, ...more] = note.split('\n\n');
+  const lines = head.split('\n');
+  const after = (start: string) => lines.find((line) => line.startsWith(start))?.slice(start.length) ?? '';
+  const repeats = after('Optional repeats — ');
+  const cadence = CADENCES.find((choice) => repeats.startsWith(`${choice}, `)) ?? '';
+  const team = after('Team — ');
+  const terms: VisitTerms = {
+    included: after('Work per visit — '), excluded: after('Excluded — '), setup: after('First visit only — '), cadence,
+    repeatTotal: /^\$([\d,.]+) total per visit/.exec(repeats.slice(cadence.length + 2))?.[1] ?? '',
+    team: team === 'To be confirmed' ? '' : team, changes: after('Changes and cancellations — '),
+  };
+  const same = [true, false].some((scheduled) => visitNote(terms, scheduled) === head);
+  return same ? { terms, rest: more.join('\n\n') } : null;
 }
 
 function VisitFields({ terms, change, remove, invalid }: {
@@ -129,10 +150,7 @@ function VisitFields({ terms, change, remove, invalid }: {
             ...terms, cadence: e.target.value, repeatTotal: e.target.value ? terms.repeatTotal : '',
           })}>
             <option value="">One visit only</option>
-            <option>Weekly</option>
-            <option>Every two weeks</option>
-            <option>Every four weeks</option>
-            <option>Monthly</option>
+            {CADENCES.map((choice) => <option key={choice}>{choice}</option>)}
           </select>
         </label>
         {terms.cadence && field('repeatTotal', 'Total per repeat visit, including tax', 'Leave blank for a separate quote')}
@@ -193,13 +211,16 @@ function draftFromDetail(data: businessQuotes.BusinessQuoteDetail): Draft {
     // nobody chose: it isn't carried over, or a job moved later would keep the old day as its quote's last.
     const endsWithItsTime = Boolean(data.card.start_at) && Date.parse(data.card.expires_at) >= Date.parse(data.card.start_at as string);
     const serviceId = data.change?.catalog_item_id || undefined;
+    // Visit terms go back into their fields, so a new price, time or repeat can't leave the old words standing.
+    const visits = readVisitNote(data.note || '');
     return {
       // The title is the first line's words (the server keeps the first 120 characters) unless someone gave it others.
       title: data.card.title && data.card.title !== data.lines[0]?.description.slice(0, 120) ? data.card.title : undefined,
       lines: data.lines.map((line) => ({ description: line.description, amount: dollarsText(line.amount_cents), quantity: String(line.quantity), serviceId })),
       deposit: data.card.deposit_cents > 0 ? dollarsText(data.card.deposit_cents) : null,
       when: start ? { ...start, minutes: data.card.duration_min ? String(data.card.duration_min) : '' } : null,
-      note: data.note || null,
+      visits: visits?.terms,
+      note: (visits ? visits.rest : data.note) || null,
       goodUntil: endsWithItsTime ? null : data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
     };
@@ -226,6 +247,22 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
     );
   }
   return <QuoteForm businessId={card.business.id} customer={card.customer} replacing={card} initial={first.current} {...rest} />;
+}
+
+/** A new quote for the next visit, filled in from what a finished quote offered. Everything in it can be changed. */
+function NextVisitQuote({ businessId, customer, after, ...rest }: FormProps & { businessId: string; customer: { id: string; name: string }; after: string }) {
+  const { data } = useBusinessQuoteDetail(after);
+  const offer = repeatOffer(data?.note);
+  // Opened from that quote's own view, which has just read it. Without it the form opens blank.
+  const first = useRef<Draft | undefined>(data?.note && offer ? {
+    ...newDraft(),
+    lines: [{ description: data.card.title, amount: offer.price?.slice(1) ?? '', quantity: '1' }],
+    note: nextVisitNote(data.note),
+  } : undefined);
+  return (
+    <QuoteForm businessId={businessId} customer={customer} initial={first.current} after={after}
+      offered={offer ? `Your earlier quote offered: ${offer.cadence}, ${offer.price ? `${offer.price} total per visit, tax included` : 'price to be quoted'}. Check the price, tax and terms before you send.` : undefined} {...rest} />
+  );
 }
 
 /**
@@ -259,19 +296,23 @@ function InviteQuote({ businessId, invite, ...rest }: FormProps & { businessId: 
   return <QuoteForm businessId={businessId} customer={{ id: null, name: '' }} invite={invite} initial={first.current || undefined} {...rest} />;
 }
 
-function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, onSent }: FormProps & {
+function QuoteForm({ businessId, customer, replacing, initial, invite, after, offered, onClose, onSent }: FormProps & {
   businessId: string;
   /** No customer (`id` null) while answering a private request: the person who asked stays unnamed until it is sent. */
   customer: { id: string | null; name: string };
   replacing?: businessQuotes.BusinessQuoteCard;
   initial?: Draft;
   invite?: InviteTarget;
+  /** The finished quote this one follows: its draft is kept apart from a blank one's. */
+  after?: string;
+  /** What that quote offered, in words. */
+  offered?: string;
 }) {
   const queryClient = useQueryClient();
   const kept = keptDrafts(queryClient);
   const hub = useMoneyHub(businessId).data;
   // A request's draft belongs to the quote it changes: one changed in the chat since starts again from that one.
-  const keepKey = invite ? `${businessId}:invite:${invite.id}:${invite.quoteId || ''}` : `${businessId}:${customer.id}:${replacing?.id || ''}`;
+  const keepKey = invite ? `${businessId}:invite:${invite.id}:${invite.quoteId || ''}` : `${businessId}:${customer.id}:${replacing?.id || (after ? `after:${after}` : '')}`;
   const [draft, setDraft] = useState<Draft>(() => kept.get(keepKey)?.draft || initial || newDraft());
   // One id per draft: a retry of the same draft is the same quote, never a second one.
   const pending = useRef(kept.get(keepKey)?.pending || null);
@@ -517,6 +558,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
         </div>
       )}>
       <div ref={bodyRef} className="space-y-4" data-testid="quote-sheet">
+        {offered && <p className="text-sm text-app-text-secondary" data-testid="quote-offered">{offered}</p>}
         {blankIndex >= 0 && services && services.length > 0 && (
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Your services">
             {services.map((item) => (
@@ -583,7 +625,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
           {draft.lines.length < MAX_LINES && <AddChip label="Add a line" testId="quote-add-line" onClick={() => openField(`line-${draft.lines.length}-what`, { lines: [...draft.lines, emptyLine()] })} />}
           {draft.deposit === null && <AddChip label="Deposit" testId="quote-add-deposit" onClick={() => openField('deposit', { deposit: '' })} />}
           {draft.when === null && <AddChip label="When" testId="quote-add-when" onClick={() => openField('when', { when: { date: '', time: '09:00', minutes: '' } })} />}
-          {!terms && !draft.note?.includes(FIRST_VISIT) && (
+          {!terms && ![FIRST_VISIT, NEXT_VISIT].some((words) => draft.note?.includes(words)) && (
             <AddChip label="Visit terms" onClick={() => openField('included', { visits: newTerms() })} />
           )}
           {draft.note === null && <AddChip label="Note" testId="quote-add-note" onClick={() => openField('note', { note: '' })} />}

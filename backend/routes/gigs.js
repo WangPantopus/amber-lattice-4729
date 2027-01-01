@@ -55,7 +55,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, withoutInviteAndSeries } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -253,6 +253,57 @@ async function extractOptionalUserId(req) {
   }
 }
 
+// On an open task, a withdrawn, rejected or expired bid is history. Keep
+// checkout holds and the legacy spelling of accepted bids in the live total.
+const HELD_OFFERS = ['pending_payment', 'accepted', 'assigned'];
+const LIVE_OFFER_STATUSES = ['pending', 'countered', ...HELD_OFFERS];
+
+function countUnavailable(res) {
+  return res.status(503).json({ error: 'Could not check offers. Please try again.' });
+}
+
+async function displayedBids(gigs, withBidders = false) {
+  const ids = (gigs || []).map((gig) => gig.id).filter(Boolean);
+  if (!ids.length) return [];
+  const open = new Set(gigs.filter((gig) => gig.status === 'open').map((gig) => gig.id));
+  const fields = withBidders ? 'id, gig_id, status, expires_at, bid_amount, user_id, created_at' : 'id, gig_id, status, expires_at';
+  const at = Date.now();
+  const rows = [];
+  // A list can exceed the server's row cap. Advance by the last id, even
+  // when the server returned fewer rows than requested. Never show half a count.
+  let cursor;
+  for (;;) {
+    let query = supabaseAdmin.from('GigBid').select(fields, { count: 'exact' }).in('gig_id', ids)
+      .order('id').limit(500);
+    if (cursor) query = query.gt('id', cursor);
+    const { data, error, count } = await query;
+    if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length) return null;
+    for (const bid of data) {
+      if (open.has(bid.gig_id)) {
+        if (!LIVE_OFFER_STATUSES.includes(bid.status)) continue;
+        if (!HELD_OFFERS.includes(bid.status) && bid.expires_at != null && !(Date.parse(bid.expires_at) > at)) continue;
+      }
+      rows.push(bid);
+    }
+    if (data.length === count) break;
+    const next = data[data.length - 1]?.id;
+    if (!next || (cursor && next <= cursor)) return null;
+    cursor = next;
+  }
+  if (withBidders) rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return rows;
+}
+
+async function bidCountsFor(gigs) {
+  const bids = await displayedBids(gigs);
+  if (!bids) return null;
+  const counts = {};
+  for (const bid of bids) {
+    counts[bid.gig_id] = (counts[bid.gig_id] || 0) + 1;
+  }
+  return counts;
+}
+
 function summarizeGigBids(bids) {
   const byGigId = {};
 
@@ -313,32 +364,8 @@ function bidderToneFromId(userId) {
   return BIDDER_TONES[idx];
 }
 
-/**
- * Fetch up to 3 most-recent unique bidders per gig and return them in
- * `{ gigId: [{ id, initials, color }] }` shape. Sequencing the user
- * join inside this helper keeps the my-gigs handler to a single extra
- * round-trip regardless of list size.
- */
-async function topBiddersByGig(gigIds) {
-  if (!Array.isArray(gigIds) || gigIds.length === 0) return {};
-
-  // Pull every bid for these gigs (typically <10s per task; capped by
-  // the bid limit on the backend). We need `created_at` to order
-  // before truncating to 3 per gig.
-  const { data: bidRows, error: bidsError } = await supabaseAdmin
-    .from('GigBid')
-    .select('gig_id, user_id, created_at')
-    .in('gig_id', gigIds)
-    .order('created_at', { ascending: false });
-
-  if (bidsError) {
-    logger.warn('Failed to load top bidders for my gigs', {
-      error: bidsError.message,
-      gigCount: gigIds.length,
-    });
-    return {};
-  }
-
+// Reuse the same newest-first snapshot as the count and top amount.
+async function topBiddersByGig(bidRows) {
   const byGigId = {};
   for (const row of bidRows || []) {
     const gigId = String(row?.gig_id || '');
@@ -384,7 +411,7 @@ function normalizeGigItems(items) {
 
 function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
-  const safe = { ...gig };
+  const safe = withoutInviteAndSeries(gig);
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
@@ -1402,7 +1429,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     // Parse location back to coordinates
     const response = {
-      ...gig,
+      ...withoutInviteAndSeries(gig),
       location: conversion ? parsePostGISPoint(gig.exact_location)
         : location ? { latitude: location.latitude, longitude: location.longitude } : null,
     };
@@ -1655,30 +1682,10 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
     }
 
     const safeGigs = gigs || [];
-    const gigIds = safeGigs.map((gig) => gig.id).filter(Boolean);
-    let bidStatsByGigId = {};
-    let topBiddersByGigId = {};
-
-    if (gigIds.length > 0) {
-      const { data: bidRows, error: bidsError } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id, bid_amount')
-        .in('gig_id', gigIds);
-
-      if (bidsError) {
-        logger.warn('Failed to load bid stats for my gigs', {
-          userId,
-          error: bidsError.message,
-          gigCount: gigIds.length,
-        });
-      } else {
-        bidStatsByGigId = summarizeGigBids(bidRows);
-      }
-
-      // T5.3.2 — inline the top-3 bidder identities per gig so the
-      // mobile My tasks V2 BidderStack renders without an N+1 fetch.
-      topBiddersByGigId = await topBiddersByGig(gigIds);
-    }
+    const bidRows = await displayedBids(safeGigs, true);
+    if (!bidRows) return countUnavailable(res);
+    const bidStatsByGigId = summarizeGigBids(bidRows);
+    const topBiddersByGigId = await topBiddersByGig(bidRows);
 
     const enrichedGigs = safeGigs.map((gig) => {
       const bidStats = bidStatsByGigId[String(gig.id)] || {
@@ -2261,19 +2268,8 @@ router.get('/search', verifyToken, async (req, res) => {
     const hasMore = (data || []).length > safeLimit;
     const rows = await excludeBlockedPosters(page, req.user.id);
 
-    // Enrich with bid counts
-    const gigIds = rows.map((g) => g.id).filter(Boolean);
-    const bidCountsByGigId = {};
-    if (gigIds.length > 0) {
-      const { data: bidRows, error: bidErr } = await supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', gigIds);
-      if (!bidErr) {
-        for (const r of bidRows || []) {
-          const k = String(r.gig_id);
-          bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(rows);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const posterFields = await loadTaskPosterFields(rows);
     const result = rows.map((g) => ({
       id: g.id,
@@ -2516,21 +2512,8 @@ router.get('/', optionalAuth, async (req, res) => {
 
       // Enrich with bid counts
       const gigIds = rows.map((g) => g.id).filter(Boolean);
-      let bidCountsByGigId = {};
-      if (gigIds.length > 0) {
-        const { data: bidRows, error: bidCountErr } = await supabaseAdmin
-          .from('GigBid')
-          .select('gig_id')
-          .in('gig_id', gigIds);
-
-        if (!bidCountErr) {
-          for (const r of bidRows || []) {
-            const k = String(r.gig_id);
-            bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-          }
-        }
-      }
-
+      const bidCountsByGigId = await bidCountsFor(rows);
+      if (!bidCountsByGigId) return countUnavailable(res);
       const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIds);
 
       // Batch-fetch exact coordinates for unlocked gigs so list/map can show exact pin (Gap 2)
@@ -2780,21 +2763,8 @@ router.get('/', optionalAuth, async (req, res) => {
 
     const gigIdsFromGigs = (gigs || []).map((g) => g.id).filter(Boolean);
 
-    let bidCountsByGigId = {};
-    if (gigIdsFromGigs.length > 0) {
-      const { data: bidRows, error: bidCountErr } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id')
-        .in('gig_id', gigIdsFromGigs);
-
-      if (!bidCountErr) {
-        for (const r of bidRows || []) {
-          const k = String(r.gig_id);
-          bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(gigs);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIdsFromGigs);
 
     const posterFields = await loadTaskPosterFields(gigs);
@@ -3033,28 +3003,8 @@ router.get('/saved', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch saved gigs' });
     }
 
-    const visibleIds = (gigs || []).map((gig) => gig.id);
-    const bidCountsByGigId = {};
-    if (visibleIds.length > 0) {
-      const { data: bidRows, error: bidErr } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id')
-        .in('gig_id', visibleIds);
-
-      if (bidErr) {
-        logger.warn('Failed to load bid counts for saved gigs', {
-          userId,
-          gigCount: visibleIds.length,
-          error: bidErr.message,
-        });
-      } else {
-        for (const row of bidRows || []) {
-          const gigId = String(row.gig_id);
-          bidCountsByGigId[gigId] = (bidCountsByGigId[gigId] || 0) + 1;
-        }
-      }
-    }
-
+    const bidCountsByGigId = await bidCountsFor(gigs);
+    if (!bidCountsByGigId) return countUnavailable(res);
     const savedOrder = new Map(savedGigIds.map((gigId, index) => [String(gigId), index]));
     const savedAt = new Map((savedRows || []).map((row) => [String(row.gig_id), row.created_at]));
     const posterFields = await loadTaskPosterFields(gigs);
@@ -3853,18 +3803,16 @@ router.get('/:id', optionalAuth, async (req, res) => {
     const savedGigIds = await getViewerSavedGigIds(currentUserId, [gig.id]);
     gig.viewer_has_saved = savedGigIds.has(String(gig.id));
 
-    // The public task list shows how many bids a task has (every GigBid row).
-    // Say the same here: a viewer who can't list the bids (anyone but the
-    // poster) was otherwise told "No bids yet" about a task that has some.
-    const { count: bidCount, error: bidCountError } = await supabaseAdmin
-      .from('GigBid')
-      .select('id', { count: 'exact', head: true })
-      .eq('gig_id', gig.id);
-    if (bidCountError) {
-      logger.warn('Failed to count bids for gig detail', { gigId: gig.id, error: bidCountError.message });
-    } else {
-      gig.bid_count = bidCount || 0;
+    // A non-poster sees the same count without access to the individual offers.
+    let countQuery = supabaseAdmin.from('GigBid').select('id', { count: 'exact', head: true }).eq('gig_id', gig.id);
+    if (gig.status === 'open') {
+      const held = HELD_OFFERS.map((status) => 'status.eq.' + status);
+      countQuery = countQuery.in('status', LIVE_OFFER_STATUSES)
+        .or([...held, 'expires_at.is.null', 'expires_at.gt.' + new Date().toISOString()].join(','));
     }
+    const { count: bidCount, error: bidCountError } = await countQuery;
+    if (bidCountError || !Number.isSafeInteger(bidCount)) return countUnavailable(res);
+    gig.bid_count = bidCount;
 
     const placeZone = gig.exact_location ? gigZone(gig) : null;
     const taskZone = currentUserId && placeZone && await scopeOn(req.user) ? placeZone : null;
@@ -4743,7 +4691,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-accepted');
     emitGigUpdate(req, gigId, 'status-change');
     return res.json({
-      gig: updatedGig || null,
+      gig: withoutInviteAndSeries(updatedGig) || null,
       bid: { ...bid, status: 'accepted' },
       roomId,
       paymentRequired: false,
@@ -4831,7 +4779,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
     emitGigUpdate(req, gigId, 'status-change');
 
     return res.json({
-      gig: updatedGig || null,
+      gig: withoutInviteAndSeries(updatedGig) || null,
       bid: { ...bid, status: 'accepted', pending_payment_expires_at: null, pending_payment_intent_id: null },
       roomId,
       message: finalized.reused ? 'Bid acceptance already confirmed' : 'Bid accepted and gig assigned.',
@@ -7736,7 +7684,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     });
     res.json({
       incident,
-      gig: updatedGig,
+      gig: withoutInviteAndSeries(updatedGig),
       fee: chargedFeeCents / 100,
       holdRelease,
       ...(!isPoster ? { feeCharge } : {}),
