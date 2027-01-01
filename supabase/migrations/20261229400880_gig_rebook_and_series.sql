@@ -7,8 +7,9 @@ SET LOCAL lock_timeout = '5s';
 -- source of truth for work, payment and dispute state on each actual visit.
 CREATE TABLE public."GigSeries" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  poster_id uuid NOT NULL REFERENCES public."User"(id),
-  helper_id uuid NOT NULL REFERENCES public."User"(id),
+  -- Deleting either account ends the agreement with it. Visits already made stay ordinary tasks.
+  poster_id uuid NOT NULL REFERENCES public."User"(id) ON DELETE CASCADE,
+  helper_id uuid NOT NULL REFERENCES public."User"(id) ON DELETE CASCADE,
   source_gig_id uuid REFERENCES public."Gig"(id) ON DELETE SET NULL,
   service_title varchar(255) NOT NULL CHECK (btrim(service_title) <> ''),
   scope jsonb NOT NULL CHECK (jsonb_typeof(scope) = 'object'),
@@ -32,7 +33,7 @@ CREATE TABLE public."GigSeries" (
   helper_approved_at timestamptz,
   pending_change jsonb CHECK (jsonb_typeof(pending_change) = 'object'),
   state text NOT NULL DEFAULT 'proposed' CHECK (state IN ('proposed', 'active', 'paused', 'ended')),
-  paused_by uuid REFERENCES public."User"(id),
+  paused_by uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   pause_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
