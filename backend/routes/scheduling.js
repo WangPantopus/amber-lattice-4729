@@ -2218,7 +2218,11 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
   const now = new Date().toISOString();
   const manages = await canManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
-  const columns = manages ? '*' : 'id, event_type_id, status, created_at, desired_from, desired_to';
+  // Keep private consent and offer details out of the host's list.
+  const summary = 'id, event_type_id, status, created_at, desired_from, desired_to';
+  const columns = manages
+    ? `${summary}, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, notified_at`
+    : summary;
   const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
     .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
     .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
