@@ -9,6 +9,24 @@
 import Foundation
 import Observation
 
+/// Another account, even when reopening the same route, needs its own private read and new consent.
+struct CrewDayVisitIdentity: Hashable {
+    let visitId: String
+    let session: Int
+    private let userId: String?
+
+    @MainActor
+    init(_ visitId: String) {
+        self.visitId = visitId
+        session = AuthManager.shared.requestSessionGeneration
+        if case let .signedIn(user) = AuthManager.shared.state { userId = user.id } else { userId = nil }
+    }
+
+    @MainActor var isCurrent: Bool {
+        userId?.isEmpty == false && self == Self(visitId)
+    }
+}
+
 @Observable
 @MainActor
 final class CrewDayVisitModel {
@@ -21,6 +39,7 @@ final class CrewDayVisitModel {
     }
 
     let id: String
+    let identity: CrewDayVisitIdentity
     private(set) var phase = CrewDayPhase<CrewDayVisitDTO>.loading
     /// The step on its way.
     private(set) var busy: String?
@@ -51,6 +70,7 @@ final class CrewDayVisitModel {
 
     init(id: String, reviews: Bool) {
         self.id = id
+        identity = CrewDayVisitIdentity(id)
         opensReview = reviews
         pending = CrewDayUnsure.kept(for: id)
     }
@@ -66,27 +86,39 @@ final class CrewDayVisitModel {
 
     func load() async {
         guard !isWorking else { return }
-        let asked = turn
         catchUp()
-        do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
-            // A step taken meanwhile knows better.
-            if !isWorking, asked == turn {
-                show(answer.booking)
-                await settleQuietly { isWorking }
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .after(error, showing: phase)
-        }
+        guard await read(opening: true) else { return }
+        await settleQuietly { isWorking }
         if opensReview, let visit {
             opensReview = false
             if visit.canReserve { open(.reserve) }
         }
     }
 
-    func show(_ visit: CrewDayVisitDTO) {
+    /// Only a new visit read started after a refusal can restore the private page.
+    private func read(opening: Bool = false) async -> Bool {
+        guard identity.isCurrent, opening || visit != nil else { return false }
+        turn += 1
+        let asked = turn
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.read(visit: id, fresh: true), expectedSessionGeneration: identity.session
+            )
+            guard asked == turn, !Task.isCancelled, !opening || !isWorking else { return false }
+            show(answer.booking, opening: opening)
+            return visit != nil
+        } catch is CancellationError {
+            return false
+        } catch {
+            guard !denied(error), asked == turn, identity.isCurrent else { return false }
+            phase = .after(error, showing: phase)
+            return false
+        }
+    }
+
+    func show(_ visit: CrewDayVisitDTO, opening: Bool = false) {
+        guard opening || self.visit != nil else { return }
+        guard identity.isCurrent, visit.id == id else { return clearVisit() }
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
         phase = .loaded(visit)
@@ -127,6 +159,7 @@ final class CrewDayVisitModel {
     }
 
     func open(_ next: Sheet) {
+        guard visit != nil, identity.isCurrent else { return }
         if next == .card {
             guard isFree, unsure == nil else { return }
             cardTerms = CrewDayCardTerms(visit)
@@ -146,7 +179,8 @@ final class CrewDayVisitModel {
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
         let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
-        guard busy == nil, !pays || unsure == nil else { return false }
+        guard mayRun(key), !pays || unsure == nil else { return false }
+        turn += 1
         busy = key
         (problem, caseProblem) = (nil, nil)
         failedAsk = nil
@@ -154,7 +188,9 @@ final class CrewDayVisitModel {
         wantsWordsFirst = false
         defer { busy = nil }
         do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(pays ? noted(key, endpoint) : endpoint)
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                pays ? noted(key, endpoint) : endpoint, expectedSessionGeneration: identity.session
+            )
             if pays, leavesOpen(answer.attempt) {
                 await lost(nil, says: answer.attempt?.text)
                 return false
@@ -170,11 +206,13 @@ final class CrewDayVisitModel {
             if pays { problem = words(of: answer.attempt) }
             return true
         } catch {
+            let closed = denied(error)
             if pays, leavesOpen(error) {
                 await lost(error)
                 return false
             }
             if pays { refused(error) }
+            if closed { return false }
             problem = CrewDayErrors.message(error)
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
@@ -264,6 +302,7 @@ final class CrewDayVisitModel {
             // The bank's own approval may have failed: its words stand over what the visit says now, else the server's.
             problem = card.problem ?? words(of: came)
         } catch {
+            _ = denied(error)
             if leavesOpen(error) { return await lost(error) }
             refused(error)
             problem = CrewDayErrors.message(error)
@@ -286,8 +325,11 @@ final class CrewDayVisitModel {
             let tap = CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
             return try await self.told(APIClient.shared.request(self.noted("approve_extra", tap)))
         }
-        if let error = card.lastError, leavesOpen(error) { return await lost(error) }
-        if let error = card.lastError { refused(error) } else { ended(came) }
+        if let error = card.lastError {
+            _ = denied(error)
+            if leavesOpen(error) { return await lost(error) }
+            refused(error)
+        } else { ended(came) }
         if let booking {
             extraNeedsCard = false
             stepped += 1
@@ -303,14 +345,13 @@ final class CrewDayVisitModel {
     @discardableResult
     func readAgain() async -> Bool {
         catchUp()
-        let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
-        guard let answer else { return false }
-        show(answer.booking)
+        guard await read() else { return false }
         await settleQuietly()
         return true
     }
 
     func took(_ visit: CrewDayVisitDTO, done: String?) {
+        guard self.visit != nil, identity.isCurrent else { return }
         turn += 1
         show(visit)
         sheet = nil
@@ -330,6 +371,7 @@ final class CrewDayVisitModel {
                 mayArrange: mayArrange
             )))
         }
+        if let error = card.lastError, denied(error) { return }
         if let booking {
             stepped += 1
             took(booking, done: nil)
@@ -346,15 +388,26 @@ final class CrewDayVisitModel {
 
     /// Answers what went wrong, or nil.
     func send(_ text: String) async -> String? {
+        guard visit != nil, isFree, identity.isCurrent else { return "Check the visit again." }
+        turn += 1
+        let asked = turn
+        busy = "message"
+        defer { busy = nil }
         do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.message(visit: id, text: text))
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.message(visit: id, text: text), expectedSessionGeneration: identity.session
+            )
+            guard asked == turn else { throw CancellationError() }
             show(answer.booking)
             return nil
         } catch {
+            _ = denied(error)
             return CrewDayErrors.message(error)
         }
     }
+}
 
+extension CrewDayVisitModel {
     /// What an action of the server's does here; nil for one this app doesn't know, which is left out.
     func step(for key: String) -> (@MainActor () -> Void)? {
         let sheets: [String: Sheet] = [
@@ -382,5 +435,34 @@ final class CrewDayVisitModel {
 
     private func step(_ key: String, _ endpoint: Endpoint, done: String? = nil) -> @MainActor () -> Void {
         { Task { await self.run(key, endpoint, done: done) } }
+    }
+}
+
+extension CrewDayVisitModel {
+    private func mayRun(_ key: String) -> Bool {
+        guard isFree, let visit, identity.isCurrent else { return false }
+        if key != "looks_good" { return true }
+        return visit.actions.contains { $0.key == key }
+    }
+
+    func denied(_ error: any Error) -> Bool {
+        guard CrewDayErrors.deniesAccess(error) else { return false }
+        clearVisit()
+        phase = .after(error, showing: .loading)
+        return true
+    }
+
+    /// A pending payment keeps its original record until its own answer is known.
+    func clearVisit() {
+        turn += 1
+        phase = .gone
+        sheet = nil
+        opensReview = false
+        mayAskDate = nil
+        termsAreOld = true
+        cardTerms = CrewDayCardTerms()
+        card.forget()
+        problem = nil
+        caseProblem = nil
     }
 }

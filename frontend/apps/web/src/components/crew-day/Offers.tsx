@@ -7,10 +7,11 @@ import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, dollars, primaryButt
 type Offered = crewDays.CrewDayOffered;
 
 /** A crew's terms, the same rows in every offer so two can be set beside each other. */
-export function OfferTerms({ offer }: { offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
+/** `noPrices`: this home has its visit on it, with a total of its own there. The list beside it would only name other sums. */
+export function OfferTerms({ offer, noPrices = false }: { noPrices?: boolean; offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
   const line = (list: string[]) => list.join(', ');
   return (
-    <Rows rows={[...offer.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...offer.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
+    <Rows rows={[...(noPrices ? [] : offer.price_options).map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...(noPrices ? [] : offer.add_ons).map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
       { label: 'Trip', value: offer.needs_text }, { label: 'Included', value: line(offer.included) || 'Not said' }, ...(offer.excluded.length ? [{ label: 'Not included', value: line(offer.excluded) }] : []),
       ...(offer.outside_only ? [{ label: 'At home', value: "You don't need to be there" }] : []), ...(offer.prep_note ? [{ label: 'Before the visit', value: offer.prep_note }] : []), ...(offer.rain_date ? [{ label: 'Rain date', value: `${offer.rain_date.date_text}, ${offer.rain_date.window_text}` }] : [])]} />
   );
