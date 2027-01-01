@@ -223,9 +223,18 @@ export default function CardForm({ bookingId, who, read, consent = null, permiss
 }
 
 
-/** Changing the bank instruction never authorizes a new card charge. Every review is for this exact visit. */
+/** Withdrawing a bank instruction can make the card due immediately. Older reads are display only. */
+export function withdrawalFor(visit: crewDays.CrewDayVisit): crewDays.CrewDayYes | null {
+  const { agreement, bank } = visit;
+  if (visit.is_guest || !agreement?.card_text?.trim() || bank?.state !== 'chosen' || bank.can_change !== true
+    || !bank.text?.trim() || typeof bank.shown !== 'string' || !bank.shown.trim()
+    || typeof bank.total_cents !== 'number' || !Number.isSafeInteger(bank.total_cents) || bank.total_cents <= 0
+    || bank.total_cents !== agreement.total_cents || !['booked', 'on_the_way', 'done'].includes(visit.status)) return null;
+  return { shown: bank.shown, total_cents: bank.total_cents };
+}
+
 export function bankReview(visit: crewDays.CrewDayVisit) {
-  return JSON.stringify([visit.id, visit.day.id, visit.status, visit.visit, visit.address, visit.agreement?.total_cents,
+  return JSON.stringify([visit.id, visit.day.id, visit.is_guest, visit.status, visit.state.key, visit.visit, visit.address, visit.agreement?.total_cents,
     visit.agreement?.card_text, visit.agreement?.accepted_at, visit.problem?.status, visit.bank]);
 }
 
@@ -248,7 +257,8 @@ function BankAccountForm({ busy, save }: { busy: boolean; save: (confirm: () => 
   </>;
 }
 
-export function BankChoice({ visit, mine, onBusy, onDone }: {
+export function BankChoice({ visit, mine, onBusy, onDone, onReload }: {
+  onReload: (message: string) => void;
   visit: crewDays.CrewDayVisit; mine: () => boolean; onBusy: (busy: boolean) => void; onDone: (now: crewDays.CrewDayVisit) => void;
 }) {
   const [setup, setSetup] = useState<crewDays.CrewDayBankSetup | null>(null);
@@ -263,22 +273,27 @@ export function BankChoice({ visit, mine, onBusy, onDone }: {
   }, [onBusy]);
   const { bank, agreement, id } = visit;
   if (visit.is_guest || !bank || !agreement) return null;
-  const off = bank.state === 'chosen' && bank.can_change === true;
+  const off = withdrawalFor(visit);
   if (!off && bank.state !== 'can_choose') return null;
   const send = async (confirm?: () => Promise<void>) => {
     if (sending.current || problem) return;
     const check = askingAs(() => active.current && mine() && !lostTap(id, null));
     const fresh = async () => {
       const { booking } = await check(() => crewDays.readVisit(id));
-      if (bankReview(booking) !== bankReview(visit)) throw new Error('This visit changed. Reload it to review the payment again.');
+      if (bankReview(booking) !== bankReview(visit)) throw new Error('The payment changed. Review the visit again.');
+      return booking;
     };
     sending.current = true;
     setBusy(true);
     onBusy(true);
     try {
-      await fresh();
+      const current = await fresh();
       if (off) {
-        onDone((await check(() => crewDays.bankOff(id))).booking);
+        const now = withdrawalFor(current);
+        if (!now || now.shown !== off.shown || now.total_cents !== off.total_cents) throw new Error('Check the amount and card again.');
+        const { booking } = await check(() => crewDays.bankOff(id, now));
+        if (booking?.id !== id) throw new Error('Check the payment on this visit.');
+        onDone(booking);
       } else if (!setup) {
         const form = await check(() => crewDays.bankSetup(id));
         if (!form.text?.trim() || !form.shown || !form.client_secret || !form.setup_intent_id || !form.publishable_key
@@ -295,7 +310,12 @@ export function BankChoice({ visit, mine, onBusy, onDone }: {
         onDone((await check(() => crewDays.chooseBank(id, { setup_intent_id, total_cents, shown }))).booking);
       }
     } catch (error) {
-      // No automatic second instruction after a refusal or an answer that went missing.
+      // A new private read closes this confirmation. Never reuse it after an uncertain answer.
+      if (!active.current) return;
+      if (off || !mine()) {
+        onReload(mine() ? apiError(error).message : 'Your sign-in changed. Check this visit again.');
+        return;
+      }
       setSetup(null);
       setAgreed(false);
       setProblem(apiError(error).message);
@@ -313,7 +333,7 @@ export function BankChoice({ visit, mine, onBusy, onDone }: {
     </> : agreed && setup ? <StripeProvider key={setup.setup_intent_id} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
       <BankAccountForm busy={busy} save={(confirm) => void send(confirm)} />
     </StripeProvider> : <button type="button" className={primaryButton} disabled={busy} onClick={() => void send()}>
-      <Busy on={busy}>{off ? `Use ${agreement.card_text} for ${dollars(agreement.total_cents)} instead` : setup ? 'I agree' : 'Review bank payment'}</Busy>
+      <Busy on={busy}>{off ? `Confirm ${dollars(off.total_cents)} on ${agreement.card_text}` : setup ? 'I agree' : 'Review bank payment'}</Busy>
     </button>}
   </div>;
 }

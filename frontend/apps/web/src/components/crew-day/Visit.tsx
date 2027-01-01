@@ -14,7 +14,7 @@ import { AnotherDayAsked, AskForAnotherDay, ReadAgain, type AskTyped } from './A
 import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
-import CardForm, { BankChoice, READ_AGAIN, approveWithBank, bankReview } from './CardForm';
+import CardForm, { BankChoice, READ_AGAIN, approveWithBank, bankReview, withdrawalFor } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
@@ -64,7 +64,7 @@ const BEFORE_HOLD = ['fix_card', 'leave'];
  * conversation. The same page for a guest (`who`: their private link's token) and an account (null). Everything it says
  * and offers is the server's.
  */
-export default function VisitPage({ first, who, onGone, onToken }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
+export default function VisitPage({ first, who, onGone, onToken, onReload }: { onReload?: (message: string) => void; first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
   const [visit, keepVisit, begin] = useShown(first);
   // Whose page this is. After somebody else signed in, in whatever tab, nothing goes out from here, and no answer to it is shown.
   const [person] = useState(() => personOf(who));
@@ -640,7 +640,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const cardOffered = !bankWaits && (!visit.yes || Boolean(visit.yes.card));
   const canBank = !who && !visit.is_guest && !unsure && !bankStands && !cardAsked && agreement && debit
     && ['booked', 'on_the_way', 'done'].includes(visit.status)
-    && ((debit.state === 'can_choose' && !extraOpen && !bankWaits) || (debit.state === 'chosen' && debit.can_change === true));
+    && onReload && person !== null && ((debit.state === 'can_choose' && !extraOpen && !bankWaits) || withdrawalFor(visit));
   const otherCard = cardOffered && !unsure ? () => { setCardTitle('Use another card'); open('card'); } : undefined;
   const noCard = (action: { key: string }) => action.key === 'fix_card' && !extraOpen && !cardOffered;
   // While a tap isn't over nothing that pays or holds may be pressed. The answer to extra work waits as a whole.
@@ -703,7 +703,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : reconciling ? (
               <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
             ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
-            {debit && <Card title="Bank payment">
+            {!who && !visit.is_guest && debit && <Card title="Bank payment">
               <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
                 ? 'Waiting for the visit to confirm payment.' : debit.text}</p>
               {canBank && <button type="button" disabled={Boolean(busy)} className={`${secondaryButton} mt-3`} onClick={() => open('debit')}>
@@ -814,8 +814,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
-      {sheet === 'debit' && debit && canBank && <BottomSheet open onClose={closeCard} title={debit.state === 'chosen' ? 'Use my card instead' : 'Pay from a bank account'} tall>
-        <BankChoice key={bankReview(visit)} visit={visit} mine={mine} onBusy={onCardBusy} onDone={(now) => { setVisit(now); setSheet(null); setBank(null); showStanding(); }} />
+      {sheet === 'debit' && debit && canBank && onReload && <BottomSheet open onClose={closeCard} title={debit.state === 'chosen' ? 'Use my card instead' : 'Pay from a bank account'} tall>
+        <BankChoice key={bankReview(visit)} onReload={onReload} visit={visit} mine={mine} onBusy={onCardBusy} onDone={(now) => { setVisit(now); setSheet(null); setBank(null); showStanding(); }} />
       </BottomSheet>}
       <BottomSheet open={sheet === 'card'} onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
