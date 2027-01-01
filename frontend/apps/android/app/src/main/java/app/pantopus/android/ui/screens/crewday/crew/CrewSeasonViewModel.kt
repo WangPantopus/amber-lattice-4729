@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.crewday.CrewSeasonCycleDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonLineDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonTargetDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -28,10 +29,14 @@ import java.text.Normalizer
 import javax.inject.Inject
 
 private const val PLAN_VERSION = 181
-internal const val MAX_HOMES = 100
+private const val MAX_HOMES = 100
+private const val MAX_PLACES = 500
 
 internal val CrewDayListDto.creditDays: List<CrewDayRowDto>
-    get() = if (canEdit) (active + needsYou).filter { it.id.isNotBlank() }.distinctBy { it.id } else emptyList()
+    get() {
+        if (!canEdit) return emptyList()
+        return (active + needsYou).filter { it.id.isNotBlank() }.distinct().groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
+    }
 
 private val spaces = Regex("[\\s\\p{Z}]+")
 
@@ -67,7 +72,23 @@ internal data class CrewSeasonReview(
     val day: CrewDayRowDto? = null,
     val cycle: CrewSeasonCycleDto? = null,
     val allowance: CrewSeasonAllowanceDto? = null,
-)
+    val target: CrewSeasonTargetDto? = null,
+    val maximum: Int = 0,
+) {
+    fun credits(homes: Int): CrewSeasonCreditBody {
+        val shown = requireNotNull(target)
+        return CrewSeasonCreditBody(
+            line.locationId,
+            shown.cycleId,
+            requireNotNull(line.priceCents),
+            requireNotNull(line.planRevision),
+            homes,
+            requireNotNull(shown.creditRevision),
+            requireNotNull(shown.homeCents),
+            requireNotNull(shown.capCents),
+        )
+    }
+}
 
 internal fun CrewSeasonLineDto.action(): CrewSeasonReview? {
     if (!bound) return null
@@ -82,6 +103,32 @@ internal fun CrewSeasonLineDto.action(): CrewSeasonReview? {
     return text?.takeIf { it.isNotBlank() }?.let { CrewSeasonReview(this, it, pause) }
 }
 
+/** The cap buys whole places and cannot exceed this paid month. */
+private fun CrewSeasonAllowanceDto.places(
+    target: CrewSeasonTargetDto,
+    price: Int,
+): Int? {
+    val each = target.homeCents?.takeIf { it > 0 && it == homeCents } ?: return null
+    val cap = target.capCents?.takeIf { it in each..price && it == capCents } ?: return null
+    if (target.creditRevision.isNullOrBlank() || cap % each != 0) return null
+    return (cap / each).takeIf { it <= MAX_PLACES }
+}
+
+/** This day's current places count toward its new total. */
+private fun CrewSeasonAllowanceDto.maximumFor(
+    target: CrewSeasonTargetDto,
+    price: Int,
+): Int? {
+    val places = places(target, price) ?: return null
+    val left = homesLeft?.takeIf { it in 0..places } ?: return null
+    val distinct = days.size <= places && days.distinctBy { it.crewDayId }.size == days.size
+    val counts = days.all { it.homes in 0..MAX_HOMES && it.taken in 0..it.homes && it.used in 0..it.taken }
+    val valid = distinct && counts && days.none { it.crewDayId.isBlank() }
+    if (!valid || days.sumOf { it.homes } + left > places) return null
+    val existing = days.singleOrNull { it.crewDayId == target.crewDayId }?.homes ?: 0
+    return minOf(MAX_HOMES, existing + left)
+}
+
 /** An explicitly selected day needs exactly one current, authorized location, plan and paid month. */
 private fun CrewSeasonPlanDto.target(day: CrewDayRowDto): CrewSeasonReview? {
     val target = creditTarget?.takeIf { it.crewDayId == day.id && it.cycleId.isNotBlank() } ?: return null
@@ -93,8 +140,10 @@ private fun CrewSeasonPlanDto.target(day: CrewDayRowDto): CrewSeasonReview? {
     val allowed =
         credits?.takeIf { it.canEdit }?.cycles?.singleOrNull { it.cycleId == cycle.id }
             ?.takeIf { it.locationId == line.locationId }
-    return allowed?.text?.takeIf(String::isNotBlank)?.let {
-        CrewSeasonReview(line, it, day = day, cycle = cycle, allowance = allowed)
+    return allowed?.text?.takeIf(String::isNotBlank)?.let { text ->
+        allowed.maximumFor(target, cycle.priceCents)?.let { maximum ->
+            CrewSeasonReview(line, text, day = day, cycle = cycle, allowance = allowed, target = target, maximum = maximum)
+        }
     }
 }
 
@@ -191,8 +240,10 @@ internal class CrewSeasonViewModel
 
         fun pickDay(day: CrewDayRowDto) =
             ask {
+                val latest = currentDay(day.id)
+                if (!present || page.loaded == null) return@ask
                 val plan = load(day.id) ?: return@ask
-                review = plan.target(day)
+                review = latest?.let { plan.target(it) }
                 if (review == null) problem = "Credits aren't available for that day."
             }
 
@@ -202,22 +253,18 @@ internal class CrewSeasonViewModel
             homes: Int?,
         ) {
             if (review !== choice || busy) return
-            if (choice.day != null && (homes == null || homes !in 0..MAX_HOMES)) return
+            if (choice.day != null && (homes == null || homes !in 0..choice.maximum)) return
             dismiss()
             ask {
                 if (!matches(choice)) return@ask
                 val line = choice.line
-                val price = requireNotNull(line.priceCents)
-                val revision = requireNotNull(line.planRevision)
                 val answer =
                     if (choice.day != null) {
-                        val body =
-                            CrewSeasonCreditBody(line.locationId, requireNotNull(choice.cycle).id, price, revision, requireNotNull(homes))
-                        repository.seasonCredits(business, choice.day.id, body)
+                        repository.seasonCredits(business, choice.day.id, choice.credits(requireNotNull(homes)))
                     } else {
                         repository.changeSeason(
                             business,
-                            CrewSeasonActionBody(line.locationId, price, revision),
+                            CrewSeasonActionBody(line.locationId, requireNotNull(line.priceCents), requireNotNull(line.planRevision)),
                             requireNotNull(choice.pause),
                         )
                     }
@@ -225,7 +272,8 @@ internal class CrewSeasonViewModel
                 if (updated != null) {
                     page = CrewDayUiState.Loaded(updated)
                 } else if (present && page.loaded != null) {
-                    load()
+                    choice.day?.let { currentDay(it.id) }
+                    if (present && page.loaded != null) load(choice.day?.id)
                 }
             }
         }
@@ -261,9 +309,11 @@ internal class CrewSeasonViewModel
                 return page.loaded
             }
 
+            suspend fun currentDay(id: String): CrewDayRowDto? = value(repository.list(business))?.creditDays?.singleOrNull { it.id == id }
+
             suspend fun matches(choice: CrewSeasonReview): Boolean {
                 val day = choice.day
-                val latest = if (day == null) null else value(repository.list(business))?.creditDays?.singleOrNull { it.id == day.id }
+                val latest = day?.let { currentDay(it.id) }
                 if (!present || page.loaded == null) return false
                 val plan = load(day?.id) ?: return false
                 val fresh =
