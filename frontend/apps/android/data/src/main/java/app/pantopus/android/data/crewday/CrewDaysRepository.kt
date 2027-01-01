@@ -6,9 +6,12 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardDeviceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
@@ -78,7 +81,8 @@ open class CrewDaysRepository
         open suspend fun quote(
             code: String,
             body: CrewDayQuoteBody,
-        ): NetworkResult<CrewDayQuoteResponse> = crewDayCall { api.quote(code, body) }
+        ): NetworkResult<CrewDayQuoteResponse> =
+            crewDayCall { body.answers?.let { api.quoteAnswered(code, body.answered(it).body()) } ?: api.quote(code, body) }
 
         open suspend fun forBusiness(businessId: String): NetworkResult<List<CrewDayPublicDto>> =
             crewDayCall { api.forBusiness(businessId).days }
@@ -86,7 +90,8 @@ open class CrewDaysRepository
         open suspend fun start(
             code: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.start(code, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.startAnswered(code, body.answered(it).body()) } ?: api.start(code, body) }
 
         open suspend fun mine(): NetworkResult<MyCrewDaysResponse> = crewDayCall { api.mine() }
 
@@ -146,14 +151,34 @@ open class CrewDaysRepository
         open suspend fun setDetails(
             id: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setDetails(id, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.setDetailsAnswered(id, body.answered(it).body()) } ?: api.setDetails(id, body) }
 
         open suspend fun sendMessage(
             id: String,
             text: String,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.sendMessage(id, CrewDayTextBody(text)) }
 
-        open suspend fun cardSetup(id: String): NetworkResult<CrewDayCardSetupDto> = crewDayCall { api.cardSetup(id) }
+        open suspend fun debitSetup(id: String): NetworkResult<CrewDayDebitSetupDto> = crewDayCall { api.debitSetup(id) }
+
+        open suspend fun saveDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.saveDebit(id, body) }
+
+        open suspend fun endDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.endDebit(id, body) }
+
+        open suspend fun cardSetup(
+            id: String,
+            googlePay: Boolean = false,
+        ): NetworkResult<CrewDayCardSetupDto> =
+            crewDayCall {
+                val device = if (googlePay) mapOf("google_pay" to "now") else null
+                api.cardSetup(id, CrewDayCardDeviceBody(device))
+            }
 
         /** Reserves with the card just saved, for exactly the total that was shown. */
         open suspend fun reserve(

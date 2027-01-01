@@ -49,7 +49,7 @@ internal fun CrewDayBoardSheets(
     when (sheet) {
         null -> Unit
         CrewDayBoardSheet.Share -> CrewDayShareSheet(day, onPreview = { actions.onOpenInvitation(day.code) }, onClose)
-        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel::confirm, onClose)
+        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel, onClose)
         CrewDayBoardSheet.Move ->
             CrewDaySheet(
                 "Move for rain",
@@ -118,25 +118,66 @@ private fun RainMove(
 }
 
 @Composable
+internal fun CheckCountButton(
+    viewModel: CrewDayBoardViewModel,
+    busy: String?,
+) {
+    CrewDayQuiet("Check the latest count before confirming the day.")
+    CrewDayButton(
+        "Check the day again",
+        viewModel::readCount,
+        Modifier.testTag("crewDay.confirm.read"),
+        busy = busy == CrewDayBoardViewModel.COUNT,
+        enabled = busy == null,
+    )
+}
+
+@Composable
 private fun ConfirmSheet(
     day: CrewDayDetailDto,
     busy: String?,
     problem: String?,
-    onConfirm: () -> Unit,
+    viewModel: CrewDayBoardViewModel,
     onClose: () -> Unit,
 ) {
-    CrewDaySheet("Go ahead with ${homes(day.committed)}?", onClose, "crewDay.confirmSheet") {
+    val needsCount by viewModel.needsCount.collectAsStateWithLifecycle()
+    if (needsCount && day.confirmHomes != null) {
+        CrewDaySheet("Check the day", onClose, "crewDay.confirmSheet") {
+            CrewDayProblem(problem)
+            CheckCountButton(viewModel, busy)
+            CrewDayButton("Back to the day", onClose, style = CrewDayButtonStyle.Secondary)
+        }
+        return
+    }
+    // A quiet refresh may change the count or projection underneath the open sheet.
+    val count = day.confirmHomes
+    val shown by rememberSaveable(day.id) { mutableStateOf(count) }
+    val projected by rememberSaveable(day.id) { mutableStateOf(day.money?.projectedNetCents) }
+    val changed = count != shown || projected != day.money?.projectedNetCents
+    val title =
+        when {
+            day.confirmed -> "Day confirmed"
+            count == null -> "Confirmation unavailable"
+            changed -> "The day changed"
+            else -> day.confirmWith?.title?.takeIf(String::isNotBlank) ?: "Go ahead with ${homes(count)}?"
+        }
+    CrewDaySheet(title, onClose, "crewDay.confirmSheet") {
+        if (count == null || changed || problem != null) {
+            CrewDayProblem(problem)
+            if (problem == null) CrewDayQuiet(if (changed) "Check the day again before confirming." else day.state.title)
+            CrewDayButton("Back to the day", onClose)
+            return@CrewDaySheet
+        }
         Text(
-            "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. " +
-                "New homes can still join.",
+            "Each home keeps its agreed price. We'll tell the homes the day is on. It stays on even if one cancels.",
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextStrong,
         )
-        day.money?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it.projectedNetCents), strong = true))) }
-        CrewDayProblem(problem)
+        day.money?.projectedNetCents?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it), strong = true))) }
+        day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
         CrewDayButton(
             "Confirm the day",
-            onConfirm,
+            { viewModel.confirm(day) },
             Modifier.testTag("crewDay.confirm.button"),
             busy = busy == CrewDayBoardViewModel.CONFIRM,
         )
