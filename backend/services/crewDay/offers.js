@@ -734,7 +734,17 @@ async function confirm(offerId, userId, body = {}) {
     if (error) throw store.unavailable('offer_overlap', error);
     if (others.some((other) => overlap(other, offer))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
     // For fewer homes than it said it comes all the same.
-    day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body);
+    const checkGroup = group && worthwhile.specified(offer) ? async (draft) => {
+      const [latest, street] = await Promise.all([load(offer.id), store.getDay(request.id, { kind: 'request' })]);
+      if (latest?.status !== 'opened' || latest.crew_day_id !== draft.id || latest.chosen_at !== offer.chosen_at ||
+          latest.confirm_by !== offer.confirm_by || latest.business_user_id !== offer.business_user_id ||
+          latest.request_id !== request.id || latest.created_by !== offer.created_by ||
+          !require('node:util').isDeepStrictEqual(latest.worth, offer.worth) ||
+          !require('node:util').isDeepStrictEqual(latest.price_options, offer.price_options) ||
+          !await tripGroups().stillAgreed(offer, street, body)) throw refuse('GROUP_CHANGED', 'Check the homes once more before opening.');
+      await days.editorOf(offer.business_user_id, userId);
+    } : null;
+    day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body, checkGroup);
   } catch (err) {
     await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
     throw err;
@@ -758,7 +768,7 @@ async function untaxedOf(offers) {
 }
 
 /** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
-async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null, calendar_checked: checked = false } = {}) {
+async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null, calendar_checked: checked = false } = {}, checkGroup = null) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
     // Advance permission never carries over to another offer or day.
@@ -776,7 +786,7 @@ async function openFrom(offer, request, userId, { discoverable = false, team_id:
   }
   try {
     await require('./duty').handOver(request, draft, offer.service_date);
-    return await days.openDay(draft.id, userId, { calendar_checked: checked }, { asSent: true });
+    return await days.openDay(draft.id, userId, { calendar_checked: checked }, { asSent: true, checkGroup });
   } catch (err) {
     if (!pooled) await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
     await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');

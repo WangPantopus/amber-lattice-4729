@@ -113,6 +113,8 @@ function roomOf(offer) {
 
 async function proposalOf(offer, member) {
   const { option, reservation } = member;
+  const age = Date.now() - Date.parse(reservation.consent_at);
+  if (!(age >= 0 && age < reservations().KEPT_DAYS * DAY_MS)) return null;
   if (!roomOf(offer) || !reservation.user_id || !reservation.home_id || !reservation.address_key || option.proposal_id !== offer.id ||
       option.reservation_id !== reservation.id || Date.parse(option.consent_at) !== Date.parse(reservation.consent_at) ||
       !option.consent_text || !reservation.payment_method_id || !reservation.consent_text) return null;
@@ -204,7 +206,10 @@ async function send(offer, asked, members, now) {
   if (!await stillTogether(offer, asked, members) || (await checkedGroup(offer, members))?.enough === false) return false;
   const by = offers().confirmBy(now, asked.timezone).toUTC().toISO();
   // From here on it is this server's: the offer is with its crew once.
-  const chosen = await offers().move(offer, ['pending'], { status: 'chosen', pooled: true, chosen_by: null, chosen_at: nowIso(), confirm_by: by }, (q) => q.gt('expires_at', nowIso()));
+  const chosen = await offers().move(offer, ['pending'], { status: 'chosen', pooled: true, chosen_by: null, chosen_at: nowIso(), confirm_by: by }, (q) => {
+    const live = q.gt('expires_at', nowIso());
+    return worthwhile.specified(offer) ? live.eq('updated_at', offer.updated_at) : live;
+  });
   if (!chosen) return false;
   const inIt = [];
   for (const { reservation, option } of members) {
@@ -345,7 +350,10 @@ async function view(offer, request, { changed = false, known = null } = {}) {
   const checked = await checkedGroup(offer, members);
   const blocked = checked?.enough === false;
   const net = checked ? checked.cents : await keepsOf(offer, request, members);
-  const version = checked ? crypto.createHash('sha256').update(JSON.stringify([versionOf(members), offer.id, offer.updated_at, offer.worth, net])).digest('hex').slice(0, 16) : versionOf(members);
+  const version = checked ? require('./tries').digest('crew-group-v1', [
+    offer.id, offer.updated_at, offer.worth, net, members.map(({ reservation: r, option }) =>
+      [r.id, r.updated_at, r.user_id, r.home_id, r.address_key, r.payment_method_id, r.assigned_option_id, r.consent_at, option]),
+  ]).slice(0, 16) : versionOf(members);
   // Somebody at Pantopus dropped out while the crew checked: its time doesn't run, and nothing can be said yes to.
   const waits = offers().lacksDuty(offer, request);
   const day = rules.formatDay(offer.service_date, { long: true });
@@ -390,6 +398,19 @@ async function mustBeRead(offer, request, body = {}) {
   return now.state === 'short';
 }
 
+// The same protected group must still be there inside the route claim. No
+// reassignment or release from this check. A different group needs a new yes.
+async function stillAgreed(offer, request, body) {
+  if (!isOn() || !pool.isPooled(request) || !isGroup(offer) || !roomOf(offer)) return false;
+  const members = await membersOf(offer);
+  if (!members.length || members.some(({ reservation }) => !(Date.now() < Date.parse(reservation.protected_until))) ||
+      !await stillTogether(offer, request, members)) return false;
+  const blocks = await streetBlocks.between(members.map(m => m.reservation.user_id), [offer.business_user_id]);
+  if (members.some(m => blocks.has(m.reservation.user_id, offer.business_user_id))) return false;
+  const now = await view(offer, request, { known: members });
+  return now.can.accept && now.version === body.version && now.stops === body.stops && now.total_cents === body.total_cents;
+}
+
 // ── The clock ──────────────────────────────────────────────────
 
 /** A group a server left behind: one that was never told to its crew is undone, and one with nobody in it any more is over. */
@@ -424,4 +445,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { roomOf, proposalOf, stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillAgreed, roomOf, proposalOf, stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
