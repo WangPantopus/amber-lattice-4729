@@ -159,7 +159,10 @@ struct CrewDayStatementCSV: View {
 
     let endpoint: Endpoint
     let onDenied: @MainActor () -> Void
-    @State private var session = AuthManager.shared.requestSessionGeneration
+    var authorize: @MainActor () async throws -> Void = {}
+    var check: @MainActor () throws -> Void = {}
+    @State private var reader = CrewDayReports.shared.asked
+    @State private var turn = 0
     @State private var visible = false
     @State private var isExporting = false
     @State private var file: File?
@@ -178,22 +181,34 @@ struct CrewDayStatementCSV: View {
                 )
         }
         .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in
-            if let file { Self.discard(file.url) }
-            file = nil
-        }
+        .onDisappear(perform: clear)
+        .onChange(of: reader.isCurrentReader) { _, current in if !current { clear() } }
+    }
+
+    private func clear() {
+        visible = false
+        turn += 1
+        isExporting = false
+        if let file { Self.discard(file.url) }
+        file = nil
     }
 
     /// The file is this phone's own while it is shared, and goes after.
     private func export() async {
-        guard !isExporting, session == AuthManager.shared.requestSessionGeneration else { return }
+        guard !isExporting, visible, reader.isCurrentReader else { return }
+        turn += 1
+        let asked = turn
         isExporting = true
         problem = nil
-        defer { isExporting = false }
+        defer { if turn == asked { isExporting = false } }
         do {
+            try check()
+            try await authorize()
+            guard turn == asked, visible, reader.isCurrentReader, !Task.isCancelled else { return }
+            try check()
             let answer = try await APIClient.shared.requestDataResponse(endpoint)
-            guard visible, !Task.isCancelled, session == AuthManager.shared.requestSessionGeneration else { return }
+            guard turn == asked, visible, reader.isCurrentReader, !Task.isCancelled else { return }
+            try check()
             guard answer.response.mimeType == "text/csv", !answer.data.isEmpty else {
                 problem = "Couldn't download the statement."
                 return
@@ -205,7 +220,9 @@ struct CrewDayStatementCSV: View {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             file = File(url: url)
         } catch {
+            guard turn == asked, visible, reader.isCurrentReader else { return }
             if CrewDayErrors.deniesAccess(error) { return onDenied() }
+            if error is CancellationError { return }
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't download the statement.")
         }
     }

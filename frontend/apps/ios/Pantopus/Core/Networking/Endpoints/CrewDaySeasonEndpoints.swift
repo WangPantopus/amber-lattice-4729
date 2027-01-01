@@ -37,20 +37,25 @@ struct CrewDaySeasonEndpoints {
         )
     }
 
-    func statement(month: String, file: Bool = false) -> Endpoint {
+    func statement(
+        month: String,
+        file: Bool = false,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "\(base)/cycles/\(month)" + (file ? "/statement.csv" : ""),
             headers: file ? ["Accept": "text/csv"] : [:],
-            cachePolicy: .reloadIgnoringLocalCacheData
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            dispatchGuard: dispatchGuard
         )
     }
 
-    func plan(_ body: CrewDaySeasonChange, pause: Bool) -> Endpoint {
-        Endpoint(method: .post, path: base + (pause ? "/pause" : "/resume"), body: body, retries: false)
+    func plan(_ body: CrewDaySeasonChange, pause: Bool, check: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: base + (pause ? "/pause" : "/resume"), body: body, retries: false, dispatchGuard: check)
     }
 
-    func setCredit(_ body: CrewDaySeasonChange, dayId: String) -> Endpoint {
-        Endpoint(method: .put, path: "\(base)/days/\(dayId)", body: body, retries: false)
+    func setCredit(_ body: CrewDaySeasonChange, dayId: String, check: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .put, path: "\(base)/days/\(dayId)", body: body, retries: false, dispatchGuard: check)
     }
 }
