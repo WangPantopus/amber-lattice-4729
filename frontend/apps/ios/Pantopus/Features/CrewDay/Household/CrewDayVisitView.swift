@@ -256,6 +256,9 @@ struct CrewDayVisitView: View {
         }
         .id(Self.top)
         .crewDaySection(.leading, 0)
+        if model.unsure?.needsCardStatus == true {
+            CrewDayUnsurePanel(model: model).crewDaySection(.leading, 1)
+        }
         CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
         if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
