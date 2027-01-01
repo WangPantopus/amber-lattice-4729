@@ -374,6 +374,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
       bookedAt: booking.created_at,
       // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
       columns: { id },
+      bookingId: booking.id,
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
       onMade: async (saved) => {
         if ((await linkBill(booking, saved.id, terms)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
@@ -457,8 +458,8 @@ async function billPreview({ businessId, bookingId, recipientUserId, payLink, li
  * A pay-link as the bill of one of the business's bookings, for a guest with no account. As with Collect, one bill stands
  * for a booking at a time: a second tap, or a second person's, answers the first one, as it was made.
  * Throws { statusCode, code, message }.
- * @returns {Promise<{ standing: object } | { id: string, balanceCents: number, soldType?: string, basis?: string,
- *   onMade: (invoice: object) => Promise<void> }>} the link it has;
+ * @returns {Promise<{ standing: object } | { id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string,
+ *   onMade: (invoice: object) => Promise<void> }>} the link it has,
  *   or the id to make one with, and what puts it on its booking before anyone hears of it
  */
 async function payLinkBill({ businessId, bookingId, lineItems }) {
@@ -475,7 +476,7 @@ async function payLinkBill({ businessId, bookingId, lineItems }) {
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
     if (billed) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    return { id, onMade, ...balanceTerms(described, basis, lineItems) };
+    return { id, bookingId: booking.id, onMade, ...balanceTerms(described, basis, lineItems) };
   }
   // One another tap made, or a try that was cut short before it was on its booking.
   if (!standing.pay_link_token) throw fail(409, 'ALREADY_BILLED', 'This booking already has a bill.');
