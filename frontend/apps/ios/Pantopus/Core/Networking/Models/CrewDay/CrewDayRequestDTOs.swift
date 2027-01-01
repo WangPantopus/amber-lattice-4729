@@ -13,6 +13,13 @@ import Foundation
 struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     struct Opened: Decodable, Hashable {
         @Kept var code: String
+        /// This home's own visit on that day; nil until it has reserved.
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case code
+            case bookingId = "booking_id"
+        }
     }
 
     /// What this reader may do with it now.

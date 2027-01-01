@@ -171,7 +171,7 @@ struct CrewDayGroupSection: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
             ForEach(group.homes) { home in
-                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.isElsewhere(than: date) ? home.visitText : nil) {
+                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.dateLine(than: date)) {
                     onOpen(home)
                 }
             }
@@ -362,6 +362,7 @@ struct CrewDayMoneyCard: View {
             CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
             // Each rate in the server's words: who pays the card's fee goes with it.
             ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
+            if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
