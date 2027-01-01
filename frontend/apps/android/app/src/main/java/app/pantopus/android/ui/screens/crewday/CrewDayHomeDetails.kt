@@ -26,6 +26,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.crewday.CrewDayAddressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayQuestionsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -38,6 +39,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +47,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val FULL_FOR_NOW = "Full for now. You can join the waitlist."
 
 /** One of the person's own homes, by its address. */
 data class CrewDayOwnHome(
@@ -65,6 +69,8 @@ data class CrewDayHomeDraft(
     val savedAddress: String? = null,
     /** The crew may read the address while it works out a price; off until the person says so. */
     val shares: Boolean = false,
+    /** The answers to the crew's questions, where it sends packages; a key with null is "Not sure". */
+    val answers: Map<String, Any?> = emptyMap(),
 ) {
     fun json(): String =
         JSONObject()
@@ -76,6 +82,7 @@ data class CrewDayHomeDraft(
             .put("note", note)
             .put("saved", savedAddress)
             .put("shares", shares)
+            .put("answers", JSONObject().also { said -> answers.forEach { (key, value) -> said.put(key, value ?: JSONObject.NULL) } })
             .also { json ->
                 address?.let {
                     json.put("line", it.line).put("city", it.city).put("state", it.state).put("zip", it.zip)
@@ -111,13 +118,23 @@ data class CrewDayHomeDraft(
                     note = json.optString("note"),
                     savedAddress = words("saved"),
                     shares = json.optBoolean("shares"),
+                    answers =
+                        json.optJSONObject("answers")?.let { said ->
+                            said.keys().asSequence().map { it.toString() }.associateWith { key ->
+                                said.get(key).takeUnless { it == JSONObject.NULL }
+                            }
+                        }.orEmpty(),
                 )
             }.getOrNull()
     }
 }
 
 /** What still has to be answered before the details can be sent. */
-enum class CrewDayMissing { Address, Area, Option }
+enum class CrewDayMissing { Address, Area, Option, CantDo }
+
+private const val ASK = "ask"
+private const val CANT = "no"
+private const val ESTIMATE = "estimate"
 
 data class CrewDayHomeDetailsUi(
     val draft: CrewDayHomeDraft = CrewDayHomeDraft(),
@@ -127,15 +144,33 @@ data class CrewDayHomeDetailsUi(
     /** What the button found missing, and how often it was pressed: each press shows the way there again. */
     val pointed: CrewDayMissing? = null,
     val presses: Int = 0,
+    /** The crew's questions, where it sends packages instead of kinds of homes to pick from. */
+    val questions: CrewDayQuestionsDto? = null,
 ) {
     val missing: CrewDayMissing?
         get() =
             when {
                 draft.savedAddress == null && draft.homeId == null && draft.address?.latitude == null -> CrewDayMissing.Address
                 answer?.inArea == false -> CrewDayMissing.Area
+                questions != null -> open
                 draft.optionId == null -> CrewDayMissing.Option
                 else -> null
             }
+
+    private val open: CrewDayMissing?
+        get() =
+            when (answer?.fit?.outcome) {
+                null, ASK -> CrewDayMissing.Option
+                CANT -> CrewDayMissing.CantDo
+                else -> null
+            }
+
+    /** The server has said that this crew can't do it at this home. */
+    val cant: Boolean get() = questions != null && answer?.fit?.outcome == CANT
+
+    /** The crew works out this price itself, and may be let see the address for it. */
+    val looks: Boolean
+        get() = answer?.let { it.inArea && it.priceCents == null && (questions == null || it.fit?.outcome == ESTIMATE) } == true
 }
 
 /**
@@ -153,26 +188,41 @@ class CrewDayHomeDetails(
     private var firstOption: String? = null
     private var asking: Job? = null
 
-    /** The crew has to work out this price itself. */
-    private val looks: Boolean get() = _ui.value.answer?.let { it.inArea && it.priceCents == null } == true
-
     /** The day these details are for; [draft] starts them over (a visit's details as they are). */
     fun begin(
         code: String,
         options: List<CrewDayOptionDto>,
         draft: CrewDayHomeDraft? = null,
+        questions: CrewDayQuestionsDto? = null,
     ) {
         this.code = code
         firstOption = options.firstOrNull()?.id
+        _ui.update { it.copy(questions = questions) }
         draft?.let { set(it) }
+        ask()
+    }
+
+    /** The questions, where they are read after the details were begun. */
+    fun questions(questions: CrewDayQuestionsDto) {
+        _ui.update { it.copy(questions = questions) }
         ask()
     }
 
     fun change(edit: (CrewDayHomeDraft) -> CrewDayHomeDraft) {
         val before = _ui.value.draft
-        val now = edit(before)
+        var now = edit(before)
+        // Answers are about one home: leaving it takes them along nowhere. Those given before any home was named stay.
+        val left = before.about()?.let { it != now.about() } == true
+        if (left || now.homeId != before.homeId) {
+            // What was answered before about the home that is picked now is filled in.
+            val earlier = _ui.value.questions?.said?.firstOrNull { it.homeId == now.homeId }?.answers
+            val changedPackage = left && _ui.value.questions != null
+            now = now.copy(answers = earlier ?: now.answers.takeUnless { left }.orEmpty(), shares = now.shares && !changedPackage)
+        }
         set(now)
-        val moved = before.where() != now.where() || before.optionId != now.optionId || before.addOnIds != now.addOnIds
+        val moved =
+            before.where() != now.where() || before.optionId != now.optionId || before.addOnIds != now.addOnIds ||
+                before.answers != now.answers
         if (moved) ask()
     }
 
@@ -181,7 +231,7 @@ class CrewDayHomeDetails(
         val missing = _ui.value.missing
         _ui.update { it.copy(pointed = missing, presses = it.presses + 1) }
         val unasked = _ui.value.answer == null && _ui.value.problem != null
-        if (missing == null && unasked) ask()
+        if (unasked && (missing == null || _ui.value.questions != null)) ask()
         return missing == null && !unasked
     }
 
@@ -197,15 +247,27 @@ class CrewDayHomeDetails(
             clientRequestId = requestId,
             homeId = draft.homeId.takeIf { moved },
             address = draft.address?.copy(unit = draft.unit.trim().ifEmpty { null }).takeIf { moved && draft.homeId == null },
-            optionId = draft.optionId,
+            optionId = draft.optionId.takeIf { _ui.value.questions == null },
             addOnIds = draft.addOnIds,
             note = draft.note.trim().ifEmpty { null },
             // A no is always sent, or an address shared before would stay open; a yes only where the crew works out the price.
-            shareAddress = if (draft.shares) true.takeIf { looks } else false,
+            shareAddress = if (draft.shares) true.takeIf { _ui.value.looks } else false,
+            answers = draft.answers.takeIf { _ui.value.questions != null },
         )
     }
 
-    private fun CrewDayHomeDraft.where(): String? = homeId ?: address?.latitude?.let { "$it,${address.longitude},${address.line}" }
+    /** A different unit or point needs its own answers and price, even on the same street. */
+    private fun CrewDayHomeDraft.where(): Pair<String?, CrewDayAddressDto?>? =
+        when {
+            homeId != null -> homeId to null
+            address?.latitude != null -> {
+                val at = if (_ui.value.questions == null) address else address.copy(unit = unit.trim().ifEmpty { null })
+                null to at
+            }
+            else -> null
+        }
+
+    private fun CrewDayHomeDraft.about() = where() ?: savedAddress?.let { null to CrewDayAddressDto(line = it) }
 
     private fun set(draft: CrewDayHomeDraft) {
         kept[KEY] = draft.json()
@@ -216,16 +278,21 @@ class CrewDayHomeDetails(
         asking?.cancel()
         val draft = _ui.value.draft
         // The first option stands in while none is picked, so an address outside the area is said at once.
-        val option = draft.optionId ?: firstOption
-        if (draft.where() == null || option == null || code.isEmpty()) {
+        val answers = draft.answers.takeIf { _ui.value.questions != null }
+        val option = if (answers == null) draft.optionId ?: firstOption else null
+        val nothingToAsk = draft.where() == null || (option == null && answers == null)
+        if (nothingToAsk || code.isEmpty()) {
             _ui.update { it.copy(answer = null, problem = null) }
             return
         }
+        if (answers != null) _ui.update { it.copy(answer = null, problem = null) }
         val at = draft.address.takeIf { draft.homeId == null }
         asking =
             scope.launch {
-                val body = CrewDayQuoteBody(draft.homeId, at?.latitude, at?.longitude, at?.line, option, draft.addOnIds)
+                val body = CrewDayQuoteBody(draft.homeId, at?.latitude, at?.longitude, at?.line, option, draft.addOnIds, answers)
                 val result = repository.quote(code, body)
+                // A cancelled call can still deliver a result for an earlier set of answers.
+                ensureActive()
                 _ui.update {
                     when (result) {
                         is NetworkResult.Success -> it.copy(answer = result.data, problem = null)
@@ -259,7 +326,7 @@ fun CrewDayHomeDetailsForm(
     LaunchedEffect(ui.presses) {
         when (ui.pointed) {
             CrewDayMissing.Address, CrewDayMissing.Area -> addressPlace.bringIntoView()
-            CrewDayMissing.Option -> optionPlace.bringIntoView()
+            CrewDayMissing.Option, CrewDayMissing.CantDo -> optionPlace.bringIntoView()
             null -> Unit
         }
     }
@@ -273,6 +340,11 @@ fun CrewDayHomeDetailsForm(
             modifier = Modifier.bringIntoViewRequester(optionPlace).selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            val questions = ui.questions
+            if (questions != null) {
+                CrewDayHomeQuestions(form, ui, questions, enabled)
+                return@Column
+            }
             CrewDayHeading("What fits your home?", style = smallBold)
             if (ui.pointed == CrewDayMissing.Option) CrewDayProblem("Pick what fits your home.")
             options.forEach { option ->
@@ -280,7 +352,7 @@ fun CrewDayHomeDetailsForm(
                     checked = draft.optionId == option.id,
                     onPick = { form.change { it.copy(optionId = option.id) } },
                     title = option.label,
-                    detail = "The crew sends you a private price".takeIf { option.needsLook },
+                    detail = if (option.open == false) FULL_FOR_NOW else "The crew sends you a private price".takeIf { option.needsLook },
                     aside = option.priceCents?.let(::crewDollars) ?: "Quote",
                     enabled = enabled,
                 )
@@ -303,7 +375,7 @@ fun CrewDayHomeDetailsForm(
                 }
             }
         }
-        if (ui.answer?.let { it.inArea && it.priceCents == null } == true) {
+        if (ui.looks) {
             CrewDayChoice(
                 checked = draft.shares,
                 onPick = { form.change { it.copy(shares = !it.shares) } },
@@ -402,11 +474,12 @@ fun CrewDayDetailsFoot(
     options: List<CrewDayOptionDto>,
     button: @Composable (Modifier) -> Unit,
 ) {
-    val answer = ui.answer?.takeIf { it.inArea && options.any { o -> o.id == ui.draft.optionId } }
+    val answer = ui.answer?.takeIf { it.inArea && (ui.questions != null || options.any { o -> o.id == ui.draft.optionId }) }
     val price = answer?.priceCents
     val said = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("crewDay.details.total")
     if (price == null) {
-        answer?.message?.let { CrewDayQuiet(it, said.fillMaxWidth()) }
+        // "This crew can't" already stands by the questions.
+        (answer?.message ?: answer?.fit?.text?.takeUnless { ui.cant })?.let { CrewDayQuiet(it, said.fillMaxWidth()) }
         button(Modifier)
         return
     }
