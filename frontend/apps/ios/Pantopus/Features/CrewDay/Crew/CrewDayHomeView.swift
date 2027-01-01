@@ -207,9 +207,14 @@ struct CrewDayHomeView: View {
 extension CrewDayHomeView {
     @ViewBuilder private func packageCard(_ home: CrewDayHomeDTO) -> some View {
         if let package = home.package {
-            CrewDayPackageCard(package: package, check: reports.stops.waits(home.id) ? nil : { model.open(.scope) })
+            CrewDayPackageCard(package: package, check: scopeCheck(home))
                 .crewDaySection(.leading, 1)
         }
+    }
+
+    private func scopeCheck(_ home: CrewDayHomeDTO) -> (@MainActor () -> Void)? {
+        guard !reports.stops.waits(home.id) else { return nil }
+        return { model.open(CrewDayHomeModel.Sheet.scope) }
     }
 
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
