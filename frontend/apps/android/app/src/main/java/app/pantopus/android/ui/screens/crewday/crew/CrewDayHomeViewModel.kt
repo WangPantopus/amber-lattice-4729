@@ -26,6 +26,7 @@ import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -198,11 +199,25 @@ class CrewDayHomeViewModel
             reports.keepHome(id, morning, asked, businessId, home.day?.id)
         }
 
+        /** The one place where a step, a message or a photo that was refused can take this home away, also when no read follows. */
+        override suspend fun heardNo(error: NetworkError) {
+            if (!error.takesAway) return
+            closeHome(error)
+            keptAhead(NetworkResult.Failure(error), reader)
+        }
+
+        private suspend fun upload(
+            jpeg: ByteArray,
+            purpose: String,
+        ): NetworkResult<String> =
+            repository.uploadWorkPhoto(id, jpeg, purpose = purpose).also { if (it is NetworkResult.Failure) heardNo(it.error) }
+
         fun send(text: String) {
             if (!stillReading() || _writing.value.sending || text.isBlank()) return
             _writing.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
                 val result = repository.messageHome(id, text)
+                if (result is NetworkResult.Failure) heardNo(result.error)
                 if (!stillReading()) return@launch
                 when (result) {
                     is NetworkResult.Success -> {
@@ -232,7 +247,7 @@ class CrewDayHomeViewModel
                 "crewDay.extra.photos",
                 max = 4,
             ) {
-                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "extra") else NetworkResult.Failure(NetworkError.Forbidden)
+                if (canUpload()) upload(it, "extra") else NetworkResult.Failure(NetworkError.Forbidden)
             }
 
         fun proposeExtra(
@@ -269,7 +284,7 @@ class CrewDayHomeViewModel
                 "crewDay.answer.photos",
                 max = 4,
             ) {
-                if (canUpload()) repository.uploadWorkPhoto(id, it, purpose = "answer") else NetworkResult.Failure(NetworkError.Forbidden)
+                if (canUpload()) upload(it, "answer") else NetworkResult.Failure(NetworkError.Forbidden)
             }
 
         fun answerProblem(
@@ -322,7 +337,7 @@ class CrewDayHomeViewModel
             taking =
                 CrewDayPhotoReview(report, path, only, viewModelScope) { review, bytes ->
                     if (current(review)) {
-                        repository.uploadWorkPhoto(id, bytes, purpose = if (report.returning) "answer" else "done")
+                        upload(bytes, if (report.returning) "answer" else "done")
                     } else {
                         NetworkResult.Failure(NetworkError.Forbidden)
                     }
@@ -486,7 +501,7 @@ class CrewDayHomeViewModel
         fun simple(key: String) =
             step(key, SIMPLE_STEPS[key]) {
                 val asked = reports.beforeReading()
-                repository.homeStep(id, key.replace('_', '-')).also { keptAhead(it, asked) }
+                repository.homeStep(id, key.replace('_', '-')).also { if (it is NetworkResult.Success) keptAhead(it, asked) }
             }
 
         /** Kept on the phone first, so it holds without signal; the page says that nobody was told until the server has it. */

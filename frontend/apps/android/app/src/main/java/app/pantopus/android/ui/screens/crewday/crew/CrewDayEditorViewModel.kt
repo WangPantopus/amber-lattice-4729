@@ -31,6 +31,7 @@ import app.pantopus.android.data.crewday.compared
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayField
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollarsTyped
@@ -896,6 +897,7 @@ class CrewDayEditorViewModel
             if (missing != null) return
             val form = now.typedForm().withoutUnchangedTeam(now)
             _busy.value = if (preview) PREVIEW else SAVE
+            val asked = reports.beforeReading()
             viewModelScope.launch {
                 val id = dayId
                 val result =
@@ -921,7 +923,10 @@ class CrewDayEditorViewModel
                         }
                         _saved.emit(CrewDaySaved(result.data.id, preview))
                     }
-                    is NetworkResult.Failure -> refused(result.error)
+                    is NetworkResult.Failure -> {
+                        if (id != null && result.error.takesAway) reports.dayRefused(id, businessId, result.error, asked)
+                        refused(result.error)
+                    }
                 }
                 _busy.value = null
             }
