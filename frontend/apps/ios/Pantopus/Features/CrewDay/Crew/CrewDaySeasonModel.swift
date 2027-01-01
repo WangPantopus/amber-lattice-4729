@@ -12,6 +12,20 @@ extension CrewDayAsked {
     }
 }
 
+private extension CrewDaySeasonPlanDTO.Credit {
+    func fits(price: Int) -> Bool {
+        guard homeCents > 0, capCents >= homeCents, capCents <= price, capCents.isMultiple(of: homeCents),
+              capCents / homeCents <= 500, homesLeft >= 0, text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        else { return false }
+        var left = capCents / homeCents
+        for day in days {
+            guard (0...100).contains(day.homes), day.homes <= left else { return false }
+            left -= day.homes
+        }
+        return homesLeft <= left
+    }
+}
+
 extension CrewDaySeasonPlanDTO {
     private func named(_ plan: Plan) -> Bool {
         let names = plans.map { plan in
@@ -60,7 +74,7 @@ extension CrewDaySeasonPlanDTO {
               !month.over, month.refundedCents == 0, month.priceCents == plan.priceCents,
               month.tier == nil || month.tier == plan.tier,
               !month.startsOn.isEmpty, month.startsOn <= month.endsOn, month.endsOn == credit.endsOn,
-              credit.homeCents > 0, credit.homesLeft >= 0, credit.text?.isEmpty == false else { return nil }
+              credit.fits(price: month.priceCents) else { return nil }
         return (plan, month)
     }
 
@@ -81,6 +95,15 @@ struct CrewDaySeasonReview: Identifiable {
         let day: CrewDayCardDTO
         let credit: CrewDaySeasonPlanDTO.Credit
         let month: CrewDaySeasonPlanDTO.Month
+        var target: CrewDaySeasonPlanDTO.Target?
+
+        var maximum: Int {
+            min(100, current + credit.homesLeft)
+        }
+
+        func allows(_ homes: Int) -> Bool {
+            target != nil && (0...maximum).contains(homes) && current != homes
+        }
 
         var current: Int {
             credit.days.first { $0.crewDayId == day.id }?.homes ?? 0
@@ -105,15 +128,23 @@ struct CrewDaySeasonReview: Identifiable {
         return routes.setCredit(body, dayId: allocation.day.id, check: check)
     }
 
-    func verified(on page: CrewDaySeasonPlanDTO, days: [CrewDayCardDTO]) -> CrewDaySeasonChange? {
+    func verified(on page: CrewDaySeasonPlanDTO, days: [CrewDayCardDTO], opening: Bool) -> CrewDaySeasonChange? {
         guard var terms = page.terms(plan) else { return nil }
         guard let allocation else { return page.question(plan) == text ? terms : nil }
         let (day, credit) = (allocation.day, allocation.credit)
         guard let target = page.creditTarget, target.crewDayId == day.id, target.locationId == plan.locationId,
-              target.cycleId == credit.cycleId, let match = page.paidMonth(credit),
+              target.cycleId == credit.cycleId, !target.creditRevision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              target.homeCents == credit.homeCents, target.capCents == credit.capCents, let match = page.paidMonth(credit),
               match.plan == plan, match.month == allocation.month, page.candidates(days, for: credit).contains(day)
         else { return nil }
+        if !opening {
+            guard let shown = allocation.target, shown == target, shown.creditRevision.utf8.elementsEqual(target.creditRevision.utf8)
+            else { return nil }
+        }
         terms.cycleId = target.cycleId
+        terms.creditRevision = target.creditRevision
+        terms.homeCents = target.homeCents
+        terms.capCents = target.capCents
         return terms
     }
 }
@@ -239,7 +270,7 @@ final class CrewDaySeasonModel {
     func save(_ choice: CrewDaySeasonReview, homes: Int?) async {
         guard !busy, review?.id == choice.id else { return }
         if let allocation = choice.allocation {
-            guard let homes, (0...100).contains(homes), allocation.current != homes else { return }
+            guard let homes, allocation.allows(homes) else { return }
         }
         await proceed(choice, homes: homes)
     }
@@ -260,17 +291,20 @@ final class CrewDaySeasonModel {
                 routes.read(dayId: dayId), expectedSessionGeneration: reader.session
             )
             guard here(asked) else { return }
-            guard let body = choice.verified(on: current, days: latest) else {
+            let opening = dayId != nil && homes == nil
+            guard let body = choice.verified(on: current, days: latest, opening: opening) else {
                 throw CrewDayNotStarted(words: "The plan or day changed. Check the current terms and choose again.")
             }
             let check: @MainActor @Sendable () throws -> Void = { [weak self] in
                 guard let self, here(asked), review?.id == choice.id else { throw CancellationError() }
             }
-            guard let endpoint = choice.endpoint(routes, body, homes: homes, check: check) else {
-                review = choice
+            if opening {
+                var bound = choice
+                bound.allocation?.target = current.creditTarget
+                review = bound
                 return
             }
-            guard review?.id == choice.id else { return }
+            guard review?.id == choice.id, let endpoint = choice.endpoint(routes, body, homes: homes, check: check) else { return }
             let answer: CrewDaySeasonPlanDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
             guard here(asked) else { return }
             review = nil

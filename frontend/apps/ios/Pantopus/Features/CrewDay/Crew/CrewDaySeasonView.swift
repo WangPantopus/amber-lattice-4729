@@ -146,7 +146,7 @@ private struct CrewDaySeasonSheet: View {
 
     private var canSave: Bool {
         guard let allocation = choice.allocation else { return true }
-        return homes != nil && homes != allocation.current
+        return homes.map(allocation.allows) == true
     }
 
     var body: some View {
@@ -162,7 +162,7 @@ private struct CrewDaySeasonSheet: View {
                     label: "Homes with a credit",
                     text: $typed,
                     placeholder: String(allocation.current),
-                    hint: "Currently \(allocation.current). Enter the new total from 0 to 100. Enter 0 to remove available credits.",
+                    hint: "Currently \(allocation.current). Set 0 to \(allocation.maximum). Zero removes available credits.",
                     keyboard: .numberPad,
                     identifier: "crewDay.season.homes"
                 )
