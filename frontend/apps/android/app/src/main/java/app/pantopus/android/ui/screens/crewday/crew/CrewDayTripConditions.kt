@@ -250,16 +250,37 @@ internal fun CrewDayForm.matchesDay(day: CrewDayDetailDto): Boolean {
     return conditions?.minProceedsCents == null || (day.commitment == "conditional" && day.minHomes == minHomes.takeIf { needsHomes })
 }
 
-internal fun CrewDayEditorUi.sameControls(fresh: CrewDayListDto): Boolean {
-    val before = list.templates?.singleOrNull { it.service == form.service }
-    val current = fresh.templates?.singleOrNull { it.service == form.service }
-    return fresh.tripControls == list.tripControls && current == before
+/** Both the street and the actual request that will receive this offer must still be available. */
+internal fun CrewDayListDto.permitsRequest(
+    requestId: String?,
+    offering: Boolean,
+): Boolean {
+    if (requestId == null) return !offering
+    val request = requests.singleOrNull { it.id == requestId } ?: return false
+    val available = services.singleOrNull { it.key == request.service } ?: return false
+    return available.key.isNotBlank() && (if (offering) mayOffer(request) else maySetUp(request))
+}
+
+internal fun CrewDayEditorUi.sameControls(
+    fresh: CrewDayListDto,
+    requestId: String?,
+): Boolean {
+    val before = list.templates?.filter { it.service == form.service }
+    val current = fresh.templates?.filter { it.service == form.service }
+    val service = list.services.singleOrNull { it.key == form.service } ?: return false
+    val live = fresh.services.singleOrNull { it.key == form.service }
+    val controls = fresh.tripControls == list.tripControls && current == before && service == live
+    val limits = list.limits == fresh.limits && list.pilot == fresh.pilot && list.holdTexts == fresh.holdTexts
+    if (!controls || !limits || requestId == null) return controls && limits
+    val request = list.requests.singleOrNull { it.id == requestId } ?: return false
+    return request.service == form.service && fresh.requests.singleOrNull { it.id == requestId } == request
 }
 
 internal fun CrewDayDetailDto.sameTrip(now: CrewDayDetailDto): Boolean {
     val terms = now.hasTripConditions == hasTripConditions && now.worth == worth && now.worthText == worthText
     val permission = now.status == status && now.editableFields == editableFields && now.businessUserId == businessUserId
-    return terms && permission && CrewDayForm.of(now, repeat = false) == CrewDayForm.of(this, repeat = false)
+    val assignment = id == now.id && team == now.team && canEdit == now.canEdit
+    return terms && permission && assignment && CrewDayForm.of(now, repeat = false) == CrewDayForm.of(this, repeat = false)
 }
 
 internal fun CrewDayEditorUi.matchesInput(now: CrewDayEditorUi?): Boolean {

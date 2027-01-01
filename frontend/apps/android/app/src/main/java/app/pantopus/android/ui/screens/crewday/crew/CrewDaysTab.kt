@@ -484,7 +484,7 @@ private fun Readiness(
 }
 
 /** With an offer out, its answer is the way to a day; a second way beside it would open another one. */
-private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
+internal fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
     readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw || it.decline } != true
 
 /** The server takes an offer only from a crew whose documents were checked. */
