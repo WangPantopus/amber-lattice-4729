@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrewAccess } from './useCrewAccess';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -168,6 +169,32 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
 export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
+  const key = businessId + ':' + dayId;
+  const [denied, setDenied] = useState<string | null>(null);
+  const close = useCallback(() => setDenied(key), [key]);
+  // Unmount the entire private view, including the phone sheet title, messages and signed photos.
+  if (denied === key) return (
+    <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">
+      <Problem>We couldn’t verify your access to this day. Reload to check again.</Problem>
+      <button type="button" className={secondaryButton} onClick={() => window.location.reload()}>Reload</button>
+      <Link href={businessTabHref(businessId, 'crew-days')} className={quietButton}>Crew Days</Link>
+    </div>
+  );
+  return <DayBoard key={key} businessId={businessId} dayId={dayId} onDenied={close} />;
+}
+
+function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: string; onDenied: () => void }) {
+  const access = useCrewAccess(onDenied);
+  const { ask, current, revoke } = access;
+  const editor = useRef(false);
+  const sameDay = useCallback((value: Day) => {
+    if (value?.id !== dayId || value.business_user_id !== businessId || (editor.current && value.can_edit !== true)) {
+      revoke();
+      return false;
+    }
+    editor.current = value.can_edit === true;
+    return true;
+  }, [dayId, businessId, revoke]);
   const router = useRouter();
   const asked = useSearchParams();
   const wanted = asked.get('home');
@@ -191,7 +218,13 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const [tax, setTax] = useState<Tax>({ rate: '', none: false });
   const [taxPressed, setTaxPressed] = useState(false);
   const taxBox = useRef<HTMLDivElement>(null);
-  const load = useCallback(() => { const turn = begin(); return crewDays.readDay(dayId).then((d) => { if (turn.show(d)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [dayId, begin]);
+  const load = useCallback(async () => {
+    const turn = begin();
+    try {
+      const fresh = await ask(() => crewDays.readDay(dayId));
+      if (turn.wanted() && sameDay(fresh) && turn.show(fresh)) setProblem('');
+    } catch (error) { if (current() && turn.wanted()) setProblem(apiError(error).message); }
+  }, [dayId, ask, current, sameDay, begin]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
   const shareable = day?.can.share;
@@ -279,7 +312,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const enoughIn = Boolean(day.decided_by_cards && day.min_homes && day.committed >= day.min_homes);
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel board={access} dayId={dayId} key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { setHomeId((open) => open === homeId ? null : open); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
