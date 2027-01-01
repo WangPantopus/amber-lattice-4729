@@ -358,6 +358,17 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
 
+private const val WALLET_REFUSAL = 422
+
+/** Only for the direct answer to a numbered card change. Do not coerce strings into permission to try again. */
+fun NetworkError.refusedCrewWallet(number: String?): Boolean {
+    if (code != WALLET_REFUSAL || number.isNullOrBlank()) return false
+    val body = crewDayBody()?.takeIf { it.opt("code") == "WALLET_NOT_HERE" } ?: return false
+    val attempt = body.optJSONObject("try") ?: return false
+    return attempt.opt("id") == number && attempt.opt("outcome") == "refused" &&
+        attempt.opt("known") == true && attempt.opt("again") == true
+}
+
 /** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
 val NetworkError.crewDayField: String?
     get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }

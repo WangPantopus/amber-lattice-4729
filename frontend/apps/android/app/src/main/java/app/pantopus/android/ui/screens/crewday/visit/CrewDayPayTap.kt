@@ -48,7 +48,9 @@ internal val CrewDayPayNote.cardChange: Boolean get() = kind == CrewDayPayTap.Ca
 
 private const val REQUEST_TIMEOUT = 408
 private const val RATE_LIMITED = 429
-private val CARD_STATUS_CODES = setOf("CARD_STATUS_ONLY", "TRY_ASKED")
+
+// Only the direct reply to a new, numbered consent can offer a typed replacement. Never a later lookup.
+private val CARD_STATUS_CODES = setOf("CARD_STATUS_ONLY", "TRY_ASKED", "WALLET_NOT_HERE")
 
 private val NetworkError.missingCardReply: Boolean
     get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
@@ -81,6 +83,18 @@ internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key 
 
 /** It was paid, also where the money went back since: no tap from before can take any more. */
 internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
+
+private val CrewDayVisitDto.offersReplacement: Boolean
+    get() =
+        status in setOf("booked", "on_the_way", "payment_failed") && !bankWaiting && paidRoutes?.open != false &&
+            (walkUp == null || walkUp?.state == "asking") && numbers(CrewDayPayTap.Card) &&
+            actions.any { it.key == "fix_card" } && (cardTerms?.totalCents ?: 0) > 0
+
+/** The same card action must still be offered, on the same terms, after the refusal. */
+internal fun CrewDayVisitDto.canReplaceCardFrom(before: CrewDayVisitDto): Boolean =
+    before.offersReplacement && offersReplacement && id == before.id && day.id.isNotBlank() && day.id == before.day.id &&
+        status == before.status && walkUp?.state == before.walkUp?.state && cardTerms == before.cardTerms &&
+        agreement == before.agreement && approvalTerms() == before.approvalTerms()
 
 /**
  * The visit still waits for the very card the bank's page was opened for, by the server's code for it ([about]). Another one may have been
