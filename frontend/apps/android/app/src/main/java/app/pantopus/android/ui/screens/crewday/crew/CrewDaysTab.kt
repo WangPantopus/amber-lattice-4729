@@ -193,10 +193,34 @@ data class CrewDaysTabActions(
 )
 
 @Composable
-@Suppress("LongMethod")
 fun CrewDaysTab(
     actions: CrewDaysTabActions,
     viewModel: CrewDaysTabViewModel = hiltViewModel(),
+) {
+    val season: CrewSeasonViewModel = hiltViewModel()
+    val actor by season.people.collectAsStateWithLifecycle(initialValue = null)
+    var openSeason by remember(actor, viewModel.businessId) { mutableStateOf(false) }
+    LifecycleResumeEffect(actor) {
+        season.enter(actor)
+        onPauseOrDispose { season.leave() }
+    }
+    if (openSeason) {
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        CrewSeasonScreen(season, state) {
+            openSeason = false
+            season.enter(actor)
+        }
+    } else {
+        CrewDaysList(actions, viewModel) { CrewSeasonDoor(season) { openSeason = true } }
+    }
+}
+
+@Composable
+@Suppress("LongMethod")
+private fun CrewDaysList(
+    actions: CrewDaysTabActions,
+    viewModel: CrewDaysTabViewModel,
+    season: @Composable () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val teamNames by viewModel.teamNames.collectAsStateWithLifecycle()
@@ -285,6 +309,7 @@ fun CrewDaysTab(
             TeamsDoor(teamNames) { actions.onTeams(businessId) }
             CalendarsDoor(calendars) { actions.onCalendars(businessId) }
             PastDays(list, open) { actions.onResults(businessId) }
+            season()
             Templates(list, busy, viewModel::deleteTemplate)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }

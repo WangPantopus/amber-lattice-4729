@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -275,6 +276,7 @@ fun CrewDayVisitScreen(
                         Work(page, "The finished work")
                         PriceCard(page)
                         CrewDayPackageCard(page.pack)
+                        CrewDayCredit(page.credit)
                         BothWays(page.quote?.compare)
                         ByItself(page.byItself, page.day.crew?.name.orEmpty(), actions.onAskCrew)
                         Included(page)

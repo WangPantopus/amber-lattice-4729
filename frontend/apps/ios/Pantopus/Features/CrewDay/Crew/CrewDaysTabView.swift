@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 final class CrewDaysTabModel {
     let businessId: String
+    let season = CrewDaySeasonEntry()
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var isDeclining = false
     /// The offer being taken back.
@@ -35,10 +36,12 @@ final class CrewDaysTabModel {
             }
             phase = .loaded(list)
             if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
+            await season.look(businessId, available: true)
         } catch is CancellationError {
             return
         } catch {
             phase = .after(error, showing: phase)
+            await season.look(businessId, available: false)
         }
     }
 
@@ -186,6 +189,11 @@ struct CrewDaysTabView: View {
         if model.teamNames != nil {
             CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.season.allowed {
+            CrewDayIconButton(title: "Season plan", icon: .fileText) { open(.crewDay(.season(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.season.enter")
                 .crewDaySection(.trailing, 6)
         }
         // A first day has its own two cards instead of the buttons.

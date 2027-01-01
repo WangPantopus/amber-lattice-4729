@@ -177,11 +177,15 @@ private fun HomeAmounts(
 }
 
 /** Written where the app shares files from; null when the phone can't keep it. */
-private suspend fun Context.statementFile(text: String): Uri? =
+internal suspend fun Context.statementFile(
+    text: String,
+    monthly: Boolean = false,
+): Uri? =
     withContext(Dispatchers.IO) {
         runCatching {
             val folder = File(cacheDir, "share").apply { mkdirs() }
-            val file = File(folder, "crew-day-statement.csv").apply { writeText(text) }
+            val file = if (monthly) File.createTempFile("crew-month-", ".csv", folder) else File(folder, "crew-day-statement.csv")
+            file.writeText(text)
             FileProvider.getUriForFile(this@statementFile, "$packageName.fileprovider", file)
         }.getOrNull()
     }
