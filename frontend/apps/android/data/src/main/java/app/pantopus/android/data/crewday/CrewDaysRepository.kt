@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
@@ -152,6 +154,18 @@ open class CrewDaysRepository
             id: String,
             text: String,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.sendMessage(id, CrewDayTextBody(text)) }
+
+        open suspend fun debitSetup(id: String): NetworkResult<CrewDayDebitSetupDto> = crewDayCall { api.debitSetup(id) }
+
+        open suspend fun saveDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.saveDebit(id, body) }
+
+        open suspend fun endDebit(
+            id: String,
+            body: CrewDayDebitBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.endDebit(id, body) }
 
         open suspend fun cardSetup(id: String): NetworkResult<CrewDayCardSetupDto> = crewDayCall { api.cardSetup(id) }
 
