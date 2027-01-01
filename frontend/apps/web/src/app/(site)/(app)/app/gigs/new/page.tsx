@@ -52,14 +52,14 @@ type EditingTask = Awaited<ReturnType<typeof api.gigs.getGigById>> & {
 };
 
 // Detail is public. The bid list checks the same owner or business permission as editing.
-// Its waiting offers cannot be inferred from bid_count, which includes withdrawn bids.
+// An open task's bid_count leaves out withdrawn, rejected and expired offers, which the list keeps.
 async function readForEdit(id: string, quiet: boolean) {
   const [task, response] = await Promise.all([api.gigs.getGigById(id), api.gigs.getGigBids(id)]);
   const gig = task as EditingTask;
   if (gig?.id !== id || gig.status !== 'open' || gig.accepted_by || !gig.user_id || !gig.updated_at
     || !['set_price', 'open_bids', 'quotes', 'need_now'].includes(gig.price_style ?? '')
     || !Array.isArray(response?.bids) || !Number.isFinite(Date.parse(gig.updated_at))
-    || (gig.bid_count != null && gig.bid_count !== response.bids.length)
+    || (gig.bid_count != null && gig.bid_count > response.bids.length)
     || (quiet && (gig.price_style === 'need_now' || (gig.deadline && Date.parse(gig.deadline) <= Date.now())))) {
     throw new Error('Reopen this task to check whether it can still be edited.');
   }
