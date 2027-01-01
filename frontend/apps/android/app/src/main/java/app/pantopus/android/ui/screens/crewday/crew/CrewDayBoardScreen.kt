@@ -202,7 +202,8 @@ fun CrewDayBoardScreen(
                 }
             }
             // Whoever only sees the money isn't told of the homes, and so not that there are none.
-            if (!page.onlyMoney && page.groups.all { it.homes.isEmpty() } && page.status == "open" && page.stands) {
+            val empty = !page.onlyMoney && page.groups.all { it.homes.isEmpty() }
+            if (empty && page.status == "open" && page.stands) {
                 NoHomes(page) { open(CrewDayBoardSheet.Share) }
             }
             route?.let { RouteTime(it, severalDates = page.routes.size > 1) }
