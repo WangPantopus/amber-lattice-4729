@@ -12,7 +12,7 @@ extension CrewDayVisitView {
             tone: showsBank ? "info" : visit.state.tone,
             title: showsBank ? "Bank payment" : visit.state.title,
             words: showsBank ? visit.bankWords ?? "" : visit.state.body,
-            deadline: showsBank ? nil : visit.state.deadlineLine
+            deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
         ) {
             if let standing = visit.day.standing, !standing.label.isEmpty {
                 CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
@@ -109,10 +109,11 @@ struct CrewDayDebitPanel: View {
 
     private var mayDecide: Bool {
         guard isHere, !model.bankIsOld, !bank.text.isEmpty, visit.id == model.id, model.sheet == nil,
-              model.unsure == nil, visit.state.key != "bank_pays", let terms = visit.agreement,
+              model.unsure == nil, let terms = visit.agreement,
               !terms.cardText.isEmpty, terms.totalCents > 0, ["booked", "on_the_way", "done"].contains(visit.status)
         else { return false }
-        return offersSetup || offersWithdrawal
+        // A withdrawal is still offered when a chosen account has not been submitted and new debits are unavailable.
+        return offersWithdrawal || (visit.state.key != "bank_pays" && offersSetup)
     }
 
     /// Compare both the original page and a fresh private read. A changed choice needs a new review.
