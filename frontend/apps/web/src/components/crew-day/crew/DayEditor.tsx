@@ -2,7 +2,7 @@
 
 import { useCalendarCheck } from './CalendarCheck';
 import { useCrewAccess } from './useCrewAccess';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -39,15 +39,10 @@ const dayKey = (day: crewDays.CrewDayDetail | null) => day && JSON.stringify([
 /** New day (blank, for a request, a repeat, or what's left of a day), or a saved one to change. */
 export default function DayEditor({ businessId, dayId = null }: { businessId: string; dayId?: string | null }) {
   const params = useSearchParams();
-  const [round, setRound] = useState(0);
-  const [notice, setNotice] = useState('');
-  const reload = (message: string) => { setNotice(message); setRound((n) => n + 1); };
-  return <Editor key={JSON.stringify([businessId, dayId, params.toString(), round])} businessId={businessId} dayId={dayId} notice={notice} reload={reload} />;
+  return <Editor key={JSON.stringify([businessId, dayId, params.toString()])} businessId={businessId} dayId={dayId} />;
 }
 
-function Editor({ businessId, dayId, notice, reload }: {
-  businessId: string; dayId: string | null; notice: string; reload: (message: string) => void;
-}) {
+function Editor({ businessId, dayId }: { businessId: string; dayId: string | null }) {
   const router = useRouter();
   const params = useSearchParams();
   const offerTo = params.get('offer');
@@ -69,6 +64,17 @@ function Editor({ businessId, dayId, notice, reload }: {
     setList(null);
     setProblem('You no longer have access to edit this day.');
   }, []);
+  // Somebody else changed the day meanwhile: what is typed stands, and the new version comes only when asked for.
+  const [behind, setBehind] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [notice, setNotice] = useState('');
+  const told = useRef<HTMLParagraphElement>(null);
+  // A whole new form came: start at its top, with the words that say so.
+  useEffect(() => {
+    if (!version) return;
+    window.scrollTo({ top: 0 });
+    told.current?.focus({ preventScroll: true });
+  }, [version]);
   const { ask, revoke, current } = useCrewAccess(denied);
   const from = dayId ?? repeat;
   const read = useCallback(async () => {
@@ -85,23 +91,26 @@ function Editor({ businessId, dayId, notice, reload }: {
     if (!current()) noAccess();
     return { found, saved };
   }, [ask, current, revoke, businessId, from]);
+  const show = useCallback(({ found, saved }: Awaited<ReturnType<typeof read>>) => {
+    if (request && !dayId && (!found.requests.some((r) => r.id === request) || (offerTo && request !== offerTo))) {
+      setStart(null);
+      setNotice('');
+      setProblem('This request has changed. Return to Crew Days and check the street again.');
+      return false;
+    }
+    setList(found);
+    setOriginal(saved);
+    if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return true; }
+    const asked = found.requests.find((r) => r.id === request);
+    // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise in the form.
+    const service = asked?.service ?? found.services[0].key;
+    const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
+    setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date, window_start: from0, window_end: to0, ...(fill ? { discoverable: true } : {}) });
+    return true;
+  }, [dayId, request, offerTo, date, from0, to0, fill]);
   useEffect(() => {
     let live = true;
-    read().then(({ found, saved }) => {
-      if (!live || !current()) return;
-      if (request && !dayId && (!found.requests.some((r) => r.id === request) || (offerTo && request !== offerTo))) {
-        setProblem('This request has changed. Return to Crew Days and check the street again.');
-        return;
-      }
-      setList(found);
-      setOriginal(saved);
-      if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return; }
-      const asked = found.requests.find((r) => r.id === request);
-      // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise in the form.
-      const service = asked?.service ?? found.services[0].key;
-      const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
-      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date, window_start: from0, window_end: to0, ...(fill ? { discoverable: true } : {}) });
-    }).catch((error) => {
+    read().then((fresh) => { if (live && current()) show(fresh); }).catch((error) => {
       if (!live || !current()) return;
       setStart(null);
       setDay(null);
@@ -109,11 +118,25 @@ function Editor({ businessId, dayId, notice, reload }: {
       setProblem(apiError(error).message);
     });
     return () => { live = false; };
-  }, [read, current, dayId, request, offerTo, date, from0, to0, fill]);
+  }, [read, current, show]);
+  // Read first: the form that stands gives way only to a version that has arrived.
+  const loadNew = async () => {
+    const fresh = await read();
+    if (!show(fresh)) return;
+    setBehind(false);
+    setNotice('This is the version as it stands now. Check it before you save.');
+    setVersion((n) => n + 1);
+  };
   const before = async (service: string, verify: () => Promise<void>) => {
     const { found, saved } = await read();
-    if (!list || dayKey(saved) !== dayKey(original) || listKey(found, service, request) !== listKey(list, service, request)) {
-      throw Object.assign(new Error('The prices, terms or assignment changed. Check the updated details.'), { code: 'CHANGED' });
+    const changed = (message: string) => Object.assign(new Error(message), { code: 'CHANGED' });
+    if (!list || dayKey(saved) !== dayKey(original)) throw changed('Somebody changed this day while you were typing. Nothing was saved.');
+    if (request && !dayId && !found.requests.some((one) => one.id === request)) throw changed('This request changed while you were typing. Nothing was sent.');
+    if (listKey(found, service, request) !== listKey(list, service, request)) {
+      // Only what stands around the form is new: the next press is measured against that.
+      setList(found);
+      setNotice('');
+      throw new Error(`${request && !dayId ? "Your usual prices, the terms or this street's request" : 'Your usual prices or the terms for Crew Days'} changed while you were typing. What you typed is still here. Check it, then press again.`);
     }
     await verify();
   };
@@ -127,16 +150,17 @@ function Editor({ businessId, dayId, notice, reload }: {
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill a gap' : repeat ? 'Repeat this route' : offerTo ? 'Make an offer' : 'Create a Crew Day'}</h1>
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer homes nearby the time you have left that day. You come whoever books, and your other customers stay private.' : offerTo ? asked?.pool ? 'A day, its hours and your prices. Each home on the street says for itself whether it works.' : 'A day, its hours and your prices. Homes compare it with other offers, and each one decides alone.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
-      {notice && <p role="alert" className="mb-4 text-sm text-app-text">{notice}</p>}
+      {notice && <p ref={told} tabIndex={-1} role="alert" className="mb-4 text-sm text-app-text outline-none">{notice}</p>}
       {asked && <p className="mb-5 max-w-2xl rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{offerTo ? [asked.homes_text ? `${asked.homes_text} near ${asked.street_label} are interested` : `A home on ${asked.street_label} is interested`, asked.months_text ?? null, asked.fit_text ?? null, asked.note ? `They said: “${asked.note}”` : null].filter(Boolean).join('. ') : asked.setup_note}</p>}
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm onDenied={revoke} onRefresh={reload}
+        <DayForm key={version} onDenied={revoke} onBehind={() => { setBehind(true); setNotice(''); }}
+          onLoadNew={behind ? loadNew : undefined}
           onSaveTemplate={async (service, values, verify) => {
             await before(service, verify);
             const { template } = await ask(() => crewDays.saveTemplate(businessId, service, values));
-            if (template?.service !== service) throw Object.assign(new Error('Check the saved template again.'), { code: 'CHANGED' });
+            if (template?.service !== service) throw new Error('Check the saved template again.');
             setList({ ...list, templates: [...(list.templates ?? []).filter((item) => item.service !== service), template] });
             return template;
           }} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
