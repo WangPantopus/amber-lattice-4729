@@ -70,6 +70,7 @@ struct CrewDayAgreedPanel: View {
             CrewDayChecks(items: visit.day.included)
             if let scope = visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
         }
     }
 }
@@ -113,6 +114,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             buttons()
         }
     }
