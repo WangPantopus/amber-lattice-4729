@@ -34,6 +34,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayPackageCard
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
@@ -42,6 +43,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDayShownPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.LocalCrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
@@ -109,6 +111,7 @@ fun CrewDayHomeScreen(
         viewModel.clearProblem()
         // Photos of one thing never go out with another.
         if (key in STOP_SHEETS) viewModel.answerPhotos.clear()
+        if (key == CrewDayHomeViewModel.SCOPE) viewModel.clearFound()
         sheet = key
     }
     CrewDayPage(
@@ -147,6 +150,7 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
+            CrewDayPackageCard(home.pack) { open(CrewDayHomeViewModel.SCOPE) }
             // Over a photo of a sent report stands the way to take it out, for whoever the server lets.
             val takeable =
                 home.photoOut?.let { out ->
@@ -166,7 +170,7 @@ fun CrewDayHomeScreen(
     val home = state.loaded
     val shown = sheet
     if (home != null && shown != null) {
-        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
+        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onStep = ::open) }
     }
     val path = taking
     val out = home?.photoOut
@@ -203,6 +207,7 @@ internal val CREW_SHEETS =
     setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") +
         CASE_SHEETS + STOP_SHEETS + ASK_SHEETS
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
+private const val BEFORE_PHOTO = "before"
 private val CREW_STEPS = CREW_SHEETS + SIMPLE_STEPS.keys + setOf("start", "withdraw_extra", "done", ASK_ADDRESS)
 
 /** They stand with the way there, not in the list. */
@@ -221,6 +226,9 @@ private fun HomeSteps(
 ) {
     val known = home.actions.filter { it.key in CREW_STEPS }
     val now = known.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }
+    if (home.has("start") && home.proofNeeded.any { it.key == BEFORE_PHOTO }) {
+        CrewDayCaution("Take the before photo first: it can't be taken later. Add it to your report.", icon = PantopusIcon.Camera)
+    }
     if (now == null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             known.filter { it.key !in TOOLS }.forEach { StepButton(it, busy, onStep = onStep) }
@@ -303,7 +311,7 @@ private fun HomeFacts(
     HomeCase(home, onStep)
     if (home.photos.isNotEmpty()) {
         CrewDayCard(title = "Your report") {
-            CrewDayPhotos(home.photos, "Photo of the finished work")
+            CrewDayShownPhotos(home.photos, home.proof, home.proofNote)
             home.summary?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
     }

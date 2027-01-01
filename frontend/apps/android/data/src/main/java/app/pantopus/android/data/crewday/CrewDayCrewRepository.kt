@@ -32,6 +32,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
@@ -42,6 +43,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
@@ -83,6 +85,12 @@ open class CrewDayCrewRepository
         open suspend fun myStops(businessId: String): NetworkResult<CrewDayMyStopsDto?> = crewDayCall { api.myStops(businessId).myStops }
 
         open suspend fun myStop(homeId: String): NetworkResult<CrewDayMyStopAnswerDto> = crewDayCall { api.myStop(homeId) }
+
+        /** The crew's packages of one kind of work; `on` false: it names its own prices. */
+        open suspend fun packages(
+            businessId: String,
+            service: String,
+        ): NetworkResult<CrewDayPackagesDto> = crewDayCall { api.packages(businessId, service) }
 
         /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
         open suspend fun jobs(
@@ -294,6 +302,12 @@ open class CrewDayCrewRepository
 
         open suspend fun home(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.home(homeId) }
 
+        /** What the answers the crew found give; "Not sure" is an explicit null. */
+        open suspend fun checkScope(
+            homeId: String,
+            answers: Map<String, Any?>,
+        ): NetworkResult<CrewDayScopeDto> = crewDayCall { api.checkScope(homeId, JSONObject().answers(answers).body()) }
+
         open suspend fun messageHome(
             homeId: String,
             text: String,
@@ -303,7 +317,8 @@ open class CrewDayCrewRepository
             homeId: String,
             totalCents: Int,
             scope: String,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope)) }
+            minutes: Int? = null,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope, minutes)) }
 
         open suspend fun declineHome(
             homeId: String,
@@ -411,7 +426,10 @@ open class CrewDayCrewRepository
             summary: String,
             capturedAt: String? = null,
             guard: AuthenticatedDispatchGuard? = null,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt), guard) }
+            proof: Map<String, List<String>>? = null,
+            proofNote: String? = null,
+        ): NetworkResult<CrewDayHomeDto> =
+            homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt, proof, proofNote), guard) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,
