@@ -98,7 +98,7 @@ private suspend fun CrewDayReportStore.saveNow(
     all.update { reports ->
         val here = reports[homeId] ?: return@update reports
         val kept = here.asOf(now)
-        reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.stripped() else kept)
+        reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.offRoute() else kept)
     }
     val report = all.value[homeId]
     return if (report != null && report.accountId != account()) {
@@ -195,6 +195,64 @@ data class CrewDayReadTicket(
     val losses: Int,
 )
 
+/** Not this person's any more: from what they had begun there goes what wasn't theirs. */
+private fun MutableStateFlow<Map<String, CrewDayReport>>.strip(theirs: (CrewDayReport) -> Boolean) {
+    update { reports -> reports.mapValues { if (theirs(it.value)) it.value.offRoute() else it.value } }
+}
+
+private fun CrewDayReport.offRoute(): CrewDayReport =
+    stripped().copy(stage = if (stage == CrewDayReport.WAITING) CrewDayReport.WRITING else stage, closed = true)
+
+/** An open child belongs to the route it last read. A fresh entry can ask again after a loss. */
+class CrewDayRouteAccess internal constructor() {
+    private val businesses = ConcurrentHashMap<String, String>()
+    private val days = ConcurrentHashMap<String, String>()
+    private val lostAt = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val changes = lostAt.asStateFlow()
+
+    fun remember(
+        day: String?,
+        home: String,
+        business: String,
+    ) {
+        if (business.isNotBlank() && home.isNotBlank()) businesses[home] = business
+        if (!day.isNullOrBlank() && home.isNotBlank()) days[home] = day
+    }
+
+    internal fun homes(day: String): Set<String> = days.filterValues { it == day }.keys
+
+    internal fun crewHomes(crew: String?): Set<String> = businesses.filterValues { it == crew }.keys
+
+    fun current(
+        then: CrewDayReadTicket,
+        now: CrewDayReadTicket,
+        business: String,
+        home: String,
+    ): Boolean = now.account != null && then.account == now.account && then.session == now.session && latest(business, home) <= then.losses
+
+    internal fun revoke(
+        keys: Set<String>,
+        generation: Int,
+    ) {
+        lostAt.update { previous -> previous + keys.associateWith { maxOf(generation, previous[it] ?: 0) } }
+    }
+
+    fun latest(
+        business: String,
+        home: String,
+        day: String? = days[home],
+    ): Int {
+        val lost = lostAt.value
+        return maxOf(lost[business] ?: 0, lost[home] ?: 0, day?.let { lost[it] } ?: 0)
+    }
+
+    internal fun clear() {
+        businesses.clear()
+        days.clear()
+        lostAt.value = emptyMap()
+    }
+}
+
 /**
  * Reports of finished work from the phone of whoever did it. Everything is kept on the phone first, so a street without
  * signal loses nothing; a finished report is sent when there is a connection, also after the app was closed
@@ -224,6 +282,7 @@ class CrewDayReports
         /** Counted up at every sign-out and at every loss of access, for [CrewDayReadTicket]. */
         private val sessions = AtomicInteger()
         private val losses = AtomicInteger()
+        val routeAccess = CrewDayRouteAccess()
 
         /** The session whose sign-out has begun: nothing more is read, written or sent for it. */
         @Volatile private var leaving: AuthRepository.State? = null
@@ -333,10 +392,13 @@ class CrewDayReports
         private suspend fun lost(
             homes: Set<String> = emptySet(),
             crew: String? = null,
+            day: String? = null,
         ) {
-            losses.incrementAndGet()
+            routeAccess.revoke(homes + listOfNotNull(crew, day), losses.incrementAndGet())
+            _sent.update { it - homes - routeAccess.crewHomes(crew) }
+            all.strip { it.homeId in homes || it.businessId == crew }
             halts.withoutNumber(homes + listOfNotNull(crew))
-            strip { it.homeId in homes || it.businessId == crew }
+            writeChanged()
         }
 
         /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
@@ -346,7 +408,8 @@ class CrewDayReports
         ) {
             if (error.code !in GONE) return
             load()
-            lost(ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }.toSet())
+            val known = ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }
+            lost(routeAccess.homes(dayId) + known, day = dayId)
             forgetMornings { it.dayId == dayId }
         }
 
@@ -440,12 +503,6 @@ class CrewDayReports
             all.update { reports -> reports.mapValues { it.value.asOf(now) } }
             writeChanged()
             halts.dayEnded(now)
-        }
-
-        /** Not this person's any more: from what they had begun there goes what wasn't theirs. */
-        private suspend fun strip(theirs: (CrewDayReport) -> Boolean) {
-            all.update { reports -> reports.mapValues { if (theirs(it.value)) it.value.stripped() else it.value } }
-            writeChanged()
         }
 
         private suspend fun writeChanged() = all.value.filter { saved[it.key] != it.value }.keys.forEach { keep(it) }
@@ -556,6 +613,8 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
+            if (halts.isLost(home.id, businessId)) return
+            routeAccess.remember(home.day?.id, home.id, businessId)
             _sent.update { it - home.id }
             val until = ahead.endOf(home)
             all.update { reports ->
@@ -619,6 +678,7 @@ class CrewDayReports
             val asked = beforeReading()
             if (reviewed.stage == CrewDayReport.WAITING || mine(id) != null || halts.isPressed(id)) return null
             return turn(id).withLock {
+                if (halts.isLost(id, reviewed.businessId)) return@withLock null
                 val same = stillStands(asked) && reviewed.accountId == account() && all.value[id] === reviewed
                 if (!same || mine(id) != null || halts.isPressed(id)) return@withLock null
                 move(id, CrewDayReport.WAITING)
@@ -684,6 +744,7 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 saved.clear()
                 loadedFor = null
+                routeAccess.clear()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
                 halts.leave(files)
                 // Read again after the next sign-in: it is no work of anybody's.
@@ -843,9 +904,11 @@ class CrewDayReports
                 else -> Delivery.LATER
             }
 
+        private fun waiting(id: String): Boolean = all.value[id]?.stage == CrewDayReport.WAITING
+
         /** The server has a report of this home already. Where this one had gone out before, its answer got lost. */
         private suspend fun arrivedBefore(report: CrewDayReport): Delivery {
-            val here = all.value[report.homeId] ?: report
+            val here = all.value[report.homeId]?.takeIf { waiting(it.homeId) } ?: return Delivery.DONE
             val home = CrewDayHomeDto(id = here.homeId, label = here.label, details = here.details)
             _sent.update { it + (here.homeId to CrewDaySentReport(home, another = !here.tried && here.posted.isEmpty())) }
             drop(here.homeId)
@@ -883,6 +946,7 @@ class CrewDayReports
                 mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
                 return Delivery.LATER
             }
+            if (!waiting(now.homeId)) return Delivery.DONE
             return when (done) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }

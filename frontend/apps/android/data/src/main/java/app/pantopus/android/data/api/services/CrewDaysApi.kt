@@ -45,6 +45,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -681,6 +682,14 @@ interface CrewDayCrewApi {
     suspend fun declineHome(
         @Path("id") homeId: String,
         @Body body: CrewDayNoteBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js (`/homes/:id/photos/take-out`): one photo of a sent report is taken out. */
+    @POST("api/crew-days/homes/{id}/photos/take-out")
+    suspend fun takePhotoOut(
+        @Path("id") homeId: String,
+        @Body body: CrewDayPhotoOutBody,
+        @Tag guard: AuthenticatedDispatchGuard,
     ): CrewDayHomeResponse
 
     /** Route backend/routes/crewDays.js:163 */
