@@ -717,8 +717,12 @@ async function confirmEarly(dayId, userId, body = {}) {
  * and decides in one step (crew_day_decide_held). True when something was decided.
  */
 async function decide(day) {
+  const proceeds = worthwhile.byProceeds(day);
+  if (proceeds && (!switches.on('least_proceeds') || !rules.byHeldCards(day) || !(Date.parse(day.decide_by) <= Date.now()))) return false;
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
-  await require('./money').holdDay(day);
+  const money = require('./money');
+  await money.holdDay(day);
+  if (proceeds && !await money.checkedHomes(day, { placed: true }).catch(() => false)) return false;
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {

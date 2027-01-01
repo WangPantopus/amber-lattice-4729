@@ -98,7 +98,8 @@ async function stillTogether(offer, request, members) {
 // rate when a profile or the prior customer relationship cannot be read.
 async function estimate(offer, reservation, option) {
   // Earlier versions have no strict profile read. These two ship together.
-  if (typeof require('../businessMoney/visitTax').quoteVisit !== 'function') return null;
+  const tax = require('../businessMoney/visitTax');
+  if (typeof tax.quoteVisit !== 'function' || typeof tax.settleVisit !== 'function') return null;
   const service = require('../../stripe/stripeService');
   const business = offer.business_user_id;
   const prior = await require('../businessMoney/crewDayLinks').paidBefore({ business_user_id: business, crew_day_link_id: 'none' }, { id: reservation.user_id });
@@ -107,13 +108,15 @@ async function estimate(offer, reservation, option) {
   let founding = false;
   if (prior) {
     const { data, error } = await supabaseAdmin.from('BusinessProfile').select('founding_badge, founding_benefit_expires_at').eq('business_user_id', business).single();
-    if (error || !data) return null;
+    if (error || !data || (data.founding_benefit_expires_at && !Number.isFinite(Date.parse(data.founding_benefit_expires_at)))) return null;
     founding = require('../businessEntityService').hasFoundingCap(data);
   }
   const rate = service.saleRate({ soldType: 'invoice', basis: prior ? 'own' : 'pantopus', businessRate, founding });
   if (!['business', 'pantopus'].includes(rate.cardFeeBorneBy) || !Number.isFinite(rate.feePct)) return null;
+  const card = service.estimateCardFeeCents(option.price_cents);
+  if (!Number.isSafeInteger(card) || card <= 0) return null;
   return { total_cents: option.price_cents, tax_cents: option.tax_cents, fee_pct: rate.feePct,
-    card_by: rate.cardFeeBorneBy === 'business' ? 'crew' : 'pantopus', card_fee_cents: service.estimateCardFeeCents(option.price_cents) };
+    card_by: rate.cardFeeBorneBy === 'business' ? 'crew' : 'pantopus', card_fee_cents: card };
 }
 
 // Unknown travel is not zero. One home needs no travel between stops.
@@ -193,7 +196,7 @@ async function form(request, now = new Date()) {
   }, { atOnce: 4, ms: Infinity });
   for (const { reservation, option } of waiting) {
     const proposal = estimated.get(option.id);
-    if (proposal === null) continue; // eslint-disable-line no-continue
+    if (worthwhile.specified(options.get(option.proposal_id)) && !proposal) continue; // eslint-disable-line no-continue
     const home = homes.get(reservation.id) || { key: reservation.id, reservation, accepts: [] };
     home.accepts.push({ offer: option.proposal_id, option, first: option.first_choice, ...(proposal ? { proceeds_cents: proposal.proceeds } : {}), price_cents: option.price_cents });
     homes.set(reservation.id, home);

@@ -28,6 +28,7 @@ const notices = require('./notices');
 const cards = require('./cards');
 const again = require('./again');
 const tries = require('./tries');
+const worthwhile = require('./worthwhile');
 
 const { CrewDayError } = rules;
 // A claim older than this belongs to a run that died; the next run may take the home again.
@@ -1484,12 +1485,60 @@ const STRAYS_MS = 30 * 1000;
 const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
+// Before asking for holds, project only the exact accepted terms. A projection
+// never counts as an authorization. At decision time check the current external
+// terms again for every placed card. The locked RPC alone counts actual holds.
+async function checkedHomes(day, { placed = false } = {}) {
+  if (!rules.byHeldCards(day) || !require('./switches').on('least_proceeds') || day.status !== 'open' || day.confirmed_at) return false;
+  const room = require('./tripGroups').roomOf(day);
+  if (!room) return false;
+  const read = () => {
+    const booked = supabaseAdmin.from('CrewDayBooking').select('*', { count: 'exact' })
+      .eq('crew_day_id', day.id).eq('status', 'booked').order('id');
+    return placed ? booked.eq('hold_state', 'placed') : booked;
+  };
+  const { data, count, error } = await read();
+  if (error || !data || count !== data.length || count > room) return false;
+  const rows = placed ? data : data.filter((b) => !rules.cardRefused(b));
+  const keys = new Set(rows.map((b) => b.address_key?.trim()));
+  if (!placed && (keys.size !== rows.length || keys.size < (day.min_homes ?? 1))) return false;
+  const packages = require('./packages');
+  const homes = await Promise.all(rows.map(async (b) => {
+    if (!b.address_key?.trim() || !b.payment_method_id || b.service_date !== day.service_date ||
+        b.line_items?.length !== 1 || b.line_items[0].kind !== 'option' || b.line_items[0].id !== b.option_id ||
+        !worthwhile.fitsHome(day, b.option_id, packages.scopeOf(b)?.answers?.stories)) return null;
+    const visit = await packages.recheck(b, day);
+    if (!visit) return null;
+    const { quote, tax } = visit;
+    const card = quote.wholeCardFeeCents;
+    const crew = quote.cardFeeBorneBy === 'business';
+    if (!Number.isSafeInteger(card) || card <= 0 || quote.businessCardFeeCents !== (crew ? card : 0) ||
+        !['crew', 'pantopus'].includes(tax.tax_collected_by) || tax.total_cents !== b.price_cents ||
+        tax.pretax_cents + b.tax_cents !== b.price_cents || !Number.isSafeInteger(b.tax_cents)) return null;
+    const home = { ...tax, fee_pct: quote.feePct, card_by: crew ? 'crew' : 'pantopus', card_fee_cents: card };
+    const net = worthwhile.leaves(home);
+    return net !== null && net === quote.amountToPayeeCents - (tax.tax_collected_by === 'crew' ? b.tax_cents : 0) ? home : null;
+  }));
+  if (homes.includes(null)) return false;
+  if (!placed) return worthwhile.reached({ worth: day.worth, min_homes: day.min_homes, homes }).enough;
+
+  // A hold may have arrived or changed during those lookups. Retry the
+  // complete set instead of handing a different set to the decision.
+  const [latest, today] = await Promise.all([read(), store.getDay(day.id)]);
+  return !latest.error && latest.count === count && latest.data?.length === count &&
+    today?.updated_at === day.updated_at && latest.data.every((b, i) => b.id === data[i].id && b.updated_at === data[i].updated_at);
+}
+
 /**
  * Whether cards may be asked for this day now. A trip whose minimum is counted in cards asks none before enough homes have
  * reserved: no money is tied up for a trip that can't go yet.
  */
 async function enoughHomes(day) {
   if (!rules.holdsCards(day)) return false;
+  if (worthwhile.byProceeds(day)) {
+    if (day.confirmed_at) return day.confirmed_by === 'minimum';
+    return checkedHomes(day).catch(() => false);
+  }
   if (day.confirmed_at) return true;
   const { count, error } = await supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('crew_day_id', day.id).in('status', rules.COMMITTED);
   if (error) throw store.unavailable('homes_for_holds', error);
@@ -1789,6 +1838,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
+  checkedHomes,
   goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
