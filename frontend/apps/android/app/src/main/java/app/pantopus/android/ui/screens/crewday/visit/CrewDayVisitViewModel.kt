@@ -36,6 +36,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -733,6 +734,7 @@ class CrewDayVisitViewModel
         fun pageInFront(shown: Boolean) {
             if (front && !shown) departures++
             front = shown
+            if (!shown) leaveCard()
             // Asked but not on the screen yet: it waits like one that came late.
             if (shown || _cardAsk.value !is CrewDayCardAsk.Bank) return
             _cardAsk.value = null
@@ -865,40 +867,8 @@ class CrewDayVisitViewModel
 
         // ── Another card, with a yes to the terms beside the button ──
 
-        private var pendingForm: Any? = null
-
         /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
-        fun takeCard() {
-            if (busy.value != null || visit?.bankWaiting == true) return
-            clearProblem()
-            working(CARD)
-            val request = Any()
-            pendingForm = request
-            viewModelScope.launch {
-                val ready = wallet.ready()
-                if (pendingForm !== request) return@launch
-                val setup = repository.cardSetup(id, ready != null)
-                if (pendingForm !== request) return@launch
-                pendingForm = null
-                when (setup) {
-                    is NetworkResult.Success -> {
-                        cardTerms.formOpened(setup.data.setupIntentId)
-                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, "Save this card")
-                    }
-                    is NetworkResult.Failure -> {
-                        working(null)
-                        refused(setup.error)
-                    }
-                }
-            }
-        }
-
-        /** The sheet was closed: a form that hasn't come up yet stays away. A yes that is on its way goes on, and the page shows it. */
-        fun leaveCard() {
-            if (pendingForm == null) return
-            pendingForm = null
-            working(null)
-        }
+        fun takeCard() = openForm("Save this card", forTerms = true)
 
         private fun cardTaken(result: CrewDayCardResult) {
             if (result == CrewDayCardResult.Done) cardTerms.taken() else cardTerms.formLeft()
@@ -994,24 +964,88 @@ class CrewDayVisitViewModel
             load()
         }
 
-        private fun openForm(button: String) {
-            cardTerms.formLeft()
-            clearProblem()
-            working(CARD)
+        private class CardRequest(
+            val payer: String,
+            val visit: CrewDayVisitDto,
+            val forTerms: Boolean,
+        ) {
+            var setup: Job? = null
+            var payerChanged = false
+        }
+
+        private var pendingForm: CardRequest? = null
+        private var presentedForm: CardRequest? = null
+
+        init {
             viewModelScope.launch {
-                if (kept.get<Boolean>(SAVED) == true) return@launch sendCard()
-                val ready = wallet.ready()
-                when (val setup = repository.cardSetup(id, ready != null)) {
-                    is NetworkResult.Success -> {
-                        kept[SETUP] = setup.data.setupIntentId
-                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, button)
-                    }
-                    is NetworkResult.Failure -> {
-                        working(null)
-                        refused(setup.error)
-                    }
+                notes.people().collect { payer ->
+                    pendingForm?.let { if (it.payer != payer) leaveCard() }
+                    presentedForm?.let { if (it.payer != payer) it.payerChanged = true }
                 }
             }
+        }
+
+        private fun openForm(
+            button: String,
+            forTerms: Boolean = false,
+        ) {
+            val payer = notes.person() ?: return
+            val seen = visit?.takeIf { it.id == id && !it.bankWaiting } ?: return
+            if (!front || !mayRefresh) return
+            if (!forTerms) cardTerms.formLeft()
+            clearProblem()
+            working(CARD)
+            if (!forTerms && kept.get<Boolean>(SAVED) == true) {
+                viewModelScope.launch { sendCard() }
+                return
+            }
+            val request = CardRequest(payer, seen, forTerms)
+            pendingForm = request
+            request.setup =
+                viewModelScope.launch {
+                    val ready = wallet.ready()
+                    if (!stillAsking(request)) return@launch
+                    val setup = repository.cardSetup(id, ready != null)
+                    if (!stillAsking(request)) return@launch
+                    when (setup) {
+                        is NetworkResult.Success -> _cardAsk.value = CrewDayCardAsk.Form(setup.data, ready, button)
+                        is NetworkResult.Failure -> {
+                            pendingForm = null
+                            working(null)
+                            refused(setup.error)
+                        }
+                    }
+                }
+        }
+
+        private fun sameVisit(request: CardRequest): Boolean =
+            !request.payerChanged && request.payer == notes.person() && request.visit === visit
+
+        private fun stillAsking(request: CardRequest): Boolean {
+            if (pendingForm !== request) return false
+            if (front && sameVisit(request)) return true
+            leaveCard()
+            return false
+        }
+
+        /** The page or its review closed while waiting for readiness, setup or a wallet notice. */
+        fun leaveCard() {
+            val request = pendingForm ?: return
+            pendingForm = null
+            request.setup?.cancel()
+            if (_cardAsk.value is CrewDayCardAsk.Form) _cardAsk.value = null
+            working(null)
+        }
+
+        /** Claim this exact request once, only after the final readiness check. */
+        internal fun presentForm(form: CrewDayCardAsk.Form): Boolean {
+            val request = pendingForm ?: return false
+            if (_cardAsk.value !== form || !stillAsking(request)) return false
+            pendingForm = null
+            presentedForm = request
+            if (request.forTerms) cardTerms.formOpened(form.setup.setupIntentId) else kept[SETUP] = form.setup.setupIntentId
+            cardAskShown()
+            return true
         }
 
         fun cardAskShown() {
@@ -1019,7 +1053,14 @@ class CrewDayVisitViewModel
         }
 
         fun cardFormEnded(result: CrewDayCardResult) {
-            if (cardTerms.formOpen) return cardTaken(result)
+            val request = presentedForm ?: return
+            presentedForm = null
+            if (!sameVisit(request) || request.forTerms != cardTerms.formOpen) {
+                if (request.forTerms) cardTerms.formLeft() else forgetCard()
+                working(null)
+                return
+            }
+            if (request.forTerms) return cardTaken(result)
             when (result) {
                 CrewDayCardResult.Done -> {
                     kept[SAVED] = true

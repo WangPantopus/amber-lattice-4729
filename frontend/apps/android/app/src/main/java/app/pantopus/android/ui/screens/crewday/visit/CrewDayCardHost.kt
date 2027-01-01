@@ -25,7 +25,7 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 @Composable
 internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
     val context = LocalContext.current
-    val ask by viewModel.cardAsk.collectAsStateWithLifecycle()
+    val ask = viewModel.cardAsk.collectAsStateWithLifecycle().value
     CheckCrewWallet(viewModel.wallet)
     val notice = (ask as? CrewDayCardAsk.Form)?.setup?.payWith?.text
     var continued by remember(ask) { mutableStateOf(false) }
@@ -34,10 +34,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         CrewWalletNotice(
             notice.orEmpty(),
             onContinue = { continued = true },
-            onLeave = {
-                viewModel.cardAskShown()
-                viewModel.cardFormEnded(CrewDayCardResult.Left)
-            },
+            onLeave = { if (viewModel.cardAsk.value === ask) viewModel.leaveCard() },
         )
     }
     val form =
@@ -61,9 +58,9 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         if (review) return@LaunchedEffect
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
-                val rechecked = now.recheck(context, viewModel.wallet)
                 if (viewModel.cardAsk.value !== now) return@LaunchedEffect
-                viewModel.cardAskShown()
+                val rechecked = now.recheck(context, viewModel.wallet)
+                if (!viewModel.presentForm(now)) return@LaunchedEffect
                 // The person agrees to save a card "for this visit only": a card from another visit, or the one just
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
