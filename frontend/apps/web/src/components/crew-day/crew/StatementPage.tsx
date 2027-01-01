@@ -60,6 +60,8 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
     );
   }
   const { state, lines, tax, delayed, open, homes } = now;
+  // Somebody who may see only the money opens no home from here.
+  const opens = now.homes_open !== false;
   return (
     <div className={page}>
       {back}
@@ -76,7 +78,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
               {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
-            {delayed && <StateCard tone="warn" title={delayed.text}>{delayed.homes?.length ? <div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div> : null}</StateCard>}
+            {delayed && <StateCard tone="warn" title={delayed.text}>{opens && delayed.homes?.length ? <div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div> : null}</StateCard>}
             <Card title="Every dollar">
               <Rows rows={lines.map((line) => ({ label: line.label, value: dollars(line.amount_cents), strong: line.key === 'net' }))} />
               {tax && <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{tax.text}</p>}
@@ -85,9 +87,8 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
           </div>
           <div className="space-y-5">
             <Card title="By home"><ul className="divide-y divide-app-border-subtle">{homes.map((home, i) => (
-              // Somebody who sees only the money gets no id: the name then opens nothing.
               <li key={home.id ?? `${home.label}-${i}`} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between gap-4">{home.id ? <Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link> : <span className="inline-flex min-h-11 items-center font-semibold text-app-text">{home.label}</span>}<span className="text-sm text-app-text-secondary">{home.state}</span></div>
+                <div className="flex items-center justify-between gap-4">{opens && home.id ? <Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link> : <span className="inline-flex min-h-11 items-center font-semibold text-app-text">{home.label}</span>}<span className="text-sm text-app-text-secondary">{home.state}</span></div>
                 {home.moved_text && home.moved_text !== home.state && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}
                 <HomeRows home={home} />
                 <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">Payout: {home.payout.text}</p>
