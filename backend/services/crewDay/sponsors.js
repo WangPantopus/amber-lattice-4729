@@ -79,7 +79,7 @@ async function view(fund) {
   const live = credits.filter((c) => c.booking_id && funds.LIVE.includes(c.state));
   const ended = fund.state === 'closed';
   const kept = credits.filter(funds.toSettle);
-  const keptText = kept.length ? ` ${m(kept.length * fund.home_cents)} is kept for ${kept.length === 1 ? 'a home whose card didn\'t take it' : `${kept.length} homes whose cards didn't take it`}: settle it with them.` : '';
+  const keptText = kept.length ? ` ${m(kept.length * fund.home_cents)} is kept for ${kept.length === 1 ? 'a home it couldn\'t go back to' : `${kept.length} homes it couldn't go back to`}: settle it with them.` : '';
   const over = !day || ['done', 'cancelled'].includes(day.status);
   const text = `${{ draft: 'Waits for the sponsor\'s payment. Nothing is offered yet.', funded: `The money is there. ${count('open')} of ${fund.places} credits are free.`, stopped: `Stopped: ${fund.stop_reason || 'nothing new is offered'}. ${count('claimed') ? `${count('claimed')} promised ${count('claimed') === 1 ? 'credit goes' : 'credits go'} on.` : ''}`.trim(),
     closed: money.due ? `Ended. Send ${m(money.due)} back to the sponsor and write it down here.` : 'Ended, and nothing is owed to the sponsor.' }[fund.state]}${keptText}`;

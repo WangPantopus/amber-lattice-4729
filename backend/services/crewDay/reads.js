@@ -259,13 +259,15 @@ const datesView = (proposal, day) => (proposal ? { id: proposal.id, reason: prop
   dates: proposal.dates.map((d) => ({ ...d, date_text: rules.formatDay(d.date, { long: true }), window_text: windowText(d.window_start, d.window_end) })) } : null);
 
 /** The household's page: the current agreement, who acts next and by when. */
-async function householdPage(booking, given = null) {
+async function householdPage(booking, given = null, who = null) {
   const day = given || await store.getDay(booking.crew_day_id);
   const facts = await factsOf(day);
   const crewName = facts?.name || 'The crew';
-  await debits.mark([booking]);
+  await debits.mark([booking], who);
+  const hidden = booking.bank_debit?.hidden;
+  const bankWait = debits.pausesCard(booking);
   const [events, requestPhotos, donePhotos, problemPhotos, receipts, extra, paidWith, closed, rowsOf, routes] = await Promise.all([
-    eventsOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptsOf(booking), extras.open(booking, day), SETTLED.includes(booking.status) ? cards.paidWith(booking) : null,
+    eventsOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), hidden ? [] : receiptsOf(booking), hidden ? null : extras.open(booking, day), !hidden && SETTLED.includes(booking.status) ? cards.paidWith(booking) : null,
     booking.problem_status === 'resolved' ? supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'problem_resolved').order('created_at', { ascending: false }).limit(1) : { data: [] },
     day.confirmed_at ? new Map() : store.bookingsByDay([day.id]), paidRoutes.view('household')]);
   const paid = pilot.within(routes, 'household', day, booking);
@@ -293,7 +295,7 @@ async function householdPage(booking, given = null) {
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     // Other open days of this crew it could take in place of this one: [] mostly, and always while that is off.
-    instead: await anotherDay.offered({ booking, day }).catch((err) => { logger.warn('crewDay.other_days_unread', { bookingId: booking.id, error: err.message }); return []; }),
+    instead: hidden ? [] : await anotherDay.offered({ booking, day }).catch((err) => { logger.warn('crewDay.other_days_unread', { bookingId: booking.id, error: err.message }); return []; }),
     state: words.household(booking, day, crewName, { closing: !open, paid }),
     paid_routes: paid,
     ...await inLine(booking, day, crewName),
@@ -306,25 +308,25 @@ async function householdPage(booking, given = null) {
       latitude: booking.latitude, longitude: booking.longitude } : null,
     asks: [late.view(booking, day, 'household', { crewName }), askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: await paidRoutes.mayMove() ? askDate.canAsk(booking, day) : null, address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
-    steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
+    steps: hidden || rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
-    agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
+    agreement: reserved && !hidden ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
     credit: await require('./funds').ofVisit(booking) || (booking.status === 'price_offered' && taking ? await require('./funds').offerOn(day, { booking }) : null),
-    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.${events.some((e) => e.kind === 'hold_placed') ? askDate.bothText(booking.price_cents, booking.price_cents) : ''}` } : null,
+    proposal: !hidden && booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.${events.some((e) => e.kind === 'hold_placed') ? askDate.bothText(booking.price_cents, booking.price_cents) : ''}` } : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     package: packages.view(booking, day),
-    work: booking.done_at ? { ...packages.proofView(booking, day, events, donePhotos), summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.status === 'done' && booking.charge_due_at && !again.chargesItself(booking) ? null : booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
+    work: booking.done_at ? { ...packages.proofView(booking, day, events, donePhotos), summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: bankWait || (booking.status === 'done' && booking.charge_due_at && !again.chargesItself(booking)) ? null : booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
     stop: stops.householdView(booking, day), existing_damage: await stops.damageView(booking),
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
-    pay: payView(booking), bank: await debits.view(booking, day, booking.bank_debit),
+    pay: bankWait ? null : payView(booking), bank: await debits.view(booking, day, booking.bank_debit, who),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
-    yes: again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
+    yes: bankWait || again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
     // The taps that take a number of the app's own (./tries.js).
     tries: require('./tries').offered(),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
@@ -592,6 +594,7 @@ async function crewList(businessUserId, userId) {
   if (list.error) throw store.unavailable('crew_list', list.error);
   const [rowsOf, teamNames] = await Promise.all([store.bookingsByDay(list.data.map((d) => d.id)), teams.names(businessUserId)]);
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)) }));
+  await debits.mark(all.flatMap(({ rows }) => rows.filter(b => b.status === 'done')));
   const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { onRoute: access.worksRoute(day, userId, canEdit), teamNames }));
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const asks = require('./requests');

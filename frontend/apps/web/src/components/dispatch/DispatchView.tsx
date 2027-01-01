@@ -435,6 +435,81 @@ function Proof({ value }: { value: dispatch.DispatchDTO }) {
   );
 }
 
+function SaveToHome({ value }: { value: dispatch.DispatchDTO }) {
+  const queryClient = useQueryClient();
+  const [preview, setPreview] = useState<dispatch.DispatchHomePreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [saved, setSaved] = useState(false);
+  const address = addressText(value.address);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
+  if (!address || !value.home_id) return null;
+
+  const choose = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = preview
+        ? await api.dispatch.saveToHome(value.id, preview.review)
+        : await api.dispatch.previewHomeSave(value.id);
+      if (result.saved) {
+        setSaved(true);
+        setPreview(null);
+        toast.success('Saved to your Home’s maintenance history.');
+        void refresh();
+      } else if (result.home_id === value.home_id) {
+        setPreview(result);
+      } else {
+        setMessage('The Home changed. Check the job again.');
+        void refresh();
+      }
+    } catch (error) {
+      setPreview(null);
+      const { code } = apiError(error);
+      if (code === 'HOME_REVIEW_CHANGED') {
+        setMessage('Who can see this entry may have changed. Review it again before saving.');
+      } else if (code === 'HOME_RECORD_DENIED' || code === 'NOT_FOUND') {
+        toast.error('This Home entry is unavailable. Your receipt is still private.');
+      } else {
+        setMessage('We couldn’t confirm the Home entry. Check again before retrying.');
+      }
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (saved) return null;
+  const count = preview?.other_readers ?? 0;
+  return (
+    <div className="space-y-2 text-sm text-app-text-secondary" data-testid="dispatch.homeSave">
+      {preview ? (
+        <div className="space-y-2 rounded-xl border border-app-border p-3" aria-live="polite">
+          <h3 className="font-semibold text-app-text">Add to this Home’s maintenance history?</h3>
+          <p>{address}</p>
+          <p className="font-medium text-app-text">{preview.service} · Confirmed {new Date(preview.confirmed_at).toLocaleDateString()}</p>
+          <p>{count === 0 ? 'Only you can read it now.' : `You and ${count} other ${count === 1 ? 'person' : 'people'} can read it now.`} People who gain access to this Home’s history later can read it too.</p>
+          <p>Only the service and date are shared. Your receipt, price, notes, photos and entry instructions stay private.</p>
+        </div>
+      ) : <p>Your receipt is private.</p>}
+      {message ? <p role="status">{message}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void choose()}
+          className="min-h-[44px] rounded-xl border border-app-border px-4 font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">
+          {busy ? (preview ? 'Saving…' : 'Checking…') : preview ? 'Save to this Home' : 'Review Home entry'}
+        </button>
+        {preview ? (
+          <button type="button" disabled={busy} onClick={() => setPreview(null)}
+            className="min-h-[44px] rounded-xl px-4 font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">
+            Keep private
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** The person who asked: Confirm complete, Something's wrong, Cancel; each only when the server offers it. */
 function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
@@ -505,6 +580,9 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     <div className="space-y-2" data-testid="dispatch.requesterActions">
       {done ? (
         <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done.{value.home_log_id ? ' It’s on your home’s record.' : ''}</p>
+      ) : null}
+      {done && !value.home_log_id && actions.review_home_save ? (
+        <SaveToHome key={`${value.id}:${value.home_id}`} value={value} />
       ) : null}
       {supportUrl ? (
         <p className="text-sm text-app-text">

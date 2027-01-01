@@ -60,13 +60,13 @@ async function loadBooking(bookingId) {
 }
 
 /** The booking and its day, for its own household only. */
-async function householdBooking(bookingId, who) {
+async function householdBooking(bookingId, who, { readOnly = false } = {}) {
   let booking = await loadBooking(bookingId);
   if (who.token && booking && booking.status !== 'unverified') {
     // Which of its links this is: the one in use, or the next one, opened for the first time.
     const version = guests.opens(booking, who.token) ? booking.link_version : guests.opens(guests.withNext(booking), who.token) ? booking.link_version + 1 : null;
     if (version && !booking.household_user_id) await require('./linkEnd').mustLast(booking, await store.getDay(booking.crew_day_id), version);
-    booking = await guests.startNext(booking, who.token) || booking;
+    if (!readOnly) booking = await guests.startNext(booking, who.token) || booking;
   }
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
@@ -800,17 +800,25 @@ async function useCard(bookingId, who, body = {}) {
   let booking = seen;
   const needsNone = ![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status);
   const stays = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at);
-  // The same tap again, its answer lost: it hears what the first one did, whatever the visit takes by now.
+  // A wallet consent alone cannot say how its card change ended.
+  const choose = () => cards.chosen(booking, body, { readRepeat: true });
+  const statusOnly = async () => {
+    const { booking: current } = await householdBooking(bookingId, who, { readOnly: true });
+    throw Object.assign(new CrewDayError(409, 'CARD_STATUS_ONLY', "We can't confirm this card change. Check the visit before doing anything else."), { now: current });
+  };
   if ((needsNone || stays) && body.yes) {
-    const card = await cards.chosen(booking, body).catch(() => null);
-    if (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
+    const card = await choose().catch(() => null);
+    if (card?.statusOnly) return statusOnly();
+    if (card && !card.walletSetup && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
   }
   // Every refusal here has the visit as it is now with it.
   if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
-  const card = await cards.chosen(booking, body);
+  const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
+  if (seenBefore) return statusOnly();
   // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
-  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
+  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, walletSetup, body });
+  if (agreed.statusOnly) return statusOnly();
   ({ booking } = agreed);
   if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);

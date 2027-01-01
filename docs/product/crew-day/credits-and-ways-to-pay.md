@@ -7,7 +7,8 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    stays as agreed, and the credit goes back to that card after the paid visit. What was promised is kept, also when whoever pays takes the
    money back. Whoever pays is named, gets no address, and moves nobody up in a list.
    A credit is offered only to somebody who can get it. One that a card refuses, also afterwards, isn't sent again, because the bank turns down
-   every later one: a person takes over, and the crew's bonus doesn't wait for it. A bonus is taken back from a crew only where its account has the money.
+   every later one: a person takes over, and the crew's bonus doesn't wait for it. The same where money of the visit went back already and no
+   payment has enough left: the credit stays kept, and staff are told once. One that is still on its way to a bank can't be taken back yet. A bonus is taken back from a crew only where its account has the money.
 2. **A crew's plan sells no access.** Its months, statements and credits stand in `backend/services/crewDay/seasonPlan.js`; who bills it is the
    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
 3. **One sponsor for one day, paid before anything is offered.** Its price has to cover every credit, every bonus, what collecting it cost and
@@ -20,5 +21,15 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    never tried again (`backend/services/crewDay/debits.js`). A debit never keeps a visit from being deleted: what was never asked goes with
    it, what was asked stays as a record, and staff look at money that arrives after its visit is gone. One that its bank took back before it was
    written down is never marked paid: staff decide whether the card pays or nobody does, once, and until then nothing is charged. Money that goes back to a bank account takes days, and reads as on its way until it has arrived.
+   One that can't be asked any more, because the visit changed or this way to pay was switched off, waits for the home to go back to its
+   card: the home and staff are told once. Staff are told too when the bank hasn't answered a day after it was asked, or three days after the
+   money was expected, and when money that arrived can't be written down as paid for a day.
+   Only the account that chose the bank account can go back to its card, and only for the card and the sum its page shows: the page sends
+   `shown` and `total_cents` with the bank account, and `bank-off` needs both.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).
+   With the switch off nothing about wallets changes: the website's form and Apple's sheet show them by themselves, and such a card is taken.
+   Both card forms, a visit's and the one for reserving before a day is open, follow one rule: no `pay_with` means the form as it always was, and
+   `pay_with` means only what it lists.
+   A change of card whose answer got lost reads "We can't confirm this card change", whatever the visit shows by then. Its tap asked no card, so the home goes on
+   like after any other tap that ended: once nothing of the visit is being asked, and while something is left to pay (`again`, `backend/services/crewDay/tries.js`).

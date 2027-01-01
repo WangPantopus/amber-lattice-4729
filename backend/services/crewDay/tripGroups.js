@@ -27,6 +27,7 @@ const rules = require('./rules');
 const store = require('./store');
 const streetBlocks = require('./streetBlocks');
 const switches = require('./switches');
+const teams = require('./teams');
 
 const { CrewDayError } = rules;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,6 +77,20 @@ async function canBeAsked(offer, asked, quiet, now) {
   return !(await offers().check(offer, asked)).clash;
 }
 
+// Only the current home of the person who reserved, at the same address.
+// Points stay in this calculation. They never become part of a group view.
+async function pointOf(reservation) {
+  if (!reservation?.user_id || !reservation.home_id || !reservation.address_key) return null;
+  const homes = await store.myHomes(reservation.user_id, { strictPoint: true });
+  return homes.find(home => home.id === reservation.home_id && rules.addressKey(home) === reservation.address_key)?.point || null;
+}
+
+async function stillTogether(offer, request, members) {
+  const area = await teams.groupArea(offer, request);
+  if (!area) return false;
+  return groups.together(area, await Promise.all(members.map(({ reservation }) => pointOf(reservation))));
+}
+
 /** Looks at one street and asks the crews whose offers have what they need. Answers how many were asked. */
 async function form(request, now = new Date()) {
   if (!isOn() || !pool.isPooled(request)) return 0;
@@ -96,7 +111,12 @@ async function form(request, now = new Date()) {
     home.accepts.push({ offer: option.proposal_id, option, first: option.first_choice, price_cents: option.price_cents });
     homes.set(reservation.id, home);
   }
-  const { trips } = groups.match({ homes: [...homes.values()], offers: could.map(({ offer }) => ({ id: offer.id, crew: String(offer.business_user_id), date: offer.service_date, from: rules.hhmm(offer.window_start), to: rules.hhmm(offer.window_end),
+  // A street can have many requests. Keep the number of simultaneous home reads bounded.
+  await require('./clock').lanes([...homes.values()], async home => {
+    home.point = await pointOf(home.reservation); // eslint-disable-line no-param-reassign
+  }, { atOnce: 4, ms: Infinity });
+  const areas = await Promise.all(could.map(({ offer, asked }) => teams.groupArea(offer, asked)));
+  const { trips } = groups.match({ homes: [...homes.values()], offers: could.map(({ offer }, i) => ({ id: offer.id, area: areas[i], crew: String(offer.business_user_id), date: offer.service_date, from: rules.hhmm(offer.window_start), to: rules.hhmm(offer.window_end),
     room: Math.min(offer.capacity, fits.roomFor(offer.capacity, offers().windowMinutes(offer), offer.minutes_per_home)), ...(needsOf(offer) > 1 ? { min_homes: needsOf(offer) } : {}) })) });
   let sent = 0;
   // The fullest first: without several routes at once it is the only one for now.
@@ -118,6 +138,7 @@ async function send(offer, asked, members, now) {
     if (err instanceof CrewDayError) return false;
     throw err;
   }
+  if (!await stillTogether(offer, asked, members)) return false;
   const by = offers().confirmBy(now, asked.timezone).toUTC().toISO();
   // From here on it is this server's: the offer is with its crew once.
   const chosen = await offers().move(offer, ['pending'], { status: 'chosen', pooled: true, chosen_by: null, chosen_at: nowIso(), confirm_by: by }, (q) => q.gt('expires_at', nowIso()));
@@ -168,6 +189,8 @@ async function homeLeft(offerId) {
   if (switches.on('replacements') && isOn()) {
     for (const { reservation, option } of (await reservations().waitingFor(offer.id)).filter((one) => one.reservation.status === 'open')) {
       try {
+        // A replacement is checked against everyone who stayed.
+        if (!await stillTogether(offer, request, [...members, { reservation }])) continue; // eslint-disable-line no-await-in-loop, no-continue
         const theirs = await reservations().assign(reservation, option, offer.confirm_by); // eslint-disable-line no-await-in-loop -- the first that can
         replaced = true;
         const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew'; // eslint-disable-line no-await-in-loop
@@ -246,8 +269,8 @@ async function keepsOf(offer, request, members) {
 }
 
 /** The group as its crew reads it. */
-async function view(offer, request, { changed = false } = {}) {
-  const members = await membersOf(offer);
+async function view(offer, request, { changed = false, known = null } = {}) {
+  const members = known || await membersOf(offer);
   const [homes, needs] = [members.length, needsOf(offer)];
   const short = homes < needs;
   const by = rules.formatDeadline(offer.confirm_by, request.timezone);
@@ -290,7 +313,9 @@ async function forCrew(list, requestOf) {
 /** The crew's yes is to exactly the group it read. Answers whether it comes for fewer than it said. */
 async function mustBeRead(offer, request, body = {}) {
   await withoutBlocked(offer);
-  const now = await view(offer, request);
+  const members = await membersOf(offer);
+  if (!members.length || !await stillTogether(offer, request, members)) throw refuse('GROUP_CHANGED', 'Check the homes and the area again before accepting this group.');
+  const now = await view(offer, request, { known: members });
   if (body.version !== now.version || body.stops !== now.stops || body.total_cents !== now.total_cents) throw refuse('GROUP_CHANGED', 'Look at the homes once more before you say yes.', { group: now });
   if (now.state === 'short' && body.guarantee !== true) throw refuse('GROUP_SHORT', now.text, { group: now });
   return now.state === 'short';
@@ -330,4 +355,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

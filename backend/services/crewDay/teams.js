@@ -171,6 +171,19 @@ async function pick(businessUserId, body = {}, day = null) {
 
 // ── What takes a team's time ───────────────────────────────────
 
+/** Older appointments name the business itself when the whole crew is busy. */
+function hostOf(booking, businessUserId) {
+  const host = booking.host_user_id && String(booking.host_user_id).toLowerCase();
+  return host && host !== String(businessUserId).toLowerCase() ? host : null;
+}
+
+/** Match the displayed half-open interval, falling back to the appointment itself for each missing bound. */
+function bookingOverlap(start, end) {
+  const beginsBefore = `or(guard_start.lt.${end},and(guard_start.is.null,start_at.lt.${end}))`;
+  const endsAfter = `or(guard_end.gt.${start},and(guard_end.is.null,end_at.gt.${start}))`;
+  return `and(${beginsBefore},${endsAfter})`;
+}
+
 /** Of the crew's jobs on a date (./days.js, jobsFor), those that take this day's team, its people or its equipment. Any other day's, or none, reads them all, as before. */
 async function only(day, all) {
   const jobs = require('./calendars').others(day, all);
@@ -506,6 +519,28 @@ async function remove(what, businessUserId, userId, id) {
 
 // ── Barriers on a day ──────────────────────────────────────────
 
+// Reservations can predate an open day. Check the proposed team and
+// complete business lines, not just the lines of a different open day.
+async function groupArea(offer, request) {
+  const { business_user_id: business, radius_m: meters } = offer;
+  if (!business || !Number.isInteger(meters) || !Array.isArray(request.pilot?.barriers ?? [])) return null;
+  const area = { center: { latitude: request.center_latitude, longitude: request.center_longitude },
+    radius_m: meters, barriers: (request.pilot?.barriers || []).map(line => ({ line })) };
+  if (!on()) return offer.team_id || meters > 400 ? null : area;
+  try {
+    const team = await pick(business, { team_id: offer.team_id || null });
+    if (!team && meters > 400) return null;
+    if (team) await mustFit({ ...offer, ...team, service: request.service, center_latitude: request.center_latitude, center_longitude: request.center_longitude });
+  } catch (err) {
+    if (err instanceof CrewDayError && err.status < 500) return null;
+    throw err;
+  }
+  const lines = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBarrier')
+    .select('id,line').eq('business_user_id', business), 'group_barriers');
+  area.barriers.push(...lines);
+  return area;
+}
+
 /** The barriers near a day's homes, as the day keeps them: a home on the other side is outside its area (./rules.js, inArea). [] when there is none. */
 function near(day, barriers) {
   const center = pointOf(day);
@@ -553,7 +588,8 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   const [startIso, endIso] = [start.toUTC().toISO(), end.toUTC().toISO()];
   const every = (what, query) => require('./clock').everyRow(query, `schedule_${what}`);
   const [teams, equipment, spans, bookings, asked] = await Promise.all([teamsOf(businessUserId), equipmentOf(businessUserId, { archived: true }), busy.spansOf(businessUserId, start.toMillis(), end.toMillis()),
-    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end, host_user_id').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed']).lt('start_at', endIso).gt('end_at', startIso)),
+    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end, host_user_id').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
+      .or(bookingOverlap(startIso, endIso))),
     every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion']).lt('scheduled_start_at', endIso).gt('scheduled_end_at', startIso))]);
   const held = bookings.length ? await claims((q) => q.eq('business_id', businessUserId).not('booking_id', 'is', null).lt('guard_start', endIso).gt('guard_end', startIso)) : [];
   const people = await namesOf(spans.flatMap((one) => one.userIds || []));
@@ -568,7 +604,10 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   }).filter(Boolean);
   const routes = spans.filter((one) => dates.includes(one.date)).map((one) => ({ team_id: one.team_id, people: one.userIds || [], equipment: idsOf(one.equipment_ids), all: !one.team_id && !one.userIds,
     list: [told(one.moved ? 'moved_visit' : 'crew_day', one.date, { start: rules.hhmm(one.window_start), end: rules.hhmm(one.window_end) }, { title: one.title, crew_day_id: one.day_id, shares: shares(one) })] }));
-  const appointments = bookings.map((b) => ({ team_id: null, people: b.host_user_id ? [String(b.host_user_id)] : [], equipment: held.filter((row) => String(row.booking_id) === String(b.id)).map((row) => String(row.unit_id)), all: !b.host_user_id, list: timed('appointment', b.guard_start || b.start_at, b.guard_end || b.end_at) }));
+  const appointments = bookings.map((b) => {
+    const host = hostOf(b, businessUserId);
+    return { team_id: null, people: host ? [host] : [], equipment: held.filter((row) => String(row.booking_id) === String(b.id)).map((row) => String(row.unit_id)), all: !host, list: timed('appointment', b.guard_start || b.start_at, b.guard_end || b.end_at) };
+  });
   const outside = (await require('./calendars').jobs(businessUserId, start.toMillis(), end.toMillis())).map((job) => ({ team_id: job.team_id, people: job.team, equipment: [], all: false, list: timed('calendar', job.startMs, job.endMs) }));
   const all = [...routes, ...appointments, ...outside, ...asked.map((d) => ({ team_id: null, people: [], equipment: [], all: true, list: timed('request', d.scheduled_start_at, d.scheduled_end_at) }))];
   const inOrder = (list) => list.flatMap((one) => one.list).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
@@ -602,4 +641,4 @@ async function setFar(teamId, operatorId, { allowed, note } = {}) {
   return { team: data };
 }
 
-module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
+module.exports = { on, groupArea, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, bookingOverlap, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };

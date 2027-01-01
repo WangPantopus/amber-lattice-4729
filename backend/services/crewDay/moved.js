@@ -105,9 +105,9 @@ function named(state, b, day) {
   return { ...state, label: text(b, day), tone: 'info' };
 }
 
-/** What the day's money leaves out: { homes, customer_total_cents, projected_net_cents, text }, or null. */
+/** What the day's money leaves out, whatever became of its card: { homes, customer_total_cents, projected_net_cents, text }, or null. */
 function moneyOf(day, rows, shares) {
-  const theirs = rows.filter((b) => later(b, day) && b.price_cents && !rules.cardRefused(b)).map((b) => shares.get(String(b.id)));
+  const theirs = rows.filter((b) => later(b, day) && b.price_cents).map((b) => shares.get(String(b.id)));
   if (!theirs.length) return null;
   const sum = (key) => theirs.reduce((total, share) => total + share[key], 0);
   return { homes: theirs.length, customer_total_cents: sum('pays_cents'), projected_net_cents: sum('net_cents'),

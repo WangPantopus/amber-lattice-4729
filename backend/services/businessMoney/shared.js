@@ -7,7 +7,7 @@
  *  - isBusinessInsider: nobody pays their own business (money invariant 6). The business itself, and anyone on its
  *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
  *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
- *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
+ *    brought them for a verified first Task assignment or when the customer's record says
  *    Pantopus brought them and this is their first paid purchase (how a Crew Day arranged by hand counts: its households
  *    are marked on that record, crewDayHouseholds); a customer Pantopus surfaced with no record yet (`discovered`) counts
  *    too. Everything else is the business's own. A failed read answers 'own', so nobody is charged a newcomer's rate on a
@@ -19,6 +19,29 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+
+/**
+ * The card's delivery or shipping charge includes its share of large-item fees.
+ * Only a catalog order can exclude these amounts from the sale. Reject a
+ * broken split before it can change the price, a refund or a statement.
+ * Nothing charged is right for every order, a pickup too.
+ */
+function orderFulfillment(payment) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order'
+    || (meta.fulfillment_cents === undefined && meta.item_charges_cents === undefined)) {
+    return { total: 0, itemCharges: 0 };
+  }
+  const { fulfillment_cents: total, item_charges_cents: itemCharges = 0 } = meta;
+  const { amount_total: paid, tip_cents: tip = 0 } = payment;
+  const tax = meta.tax_cents ?? 0;
+  if (meta.type !== 'catalog_order' || (total !== 0 && !['local_delivery', 'shipping'].includes(meta.fulfillment_mode))
+    || ![paid, total, itemCharges, tax, tip ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
+    || itemCharges > total || total > paid - (tip ?? 0) - tax) {
+    throw new Error('Inconsistent order fulfillment amounts');
+  }
+  return { total, itemCharges };
+}
 
 function money(cents) {
   const n = Number(cents || 0);
@@ -75,10 +98,9 @@ const OWN_BUSINESS = { status: 400, code: 'OWN_BUSINESS', error: "You can't pay 
 
 /**
  * 'pantopus' or 'own' for a sale to `customerUserId` (see the file's notes).
- * @param {{ businessUserId: string, customerUserId: string|null, lead?: boolean, discovered?: boolean }} opts
+ * @param {{ businessUserId: string, customerUserId: string|null, gigId?: string|null, discovered?: boolean }} opts
  */
-async function feeBasisFor({ businessUserId, customerUserId, lead = false, discovered = false }) {
-  if (lead) return 'pantopus';
+async function feeBasisFor({ businessUserId, customerUserId, gigId = null, discovered = false }) {
   if (!businessUserId || !customerUserId) return discovered ? 'pantopus' : 'own';
   const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('first_basis, paid_count')
     .eq('business_user_id', businessUserId).eq('user_id', customerUserId).maybeSingle();
@@ -86,8 +108,21 @@ async function feeBasisFor({ businessUserId, customerUserId, lead = false, disco
     logger.warn('businessMoney.fee_basis_read_failed', { businessUserId, error: error.message });
     return 'own';
   }
-  if (data) return data.first_basis === 'pantopus' && Number(data.paid_count || 0) === 0 ? 'pantopus' : 'own';
-  return discovered ? 'pantopus' : 'own';
+  // The existing relationship wins over a Task reference, including when previewing a bill.
+  // Deposits and balances already carry their original sale basis in the callers.
+  if (data) return data.first_basis === 'pantopus' && data.paid_count === 0 ? 'pantopus' : 'own';
+  if (!gigId) return discovered ? 'pantopus' : 'own';
+
+  // A reference in an invoice draft is not evidence of an introduction. The customer
+  // must have actually hired this business for the referenced Task.
+  const { data: task, error: taskError } = await supabaseAdmin.from('Gig').select('id')
+    .eq('id', gigId).eq('user_id', customerUserId).eq('accepted_by', businessUserId)
+    .not('accepted_at', 'is', null).in('status', ['assigned', 'in_progress', 'completed']).maybeSingle();
+  if (taskError) {
+    logger.warn('businessMoney.fee_basis_task_read_failed', { businessUserId, gigId, error: taskError.message });
+    return 'own';
+  }
+  return task ? 'pantopus' : 'own';
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
@@ -242,12 +277,12 @@ function orderTaxTerms(order, decision) {
   if (![goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents].every(cents)
     || goods_tax_cents + fulfillment_fee_tax_cents + item_charges_tax_cents !== tax
     || (fee === 0 && fulfillment_fee_tax_cents !== 0) || (charges === 0 && item_charges_tax_cents !== 0)
-    || (tax === 0 ? decision.zero_tax_confirmed !== true : decision.zero_tax_confirmed === true)) return null;
+    || (tax === 0 ? decision.zero_tax_confirmed !== true : ![undefined, false].includes(decision.zero_tax_confirmed))) return null;
 
   // Order identity, amounts and tender already live on the order. Do not copy
   // a destination, buyer, item description or raw provider result into this record.
   return Object.freeze({
-    quote_id: order.quote_id, version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
+    quote_id: order.quote_id.toLowerCase(), version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
     goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents, zero_tax_confirmed: tax === 0,
   });
 }
@@ -255,5 +290,5 @@ function orderTaxTerms(order, decision) {
 module.exports = {
   orderTaxTerms,
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment,
 };

@@ -101,7 +101,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const minutes = costs?.minutes ?? worth.measured(rows, day);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
-  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text).length;
+  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.card_refused).length;
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
     statement.delayed?.text,

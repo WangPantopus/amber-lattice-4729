@@ -391,7 +391,7 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
     }
     const [basis, ready] = await Promise.all([
       req.body.pay_link ? 'own'
-        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, gigId: req.body.gig_id }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
     const [quote, bookingText] = await Promise.all([
@@ -447,6 +447,7 @@ async function businessRows(invoices) {
   return Promise.all((invoices || []).map(async (inv) => {
     const way = invoicePayments.wayOf(inv);
     const out = { ...inv, kind: way, ...(invoicePayments.isCrewDay(inv) ? { kind: 'pay_link', kind_text: 'Crew Day' } : {}) };
+    delete out.crew_visit_terms;
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;

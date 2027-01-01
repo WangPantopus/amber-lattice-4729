@@ -42,7 +42,7 @@ function inferEngagementMode(category, scheduleType, userOverride) {
 function computeScore(offer, gig) {
   // --- reliability (30%) ---
   // Everyone starts at 100, so until a first finished task the score says nothing either way.
-  const reliability = Number(offer.gigs_completed ?? 0) > 0 ? Number(offer.reliability_score ?? 100) : 50;
+  const reliability = offer.gigs_completed > 0 && offer.reliability_score != null ? Number(offer.reliability_score) : 50;
 
   // --- rating (25%) ---
   const avgRating = offer.average_rating != null ? Number(offer.average_rating) : 0;

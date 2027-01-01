@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.GetBookingsResponse
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
+import app.pantopus.android.data.api.models.scheduling.reviewed
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -96,6 +98,9 @@ class BookingsInboxViewModel
         private val _decline = MutableStateFlow<ApproveDeclineSheetState?>(null)
         val decline: StateFlow<ApproveDeclineSheetState?> = _decline.asStateFlow()
         private var decliningId: String? = null
+
+        /** The request that sheet shows; the list may be read again behind it. */
+        private var decliningReviewed: ReviewedBooking? = null
         private var approvedAt: TimeSource.Monotonic.ValueTimeMark? = null
 
         private val _toast = MutableStateFlow<String?>(null)
@@ -485,7 +490,7 @@ class BookingsInboxViewModel
             val tappedBefore = approvedAt
             approvedAt = TimeSource.Monotonic.markNow()
             if (tappedBefore != null && tappedBefore.elapsedNow() < DOUBLE_TAP) return
-            act(id, approve = true, reason = null)
+            act(id, approve = true, reason = null, reviewed = currentRows.firstOrNull { it.first.id == id }?.first?.reviewed())
         }
 
         /** Asks first, with the sheet of the booking's own page: a request turned down can't be taken back. */
@@ -493,6 +498,7 @@ class BookingsInboxViewModel
             val (booking, context) = currentRows.firstOrNull { it.first.id == id } ?: return
             val row = booking.toRowUi(context)
             decliningId = id
+            decliningReviewed = booking.reviewed()
             _decline.value =
                 ApproveDeclineSheetState(
                     pillar = context.pillar,
@@ -516,13 +522,15 @@ class BookingsInboxViewModel
         fun confirmDecline() {
             val sheet = _decline.value ?: return
             _decline.value = null
-            decliningId?.let { act(it, approve = false, reason = sheet.note.ifBlank { sheet.selectedReason }) }
+            val reason = sheet.note.ifBlank { sheet.selectedReason }
+            decliningId?.let { act(it, approve = false, reason = reason, reviewed = decliningReviewed) }
         }
 
         private fun act(
             id: String,
             approve: Boolean,
             reason: String?,
+            reviewed: ReviewedBooking?,
         ) {
             val target = currentRows.firstOrNull { it.first.id == id } ?: return
             val owner = target.second.owner
@@ -534,12 +542,9 @@ class BookingsInboxViewModel
             viewModelScope.launch {
                 val result =
                     if (approve) {
-                        repo.approveBooking(
-                            owner,
-                            id,
-                        )
+                        repo.approveBooking(owner, id, reviewed)
                     } else {
-                        repo.declineBooking(owner, id, reason)
+                        repo.declineBooking(owner, id, reason, reviewed)
                     }
                 answering -= id
                 if (result is NetworkResult.Failure) {

@@ -21,13 +21,14 @@ export function OfferTerms({ offer, noPrices = false }: { noPrices?: boolean; of
  * The offers to one request, to compare. Asking a crew to confirm opens nothing and books nobody: that crew checks its
  * calendar first. The other offers stay until they run out on their own.
  */
-export default function Offers({ offers, waiting = false, closed = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
-  offers: Offered[]; /** Paid routes are closed: no crew can be asked to confirm. */ closed?: boolean; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
+export default function Offers({ offers, reasons, waiting = false, closed = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
+  offers: Offered[]; reasons?: crewDays.CrewDayFitOrder['reasons']; /** Paid routes are closed: no crew can be asked to confirm. */ closed?: boolean; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
 }) {
   const lowest = (offer: Offered) => { const prices = offer.price_options.flatMap((o) => (o.price_cents === null ? [] : [o.price_cents])); return prices.length ? Math.min(...prices) : null; };
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {offers.map((offer) => {
+        const reason = reasons?.find((one) => one.offer_id === offer.id)?.text;
         const name = offer.crew?.name ?? 'This crew';
         const from = lowest(offer);
         const ended = offer.status === 'expired';
@@ -41,6 +42,7 @@ export default function Offers({ offers, waiting = false, closed = false, busy, 
               <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
+            {reason && <p className="break-words text-sm leading-5 text-app-text">{reason}</p>}
             <OfferTerms offer={offer} />
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}

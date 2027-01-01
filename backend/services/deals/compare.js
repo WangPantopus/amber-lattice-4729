@@ -46,10 +46,15 @@ const firstName = (bid) => (isBusiness(bid) ? nameOf(bid) : nameOf(bid).split(/\
 const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 
 function person(bid, hired) {
-  const reviews = Number(bid.bidder?.review_count) || 0;
-  const stars = reviews && Number(bid.bidder?.average_rating) > 0 ? `★ ${Number(bid.bidder.average_rating).toFixed(1)}` : null;
+  const reviews = Number(bid.bidder?.review_count);
+  const rating = Number(bid.bidder?.average_rating);
+  const stars = Number.isSafeInteger(reviews) && reviews > 0 && rating >= 1 && rating <= 5
+    ? `★ ${rating.toFixed(1)}` : null;
+  const paid = bid.bidder?.paid_task_count;
+  const jobs = paid === 0 ? 'New here' : Number.isSafeInteger(paid) && paid > 0
+    ? `${paid} completed ${words.plural(paid, 'job')}` : null;
   const miles = bid.bidder_distance_miles ? `${bid.bidder_distance_miles} mi` : null;
-  const line = (count) => [stars ? `${stars} (${count})` : 'New here', miles].filter(Boolean).join(' · ');
+  const line = (count) => [jobs, stars && `${stars} (${count})`, miles].filter(Boolean).join(' · ');
   return {
     name: nameOf(bid), photo_url: bid.bidder?.avatarUrl || null, initials: initialsOf(nameOf(bid)),
     rating_line: line(`${reviews} ${words.plural(reviews, 'review')}`), rating_short: line(reviews),

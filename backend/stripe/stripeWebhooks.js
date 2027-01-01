@@ -797,11 +797,13 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         amount: payment.amount_total,
       });
     } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && !payment.gig_id) {
-      // Stripe took the money, and the capture was never saved here (the process stopped, or the save failed). It is
-      // recorded now from Stripe's own reading, and what the capture pays for is finished the way its confirm would:
-      // otherwise the payment stayed 'being captured' for good, never paid out and never refunded. A task's payment
-      // (gig_id set) keeps its own capture path.
-      await stripeService.resumeStalledCapture(payment.id);
+      // Recover an interrupted capture from Stripe's current reading. Only the ordinary
+      // invoice path may retry a hold, after checking the current quote, booking or coupon.
+      const invoice = isInvoicePayment(payment);
+      const status = await stripeService.resumeStalledCapture(payment.id, invoice ? { beforeCapture: () => false } : {});
+      if (invoice && status === PAYMENT_STATES.CAPTURE_PENDING) {
+        throw Object.assign(new Error('Invoice payment capture still in progress'), { statusCode: 503 });
+      }
       const recorded = await findPaymentByField('id', payment.id);
       if (isInvoicePayment(recorded)) {
         await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
