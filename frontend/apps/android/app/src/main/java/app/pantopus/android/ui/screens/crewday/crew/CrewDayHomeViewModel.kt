@@ -239,10 +239,13 @@ class CrewDayHomeViewModel
             what: String,
             cents: Int,
             minutes: Int,
+            /** False for what a check of the home found: a colleague's photos show something else. */
+            withNote: Boolean,
         ) = step("extra", "Sent. The original agreement stands until they approve.") {
             val sent = extraPhotos.paths
             // What a colleague photographed goes with it, unless there are newer ones.
-            val photos = sent.ifEmpty { state.value.loaded?.extraNote?.photos.orEmpty().map { it.path } }
+            val noted = state.value.loaded?.extraNote?.takeIf { withNote }?.photos.orEmpty()
+            val photos = sent.ifEmpty { noted.map { it.path } }
             repository.proposeExtra(id, CrewDayExtraBody(what.trim(), cents, minutes, photos.ifEmpty { null })).also(::cleared)
         }
 

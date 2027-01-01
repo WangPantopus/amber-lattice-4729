@@ -53,8 +53,10 @@ internal fun ExtraSheet(
     onClose: () -> Unit,
     /** A check of the home's answers that costs more: the price and time it gave, still to be read and sent. */
     found: CrewDayScopeDto? = null,
+    /** Opened from such a check, also once its answer is gone: a colleague's note is about something else and stays out. */
+    checked: Boolean = false,
 ) {
-    val note = home.extraNote
+    val note = home.extraNote.takeUnless { checked }
     var what by rememberSaveable { mutableStateOf(note?.description ?: found?.label.orEmpty()) }
     var typed by rememberSaveable { mutableStateOf(crewDollarsTyped(found?.moreCents)) }
     var minutes by rememberSaveable { mutableIntStateOf(note?.minutes ?: found?.moreMinutes?.takeIf { it > 0 } ?: USUAL_MINUTES) }
@@ -69,7 +71,7 @@ internal fun ExtraSheet(
             CrewDayProblem(problem)
             CrewDayButton(
                 "Send for approval",
-                { cents?.let { viewModel.proposeExtra(what, it, minutes) } },
+                { cents?.let { viewModel.proposeExtra(what, it, minutes, withNote = !checked) } },
                 Modifier.testTag("crewDay.extra.send"),
                 busy = working,
                 enabled = cents != null && what.isNotBlank() && !adding,
