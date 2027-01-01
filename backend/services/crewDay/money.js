@@ -364,7 +364,7 @@ const unsure = () => new CrewDayError(503, 'HOLD_UNSURE', 'Your bank hasn\'t con
 /** Lets go of what this visit still has, and whether nothing of it stands with the bank now. False when nobody can say. Whoever calls has the visit's claim, to hold or to charge. */
 async function noneStands(booking) {
   // Its bank account is paying: no card beside it (./debits.js).
-  if (await require('./debits').underWay(booking.id)) return false;
+  if (await require('./debits').underWay(booking.id, { cover: !claimLive(booking.charge_claimed_at) })) return false;
   // An invoice without a payment written down proves nothing: the bank is asked for it as well (invoiceSettled).
   if (booking.invoice_id && !(await invoiceSettled(booking.invoice_id, booking))) return false;
   return allKnown(booking, { mine: claimLive(booking.charge_claimed_at) ? booking.charge_claimed_at : booking.hold_claimed_at });
