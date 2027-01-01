@@ -136,8 +136,10 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
 const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_basis, currency, '
   + 'booking_id, sold_type, sold_id, payment_type, payer_id, is_guest, payee_id, dispute_id, dispute_status, '
   + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
-const DEPOSIT_PAID = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred']);
-const NOT_REFUNDED = new Set(['failed', 'canceled']);
+// A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
+const DEPOSIT_SETTLED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
+const REFUND_OPEN = new Set(['pending', 'requires_action']);
+const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 
 function moneyRows(rows, includeBasis = false) {
   const fields = 'id, amount_total, refunded_amount, payment_status';
@@ -294,8 +296,11 @@ async function tipsFor(businessId, asked) {
 
 const paymentCheckFailed = () => fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
 
-// Only a booking without a deposit can use a new invoice's terms.
-function depositBasis(booking, payment) {
+/**
+ * The fee basis of this booking's deposit, for the bill of the rest. Only a booking without a deposit can use a new invoice's terms.
+ * @param {boolean} [sent] the bill was sent already: whatever happens to the deposit since, its customer can pay the bill
+ */
+function depositBasis(booking, payment, sent = false) {
   const policy = booking.policy_snapshot || {};
   const deposit = policy.deposit_cents;
   if (!booking.payment_id) {
@@ -315,11 +320,18 @@ function depositBasis(booking, payment) {
     || payment.currency?.toUpperCase() !== 'USD' || String(policy.currency || 'USD').toUpperCase() !== 'USD'
     || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(priceOf(booking)) || amount > priceOf(booking)
     || (deposit != null && chargeNowCents({ ...policy, owner_type: 'business' }) !== amount)) throw paymentCheckFailed();
+  if (sent) return payment.fee_basis;
 
-  if (!DEPOSIT_PAID.has(payment.payment_status) || payment.refunded_amount !== 0
-    || ((payment.dispute_id || payment.dispute_status) && payment.dispute_status !== 'won')
-    || !payment.requests?.every(r => NOT_REFUNDED.has(r.status))
-    || !payment.refunds?.every(r => NOT_REFUNDED.has(r.refund_status))) throw paymentCheckFailed();
+  if (!payment.requests || !payment.refunds) throw paymentCheckFailed();
+  const disputed = payment.payment_status === 'disputed' || payment.dispute_id || payment.dispute_status;
+  if (disputed && !DISPUTE_OVER.has(payment.dispute_status)) {
+    throw fail(409, 'DEPOSIT_DISPUTED', "The customer's bank is looking into the deposit. You can send the bill once that's settled.");
+  }
+  if (payment.payment_status === 'refund_pending' || payment.requests.some(r => REFUND_OPEN.has(r.status))
+    || payment.refunds.some(r => REFUND_OPEN.has(r.refund_status))) {
+    throw fail(409, 'DEPOSIT_REFUNDING', "The deposit is being refunded. You can send the bill once that's done.");
+  }
+  if (!disputed && !DEPOSIT_SETTLED.has(payment.payment_status)) throw paymentCheckFailed();
   return payment.fee_basis;
 }
 
@@ -840,7 +852,7 @@ async function saleOfBill(invoiceId) {
   };
   const booking = await read().catch(read).catch(() => { throw paymentCheckFailed(); });
   if (!booking) return null;
-  const basis = depositBasis(booking, booking.payment);
+  const basis = depositBasis(booking, booking.payment, true);
   return { ...depositSale(basis), payoutAfter: isAhead(booking) ? payoutAfter(booking) : null };
 }
 

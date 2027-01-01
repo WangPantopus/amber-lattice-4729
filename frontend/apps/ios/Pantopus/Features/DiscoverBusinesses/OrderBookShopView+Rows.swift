@@ -98,7 +98,8 @@ extension OrderBookShopView {
     }
 
     private func open(_ item: BusinessItemSearchResponse.Item) {
-        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        let place = item.match.isOrderable && item.match.inStock ? item.business.placeId : nil
+        StorefrontOpening.want(.item(item.id, at: place), businessId: item.business.id)
         show(business: item.business.id, from: item.id)
     }
 

@@ -538,10 +538,11 @@ private fun ApproveSheetBody(
         fontSize = 12.5.sp,
         color = PantopusColors.appTextSecondary,
     )
-    if (isCrewDay) {
+    if (isCrewDay && sheet.error == null) {
         Text(
-            "The price is held on your card next, and charged when you confirm the work. If you don't answer or report a problem " +
-                "within a day after it's marked done, it counts as confirmed.",
+            "If this group day still takes reservations, you can place a hold on your card for the quoted price. " +
+                "Your card is charged when you confirm the work. If you don't answer or report a problem within a day " +
+                "after it's marked done, it counts as confirmed.",
             fontSize = 12.5.sp,
             color = PantopusColors.appTextSecondary,
         )
