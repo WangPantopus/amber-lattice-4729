@@ -4,7 +4,7 @@
 //
 //  DTOs for host waitlist management — routes
 //  `/api/scheduling/event-types/:id/waitlist` (list) and `/api/scheduling/
-//  waitlist/:id/promote`. The public join surface lives in PublicBookingDTOs.
+//  waitlist/:id/opening` and `/waitlist/:id/promote`. The public join surface lives in PublicBookingDTOs.
 //  See `reference/calendarly-backend-api.md`.
 //
 
@@ -52,6 +52,8 @@ public struct WaitlistEntryDTO: Decodable, Sendable, Hashable, Identifiable {
     /// `waiting` | `promoted`.
     public let status: String?
     public let createdAt: String?
+    public let desiredFrom: String?
+    public let desiredTo: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -61,10 +63,38 @@ public struct WaitlistEntryDTO: Decodable, Sendable, Hashable, Identifiable {
         case inviteeUserId = "invitee_user_id"
         case status
         case createdAt = "created_at"
+        case desiredFrom = "desired_from"
+        case desiredTo = "desired_to"
     }
 }
 
 /// `GET /event-types/:id/waitlist` → `{ waitlist }`.
 public struct WaitlistResponse: Decodable, Sendable, Hashable {
     public let waitlist: [WaitlistEntryDTO]
+}
+
+/// Send exactly the opening that the host checked, including the original ISO timestamps.
+public struct WaitlistOpeningResponse: Codable, Sendable {
+    public let opening: Opening
+
+    public struct Opening: Codable, Sendable {
+        public let eventTypeId: String
+        public let assignmentMode: String?
+        public let startAt: String
+        public let endAt: String
+        public let priceCents: Int
+        public let currency: String
+        public let timezone: String
+        public let serviceName: String
+
+        enum CodingKeys: String, CodingKey {
+            case eventTypeId = "event_type_id"
+            case assignmentMode = "assignment_mode"
+            case startAt = "start_at"
+            case endAt = "end_at"
+            case priceCents = "price_cents"
+            case currency, timezone
+            case serviceName = "service_name"
+        }
+    }
 }
