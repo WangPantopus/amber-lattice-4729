@@ -1,23 +1,31 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.theme.Spacing
 
 /** Who goes: the team, and what of its vehicles and equipment comes along that day. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CrewDayFormTeam(
     ui: CrewDayEditorUi,
     viewModel: CrewDayEditorViewModel,
 ) {
     val page = ui.teams ?: return
-    CrewSheetHeading("Who goes")
-    if (page.teams.size > 1) {
+    val refused = viewModel.refusedHere(CrewDayEditorViewModel.TEAM_FIELD)
+    Column(Modifier.bringIntoViewRequester(rememberPlace(refused))) {
+        CrewSheetHeading("Who goes")
+        CrewDayProblem(refused?.text)
+    }
+    if (page.teams.size > 1 || ui.team == null) {
         Column(
             modifier = Modifier.selectableGroup().testTag("crewDay.form.team"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),

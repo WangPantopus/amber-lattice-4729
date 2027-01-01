@@ -25,6 +25,7 @@ import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayForm
 import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.compared
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayField
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -184,7 +185,7 @@ data class CrewDayEditorUi(
         get() {
             val all = teams?.teams ?: return false
             if (savedStatus != null && savedStatus !in TEAM_OPEN) return false
-            return all.size > 1 || team?.equipmentIds?.isNotEmpty() == true
+            return all.size > 1 || (form.teamId != null && team == null) || team?.equipmentIds?.isNotEmpty() == true
         }
 
     val missingTeam: String?
@@ -205,6 +206,7 @@ data class CrewDayEditorUi(
     fun shows(field: String): Boolean =
         when (field) {
             CrewDayEditorViewModel.CAPACITY_FIELD -> can(field)
+            CrewDayEditorViewModel.TEAM_FIELD -> asksTeam
             CrewDayEditorViewModel.MINUTES_FIELD -> asksMinutes || (otherWork && can("service_date"))
             else -> false
         }
@@ -353,7 +355,17 @@ class CrewDayEditorViewModel
             if (at != null) kept[STEP_KEY] = WORK
         }
 
-        private fun refused(error: NetworkError) = say(error.crewDayMessage, error.crewDayField)
+        private suspend fun refused(error: NetworkError) {
+            if (error.crewDayCode != "TEAM_NEEDED") return say(error.crewDayMessage, error.crewDayField)
+            // The first read may have failed, or the business may have changed teams while the form was open.
+            // Replace only the choices. A late answer must not reset the draft or submit it again.
+            val list = _state.value.loaded?.list ?: return
+            val teams = teamsFor(list)
+            if (_state.value.loaded?.list !== list) return
+            if (teams != null) ui { it.copy(teams = teams) }
+            val message = if (teams != null && _state.value.loaded?.asksTeam == true) "Pick which team goes." else error.crewDayMessage
+            say(message, TEAM_FIELD)
+        }
 
         private val _saved = MutableSharedFlow<CrewDaySaved>(extraBufferCapacity = 1)
         val saved: SharedFlow<CrewDaySaved> = _saved.asSharedFlow()
@@ -415,6 +427,7 @@ class CrewDayEditorViewModel
         fun pickTeam(id: String) {
             val now = _state.value.loaded ?: return
             if (now.team?.id == id) return
+            if (_refusedAt.value?.field == TEAM_FIELD) say(null)
             val filled = now.jobs.orEmpty().filterNot { it.otherTeam }.map { CrewDayBusyDto(it.start, it.end) }
             val busy = if (now.form.busy == filled) emptyList() else now.form.busy
             ui { it.copy(form = it.form.copy(teamId = id, equipmentIds = null, busy = busy)) }
@@ -900,6 +913,7 @@ class CrewDayEditorViewModel
             const val MINUTES_WANTED =
                 "Say how many minutes one home takes, your way there included: 10 to 600. A day never takes more homes than fit."
             const val CAPACITY_FIELD = "capacity"
+            const val TEAM_FIELD = "team_id"
             const val MINUTES_FIELD = "minutes_per_home"
         }
     }
