@@ -144,6 +144,8 @@ data class PublicBookingCreatedResponse(
     @Json(name = "host_name") val hostName: String? = null,
     /** The package session that paid for it; null when none was used. */
     val credit: UsedCreditDto? = null,
+    /** Present only for the original coupon reservation returned by a new checkout. */
+    @Json(name = "coupon_reservation_version") val couponReservationVersion: String? = null,
 )
 
 /** One session of a package, used on a booking, and how many are left. */

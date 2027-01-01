@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.net.NetworkError
@@ -74,7 +73,9 @@ class InviteeConfirmViewModel
         fun takeCheckout(secret: String): Boolean {
             val review = args ?: return false
             if (!checkReviewer(review) || _state.value.step != ConfirmStep.Payment) return false
-            return _checkout.compareAndSet(secret, null)
+            if (sheetBookingId != null || !_checkout.compareAndSet(secret, null)) return false
+            sheetBookingId = _state.value.createdBookingId
+            return true
         }
 
         fun canOpen(token: String): Boolean {
@@ -87,6 +88,8 @@ class InviteeConfirmViewModel
 
         /** The offer whose coupon a booking not paid for yet holds: it is the home's again once that payment is left. */
         private var appliedCouponDeliveryId: String? = null
+        private var heldVersion: String? = null
+        private var sheetBookingId: String? = null
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
@@ -197,7 +200,13 @@ class InviteeConfirmViewModel
             if (unusable != null) return
             couponJob =
                 viewModelScope.launch {
-                    when (val answer = repo.previewFreed(deliveryId, a)) {
+                    // An in-use hold may belong to another tab or device. Preview never releases it.
+                    repo.awaitRelease(deliveryId)
+                    if (!checkReviewer(a)) return@launch
+                    val answer =
+                        repo.previewBookingCoupon(deliveryId, a.eventType.priceCents ?: 0, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
+                    if (!checkReviewer(a)) return@launch
+                    when (answer) {
                         is NetworkResult.Success -> _state.update { it.copy(couponChecking = false, coupon = answer.data) }
                         is NetworkResult.Failure -> {
                             val again = answer.error.mayPassLater || answer.error.serverCode == COUPON_IN_USE
@@ -207,20 +216,6 @@ class InviteeConfirmViewModel
                 }
         }
 
-        /** The coupon's price; one still held by this person's own checkout for another time, left unpaid, is let go first. */
-        private suspend fun MailOffersRepository.previewFreed(
-            deliveryId: String,
-            a: InviteeConfirmArgs,
-        ): NetworkResult<OfferPreviewDto> {
-            suspend fun ask() = previewBookingCoupon(deliveryId, a.eventType.priceCents ?: 0, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
-            awaitRelease(deliveryId)
-            val first = ask()
-            val held = (first as? NetworkResult.Failure)?.error?.serverCode == COUPON_IN_USE
-            val freed = held && (release(deliveryId) as? NetworkResult.Success)?.data?.released == true
-            return if (freed) ask() else first
-        }
-
-        /** The server takes a coupon only on a service paid for when it is booked and confirmed at once. */
         private fun whyNoCoupon(a: InviteeConfirmArgs): String? =
             when {
                 !paysNow -> "Nothing is paid here when you book, so your coupon isn't taken off. Use it on the bill, or in store."
@@ -405,6 +400,7 @@ class InviteeConfirmViewModel
             // A create, payment or coupon may still be in flight for the previous
             // account. Leave recovery to that account and ignore all later replies.
             appliedCouponDeliveryId = null
+            heldVersion = null
             _checkout.value = null
             _state.value =
                 ConfirmFlowState(
@@ -430,6 +426,7 @@ class InviteeConfirmViewModel
             val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
             offer?.let { offers?.awaitRelease(it) }
             if (!checkReviewer(a) || !checkOpening(a) || !checkReviewer(a)) return false
+            heldVersion = null
             appliedCouponDeliveryId = offer
             return true
         }
@@ -469,6 +466,7 @@ class InviteeConfirmViewModel
             data: PublicBookingCreatedResponse,
             a: InviteeConfirmArgs,
         ) {
+            heldVersion = data.couponReservationVersion?.takeIf { appliedCouponDeliveryId != null && it.isNotBlank() }
             val token = data.manageToken
             if (token != null) manageTokens.save(data.booking.id, token)
             if (!checkReviewer(a)) return
@@ -623,6 +621,7 @@ class InviteeConfirmViewModel
         private fun presentCheckout() {
             val review = args ?: return
             if (!checkReviewer(review)) return
+            if (sheetBookingId != null) return
             val secret = _state.value.clientSecret ?: return
             _state.update { it.copy(errorMessage = null) }
             _checkout.value = secret
@@ -632,6 +631,9 @@ class InviteeConfirmViewModel
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
             val review = args ?: return
             if (!checkReviewer(review) || _state.value.step != ConfirmStep.Payment) return
+            val presentedFor = sheetBookingId
+            sheetBookingId = null
+            if (presentedFor != null && presentedFor != _state.value.createdBookingId) return
             when (outcome) {
                 CheckoutOutcome.Paid -> confirmPayment()
                 CheckoutOutcome.Canceled -> Unit
@@ -739,7 +741,11 @@ class InviteeConfirmViewModel
         private fun releaseAppliedCoupon() {
             val deliveryId = appliedCouponDeliveryId ?: return
             appliedCouponDeliveryId = null
-            if (args?.let(::sameReviewer) == true) offers?.releaseDetached(deliveryId)
+            val version = heldVersion ?: return
+            heldVersion = null
+            if (sheetBookingId == null && !_state.value.paymentTaken && args?.let(::sameReviewer) == true) {
+                offers?.releaseDetached(deliveryId, version)
+            }
         }
 
         override fun onCleared() {
