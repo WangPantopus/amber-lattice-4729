@@ -194,7 +194,10 @@ class HoldPermissionViewModel
                         when {
                             outcome.error.dealCode == TEXT_CHANGED -> askWords(asked.copy(textKey = null), outcome.error.message)
                             // The page says what stands.
-                            wasUsed -> _ui.update { it.copy(working = false, step = it.sheet.first, words = null, asked = null, problem = null) }
+                            wasUsed ->
+                                _ui.update {
+                                    it.copy(working = false, step = it.sheet.first, words = null, asked = null, problem = null)
+                                }
                             else -> refused(outcome.error)
                         }
                 }
@@ -209,7 +212,7 @@ class HoldPermissionViewModel
             val before = _ui.value.sheet?.given
             val wanted = if (yes.hold == null) HoldPermissionDto.RESERVE else HoldPermissionDto.HOLD
             val fresh = (holds.sheet(dealId) as? NetworkResult.Success)?.data
-            if (fresh != null && fresh.isTask && fresh.given == null && fresh.blocked != null) {
+            if (fresh?.isTask == true && fresh.given == null && fresh.blocked != null) {
                 wasUsed = true
                 _ui.update { it.with(fresh).copy(working = true) }
                 return null
