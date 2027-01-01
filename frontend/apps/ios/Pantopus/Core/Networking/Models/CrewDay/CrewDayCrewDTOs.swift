@@ -35,6 +35,10 @@ struct CrewDayListDTO: Decodable, Hashable {
         /// The first dates an offer sent now can name.
         @KeptPart var offerFrom: OfferFrom?
 
+        var offers: [CrewDayProposalDTO] {
+            [myOffer].compactMap(\.self) + myOffers
+        }
+
         struct OfferFrom: Decodable, Hashable {
             @Kept var conditional: String
             @Kept var guaranteed: String
@@ -476,5 +480,21 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _credits = try container.decode(KeptList<CrewDayCreditDTO>.self, forKey: .credits)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
         _addressNoteText = try container.decode(KeptPart<String>.self, forKey: .addressNoteText)
+    }
+}
+
+extension CrewDayListDTO {
+    /// A street represents several requests. Each offer names its own, which can be a sibling of the first one.
+    func lists(_ offer: CrewDayProposalDTO, allowArchived: Bool = false) -> Bool {
+        guard canEdit, offer.can != nil, !offer.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !offer.requestId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let copies = requests.flatMap(\.offers).filter { $0.id == offer.id }
+        guard let first = copies.first else { return allowArchived }
+        return first.requestId == offer.requestId && copies.allSatisfy { $0 == first }
+    }
+
+    func offers(on street: Street) -> [CrewDayProposalDTO] {
+        var seen = Set<String>()
+        return street.offers.filter { seen.insert($0.id).inserted && lists($0) }
     }
 }

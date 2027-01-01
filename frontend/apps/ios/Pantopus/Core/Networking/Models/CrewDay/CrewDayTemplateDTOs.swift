@@ -135,13 +135,9 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
 
     /// Only older calendars omit the business. A supplied but unreadable or different owner never falls back.
     func belongs(to business: String, offerId: String, on list: CrewDayListDTO) -> Bool {
-        guard list.canEdit, !business.isEmpty, !offerId.isEmpty, offer.id == offerId, !offer.requestId.isEmpty else { return false }
-        if namesBusiness { return businessUserId == business }
-        return list.requests.contains { street in
-            guard street.id == offer.requestId else { return false }
-            if let mine = street.myOffer, mine.id == offerId, mine.requestId == street.id { return true }
-            return street.myOffers.contains { $0.id == offerId && $0.requestId == street.id }
-        }
+        guard !business.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, offer.id == offerId,
+              !namesBusiness || businessUserId == business else { return false }
+        return list.lists(offer, allowArchived: namesBusiness)
     }
 
     var hasReadableTerms: Bool {

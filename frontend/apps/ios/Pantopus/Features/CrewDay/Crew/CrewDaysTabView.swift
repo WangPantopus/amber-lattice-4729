@@ -127,7 +127,7 @@ struct CrewDaysTabView: View {
 
     @ViewBuilder
     private func needsYou(_ list: CrewDayListDTO, canMake: Bool) -> some View {
-        let ready = list.requests.filter { list.canEdit && isReady($0.myOffer) }
+        let ready = list.requests.filter { list.canEdit && list.offers(on: $0).contains { isReady($0) } }
         if !ready.isEmpty || !list.needsYou.isEmpty {
             group("Needs you") {
                 ForEach(ready) { street($0, canMake: canMake, missing: missing(list)) }
@@ -141,7 +141,7 @@ struct CrewDaysTabView: View {
 
     @ViewBuilder
     private func streets(_ list: CrewDayListDTO, canMake: Bool) -> some View {
-        let waiting = list.requests.filter { list.canEdit && !isReady($0.myOffer) }
+        let waiting = list.requests.filter { list.canEdit && !list.offers(on: $0).contains { isReady($0) } }
         if !waiting.isEmpty {
             group("Streets that want a crew") { ForEach(waiting) { street($0, canMake: canMake, missing: missing(list)) } }
                 .crewDaySection(.trailing, 5)
@@ -226,23 +226,23 @@ struct CrewDaysTabView: View {
                 if let fit = street.fitText, !fit.isEmpty { CrewDayWords(text: fit, isQuiet: true) }
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if let offer = street.myOffer, offer.requestId == street.id, !street.id.isEmpty {
-                mine(offer, askedAgain: street.askedAgain)
+            ForEach(model.phase.value?.offers(on: street) ?? []) { offer in
+                mine(offer, askedAgain: street.askedAgain && street.myOffer?.id == offer.id)
             }
             let offers = canMake && street.canOffer && missing == nil
             // A shared street takes offers of a crew that can't be paid yet, too.
             if offers || (street.pool != nil && street.canOffer && isOnlyUnpaid) {
-                PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
+                PrimaryButton(title: street.offers.isEmpty ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
                     .accessibilityIdentifier("crewDay.street.offer")
             }
             if offers {
                 GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
-            } else if canMake, street.myOffer == nil {
+            } else if canMake, street.offers.isEmpty {
                 if street.canOffer, let missing { CrewDayQuietLine(icon: .info, text: missing) }
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
             // While an offer waits it is taken back or answered on its own card.
-            if !["pending", "chosen"].contains(street.myOffer?.status ?? "") {
+            if !street.offers.contains(where: { ["pending", "chosen"].contains($0.status) }) {
                 CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
                     model.problem = nil
                     declining = street

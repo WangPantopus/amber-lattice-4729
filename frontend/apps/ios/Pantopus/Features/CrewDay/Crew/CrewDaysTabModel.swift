@@ -123,8 +123,8 @@ final class CrewDaysTabModel {
     }
 
     private func mayWithdraw(_ offer: CrewDayProposalDTO, on list: CrewDayListDTO?) -> Bool {
-        guard let list, list.canEdit, !offer.id.isEmpty, !offer.requestId.isEmpty, offer.can?.withdraw == true else { return false }
-        return list.requests.contains { $0.id == offer.requestId && $0.myOffer == offer }
+        guard let list, offer.can?.withdraw == true, list.lists(offer) else { return false }
+        return list.requests.contains { $0.offers.contains(offer) }
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
