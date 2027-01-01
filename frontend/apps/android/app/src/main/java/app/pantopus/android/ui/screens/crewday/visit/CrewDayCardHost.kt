@@ -55,6 +55,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
                             ephemeralKey = null,
                             publishableKey = now.setup.publishableKey,
                             buttonLabel = now.button,
+                            allowGooglePay = false,
                         ),
                 )
             }
