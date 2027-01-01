@@ -367,6 +367,8 @@ extension CrewDayFormModel {
     }
 
     func requireReload() {
+        guard teamRead.current else { return denyTeamAccess() }
+        calendarReview.answer(false)
         phase = .failed("The trip or your access changed. Reloading replaces unsaved edits. Check the latest details before saving.")
         step = .work
         problem = nil

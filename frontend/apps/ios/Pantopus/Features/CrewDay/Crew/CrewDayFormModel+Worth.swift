@@ -161,7 +161,7 @@ struct CrewDayTripDraft: Hashable {
 extension CrewDayFormModel {
     var sameEditor: Bool {
         let now = CrewDayReports.shared.asked
-        return now.account != nil && now.account == formReader.account && now.session == formReader.session
+        return teamRead.current && now.account != nil && now.account == formReader.account && now.session == formReader.session
     }
 
     var tripControls: CrewDayTripControls? {
@@ -254,26 +254,54 @@ extension CrewDayFormModel {
 }
 
 extension CrewDayFormModel {
+    /// Recheck a visible editor without replacing what the person typed while access is unchanged.
+    func checkEditorOnReturn() async {
+        guard let list else { return }
+        guard sameEditor else { return denyTeamAccess() }
+        do {
+            let fresh: CrewDayListDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: formReader.session
+            )
+            guard sameEditor, fresh.canEdit else { return denyTeamAccess() }
+            guard fresh.worthControls == list.worthControls else { return requireReload() }
+            if let offered, !fresh.requests.contains(where: { $0.id == offered && $0.canOffer }) { return requireReload() }
+            if let editing {
+                let day: CrewDayDetailDTO = try await APIClient.shared.request(
+                    CrewDayCrewEndpoints.day(editing), expectedSessionGeneration: formReader.session
+                )
+                guard sameEditor, day.canEdit, day.id == editing, day.businessUserId == businessId else { return denyTeamAccess() }
+                guard day.editableFields == saved?.editableFields, day.form.worth == saved?.form.worth else { return requireReload() }
+            }
+        } catch {
+            if CrewDayErrors.deniesAccess(error) { denyTeamAccess() }
+        }
+    }
+
     /// Re-read the editor's own controls and the exact terms behind the form, never advance approval.
     func checkConditions(template: Bool) async throws -> Bool {
         guard sameEditor, list?.canEdit == true else { return false }
-        guard tripControls != nil || draft.conditions.hasTerms || draft.conditions.removed else { return true }
+        guard offered != nil || tripControls != nil || draft.conditions.hasTerms || draft.conditions.removed else { return true }
         let before = draft
         let endpoint = CrewDayCrewEndpoints.list(businessId: businessId)
         let fresh: CrewDayListDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: formReader.session)
-        guard sameEditor, fresh.canEdit, fresh.worthControls == tripControls,
+        guard sameEditor, fresh.canEdit else { throw APIError.forbidden() }
+        guard fresh.worthControls == tripControls,
               fresh.templates?.first(where: { $0.service == draft.service }) == usual else { return false }
         if let offered {
             guard let street = fresh.requests.first(where: { $0.id == offered }), street.canOffer,
                   street == list?.requests.first(where: { $0.id == offered }) else { return false }
+        }
+        if !template, let teams {
+            let latest = try await teamRead.read(businessId)
+            guard sameEditor, latest == teams, self.teams == teams else { return false }
         }
         if !template, let editing {
             let latest: CrewDayDetailDTO = try await APIClient.shared.request(
                 CrewDayCrewEndpoints.day(editing),
                 expectedSessionGeneration: formReader.session
             )
-            guard let saved, latest.id == editing, latest.businessUserId == businessId, latest.canEdit,
-                  latest.editableFields.contains("worth"), latest.editableFields == saved.editableFields,
+            guard sameEditor, latest.id == editing, latest.businessUserId == businessId, latest.canEdit else { throw APIError.forbidden() }
+            guard let saved, latest.editableFields.contains("worth"), latest.editableFields == saved.editableFields,
                   latest.form == saved.form, latest.offer.serviceDate == saved.offer.serviceDate,
                   latest.offer.priceOptions == saved.offer.priceOptions, latest.capacity == saved.capacity,
                   latest.offer.minHomes == saved.offer.minHomes, latest.assignedUserIds == saved.assignedUserIds,

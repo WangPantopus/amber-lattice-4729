@@ -146,6 +146,16 @@ final class CrewDayCalendarCheckModel {
         }
     }
 
+    /// The normal refresh waits while confirming. An open calendar question still needs a current offer.
+    func recheckQuestion() async {
+        guard let question = calendarReview.question, let check = phase.value else { return }
+        do {
+            try await recheck(check)
+        } catch {
+            if CrewDayErrors.deniesAccess(error) || calendarReview.question?.id == question.id { forget() }
+        }
+    }
+
     func refresh() async {
         problem = nil
         heard = nil
@@ -266,7 +276,9 @@ struct CrewDayCalendarCheckView: View {
             isDeclining = false
             isDiscoverable = false
         }
-        .readsAgain(every: .seconds(60)) { await model.load() }
+        .readsAgain(every: .seconds(60)) {
+            if model.calendarReview.question == nil { await model.load() } else { await model.recheckQuestion() }
+        }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {
                 isDeclining = false

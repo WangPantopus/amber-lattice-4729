@@ -9,6 +9,7 @@
 import SwiftUI
 
 struct CrewDayFormView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model: CrewDayFormModel
     /// The invitation stands beside the fields already, so the last step doesn't show it twice.
     @State private var isPreviewBeside = false
@@ -74,6 +75,9 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.checkEditorOnReturn() } }
+        }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.denyTeamAccess() }
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)
