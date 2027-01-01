@@ -62,11 +62,12 @@ data class SlotPickerArgs(
     val opening: LinkedOpening? = null,
     /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
     val wantedStart: String? = null,
+    /** Who was signed in when the calendar opened. A request for one provider is that account's only. */
+    val waitlistActor: String? = null,
     /** Fetch fresh slots after a terms change even if the service name and duration stayed the same. */
     val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
     val preferredDay: LocalDate? = null,
-    val waitlistActor: String? = null,
 )
 
 /** A visit can have a listed price even when no money is due at booking. Keep the public wording intact. */
