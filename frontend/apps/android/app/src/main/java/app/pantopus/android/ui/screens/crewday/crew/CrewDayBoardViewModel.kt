@@ -38,6 +38,10 @@ data class CrewDayTeammate(
     val name: String,
 )
 
+/** A day can identify a draft even if this home has no morning left to keep. */
+internal fun CrewDayDetailDto.reportDays(): Map<String, String> =
+    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).associate { it.id to id }
+
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
 @HiltViewModel
 @Suppress("TooManyFunctions")
@@ -70,6 +74,21 @@ class CrewDayBoardViewModel
             }
         }
 
+        private val reader by lazy { reports.beforeReading() }
+
+        private fun stillReading(): Boolean {
+            if (accessLost) return false
+            val now = reports.beforeReading()
+            if (now.account != null && reader.account == now.account && reader.session == now.session) return true
+            closeBoard(NetworkError.Forbidden)
+            return false
+        }
+
+        private fun closeBoard(error: NetworkError) {
+            if (!closeIfDenied(error)) return
+            clearRoute()
+        }
+
         val routeAvailable: Boolean get() = !accessLost
 
         /** A former worker may see the date and title, but this entry can never regain its private children. */
@@ -78,10 +97,7 @@ class CrewDayBoardViewModel
             asked: CrewDayReadTicket,
         ) {
             if (accessLost || day.id != dayId) return
-            if (day.canEdit || day.onRoute) {
-                val homes = day.routes.flatMap { it.stops + it.offRoute } + day.groups.flatMap { it.homes }
-                return reports.rememberDays(businessId, homes.associate { it.id to dayId }, asked)
-            }
+            if (day.canEdit || day.onRoute) return reports.rememberDays(businessId, day.reportDays(), asked)
             val summary =
                 CrewDayDetailDto(
                     id = day.id,
@@ -92,24 +108,34 @@ class CrewDayBoardViewModel
                     onRoute = false,
                 )
             retire(CrewDayUiState.Loaded(summary))
+            clearRoute()
+            reports.dayRefused(dayId, businessId, NetworkError.Forbidden, asked)
+        }
+
+        private fun clearRoute() {
             _team.value = null
             _past.value = null
             _outOfReach.value = null
             reach = CrewDayReachDto()
-            reports.dayRefused(dayId, businessId, NetworkError.Forbidden, asked)
         }
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> {
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
-            return repository.day(dayId).also {
-                when (it) {
-                    is NetworkResult.Success -> {
-                        observeDay(it.data, asked)
-                        if (!accessLost && it.data.id == dayId) reports.keepDay(dayId, it.data.mornings(businessId), asked)
-                    }
-                    is NetworkResult.Failure -> reports.dayRefused(dayId, businessId, it.error, asked)
+            val result = repository.day(dayId)
+            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            when (result) {
+                is NetworkResult.Success -> {
+                    observeDay(result.data, asked)
+                    if (!accessLost && result.data.id == dayId) reports.keepDay(dayId, result.data.mornings(businessId), asked)
+                }
+                is NetworkResult.Failure -> {
+                    closeBoard(result.error)
+                    reports.dayRefused(dayId, businessId, result.error, asked)
                 }
             }
+            if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            return result
         }
 
         fun openDay(notTaxed: Boolean = false) =
