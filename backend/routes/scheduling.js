@@ -1142,8 +1142,8 @@ router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().v
   }
 }));
 
-router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
@@ -1166,7 +1166,7 @@ function paymentForBusiness(booking, outcome, canChange = true) {
 // Asked again on a booking already cancelled or declined, it answers how its refund stands now and tries what is still owed
 // once more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
-  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
+  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host', { reviewed: req.body.reviewed });
   return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));

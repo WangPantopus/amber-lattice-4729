@@ -326,11 +326,16 @@ function BookingsInbox() {
       if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef, {
+          start_at: row.booking.start_at, host_user_id: row.booking.host_user_id ?? null,
+        });
         toast.success("Booking approved.");
         answered(row);
       } catch (err) {
-        toast.error(decodeError(err).message);
+        const d = decodeError(err);
+        toast.error(d.message);
+        // The guest moved it meanwhile: the list shows the new time before anyone says yes again.
+        if (d.kind === "error" && d.code === "BOOKING_CHANGED") setReloadKey((k) => k + 1);
       } finally {
         setBusyId(null);
       }
