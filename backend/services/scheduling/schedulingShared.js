@@ -163,6 +163,12 @@ function waitlistLengths(eventType) {
   return [...new Set(offered.filter(n => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
 }
 
+/** Whether a customer can join this service's waitlist for one person: a business's public service with a price in dollars. */
+function takesProviderRequests(eventType) {
+  return eventType.owner_type === 'business' && eventType.visibility === 'public' && eventType.price_cents > 0
+    && String(eventType.currency || 'USD').toUpperCase() === 'USD' && waitlistLengths(eventType).length > 0;
+}
+
 /**
  * Public scheduling is switched off for the first launch (`public_scheduling`, docs/launch-scope-flags-2026-10-01.md).
  * While it is off nobody can be booked: the routes that take a booking, change a booking page or send a booking note
@@ -179,6 +185,7 @@ module.exports = {
   schedulingOn,
   requireSchedulingOn,
   waitlistLengths,
+  takesProviderRequests,
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,

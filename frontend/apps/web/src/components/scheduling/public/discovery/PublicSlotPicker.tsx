@@ -354,7 +354,7 @@ export default function PublicSlotPicker({
   const hostMissing = hostId && hosts && !hosts.some((host) => host.id === hostId);
   const provider = hosts?.find((person) => person.id === hostId);
   const canRequestProvider = !!provider?.name.trim() && !!eventType.terms_revision
-    && !!eventType.price_text && !hasCoupon;
+    && eventType.waitlist_with_provider === true && !hasCoupon;
   const latestRead = useRef(0);
   const opened = useRef(false);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {

@@ -38,7 +38,7 @@ const { noteNoTimes } = require('../services/scheduling/noTimes');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, takesProviderRequests, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -1053,8 +1053,7 @@ const joinWaitlist = named => asyncHandler(async (req, res) => {
   const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
   const lengths = waitlistLengths(eventType);
   const shortest = named ? req.body.duration_min : lengths[0];
-  if (named && (!lengths.includes(shortest) || !(eventType.price_cents > 0)
-    || String(eventType.currency || 'USD').toUpperCase() !== 'USD')) {
+  if (named && (!lengths.includes(shortest) || !takesProviderRequests(eventType))) {
     return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Check the service price and length again.' });
   }
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {

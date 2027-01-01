@@ -3,7 +3,7 @@
 // ============================================================
 
 const { createHash } = require('node:crypto');
-const { schedulingOn } = require('./schedulingShared');
+const { schedulingOn, takesProviderRequests } = require('./schedulingShared');
 const { eventTypeWhere, placesFor } = require('./bookingPlace');
 const { money: moneyText } = require('../businessMoney/shared');
 const payments = require('./schedulingPaymentsService');
@@ -141,6 +141,9 @@ async function publicEventTypeViews(eventTypes, { review = false, detail = false
       if (intake.length) offer.push(intake);
       const terms = JSON.stringify(offer);
       view.terms_revision = createHash('sha256').update(terms).digest('hex');
+      // After the revision and never part of it: stored requests and bookings under review keep matching.
+      // Older servers can't take such a request and don't send this, so the button waits for it.
+      if (takesProviderRequests(et)) view.waitlist_with_provider = true;
     }
     if (detail) view.questions = intake;
     return view;

@@ -609,6 +609,8 @@ export interface PublicEventType {
   allow_invitee_reschedule?: boolean;
   /** Public business service as shown for review. Absent on older servers. */
   terms_revision?: string;
+  /** A customer can join the waitlist for one person. Absent where they can't, and on servers that can't take it yet. */
+  waitlist_with_provider?: boolean;
   id: string;
   /** Whether someone without an account can pay for it. Absent from older servers. */
   guest_checkout?: { available: boolean };
