@@ -24,18 +24,28 @@ export default function ConnectedCalendars({ businessId, updated }: { businessId
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
+  // Only somebody who already had this card is told that it can't be read. Nobody else knows there is one.
+  const shown = useRef(false);
+  const [unread, setUnread] = useState('');
   useEffect(() => {
     let live = true;
     const person = personOf(null);
-    const forget = () => { if (live) { owner.current = null; setPage(null); setRemoving(null); setTarget(''); } };
+    const forget = () => { if (live) { owner.current = null; shown.current = false; setPage(null); setUnread(''); setProblem(''); setRemoving(null); setTarget(''); } };
     const verify = () => { if (!isPerson(null, person)) forget(); };
     window.addEventListener('storage', verify);
     document.addEventListener('visibilitychange', verify);
     owner.current = person;
     crewDays.crewCalendars(businessId).then((result) => {
-      if (live && isPerson(null, person) && result.on === true && result.business_id === businessId) setPage(result);
+      if (live && isPerson(null, person) && result.on === true && result.business_id === businessId) { shown.current = true; setUnread(''); setPage(result); }
       else forget();
-    }).catch(forget);
+    }).catch((error) => {
+      const { message, status } = apiError(error);
+      if (!live) return;
+      if (!shown.current || !isPerson(null, person) || [401, 403, 404, 410].includes(status ?? 0)) { forget(); return; }
+      setPage(null);
+      setRemoving(null);
+      setUnread(message);
+    });
     return () => {
       live = false;
       owner.current = null;
@@ -43,6 +53,12 @@ export default function ConnectedCalendars({ businessId, updated }: { businessId
       document.removeEventListener('visibilitychange', verify);
     };
   }, [businessId, round]);
+  if (unread) return <Card title="Connected calendars">
+    <div className="space-y-3">
+      <Problem>{problem || unread}</Problem>
+      <button type="button" className={secondaryButton} onClick={() => { setUnread(''); setRound((n) => n + 1); }}>Try again</button>
+    </div>
+  </Card>;
   if (!page || page.business_id !== businessId) return null;
   const run = async (key: string, action: () => Promise<crewDays.CrewCalendars | { url: string }>) => {
     if (busy) return;
@@ -59,7 +75,9 @@ export default function ConnectedCalendars({ businessId, updated }: { businessId
       updated?.();
     } catch (error) {
       const { message, status } = apiError(error);
-      if (!isPerson(null, person) || status === 403 || status === 404) { setPage(null); return; }
+      if (!isPerson(null, person) || status === 401 || status === 403) { setPage(null); return; }
+      // Not found: that one calendar was disconnected elsewhere, or the access is gone. Reading again tells which.
+      if (status === 404 || status === 410) setPage(null);
       setRemoving(null);
       setProblem(message);
       setRound((n) => n + 1);

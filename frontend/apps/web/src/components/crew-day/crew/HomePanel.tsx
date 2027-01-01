@@ -320,7 +320,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.stop && <Stopped stop={home.stop} />}
       {home.stop && !home.stop.cleared && <ManagerCall phone={manager} />}
       <ExtraPending home={home} onOver={load} />
-      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} busy={Boolean(busy)}
+      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} board={{ current, revoke }} busy={Boolean(busy)}
         propose={actions.some((action) => action.key === 'extra') ? (more, time) => {
           open('extra');
           setCents(more);
