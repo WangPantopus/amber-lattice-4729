@@ -59,6 +59,7 @@ const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
+const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
 const { PAYMENT_STATES, getPaymentStateInfo } = require('../stripe/paymentStateMachine');
 const browseCache = require('../services/gig/browseCacheService');
 const affinityService = require('../services/gig/affinityService');
@@ -468,10 +469,15 @@ function privateListGig(gig, canViewPrivateWork) {
 
 // A saved Gig row sent back by a write such as /start. Its raw PostGIS columns
 // are EWKB hex strings, which the apps decode as location objects and reject;
-// drop them (as the create reply does) with the tracking fields above.
-function savedGigReply(gig, canViewPrivateWork = false) {
-  const safe = redactGigTracking(gig, canViewPrivateWork);
-  if (safe) for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];
+// drop them (as the create reply does) with the tracking fields above. `viewerId`: who reads the answer. They read the
+// address here only when the task's own page (GET /:id) shows it to them.
+function savedGigReply(gig, canViewPrivateWork = false, viewerId = null) {
+  const safe = redactGigTracking(gig, canViewPrivateWork, viewerId);
+  if (safe) {
+    for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];
+    const { precision, isOwner } = resolveGigPrecision(gig, viewerId);
+    applyLocationPrecision(safe, precision, isOwner, { setUnlockedFlag: false });
+  }
   return safe && withRequirements(safe);
 }
 
@@ -2537,7 +2543,6 @@ router.get('/', optionalAuth, async (req, res) => {
       const posterFields = await loadTaskPosterFields(rows);
       const gigsWithCounts = rows.map((g) => {
         // Apply per-viewer location privacy
-        const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
         const { precision, isOwner, locationUnlocked } = resolveGigPrecision(g, currentUserId);
 
         let approxLat = g.approx_latitude;
@@ -3820,7 +3825,6 @@ router.get('/:id', optionalAuth, async (req, res) => {
     delete gig.approx_location;
 
     // Enforce location privacy based on precision + viewer relationship
-    const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
     const { precision, isOwner, locationUnlocked } = resolveGigPrecision(gig, currentUserId);
     if (gig.location) {
       applyLocationPrecision(gig.location, precision, isOwner, { stripAddress: false, setUnlockedFlag: false });
@@ -3998,7 +4002,7 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
     browseCache.clear();
     emitGigUpdate(req, id, 'status-change');
 
-    res.json({ gig: savedGigReply(updatedGig, true) });
+    res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Gig update error', { error: err.message, gigId: req.params.id });
@@ -4691,7 +4695,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-accepted');
     emitGigUpdate(req, gigId, 'status-change');
     return res.json({
-      gig: withoutInviteAndSeries(updatedGig) || null,
+      gig: savedGigReply(updatedGig, true, req.user.id),
       bid: { ...bid, status: 'accepted' },
       roomId,
       paymentRequired: false,
@@ -4779,7 +4783,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
     emitGigUpdate(req, gigId, 'status-change');
 
     return res.json({
-      gig: withoutInviteAndSeries(updatedGig) || null,
+      gig: savedGigReply(updatedGig, true, req.user.id),
       bid: { ...bid, status: 'accepted', pending_payment_expires_at: null, pending_payment_intent_id: null },
       roomId,
       message: finalized.reused ? 'Bid acceptance already confirmed' : 'Bid accepted and gig assigned.',
@@ -5404,7 +5408,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
     if (gig.status !== 'assigned') {
       const { saved, error } = await recoverSavedStart();
       if (error) return res.status(503).json({ error: 'Unable to verify the current task' });
-      if (saved) return res.json({ gig: savedGigReply(saved, true), reused: true });
+      if (saved) return res.json({ gig: savedGigReply(saved, true, req.user.id), reused: true });
       return res
         .status(400)
         .json({ error: `Gig must be assigned to start (current: ${gig.status})` });
@@ -5440,7 +5444,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
       // reporting a failure for work the same worker has already started.
       const { saved, error } = await recoverSavedStart();
       if (error) return res.status(503).json({ error: 'Unable to verify the current task' });
-      if (saved) return res.json({ gig: savedGigReply(saved, true), reused: true });
+      if (saved) return res.json({ gig: savedGigReply(saved, true, req.user.id), reused: true });
       logger.error('Error starting gig', { error: updateError?.message || 'Payment snapshot changed', gigId, userId });
       if (updateError?.code === '23514') {
         return res.status(409).json({ error: 'Payment authorization changed. Please check its status before starting.', code: 'payer_authorization_required' });
@@ -5471,7 +5475,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
     }
 
     emitGigUpdate(req, gigId, 'status-change');
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Start gig error', { error: err.message });
     return res.status(500).json({ error: 'Failed to start gig' });
@@ -5853,7 +5857,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     const proof = { completion_note: note ? String(note).slice(0, 2000) : null,
       completion_photos: safePhotos, completion_checklist: safeChecklist };
     if (gig.status === 'completed') {
-      if (matchesWorkerCompletion(gig, userId, proof)) return res.json({ gig: savedGigReply(gig, true), reused: true });
+      if (matchesWorkerCompletion(gig, userId, proof)) return res.json({ gig: savedGigReply(gig, true, req.user.id), reused: true });
       return res.status(409).json({ code: 'COMPLETION_CHANGED', error: 'This task already has different completion details. Refresh its details.' });
     }
     let hasProofPhoto = false;
@@ -5891,7 +5895,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
       || !Array.isArray(result.notifications) || typeof result.reused !== 'boolean') {
       return res.status(503).json({ error: 'Completion could not be confirmed. Please retry.' });
     }
-    if (result.reused) return res.json({ gig: savedGigReply(updatedGig, true), reused: true });
+    if (result.reused) return res.json({ gig: savedGigReply(updatedGig, true, req.user.id), reused: true });
 
     // ─── Track category affinity (non-blocking) ───
     if (gig.category && gig.accepted_by) {
@@ -5905,7 +5909,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
 
     emitGigUpdate(req, gigId, 'completion-update');
     emitGigUpdate(req, gigId, 'status-change');
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Mark completed error', { error: err.message });
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to mark gig completed' });
@@ -6033,7 +6037,7 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { satisfaction, note, expectedReview } = req.body || {};
     const updatedGig = await confirmCompletionHelper(req, { gigId, userId, satisfaction, note, expectedReview });
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Confirm completion error', { error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
@@ -6062,7 +6066,7 @@ const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
   emitGigUpdate(req, req.params.gigId, 'completion-update');
   return next();
 });
-const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true) });
+const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true, req.user.id) });
 router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
   await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
   return answerProblem(req, res);
@@ -6085,7 +6089,7 @@ const endingRoute = (act) => async (req, res) => {
   try {
     const gig = await act(req);
     for (const event of ['completion-update', 'status-change', 'payment-update']) emitGigUpdate(req, gig.id, event);
-    return res.json({ gig: savedGigReply(gig, true), ending: await endingView(gig, req.user.id) });
+    return res.json({ gig: savedGigReply(gig, true, req.user.id), ending: await endingView(gig, req.user.id) });
   } catch (err) {
     if (!err.statusCode) logger.error('Ending a task failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
@@ -6106,7 +6110,7 @@ router.post('/:gigId/complete', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { satisfaction, note, expectedReview } = req.body || {};
     const updatedGig = await confirmCompletionHelper(req, { gigId, userId, satisfaction, note, expectedReview });
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Complete gig error', { error: err.message });
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to confirm completion' });
@@ -6164,7 +6168,7 @@ const newTimeRoute = (act) => async (req, res) => {
     const gig = await act(req);
     for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gig.id, event);
     const worker = String(gig.accepted_by) === String(req.user.id);
-    return res.json({ gig: savedGigReply(gig, true), new_time: await require('../services/gigNewTime').viewFor(gig, { worker }) });
+    return res.json({ gig: savedGigReply(gig, true, req.user.id), new_time: await require('../services/gigNewTime').viewFor(gig, { worker }) });
   } catch (err) {
     if (!err.statusCode) logger.error('A new time for a task failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
@@ -7684,7 +7688,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     });
     res.json({
       incident,
-      gig: withoutInviteAndSeries(updatedGig),
+      gig: savedGigReply(updatedGig, true, userId),
       fee: chargedFeeCents / 100,
       holdRelease,
       ...(!isPoster ? { feeCharge } : {}),
