@@ -454,7 +454,7 @@ public struct GigDetailView: View {
                 )
             }
             if LaunchFeatures.openGigs, viewModel.viewerIsOwner {
-                GigTaskInquiry(detail: viewModel)
+                GigTaskInquiry(detail: viewModel, onOpenChat: onOpenChat)
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
             if viewModel.showFulfillmentPanel {
