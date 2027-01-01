@@ -255,6 +255,14 @@ export function getGigOutreach(gigId: string): Promise<GigOutreach> {
   return get<GigOutreach>(`/api/gigs/${encodeURIComponent(gigId)}/outreach`);
 }
 
+/** Prepare only the direct room. Chat records the inquiry after the message is sent. */
+export function openTaskInquiryRoom(businessId: string) {
+  return post<{ roomId: string }>(
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
+    { source: 'gig_outreach' },
+  );
+}
+
 /**
  * Get a single gig by ID with full details
  */
@@ -455,12 +463,14 @@ export async function startGig(gigId: string, expected?: StartGigExpectedTerms):
 /**
  * Worker marks gig completed: in_progress -> completed
  * @param proof - Optional proof of completion: note, photos, checklist
+ * @param expected - The assignment shown to the helper, with timestamps as received.
  */
 export async function markGigCompleted(
   gigId: string,
-  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] }
+  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] },
+  expected?: StartGigExpectedTerms & { expectedStartedAt: string | null }
 ): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, proof || {});
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, { ...proof, ...expected });
 }
 
 /**
@@ -1018,8 +1028,9 @@ export function workerRelease(
 
 export interface ReliabilityStats {
   user_id: string;
-  reliability_score: number;
-  completion_rate: number;
+  /** Hidden on a saved public profile link, including its owner preview. */
+  reliability_score: number | null;
+  completion_rate: number | null;
   no_show_count: number;
   late_cancel_count: number;
   gigs_completed: number;

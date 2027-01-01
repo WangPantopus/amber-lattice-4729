@@ -46,7 +46,12 @@ struct CrewDayNextStop: View {
                 CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             }
             if model.sheet == nil {
-                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode, next: model.problemNext) {
+                CrewDayStepProblem(
+                    text: model.problemAt == home.id ? model.problem : nil,
+                    home: home,
+                    code: model.problemCode,
+                    next: model.problemNext
+                ) {
                     onOpen($0 == "release" ? .release : .newTime)
                 }
             }
@@ -65,14 +70,19 @@ struct CrewDayNextStop: View {
             CrewDayBeside(alignment: .center) {
                 if let address = home.address {
                     MapsAsk { ask in
-                        CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
-                            .accessibilityIdentifier("crewDay.next.directions")
+                        CrewDayIconButton(title: "Directions", icon: .navigation) {
+                            if model.nextStop == home { ask(.words(address.whole, byCar: true)) }
+                        }
+                        .accessibilityIdentifier("crewDay.next.directions")
                     }
+                    .id(address)
                 }
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
             }
-            CrewDayProblemButton(home: home) { model.problemHome = home }
+            CrewDayProblemButton(home: home) {
+                if model.nextStop == home { model.problemHome = home }
+            }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,9 +93,10 @@ struct CrewDayNextStop: View {
     }
 
     private func go(_ next: CrewDayActionDTO) async {
+        guard model.nextStop == home, self.next == next else { return }
         switch next.key {
-        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
-        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
+        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), home: home.id)
+        case "start": await model.startWork(home)
         case "access_restored": await model.tap(next.key, home: home.id)
         default: onOpen(.report)
         }
@@ -157,13 +168,19 @@ struct CrewDayRouteSection: View {
 
 struct CrewDayGroupSection: View {
     let group: CrewDayDetailDTO.Group
+    /// The day's own date: a home that moved to another one says its own.
+    let date: String
     let chosen: String?
     let onOpen: @MainActor (CrewDayHomeDTO) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
-            ForEach(group.homes) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
+            ForEach(group.homes) { home in
+                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.dateLine(than: date)) {
+                    onOpen(home)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -178,6 +195,8 @@ struct CrewDayHomeRow: View {
     var number: Int?
     /// For somebody who works the route and doesn't run it.
     var hidesMoney = false
+    /// Its own date, where the day it belongs to has another.
+    var movedText: String?
     var up: (@MainActor () -> Void)?
     var down: (@MainActor () -> Void)?
     let onOpen: @MainActor () -> Void
@@ -207,6 +226,7 @@ struct CrewDayHomeRow: View {
                             VStack(alignment: .leading, spacing: Spacing.s1) { names }
                         }
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+                        if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let line = home.state.line,
                            !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
@@ -249,7 +269,7 @@ struct CrewDayHomeRow: View {
         Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
         // The server still says "Working": what is finished and waits on this device is said first.
         if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage)
-            || CrewDayReports.shared.stops.waits(home.id) {
+            || CrewDayReports.shared.stops.isUnconfirmed(home.id) {
             CrewDayChip(text: "Not sent", tone: "warn")
         } else {
             CrewDayChip(text: home.state.label, tone: home.state.tone)
@@ -348,6 +368,7 @@ struct CrewDayMoneyCard: View {
             CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
             // Each rate in the server's words: who pays the card's fee goes with it.
             ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
+            if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
@@ -376,6 +397,14 @@ private enum CrewDayFees {
 }
 
 extension CrewDayDetailDTO {
+    /// Only a server from before `confirm_with` used the spots taken. A null or unreadable count is never consent.
+    var confirmHomes: Int? {
+        guard !hasTripConditions, canEdit, can.confirmEarly, status == "open", !offer.confirmed else { return nil }
+        guard !usesLegacyCount || !editableFields.contains("worth") else { return nil }
+        guard let count = usesLegacyCount ? card.committed : confirmWith?.homes, count > 0 else { return nil }
+        return count
+    }
+
     /// Homes that asked to hear again can be invited, while the day takes new ones and a spot is free.
     var takesPastCustomers: Bool {
         pastCustomers > 0 && status == "open" && card.committed < capacity && paidRoutes?.closedText == nil

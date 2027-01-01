@@ -84,7 +84,7 @@ function factsOf(day, rows, paymentsOf) {
   const charges = rows.flatMap(paymentsOf);
   const done = rows.filter((b) => b.done_at);
   const late = done.filter((b) => b.started_at && Date.parse(b.started_at) > rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis());
-  return { homes_done: done.length, homes_with_photos: done.filter((b) => (b.photo_paths || []).length > 0).length, late_starts: late.length, reports: rows.filter((b) => b.problem_kind).length,
+  return { homes_done: done.length, homes_with_photos: done.filter((b) => (b.photo_paths || []).length > 0).length, late_starts: late.length, unknown_starts: done.filter((b) => !b.started_at).length, reports: rows.filter((b) => b.problem_kind).length,
     refunds: rows.filter((b) => b.refunded_cents > 0).length, refunded_cents: rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0),
     disputes: { open: charges.filter(isDisputed).length, won: charges.filter((p) => p.dispute_status === 'won').length, lost: charges.filter(isLost).length } };
 }

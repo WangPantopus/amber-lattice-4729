@@ -30,6 +30,7 @@ struct CrewDayRouteSections: View {
             ForEach(model.stopped) { home in
                 CrewDayStoppedStop(home: home, model: model) { onOpen(home, $0) }.crewDaySection(.leading, 1)
             }
+            if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         }
         if day.onRoute == false {
             CrewDayStateCard(
@@ -47,12 +48,7 @@ struct CrewDayRouteSections: View {
             doHere.crewDaySection(.trailing, 3)
             CrewDayCantNow(home: next, model: model) { onOpen(next, $0) }.crewDaySection(.trailing, 4)
         } else if let route = model.route, route.total > 0, route.done == route.total {
-            CrewDayStateCard(
-                tone: "good",
-                title: route.total == 1 ? "Your stop is done" : "All \(route.total) stops are done",
-                words: "The households have your reports. Thanks."
-            )
-            .crewDaySection(.leading, 2)
+            finished(route.total).crewDaySection(.leading, 2)
         } else {
             CrewDayStateCard(tone: day.card.state.tone, title: day.card.state.title, words: day.card.state.body).crewDaySection(.leading, 2)
         }
@@ -61,6 +57,18 @@ struct CrewDayRouteSections: View {
     }
 
     // MARK: Its parts
+
+    /// Every report is with its home. A visit the crew agreed to come back for is still owed, and is said here.
+    private func finished(_ total: Int) -> some View {
+        let back = stops.filter { ["done", "paid"].contains($0.status) && $0.state.group == "ready" }
+        var title = total == 1 ? "Your stop is done" : "All \(total) stops are done"
+        var words = "The households have your reports. Thanks."
+        if let first = back.first {
+            title = total == 1 ? "Your report is in" : "All \(total) reports are in"
+            words = back.count == 1 ? "Return to \(place(of: first))." : "Return to \(back.count) homes."
+        }
+        return CrewDayStateCard(tone: back.isEmpty ? "good" : "warn", title: title, words: words)
+    }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -190,7 +198,7 @@ struct CrewDayCantNow: View {
             // The next home is often next door: nobody has to say first that they are on the way.
             if let start = action("start"), start.style != "primary" {
                 CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
-                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id)) }
+                    Task { await model.startWork(home) }
                 }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.next.alreadyHere")

@@ -56,6 +56,102 @@ function percentOfCents(cents, pct) {
 const OWN_PCT = Object.freeze({ plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5, catalog_order: 2, gift_card: 2 });
 const PANTOPUS_CEILING_PCT = Object.freeze({ plan_bill: 5, pay_link: 5 });
 
+// Removing a coupon is permission to abandon this unpaid checkout only. In particular it must
+// never use the ordinary cancellation path's permission to release an authorized card.
+async function checkUnpaidBooking(payment, expected) {
+  const { bookingId, payerId, paymentIntentId, redemptionId, reservedUntil } = expected || {};
+  const meta = payment.metadata;
+  if (!bookingId || !payerId || !paymentIntentId || !redemptionId || !payment.payee_id || !payment.stripe_customer_id
+      || typeof reservedUntil !== 'string' || !Number.isFinite(Date.parse(reservedUntil))
+      || payment.payment_type !== 'booking_payment' || payment.booking_id !== bookingId || payment.gig_id || payment.is_guest
+      || payment.sold_type !== 'booking' || payment.sold_id !== bookingId || payment.payer_id !== payerId
+      || payment.stripe_payment_intent_id !== paymentIntentId || meta?.kind !== 'booking' || meta.booking_id !== bookingId
+      || meta.business_user_id !== payment.payee_id || meta.offer_redemption_id !== redemptionId
+      || !Number.isSafeInteger(meta.coupon_discount_cents) || meta.coupon_discount_cents <= 0 || meta.booking_cancellation
+      || payment.dispute_id || payment.payment_succeeded_at || payment.captured_at || payment.held_at
+      || payment.stripe_charge_id || payment.stripe_transfer_id || payment.refunded_amount
+      || ![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.READY_TO_AUTHORIZE,
+        PAYMENT_STATES.SETUP_PENDING, PAYMENT_STATES.CANCELED].includes(payment.payment_status)) {
+    throw conflict('Booking payment changed');
+  }
+  const [booking, hold] = await Promise.all([
+    supabaseAdmin.from('Booking').select('policy_snapshot').eq('id', bookingId).eq('payment_id', payment.id)
+      .eq('status', 'pending').eq('invitee_user_id', payerId).eq('owner_type', 'business')
+      .eq('owner_id', payment.payee_id).eq('owner_user_id', payment.payee_id).is('package_credit_id', null).maybeSingle(),
+    supabaseAdmin.from('OfferRedemption').select('id').eq('id', redemptionId).eq('booking_id', bookingId)
+      .eq('merchant_id', payment.payee_id).eq('status', 'reserved').eq('reserved_payment_intent_id', paymentIntentId)
+      // Match the original Postgres timestamp without losing microseconds to a JS Date conversion.
+      .eq('reserved_until', reservedUntil).maybeSingle(),
+  ]);
+  const policy = booking.data?.policy_snapshot;
+  if (booking.error || hold.error || !hold.data || policy?.requires_approval !== false
+      || policy.coupon?.redemption_id !== redemptionId || policy.coupon.discount_cents !== meta.coupon_discount_cents) {
+    throw conflict('Booking checkout changed');
+  }
+}
+
+function checkUnpaidIntent(payment, intent) {
+  const meta = intent.metadata;
+  if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(intent.status)
+      || intent.amount_received !== 0 || intent.amount_capturable !== 0
+      || meta?.kind !== 'booking' || meta.booking_id !== payment.booking_id || meta.business_user_id !== payment.payee_id
+      || meta.offer_redemption_id !== payment.metadata.offer_redemption_id
+      || meta.coupon_discount_cents !== String(payment.metadata.coupon_discount_cents)) {
+    throw conflict('Unpaid booking intent not confirmed');
+  }
+}
+
+// The scheduling writer uses the same snapshot when it creates a checkout.
+// Keep the customer and policy on the server. The intent carries only the digest.
+function bookingCheckoutTerms(booking) {
+  const { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
+    event_type_id, start_at, end_at, location_mode, policy_snapshot } = booking;
+  const expected = { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
+    event_type_id, start_at, end_at, location_mode, policy_snapshot };
+  return { expected, attempt: createHash('sha256').update(JSON.stringify(expected)).digest('hex') };
+}
+
+// A checkout refused before its sheet opened has neither a booking link nor
+// a coupon reservation to release. Only its original, still-unused intent may end.
+async function checkRefusedBooking(payment, expected) {
+  const { bookingId, paymentIntentId, attempt, refused } = expected || {};
+  const meta = payment.metadata;
+  if (!bookingId || !paymentIntentId || !payment.stripe_customer_id || !payment.payee_id
+      || typeof attempt !== 'string' || !/^[a-f0-9]{64}$/.test(attempt)
+      || !['ALREADY_REDEEMED', 'COUPON_IN_USE', 'BOOKING_EXPIRED'].includes(refused)
+      || payment.payment_type !== 'booking_payment' || payment.gig_id || payment.booking_id
+      || payment.sold_type !== 'booking' || payment.sold_id !== bookingId
+      || payment.stripe_payment_intent_id !== paymentIntentId || meta?.kind !== 'booking'
+      || meta.booking_id !== bookingId || meta.booking_attempt !== attempt || meta.booking_link_refused !== refused
+      || 'booking_linked' in meta || 'booking_cancellation' in meta || payment.funded_from_wallet
+      || payment.dispute_id || payment.payment_succeeded_at || payment.captured_at || payment.held_at
+      || payment.stripe_charge_id || payment.stripe_transfer_id || payment.refunded_amount
+      || ![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.CANCELED].includes(payment.payment_status)) {
+    throw conflict('Booking refusal changed');
+  }
+
+  const { data: booking, error } = await supabaseAdmin.from('Booking')
+    .select('created_at, updated_at, owner_type, owner_id, owner_user_id, host_user_id, invitee_user_id, event_type_id, start_at, end_at, location_mode, policy_snapshot, guest_checkout_token_hash')
+    .eq('id', bookingId).eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null).maybeSingle();
+  if (error || !booking || bookingCheckoutTerms(booking).attempt !== attempt
+      || (booking.owner_user_id || booking.host_user_id) !== payment.payee_id
+      || booking.event_type_id !== meta.event_type_id || booking.invitee_user_id !== payment.payer_id
+      || payment.is_guest !== (booking.invitee_user_id === null)
+      || (payment.is_guest && (!meta.guest_ref || booking.guest_checkout_token_hash?.slice(0, 32) !== meta.guest_ref))
+      || (booking.owner_type === 'business' && (booking.owner_id !== payment.payee_id || meta.business_user_id !== booking.owner_id))) {
+    throw conflict('Booking checkout changed');
+  }
+}
+
+function checkRefusedIntent(payment, intent) {
+  const fields = ['kind', 'booking_id', 'booking_attempt', 'event_type_id', 'business_user_id', 'offer_redemption_id', 'coupon_discount_cents'];
+  if (!['requires_payment_method', 'canceled'].includes(intent.status) || intent.amount_received !== 0 || intent.amount_capturable !== 0
+      || (payment.payment_status === PAYMENT_STATES.CANCELED && intent.status !== 'canceled')
+      || fields.some(key => intent.metadata?.[key] !== (payment.metadata[key] == null ? undefined : String(payment.metadata[key])))) {
+    throw conflict('Unused booking intent not confirmed');
+  }
+}
+
 class StripeService {
   async _getGigInfo(gigId) {
     if (!gigId) return null;
@@ -1504,7 +1600,8 @@ class StripeService {
       assertAuthorizedIntent(payment, intent);
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
-      if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
+      // A task's has a better proof than that note: its prepared approval, which the poster's yes, their silence once they had opened the booking, or support's decision writes (21-hiring-hold-contract.md, 7.4).
+      if (isGig ? payment.metadata?.agent_attempt_id && payment.gig_completion_original?.state !== 'pending' : !payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
       if (isGig) {
         const { data, error } = await supabaseAdmin.rpc('prepare_paid_gig_capture', { p_payment_id: payment.id });
         if (error || !data?.payment || data.error) throw conflict('Capture could not be prepared. Please retry.');
@@ -1645,12 +1742,32 @@ class StripeService {
     throw conflict('Direct Connect transfers require a durable settlement workflow.');
   }
 
+  bookingCheckoutTerms(booking) {
+    return bookingCheckoutTerms(booking);
+  }
+
+  // Call by name so an older service cannot silently ignore a new guard option.
+  cancelRefusedBooking(paymentId, expectedRefusedBooking) {
+    return this.cancelAuthorization(paymentId, { askStripe: true, expectedRefusedBooking });
+  }
+
   /**
    * Cancel a PaymentIntent authorization (release the hold).
    * Used when a gig is cancelled before capture.
-   * @param {{ askStripe?: boolean }} [options]  askStripe: one already cancelled here is cancelled at Stripe too, if it isn't
+   * @param {{ askStripe?: boolean, expectedUnpaidBooking?: {
+   *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
+   * }, expectedRefusedBooking?: { bookingId: string, paymentIntentId: string, attempt: string, refused: string } }} [options]
+   * An unpaid booking always requires provider confirmation, even after a local cancellation.
    */
-  async cancelAuthorization(paymentId, { askStripe = false } = {}) {
+  async cancelAuthorization(paymentId, options = {}) {
+    const { askStripe = false, expectedUnpaidBooking } = options;
+    const taskOnly = Object.hasOwn(options, 'expectedTaskAttempt');
+    const refused = Object.hasOwn(options, 'expectedRefusedBooking');
+    const linked = Object.hasOwn(options, 'expectedUnpaidBooking');
+    const unpaidOnly = linked || refused;
+    const checkBooking = refused ? checkRefusedBooking : checkUnpaidBooking;
+    const checkIntent = refused ? checkRefusedIntent : checkUnpaidIntent;
+    const expected = refused ? options.expectedRefusedBooking : expectedUnpaidBooking;
     try {
       const { data: payment } = await supabaseAdmin
         .from('Payment')
@@ -1668,6 +1785,16 @@ class StripeService {
         PAYMENT_STATES.READY_TO_AUTHORIZE,
       ];
 
+      if ((refused && linked) || (!refused && Object.hasOwn(payment.metadata || {}, 'booking_link_refused'))) {
+        throw conflict('Explicit booking refusal required');
+      }
+      if (unpaidOnly) {
+        if (askStripe !== true) throw conflict('Provider confirmation required');
+        await checkBooking(payment, expected);
+      }
+      if (taskOnly && (!options.expectedTaskAttempt || !payment.stripe_payment_intent_id || unpaidOnly || !askStripe)) {
+        throw conflict('Original Task hold required');
+      }
       const cancelledHere = payment.payment_status === PAYMENT_STATES.CANCELED;
       if (cancelledHere && !askStripe) return { success: true, reused: true };
       if (!cancelledHere && !cancellableStates.includes(payment.payment_status)) {
@@ -1679,6 +1806,21 @@ class StripeService {
       if (payment.stripe_payment_intent_id) {
         let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
         assertIntentBinding(payment, intent);
+        if (unpaidOnly) checkIntent(payment, intent);
+        if (unpaidOnly && intent.status !== 'canceled') {
+          // The lookup can outlive a booking confirmation or replacement card.
+          const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
+          if (error || !current) throw conflict('Booking payment changed');
+          await checkBooking(current, expected);
+          // The card may have been authorized while we were checking the booking.
+          intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+          assertIntentBinding(current, intent);
+          checkIntent(current, intent);
+        }
+        if (taskOnly) {
+          // Recheck the booking and any transfer to a manual renewal after the provider read.
+          await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
+        }
         if (intent.status !== 'canceled') {
           try {
             intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
@@ -1688,7 +1830,9 @@ class StripeService {
           }
         }
         assertIntentBinding(payment, intent);
+        if (unpaidOnly) checkIntent(payment, intent);
         if (intent.status !== 'canceled') throw conflict('Provider cancellation has not been confirmed');
+        if (taskOnly) await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
       } else if (payment.stripe_setup_intent_id) {
         let intent = await stripe.setupIntents.retrieve(payment.stripe_setup_intent_id);
         if (providerId(intent.customer) !== payment.stripe_customer_id) throw conflict();
@@ -1699,12 +1843,25 @@ class StripeService {
       }
 
       if (cancelledHere) return { success: true, reused: true };
-      await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);
+      if (unpaidOnly || taskOnly) {
+        await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED, {}, payment);
+      } else {
+        await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);
+      }
 
       logger.info('Authorization canceled', { paymentId });
       return { success: true };
 
     } catch (err) {
+      // An interrupted lookup, cancellation or local write proves neither
+      // success nor failure. Leave the booking and coupon for reconciliation.
+      if (unpaidOnly) {
+        if (err?.code === 'payment_proof_required' && err.statusCode === 409) throw err;
+        logger.error('Booking cancellation not confirmed', { paymentId });
+        throw Object.assign(new Error('We couldn’t confirm cancellation. Check the booking before trying again.'), {
+          statusCode: 503, code: 'BOOKING_CANCELLATION_UNCONFIRMED',
+        });
+      }
       logger.error('Error canceling authorization', { error: err.message, paymentId });
       throw err;
     }

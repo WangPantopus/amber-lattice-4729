@@ -11,6 +11,9 @@ import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Choice, Field, Problem, TextArea, TextInput, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton } from '../parts';
 import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
+import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
+import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
+import { rateOf } from './TaxSaid';
 
 type Input = crewDays.CrewDayTemplateInput;
 const inputOf = (from: Input): Input => ({ price_options: from.price_options, add_ons: from.add_ons, included: from.included, excluded: from.excluded, outside_only: from.outside_only, prep_note: from.prep_note ?? '', tax_rate_bp: from.tax_rate_bp ?? 0, capacity: from.capacity, radius_m: from.radius_m, minutes_per_home: from.minutes_per_home ?? null });
@@ -34,15 +37,23 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Input>) => { setProblem(''); setForm((now) => ({ ...now, ...change })); };
-  const rate = tax.trim() === '' ? 0 : Math.round(Number(tax) * 100);
-  const rateOk = Number.isFinite(rate) && rate >= 0;
+  const packages = usePackagePrices(businessId, service.key);
+  const packaged = usesPackages(form.price_options);
+  const setPrices = (price_options: Input['price_options']) => set(inOrder(price_options));
+  const kindWrong = packaged ? null : wrongKind(form.price_options);
+  const typedRate = rateOf(tax);
+  const rateOk = typedRate !== null;
+  const rate = typedRate ?? 0;
   const keep = (cents: number) => keeps(cents, rateOk ? rate : 0, list.fee_pct);
   const swap = <T,>(values: T[], at: number, next: T) => values.map((value, i) => (i === at ? next : value));
   const save = async () => {
     if (busy) return;
+    const incomplete = packageProblem(form.price_options, packages);
+    if (incomplete) { setProblem(incomplete); return; }
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.label.trim() || (!o.needs_look && !o.price_cents));
     if (half) { setProblem(half.label.trim() ? `Set a price for "${half.label.trim()}", or choose to look at each one.` : 'Give every price a name, or remove the line.'); return; }
-    if (!rateOk) { setProblem('Enter the sales tax as a percent, like 8.7.'); return; }
+    if (kindWrong) { setProblem(kindWrong.text); return; }
+    if (!rateOk) { setProblem('Enter the sales tax as a percent from 0 to 15, like 8.7.'); return; }
     setBusy(true);
     const lines = (values: string[]) => values.map((v) => v.trim()).filter(Boolean);
     try {
@@ -56,9 +67,11 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
     <form noValidate className={`${aboveFoot} flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8`} onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Card title="Prices"><div className="space-y-4">
         <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. You can change them on any day. What you keep is for a customer new to you.</p>
+        <PackagePrices key={service.key} setup={packages} prices={form.price_options} onChange={(price_options) => set({ price_options, minutes_per_home: longest(price_options) })} keep={keep}>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <PriceRow key={i} asks={false} keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: swap(form.price_options, i, next) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} />)}
-          {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
+          {form.price_options.map((price, i) => <PriceRow key={i} asks={false} keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => setPrices(swap(form.price_options, i, next))} onRemove={form.price_options.length > 1 ? () => setPrices(form.price_options.filter((_, j) => j !== i)) : null} />)}
+          {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setPrices([...form.price_options, { label: '', price_cents: null, needs_look: false }])}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
+        </PackagePrices>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: swap(form.add_ons, i, next) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
@@ -68,7 +81,8 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
         <Card title="The trip"><div className="space-y-4">
           <Pills legend="Maximum homes" name="crew-day-template-capacity" values={Array.from({ length: list.limits.capacity }, (_, i) => i + 1)} value={form.capacity} onPick={(capacity) => set({ capacity })} />
           <Field label="How far you'll go">{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{REACH.map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!REACH.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
-          <Field label="Minutes for one home (optional)">{(p) => <TextInput {...p} type="number" min={10} max={600} step={5} value={form.minutes_per_home ?? ''} onChange={(e) => set({ minutes_per_home: e.target.value ? Number(e.target.value) : null })} />}</Field>
+          {!packaged && !hasOwn(form.price_options) && <Field label="Minutes for one home (optional)">{(p) => <TextInput {...p} type="number" min={10} max={600} step={5} value={form.minutes_per_home ?? ''} onChange={(e) => set({ minutes_per_home: e.target.value ? Number(e.target.value) : null })} />}</Field>}
+          {!packaged && (form.minutes_per_home || hasOwn(form.price_options)) && <KindMinutes prices={form.price_options} day={form.minutes_per_home} wrong={problem && kindWrong ? kindWrong : null} note={form.minutes_per_home ? `Until a day can mix short and long homes, each one counts as ${form.minutes_per_home} minutes.` : undefined} onChange={setPrices} />}
         </div></Card>
         <Card title="What homes should know"><div className="space-y-5">
           <Lines label="What's included" values={form.included} max={6} placeholder="Clear gutters and flush downspouts" onChange={(included) => set({ included })} />

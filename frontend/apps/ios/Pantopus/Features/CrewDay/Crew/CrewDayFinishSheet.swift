@@ -15,6 +15,7 @@ struct CrewDayFinishSheet: View {
     let onUnfinished: (@MainActor () -> Void)?
     let onClose: @MainActor () -> Void
     private let reports = CrewDayReports.shared
+    @State private var reader = CrewDayReports.shared.asked
     @State private var report: CrewDayReport?
     @State private var tray: CrewDayPhotoTray
     @State private var isUnsafe = false
@@ -22,18 +23,24 @@ struct CrewDayFinishSheet: View {
     @State private var problem: String?
     /// It was finished before: closing the form after a change finishes it again.
     @State private var wasFinished: Bool
+    @State private var review: UUID?
     @State private var isUnfinished = false
+    /// The crew's words as they were just read with a signal, for a report that holds none of them any more. Only on the screen.
+    private let read: [String]
 
     init(
         work: CrewDayWork,
+        isLate: Bool = false,
         onUnfinished: (@MainActor () -> Void)? = nil,
         onClose: @escaping @MainActor () -> Void
     ) {
         self.work = work
         self.onUnfinished = onUnfinished
         self.onClose = onClose
-        let started = CrewDayReports.shared.started(homeId: work.homeId, dayId: work.dayId, place: work.place)
+        let started = CrewDayReports.shared.started(work, isLate: isLate)
+        read = started?.isTrimmed == true ? work.ticks : []
         _report = State(initialValue: started)
+        _review = State(initialValue: CrewDayReports.shared.stops.review(of: work.homeId))
         _wasFinished = State(initialValue: started.map { [.waiting, .needsYou].contains($0.stage) } ?? false)
         _tray = State(initialValue: Self.tray(of: started))
     }
@@ -54,24 +61,43 @@ struct CrewDayFinishSheet: View {
         work.homeId
     }
 
+    private var canFinish: Bool {
+        reports.mayWork(on: work.dayId, since: reader) && !reports.stops.waits(homeId) && reports.stops.review(of: homeId) == review
+    }
+
     private var isOnline: Bool {
         NetworkMonitor.shared.isOnline
     }
 
+    private var isTrimmed: Bool {
+        report?.isTrimmed == true
+    }
+
+    /// The lines by which it is ticked: in a report whose day has ended, "Agreed work 1".
     private var asked: [String] {
-        work.asked
+        isTrimmed ? report?.agreed ?? [] : work.ticks
+    }
+
+    /// How a line reads here.
+    private func words(of line: String) -> String {
+        guard isTrimmed, read.count == asked.count, let at = asked.firstIndex(of: line) else { return line }
+        return read[at]
     }
 
     var body: some View {
         CrewDaySheet(
             title: "Report the work done",
-            line: work.place,
+            line: report?.isTrimmed == true && read.isEmpty ? report?.place : work.place,
             closes: "Close",
             isBusy: tray.isBusy,
             detents: [.large],
             onClose: onClose
         ) {
-            if !isOnline {
+            // Before anybody takes a photo, not as a refusal after the whole report. "You can still finish" would promise too much here.
+            if reports.needsWayIn(homeId) {
+                CrewDayStateCard(tone: "warn", title: CrewDaySkippedWords.title, words: CrewDaySkippedWords.words)
+                    .accessibilityIdentifier("crewDay.finish.skipped")
+            } else if !isOnline {
                 CrewDayStateCard(
                     tone: "warn",
                     title: "No signal. You can still finish",
@@ -80,13 +106,15 @@ struct CrewDayFinishSheet: View {
             }
             photos
             if !asked.isEmpty { ticks }
+            ForEach(work.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             if let onUnfinished {
                 CrewDayQuietButton(title: "We couldn't finish", icon: .messageCircle, fills: false) { leaveUnfinished(onUnfinished) }
                     .accessibilityHint("Closes this and opens your messages with the home")
                     .accessibilityIdentifier("crewDay.finish.unfinished")
             }
             CrewDayTextBox(
-                label: asked.isEmpty ? "What you did here" : "Note for the home",
+                label: !asked.isEmpty ? "Note for the home" : work.isLate || work
+                    .isComing == true ? "Say what you did" : "What you did here",
                 text: note,
                 placeholder: "Back left downspout was packed. It drains now.",
                 hint: "They see this with the photos.",
@@ -102,6 +130,10 @@ struct CrewDayFinishSheet: View {
         .environment(\.mainButtonKind, .business)
         // Written down as it is made: closing the app, or losing it, loses nothing.
         .onChange(of: tray.paths) { _, paths in take(paths) }
+        .onChange(of: reports.report(of: homeId)?.isTrimmed) { _, isTrimmed in
+            if isTrimmed == true, let kept = reports.report(of: homeId) { report = kept }
+        }
+        .onChange(of: canFinish, initial: true) { _, canFinish in if !canFinish { onClose() } }
         .onAppear { reports.startChanging(homeId, dayId: work.dayId) }
         .onDisappear { settle() }
     }
@@ -141,7 +173,7 @@ struct CrewDayFinishSheet: View {
             VStack(spacing: Spacing.s2) {
                 ForEach(asked, id: \.self) { work in
                     let isOn = report?.done.contains(work) == true
-                    CrewDayChoice(title: work, isBox: true, isOn: isOn) {
+                    CrewDayChoice(title: words(of: work), isBox: true, isOn: isOn) {
                         // In the order they were agreed, however they are ticked.
                         change { report in
                             report.done = asked.filter { $0 == work ? !isOn : report.done.contains($0) }
@@ -176,12 +208,13 @@ struct CrewDayFinishSheet: View {
     }
 
     private func change(_ make: (inout CrewDayReport) -> Void) {
-        guard var changed = report else { return }
+        guard canFinish, var changed = report else { return }
         make(&changed)
         // One the server refused is being put right: it is a draft until it is sent again.
         changed.stage = .draft
         problem = reports.keep(changed) ? nil : "This device has no room left to keep the report. Free some space, then try again."
-        report = changed
+        // As it was kept: its day may have ended while this was open.
+        report = reports.report(of: homeId) ?? changed
     }
 
     private func take(_ names: [String]) {
@@ -198,7 +231,7 @@ struct CrewDayFinishSheet: View {
 
     private func finish() {
         pressed = true
-        guard missing == nil, let report else { return }
+        guard canFinish, missing == nil, let report else { return }
         if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
@@ -212,11 +245,12 @@ struct CrewDayFinishSheet: View {
     /// However it was closed. What was made stays; an empty one leaves nothing behind; one that was finished before and still
     /// has all it needs is finished again, since nobody would think of it as a draft.
     private func settle() {
+        defer { reports.stopChanging(homeId) }
+        guard canFinish else { return }
         if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty {
             reports.remove(report)
         } else if wasFinished, !isUnfinished, let report, report.stage == .draft, missing == nil {
             _ = reports.finish(report)
         }
-        reports.stopChanging(homeId)
     }
 }

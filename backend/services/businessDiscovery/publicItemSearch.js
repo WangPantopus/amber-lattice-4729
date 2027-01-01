@@ -26,6 +26,7 @@ const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
 const { askedTime, windowOf } = require('./askedTime');
+const byChoice = require('./byChoice');
 const itemPlaces = require('./itemPlaces');
 const nearbyShops = require('./nearbyShops');
 const { readyBy } = require('./readyBy');
@@ -41,7 +42,7 @@ const MAX_BUSINESSES = 1000;
 const A_SHOP = 3;
 
 /** What is said of when it can be picked up (readyBy.js), and until when it can be ordered for then. */
-const whenOf = ({ text, order_by: until, order_by_text: untilText }) => ({ ready_text: text, ...(until ? { order_by: until, order_by_text: untilText } : {}) });
+const whenOf = ({ text, day, order_by: until, order_by_text: untilText }) => ({ ready_text: text, ready_on: day, ...(until ? { order_by: until, order_by_text: untilText } : {}) });
 
 /** The businesses this person is on the team of: they don't shop their own counter. */
 async function ownBusinessIds(userId) {
@@ -91,7 +92,7 @@ async function viewerExclusions(userId) {
  * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
  *   image_url, is_orderable, in_stock, says_so_text (to be shown with it, when "gluten free" or "vegan" was asked for: only the shop says so),
- *   stock_unsure and low_stock (only when it is), ready_text (only where the words name a time or a day), with it
+ *   stock_unsure and low_stock (only when it is), ready_text and ready_on, its date there (only where the words name a time or a day), with it
  *   order_by and order_by_text where it is a pickup time, bookable,
  *   can_ask_quote, business { id, name, username, logo_url, verified, average_rating, review_count, distance_miles, open_now,
  *   town, ordering_enabled }, and for a shop with several places
@@ -130,12 +131,13 @@ async function searchItems({
   // What is sold out is left out by the database too, so it never uses up the rows one read may answer.
   const { anything = false } = asked;
   const only = anything || orderableOnly;
-  const look = (more) => storefrontItems.matchItems(only ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly: only, inStockOnly: anything || inStockOnly, itemIds, ...more });
+  const lookFor = (words, more) => storefrontItems.matchItems(only ? ids.filter((id) => ordering.has(id)) : ids, words, { kinds, orderableOnly: only, inStockOnly: anything || inStockOnly, itemIds, ...more });
+  const look = (more) => lookFor(text, more);
   // "Taco Tuesday" is what some shop calls a thing: then the day is its name, not when it is wanted.
   const named = asked.time?.loose && !anything ? (await look({ literal: true })).filter((item) => String(item.name || '').toLowerCase().includes(asked.time.day)) : [];
   const time = named.length ? null : asked.time;
   const thing = named.length ? text : storefrontItems.soughtIn(text);
-  const matches = named.length ? named : await look();
+  const matches = named.length || anything ? (named.length ? named : await look()) : await byChoice.withChoices(await look(), { look: lookFor, text });
   const placeOf = await itemPlaces.placesOf(matches, { lat, lon });
   // Sold at none of the shop's places any more, there is nowhere to pick it up (as the shop's page has it).
   const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id)) && !placeOf(item)?.nowhere;
@@ -210,6 +212,8 @@ async function searchItems({
         town: (place?.town ?? business.primary_city) || null,
         ordering_enabled: ordering.has(String(item.business_user_id)),
         ...(place ? { location: { id: place.id, name: place.name } } : {}),
+        // Where it would be picked up, also of a shop with one place, which is named nowhere.
+        place_id: place?.id ?? placeOf.toPickUp(item)[0]?.id ?? null,
       },
     };
   });

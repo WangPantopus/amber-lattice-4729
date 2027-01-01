@@ -34,12 +34,21 @@ object CommerceCode {
     const val AI_QUOTA = "AI_QUOTA_EXCEEDED"
     const val POS_NOT_CONFIGURED = "POS_NOT_CONFIGURED"
     const val POS_UNAVAILABLE = "POS_UPSTREAM_UNAVAILABLE"
+
+    /** Items of a register are set to other places than the one just chosen for it. */
+    const val POS_PLACES_SET = "POS_PLACES_SET"
     const val NOT_AUTHORIZED = "PAYMENT_NOT_AUTHORIZED"
     const val CAPTURE_FAILED = "PAYMENT_CAPTURE_FAILED"
     const val NO_SHOW_EARLY = "NO_SHOW_TOO_EARLY"
     const val NOT_REFUNDABLE = "NOT_REFUNDABLE"
     const val SLOT_UNAVAILABLE = "SLOT_UNAVAILABLE"
     const val SLOT_FULL = "SLOT_FULL"
+
+    /** A batch in the bag is picked up in its own window: a time in it has to be chosen. */
+    const val PICKUP_TIME_NEEDED = "PICKUP_TIME_NEEDED"
+
+    /** Two things in the bag are never picked up at one time. */
+    const val NO_SHARED_TIME = "NO_SHARED_PICKUP_TIME"
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
@@ -53,7 +62,7 @@ object CommerceCode {
     const val REFUND_UNSURE = "refund_reconciliation_required"
 
     /** The pickup time chosen can't be had any more: another one can. */
-    val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL)
+    val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL, PICKUP_TIME_NEEDED)
 
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)
@@ -65,7 +74,13 @@ data class SoldOutLine(
     val name: String?,
     /** How many are left; null when the server doesn't say. */
     val available: Int?,
+    /** "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over. */
+    val closed: String? = null,
 )
+
+/** Where all of it is batches that are over, what became of them; null when something really sold out. */
+fun closedWords(lines: List<SoldOutLine>): String? =
+    lines.mapNotNull { it.closed }.takeIf { it.isNotEmpty() && it.size == lines.size }?.joinToString(" ")
 
 /** The server's question before a refund whose request is gone: "Maya took this back. Refund anyway?" */
 data class RefundQuestion(
@@ -95,12 +110,22 @@ data class CommerceProblem(
     val refundedSince: String? = null,
     /** `details.choose_again`: the line of the bag whose options aren't what they were. */
     val chooseAgain: ChooseAgain? = null,
+    /** With [CommerceCode.POS_PLACES_SET]. */
+    val placesSet: PlacesSet? = null,
+)
+
+/** How many of a register's items are set to other places than [place], where they would all move to. */
+data class PlacesSet(
+    val count: Int,
+    val place: String,
 )
 
 /** A line of the bag, as it was sent. */
 data class ChooseAgain(
     val itemId: String,
     val optionIds: Set<String>,
+    /** `details.option_sold_out`: the one of them that is sold out, by name, where that is why. */
+    val soldOut: String? = null,
 ) {
     fun isFor(line: BagLine): Boolean = line.itemId == itemId && line.optionIds.toSet() == optionIds
 }
@@ -127,7 +152,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         }.ifBlank { fallback }
     return CommerceProblem(
         code = code,
-        message = code?.let { commerceWords(it, details.asMap(), spoken) } ?: spoken,
+        message = closedWords(soldOutLines(details)) ?: code?.let { commerceWords(it, details.asMap(), spoken) } ?: spoken,
         field = json?.text("field"),
         soldOut = soldOutLines(details),
         orderId = details?.text("order_id"),
@@ -136,14 +161,25 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
-        chooseAgain = details?.optJSONObject("choose_again")?.let(::chooseAgainOf),
+        chooseAgain = details?.let(::chooseAgainOf),
+        placesSet = details?.takeIf { code == CommerceCode.POS_PLACES_SET }?.let(::placesSetOf),
     )
 }
 
-private fun chooseAgainOf(json: JSONObject): ChooseAgain? {
+private fun placesSetOf(details: JSONObject): PlacesSet? {
+    val count = details.optInt("count").takeIf { it > 0 } ?: return null
+    return PlacesSet(count, details.text("place") ?: return null)
+}
+
+private fun chooseAgainOf(details: JSONObject): ChooseAgain? {
+    val json = details.optJSONObject("choose_again") ?: return null
     val item = json.text("catalog_item_id") ?: return null
     val options = json.optJSONArray("modifier_option_ids")
-    return ChooseAgain(item, (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet())
+    return ChooseAgain(
+        itemId = item,
+        optionIds = (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet(),
+        soldOut = details.text("option_sold_out"),
+    )
 }
 
 private fun refundQuestion(json: JSONObject): RefundQuestion? {
@@ -198,7 +234,7 @@ private fun soldOutLines(details: JSONObject?): List<SoldOutLine> {
     return (0 until items.length()).mapNotNull { index ->
         val item = items.optJSONObject(index) ?: return@mapNotNull null
         val id = item.text("catalog_item_id") ?: return@mapNotNull null
-        SoldOutLine(id, item.text("name"), if (item.isNull("available")) null else item.optInt("available"))
+        SoldOutLine(id, item.text("name"), if (item.isNull("available")) null else item.optInt("available"), item.text("closed"))
     }
 }
 
@@ -207,7 +243,7 @@ fun soldOutLines(details: Map<String, Any?>?): List<SoldOutLine> =
     (details?.get("items") as? List<*>).orEmpty().mapNotNull { row ->
         val item = row as? Map<*, *> ?: return@mapNotNull null
         val id = item["catalog_item_id"] as? String ?: return@mapNotNull null
-        SoldOutLine(id, item["name"] as? String, (item["available"] as? Number)?.toInt())
+        SoldOutLine(id, item["name"] as? String, (item["available"] as? Number)?.toInt(), item["closed"] as? String)
     }
 
 /** "$50.00" reads "$50". */

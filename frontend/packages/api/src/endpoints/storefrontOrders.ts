@@ -12,9 +12,10 @@
 import { del, apiRequest, get, patch, post } from '../client';
 import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
+import type { ResultsRow } from './mailCampaignMoney';
 
 /** What the stock switch answers (team only, so a count is in it). */
-export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity'> & { low_stock?: boolean; updated_at?: string };
+export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers'> & { low_stock?: boolean; updated_at?: string };
 
 // ---- An item's options ----
 
@@ -23,6 +24,8 @@ export interface ModifierOption {
   name: string;
   price_delta_cents: number;
   external_id?: string | null;
+  /** This one is sold out, the rest of the item isn't. Absent when it can be had. */
+  sold_out?: boolean;
 }
 
 export interface ModifierGroup {
@@ -66,7 +69,7 @@ export interface StorefrontCommerce {
 }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch };
 
 // ---- The business's settings ----
 
@@ -114,10 +117,58 @@ export interface CommerceSettings {
   address_private?: boolean;
   /** What a customer must have confirmed to pay at pickup. Absent from an older server. */
   pay_at_pickup_needs?: 'home' | 'phone_or_home';
+  /** `getCommerceSettings`, and a change of it. Absent from an older server. */
+  delivery?: DeliverySettings;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
   can_pause: boolean;
+}
+
+/** One day the business delivers. 0 is Sunday; times are "11:00", of the business's own place. */
+export interface DeliveryTime { day: number; from: string; to: string }
+
+/** The business's own delivery as it sets it. Null for a stored value that isn't right (then its key is in `wrong`). */
+export interface DeliverySettings {
+  enabled: boolean;
+  fee_cents: number | null;
+  /** Null: never free. */
+  free_from_cents: number | null;
+  /** Null: no smallest order. */
+  min_order_cents: number | null;
+  max_miles: number | null;
+  times: DeliveryTime[] | null;
+  /** How long before its time an order has to be in: 60 to 10080. */
+  notice_minutes: number | null;
+  /** Of the items people can order, how many the business brings. Absent when they couldn't be counted. */
+  items?: { brought: number; orderable: number };
+  /** catalog.edit: may choose them (`chooseBroughtItems`). */
+  can_choose_items: boolean;
+  /** The keys that were never saved: what stands there is only something to start with. */
+  unset: string[];
+  wrong: string[];
+  /** Whether customers can have something delivered now. */
+  delivers: boolean;
+  can_turn_on: boolean;
+  /** Why it can't be turned on; while it is on, why customers can't get it. In words. */
+  why_not: string | null;
+}
+
+export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes'>>;
+
+/** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
+export interface DeliveryExample {
+  offer_text: string;
+  with_offer: boolean;
+  counts_text: string;
+  /** False: under the smallest order, and `rows` is null. */
+  available: boolean;
+  free: boolean;
+  verdict: string;
+  note: string | null;
+  rows: { items_text: string; offer_text: string | null; delivery_text: string; customer_pays_text: string } | null;
+  /** Only for someone who may see the business's money. */
+  keeps?: { pantopus_label: string; pantopus_text: string; card_text: string; you_keep_text: string; delivery_note: string; brought_note: string };
 }
 
 export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
@@ -129,6 +180,8 @@ export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
+  /** Only the keys that change. What decides a charge needs finance.manage. */
+  delivery?: DeliverySettingsPatch;
 };
 
 // ---- The bag, priced by the server ----
@@ -160,7 +213,7 @@ export interface OrderInput {
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
   /** What the server gave with the shop in a search: it notes that it showed it. Only an order from `elsewhere` depends on it. */
-  origin_mark?: string | null;
+  origin_mark?: string | string[] | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;
   /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
@@ -221,6 +274,8 @@ export interface PickupSlots {
   max_schedule_days: number;
   slot_interval_minutes: number;
   days: PickupDay[];
+  /** Only for things of which one is a batch: when all of them can be picked up. `no_shared_time`: never together. */
+  pickup_window?: { no_shared_time?: boolean } | null;
 }
 
 /** Why the order can't be placed as it is: a registry code (STORE_PAUSED, OUT_OF_STOCK, PAY_AT_PICKUP_…) and its sentence. */
@@ -488,7 +543,8 @@ export interface QueueOrder extends OrderCore {
     /** While it waits for an answer: "refund" with its `amount_cents` and the request's `ask_id`, and "decline_refund". */
     actions: { kind: string; label: string; style: string; amount_cents?: number; ask_id?: string }[];
   } | null;
-  external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
+  /** The shop's own register. `todo`: the order ended, and somebody has to cancel it there. */
+  external_sync: { provider: string; external_order_id: string | null; error: string | null; todo?: string | null } | null;
   show_stripe_unlock_prompt: boolean;
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
@@ -545,6 +601,10 @@ export interface OrderErrorDetails {
   /** The same, to the guest who made it: opens it. */
   guest_receipt_token?: string;
   reason?: string;
+  /** The line of the bag whose options have to be chosen again, and which of them is sold out, if that is why. */
+  choose_again?: { catalog_item_id: string; modifier_option_ids: string[] };
+  option_sold_out?: string;
+  sold_out_option_id?: string;
 }
 
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
@@ -578,8 +638,9 @@ export const previewOrder = (businessId: string, data: OrderInput, options?: { s
  * The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked.
  * `prep_minutes`: what the bag takes to prepare (a preview's `estimated_prep_minutes`), so no time is listed that the
  * order would be refused as too soon; without it, the times an order of the business's usual preparing can have.
+ * `items`: what is in the bag, by comma, where one of them is a batch: only the times all of it can have.
  */
-export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number } = {}, options?: { signal?: AbortSignal }) =>
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number; items?: string } = {}, options?: { signal?: AbortSignal }) =>
   // Asked afresh: a list half a minute old would offer again the time that just filled up.
   get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
 
@@ -738,9 +799,10 @@ export const refundOrder = (businessId: string, orderId: string, data: {
 
 /**
  * "Sold out" and back (orders.manage or catalog.edit). A count starts keeping track of it, null stops; an item whose
- * count ran out stops being counted when it is simply put back in stock.
+ * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra. With
+ * `seen_quantity`, only if the count is still that: 409 COUNT_CHANGED, with the number it is, when something was sold since.
  */
-export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null }) =>
+export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; seen_quantity?: number; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
 
 // ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----
@@ -810,6 +872,15 @@ export const offerItemBatch = (businessId: string, itemId: string, data: BatchIn
 /** Takes it back; with `ordinary` the item is sold every day again. Orders that are placed stay. */
 export const takeBackItemBatch = (businessId: string, itemId: string, ordinary = false) => del<BatchAnswer>(`${batchPath(businessId, itemId)}${ordinary ? '?ordinary=1' : ''}`);
 
+/** What became of a batch, in finished words: drawn as the rows of a mail campaign's results. Money only for whoever may see it. */
+export interface BatchResults { version: number; sections: { key: string; title: string; rows: ResultsRow[] }[]; note: string | null }
+export const getBatchResults = (businessId: string, itemId: string) => get<BatchResults>(`${batchPath(businessId, itemId)}/results`);
+
+/** One pickup day counted for the shop (orders.manage), in finished words. Without `day` it is the latest one with orders. */
+export interface PickupDay { version: number; day: string; today: string; title: string; rows: ResultsRow[]; note: string }
+export const getPickupDay = (businessId: string, day?: string | null) =>
+  get<PickupDay>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-day${day ? `?day=${encodeURIComponent(day)}` : ''}`);
+
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
   post<{ updated: number; commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/orderable`, { item_ids: itemIds });
@@ -819,6 +890,16 @@ export const getCommerceSettings = (businessId: string) =>
 
 export const updateCommerceSettings = (businessId: string, data: CommerceSettingsPatch) =>
   patch<{ commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings`, data);
+
+/** Which items the business brings itself: `add` from now on, `remove` not any more (up to 500 each). */
+export const chooseBroughtItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
+  post<{ updated: number; items: DeliverySettings['items'] | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/brought`, change);
+
+/** Writes nothing. 400 VALIDATION with `field` ("delivery.fee_cents") for an amount that can't be. */
+export const getDeliveryExample = (businessId: string, data: Pick<DeliverySettings, 'fee_cents' | 'free_from_cents' | 'min_order_cents'> & { with_offer: boolean }) =>
+  get<{ example: DeliveryExample }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings/delivery-example`, {
+    fee_cents: data.fee_cents, free_from_cents: data.free_from_cents ?? 'none', min_order_cents: data.min_order_cents ?? 'none', with_offer: data.with_offer ? 1 : 0,
+  });
 
 // ---- Live (Socket.IO) ----
 

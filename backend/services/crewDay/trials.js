@@ -29,6 +29,8 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 const RULES = { required: true, trial_a: { capacity: 2, paid: 2 }, trial_b: { capacity: 3, min_homes: 3 }, second_crew_from: 6, review_every: 10 };
+/** The steps are the pilot's: outside of it (./switches.js) no route waits for another one. */
+const binds = () => RULES.required && require('./switches').RULES.in_pilot;
 const STAGES = ['trial_a', 'trial_b', 'routes', 'second_crew'];
 const KINDS = { route: 'pilot_route', written: 'pilot_checkpoint' };
 // A day that took its number and isn't open yet belongs to an opening under way, or to one that died.
@@ -146,16 +148,30 @@ const WAIT = 'The pilot has one Crew Day at a time, and the next one isn\'t open
 
 /** Refuses a day that can't be the next route. Answers where the pilot is. */
 async function mustFit(day) {
-  if (!RULES.required) return null;
+  if (!binds()) return null;
   const where = next(...await Promise.all([routes(), written()]));
   if (where.needs.length) throw refuse(WAIT);
   const wrong = misfit(where, day);
   if (wrong) throw refuse(wrong.message, wrong.field ? { field: wrong.field } : undefined);
   return where;
 }
+/**
+ * Refuses an offer whose day couldn't open as it is: an offer that is sent can't be changed, and a home would choose it for nothing. Only while the
+ * next route is open: during another one nobody knows yet which comes next, and opening decides.
+ */
+async function offerMustFit(offer) {
+  if (!RULES.required) return;
+  const where = next(...await Promise.all([routes(), written()]));
+  if (where.needs.length) return;
+  if (where.crew && String(offer.business_user_id) !== String(where.crew)) throw refuse('The pilot goes on with the crew it began with for now. You can offer again once it takes more crews.');
+  const first = await require('./pilotWeek').whyNotFirst(offer.service_date);
+  if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
+  const wrong = misfit(where, offer);
+  if (wrong) throw refuse(wrong.message, wrong.field ? { field: wrong.field } : undefined);
+}
 /** Takes the next number for a day that opens. Answers { pilot, giveBack }: what the day keeps of it, and what undoes it when the day doesn't open after all. */
 async function take(day) {
-  if (!RULES.required) return { pilot: {}, giveBack: async () => {} };
+  if (!binds()) return { pilot: {}, giveBack: async () => {} };
   const where = await mustFit(day);
   const id = idOf(where.number);
   // One that died while it opened never was a route: its number is free again.
@@ -171,7 +187,7 @@ async function take(day) {
 }
 /** For the crew's form: { open, text, commitment, capacity, min_homes } of the next route, or null when nothing is asked of it. What can't be read says nothing: opening decides. */
 async function forCrew(businessUserId) {
-  if (!RULES.required) return null;
+  if (!binds()) return null;
   const where = next(...await Promise.all([routes(), written()]));
   const of = (more) => ({ open: true, text: null, commitment: null, capacity: null, min_homes: null, ...more });
   if (where.needs.length || (where.crew && String(businessUserId) !== String(where.crew))) return of({ open: false, text: WAIT });
@@ -213,7 +229,7 @@ async function page() {
   const where = next(list, notes);
   const money = await require('./paidRoutes').standing().catch(() => null);
   const text = where.needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
-  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: RULES.required,
+  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
     routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran, why: whyNotRun(route),
       homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
     can_write: canWrite(list, notes), fields: Object.fromEntries(Object.entries(WRITTEN).map(([key, { title, fields }]) => [key, { title, fields }])), written: notes,
@@ -243,4 +259,4 @@ async function write(userId, body = {}) {
   return page();
 }
 
-module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, take, forCrew, mustKeep, mayAddExtras, page, write };
+module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, take, forCrew, mustKeep, mayAddExtras, page, write };

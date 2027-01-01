@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,12 +40,15 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTodayDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
-import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
@@ -86,6 +86,10 @@ data class CrewDayInvitationActions(
     /** The person's own crew runs this day. */
     val onOpenDay: (businessId: String, dayId: String) -> Unit,
     val onOpenBusiness: (businessId: String) -> Unit,
+    /** Null: no way to the crew's chat from here. */
+    val onAskCrew: AskCrew? = null,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
 )
 
 @Composable
@@ -102,8 +106,9 @@ fun CrewDayInvitationScreen(
     }
     LaunchedEffect(Unit) { viewModel.started.collect { actions.onOpenVisit(it.bookingId, it.review) } }
     BackHandler(enabled = ui.step != CrewDayInviteStep.Offer) { viewModel.go(CrewDayInviteStep.Offer) }
-    // Whether a visit still fits today changes by the minute.
-    if (state.loaded?.today != null && ui.step == CrewDayInviteStep.Offer) CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.lookAgain() }
+    // Whether a visit still fits today changes by the minute, and a saving goes at a time only the server knows.
+    val moves = state.loaded?.let { it.today != null || it.priceFrom?.compare != null } == true
+    if (moves && ui.step == CrewDayInviteStep.Offer) CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.lookAgain() }
     CrewDayPage(
         title = "Crew Day",
         onBack = { if (ui.step == CrewDayInviteStep.Offer) actions.onBack() else viewModel.go(CrewDayInviteStep.Offer) },
@@ -148,7 +153,8 @@ fun CrewDayOfferView(
             day.joining?.untilText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            day.priceFrom?.let { price -> price.priceCents?.let { Price(day, price, it) } }
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            day.priceFrom?.takeUnless { day.viewer?.reserved == true }?.let { price -> price.priceCents?.let { Price(day, price, it) } }
             // The crew is coming anyway: said beside the price. A day that needs homes, or is full or off, says so in a box.
             day.card?.takeIf { it.tone == "good" && day.joining == null }?.let {
                 Text(listOfNotNull("${it.title}.", it.body).joinToString(" "), style = smallBold, color = PantopusColors.appText)
@@ -193,7 +199,7 @@ private fun PayingAndPrivacy(day: CrewDayOfferDto) =
         }
         CrewDayNamed(
             "Paying",
-            (if (day.joins) JOINING_PAY else USUAL_PAY) + "It's charged after the work, " +
+            (if (day.joins) JOINING_PAY else day.holdText?.let { "$it " } ?: USUAL_PAY) + "It's charged after the work, " +
                 "once you say it looks good, or a day later if nothing's wrong.",
         )
         CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")
@@ -241,38 +247,18 @@ private fun Prices(day: CrewDayOfferDto) {
 
 private const val PICTURE = 2.9f
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Price(
     day: CrewDayOfferDto,
     price: CrewDayOptionDto,
     cents: Int,
 ) {
+    val several = day.priceOptions.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s3), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text(
-                (if (day.priceOptions.size > 1) "From " else "") + crewDollars(cents),
-                style = PantopusTextStyle.h1,
-                color = PantopusColors.appText,
-                modifier = Modifier.align(Alignment.CenterVertically),
-            )
-            val usual = price.usualPriceCents
-            val saves = price.saveCents
-            // A saving only against the crew's own published price for the same work.
-            if (usual != null && saves != null && saves > 0) {
-                Text(
-                    crewDollars(usual),
-                    style = PantopusTextStyle.h3.copy(textDecoration = TextDecoration.LineThrough),
-                    color = PantopusColors.appTextSecondary,
-                    modifier =
-                        Modifier.align(
-                            Alignment.CenterVertically,
-                        ).semantics { contentDescription = "Usually ${crewDollars(usual)}" },
-                )
-                CrewDayChip("Save ${crewDollars(saves)}", "good", Modifier.align(Alignment.CenterVertically))
-            }
-        }
+        Text((if (several) "From " else "") + crewDollars(cents), style = PantopusTextStyle.h1, color = PantopusColors.appText)
         CrewDayQuiet(price.label + if (day.taxIncluded) ", including tax" else "")
+        // Only while the day takes homes. A saving is the server's to say: this app works out none.
+        if (day.isOpen) BothWays(price.compare, price.label.takeIf { several })
     }
 }
 
@@ -291,7 +277,6 @@ private fun OfferActions(
     actions: CrewDayInvitationActions,
     viewModel: CrewDayInvitationViewModel,
 ) {
-    val context = LocalContext.current
     val isOpen = day.isOpen
     val canPrice = isOpen || (day.availability == "full" && day.joining == null)
     val visit = day.viewer?.bookingId?.takeIf { day.viewer.role == "household" }
@@ -328,9 +313,26 @@ private fun OfferActions(
             }
         }
     }
+    AskAndShare(day, asks = crew == null && visit == null, shares = canPrice, viewModel)
+    if (crew != null || visit != null) return
+    ByItself(day.byItself, day.crew?.name.orEmpty(), actions.onAskCrew, main = !canPrice)
+    // A home with a visit asks there. Of a day only for people with the link Ask can't say anything: the server knows.
+    if (day.viewer?.mayAsk == true) {
+        CrewDayAskLine(CrewDayAskSurface.Day, day.id, ABOUT_THIS_DAY, "What do I get, and until when?", actions.onAskPantopus)
+    }
+}
+
+@Composable
+private fun AskAndShare(
+    day: CrewDayOfferDto,
+    asks: Boolean,
+    shares: Boolean,
+    viewModel: CrewDayInvitationViewModel,
+) {
+    val context = LocalContext.current
     // A day that is off takes no questions any more.
     val ask: (@Composable (Modifier) -> Unit)? =
-        if (crew != null || visit != null || day.availability in GONE) {
+        if (!asks || day.availability in GONE) {
             null
         } else {
             { modifier ->
@@ -344,7 +346,7 @@ private fun OfferActions(
             }
         }
     val share: (@Composable (Modifier) -> Unit)? =
-        if (!canPrice) {
+        if (!shares) {
             null
         } else {
             { modifier ->

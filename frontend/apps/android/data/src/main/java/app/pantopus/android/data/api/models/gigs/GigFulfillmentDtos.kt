@@ -76,6 +76,7 @@ data class GigActiveStatusResponse(
 @JsonClass(generateAdapter = true)
 data class GigFulfillmentStatusResponse(
     @Json(name = "fulfillment_status") val fulfillmentStatus: String? = null,
+    val gig: GigStepDto? = null,
 )
 
 /** Response from `DELETE /api/gigs/:id` (`backend/routes/gigs.js:3766`). */

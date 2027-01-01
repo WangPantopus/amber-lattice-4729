@@ -20,12 +20,16 @@ struct StorefrontItem: Hashable, Identifiable {
     let lowStock: Bool
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
+    /// Where orders are accepted right away, one with this waits for the shop.
+    var looksFirst = false
     var prepMinutes: Int?
-    let options: [StorefrontModifierGroupDTO]
+    private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
     var onlyAt: String?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    var batch: ItemBatchDTO?
 
     var id: String {
         service.id
@@ -38,9 +42,56 @@ struct StorefrontItem: Hashable, Identifiable {
     func matches(_ words: SearchWords) -> Bool {
         words.match(name, service.detail, category)
     }
+
+    /// With this option sold out: the server just said so, and the page it was read from may be a few minutes old.
+    func soldOut(_ optionId: String?) -> Self {
+        guard let optionId else { return self }
+        var item = self
+        item.options = options.map { group in
+            StorefrontModifierGroupDTO(
+                id: group.id,
+                name: group.name,
+                required: group.required,
+                maxSelect: group.maxSelect,
+                options: group.options.map { option in
+                    var option = option
+                    if option.id == optionId { option.soldOut = true }
+                    return option
+                }
+            )
+        }
+        return item
+    }
 }
 
 extension StorefrontItem {
+    /// Why it can't be had.
+    enum WhyNot: Hashable {
+        case soldOut
+        /// Its batch's last moment to order has passed.
+        case closed
+        /// The shop stopped its batch.
+        case off
+
+        /// On its row, and in the bag.
+        var words: String {
+            switch self {
+            case .soldOut: "Sold out"
+            case .closed: "Orders closed"
+            case .off: "Not offered right now"
+            }
+        }
+    }
+
+    /// Nil while it can be had.
+    var whyNot: WhyNot? {
+        switch batch?.state() {
+        case .closed: .closed
+        case .off: .off
+        case .open, nil: inStock ? nil : .soldOut
+        }
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -57,10 +108,12 @@ extension StorefrontItem {
             inStock: fields?.inStock ?? true,
             lowStock: fields?.lowStock ?? false,
             stockUnsure: fields?.stockUnsure ?? false,
+            looksFirst: fields?.looksFirst ?? false,
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
-            onlyAt: SoldAt.words(fields?.soldAt, of: places)
+            onlyAt: SoldAt.words(fields?.soldAt, of: places),
+            batch: fields?.batch
         )
     }
 }
@@ -80,6 +133,8 @@ struct Storefront: Hashable {
     let categories: [String]
     /// Where it can be picked up; more than one only for a business with several places people go to.
     let places: [Place]
+    /// Current hours from the public page, including holiday exceptions.
+    let openNow: [String: Bool]
 
     /// What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought.
     var isUnread: Bool {
@@ -122,12 +177,19 @@ struct Storefront: Hashable {
         takesSchedule && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
     }
 
+    /// Closed by its hours, with something on the menu that has a pickup time of its own and can still be ordered for it.
+    var isOpenForBatch: Bool {
+        !isPaused() && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
+            && items.contains { $0.canOrder && $0.batch != nil && $0.whyNot == nil }
+    }
+
     /// "Not taking orders right now. Back at 2:30 PM." while it is paused or closed; nil while orders are taken.
     func closedLine(now: Date = Date()) -> String? {
         if let back = StorefrontTime.date(commerce.pausedUntil), back > now {
             return "Not taking orders right now \u{2014} back \(StorefrontTime.backWords(back, now: now))."
         }
         if isOpenForLater { return "Closed right now. You can still order and choose when to pick it up." }
+        if isOpenForBatch { return "Closed right now. You can still order what shows a pickup time." }
         return commerce.openForOrdersNow ? nil : "Not taking orders right now. You can fill your bag and order when they open."
     }
 
@@ -138,6 +200,7 @@ struct Storefront: Hashable {
               commerce.catalogUnread || (commerce.orderingEnabled && page.storefrontItems.values.contains(where: \.isOrderable))
         else { return nil }
         self.commerce = commerce
+        openNow = page.openNow
         let everywhere = page.locations.map(Place.init)
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }
         items = page.catalog.compactMap { item in

@@ -171,7 +171,10 @@ struct CrewDaysMineView: View {
             // A server that has a page for it keeps every step there.
             if request.can != nil, request.offer == nil, request.status != "no_crew" {
                 let live = request.offers.filter { $0.status == "pending" }.count
-                if live > 0 {
+                if let opened = request.openDaysTitle {
+                    PrimaryButton(title: opened) { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else if live > 0 {
                     PrimaryButton(title: live == 1 ? "See the offer" : "Compare \(live) offers") { openRequest(request.id) }
                         .accessibilityIdentifier("crewDay.request.open")
                 } else {

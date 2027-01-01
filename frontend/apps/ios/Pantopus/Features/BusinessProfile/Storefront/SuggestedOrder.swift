@@ -44,6 +44,7 @@ extension StorefrontPresenter {
     ) async {
         let suggestion = link?.suggestion
         isSuggested = suggestion != nil
+        isElsewhere = link?.isElsewhere == true
         guard var storefront = page.storefront else {
             return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
         }
@@ -69,10 +70,11 @@ extension StorefrontPresenter {
         let gone = asked.filter { id in !lines.contains { $0.itemId == id } }
         if lines.isEmpty {
             suggestedPlace = place
-            // Something with a choice to make, or whose choices changed since: the person chooses.
-            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder, item.inStock {
+            // Something with a choice to make, or whose choices changed since: the person chooses. Sold out, its own sheet says so and
+            // what can be done, not a word that fades.
+            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder {
                 let hasChanged = link?.entries.isEmpty == false
-                suggested = Suggested(
+                suggested = item.whyNot != nil ? nil : Suggested(
                     itemId: item.id,
                     locationId: place,
                     said: hasChanged ? "\(item.name) has other choices now, so the price may be another one." : nil
@@ -112,7 +114,9 @@ extension StorefrontPresenter {
 
     private func wayIn(_ link: StorefrontLink?, _ viewModel: BusinessProfileViewModel) -> String {
         guard let link else { return StorefrontWayIn.reorder }
-        return isSuggested ? StorefrontWayIn.suggested : link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
+        if isSuggested { return StorefrontWayIn.suggested }
+        if isElsewhere { return StorefrontLink.elsewhere }
+        return link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
     }
 
     /// An earlier order's thing as it is sold now; nil when it isn't. Choices it has no more stay: the bag offers "Choose again".
@@ -159,7 +163,7 @@ extension StorefrontPresenter {
     }
 
     /// Where the checkout picks a bag up: the place chosen, else the first that sells everything in it.
-    private static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
+    static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
         bag.locationId ?? (storefront.places.first { place in
             bag.lines.allSatisfy { line in storefront.item(line.itemId)?.soldAt?.contains(place.id) ?? true }
         } ?? storefront.places.first)?.id
@@ -181,12 +185,19 @@ extension StorefrontPresenter {
     /// What can't go in the bag as the link asks, by name where the shop still shows it, or where the earlier order had one (`names`).
     private static func words(gone: [String], in storefront: Storefront, names: [String: String] = [:]) -> String {
         let shown = gone.compactMap(storefront.item)
-        let changed = shown.filter { $0.canOrder && $0.inStock }.map(\.name)
+        let changed = shown.filter { $0.canOrder && $0.whyNot == nil }.map(\.name)
+        let soldOut = shown.filter { $0.canOrder && $0.whyNot == .soldOut }.map(\.name)
+        // A batch whose orders closed, or were stopped, didn't run out.
+        let closed = shown.filter { $0.canOrder && ($0.whyNot == .closed || $0.whyNot == .off) }.map(\.name)
         let off = gone.compactMap { id in
-            storefront.item(id).map { $0.canOrder && $0.inStock ? nil : $0.name } ?? names[id]
+            storefront.item(id).map { $0.canOrder ? nil : $0.name } ?? names[id]
         }
-        let unnamed = gone.count - changed.count - off.count
+        let unnamed = gone.count - changed.count - soldOut.count - closed.count - off.count
         var words: [String] = []
+        if !soldOut.isEmpty {
+            words.append("\(listed(soldOut)) \(soldOut.count > 1 ? "are" : "is") sold out right now.")
+        }
+        if !closed.isEmpty { words.append("\(listed(closed)) can\u{2019}t be ordered right now.") }
         if !off.isEmpty {
             let verb = off.count + unnamed > 1 ? "aren\u{2019}t" : "isn\u{2019}t"
             words.append("\(listed(off, unnamed: unnamed)) \(verb) available any more.")

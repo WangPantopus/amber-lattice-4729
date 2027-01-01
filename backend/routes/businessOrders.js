@@ -9,6 +9,7 @@
  *                                                     `gift_card_id` or `gift_card_code` (Phase C1) also on create
  *   POST  /:businessId/orders                         place an order (signed in, or a guest paying by card)
  *   GET   /:businessId/orders                         the business's queue (orders.manage)
+ *   GET   /:businessId/pickup-day                     one pickup day counted, ?day=2026-12-27 (orders.manage)
  *   GET   /:businessId/orders/:orderId                one order (orders.manage)
  *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
@@ -19,11 +20,13 @@
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
+ *   GET   /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
  *   POST  /:businessId/catalog/items/:itemId/batch    offers one, changes it or offers it again; { preview: true } only looks (catalog.edit)
  *   DELETE /:businessId/catalog/items/:itemId/batch   takes it back; ?ordinary=1 sells the item every day again (catalog.edit)
+ *   GET   /:businessId/catalog/items/:itemId/batch/results  what became of it, beside its earlier times (catalog.edit; money with finance.view)
  *
  * buyerRouter, mounted at /api/orders:
  *   GET   /mine                                       the signed-in buyer's orders
@@ -58,6 +61,7 @@ const guestCheckout = require('../services/guestCheckout');
 const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const delivery = require('../services/businessCommerce/delivery');
 const orderableItems = require('../services/businessCommerce/orderableItems');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
@@ -252,6 +256,16 @@ businessRouter.get('/:businessId/orders', privateAnswer, verifyToken, async (req
   }
 });
 
+// One pickup day counted: what was picked up and who came back since (services/businessCommerce/pickupDay.js).
+businessRouter.get('/:businessId/pickup-day', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    res.json(await require('../services/businessCommerce/pickupDay').read(req.params.businessId, req.query.day ? String(req.query.day) : null));
+  } catch (err) {
+    sendError(res, err, 'Pickup day error');
+  }
+});
+
 businessRouter.get('/:businessId/orders/:orderId', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
@@ -362,17 +376,27 @@ businessRouter.post('/:businessId/orders/:orderId/refund-ask/decline', privateAn
   }
 });
 
+/** The shop's own delivery as this member of its team sees it. */
+async function ownDelivery(req, stored) {
+  const { businessId } = req.params;
+  const [items, mayChoose] = await Promise.all([orderableItems.brought(businessId), has(req, 'catalog.edit')]);
+  return delivery.teamView(businessId, stored, { items, mayChoose });
+}
+
 businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    const [view, note] = await Promise.all([
+    const [view, own, note] = await Promise.all([
       orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
+      // Its own delivery. The settings open without it.
+      ownDelivery(req, read.profile?.commerce_settings)
+        .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
         .catch((err) => { logger.warn('Open gift cards not read', { businessId: req.params.businessId, error: err.message }); return null; }) : null,
     ]);
-    res.json({ commerce_settings: note ? { ...view, gift_cards_note: note } : view });
+    res.json({ commerce_settings: { ...view, ...(own ? { delivery: own } : {}), ...(note ? { gift_cards_note: note } : {}) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
@@ -390,10 +414,26 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
     }
-    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
-      settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings })) });
+    const view = await orderableItems.withCounts(req.params.businessId, settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }));
+    res.json({ commerce_settings: req.body.delivery === undefined ? view : { ...view, delivery: await ownDelivery(req, saved.stored) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
+  }
+});
+
+// "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet. A read, asked again
+// at each pause in typing: whole cents, or "none" for no free line and no smallest order.
+businessRouter.get('/:businessId/commerce-settings/delivery-example', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
+    const cents = (key) => (req.query[key] === 'none' ? null : /^\d{1,9}$/.test(req.query[key]) ? Number(req.query[key]) : undefined);
+    const [perms, { settings }] = await Promise.all([permsOf(req), settingsOf.read(req.params.businessId)]);
+    res.json({ example: await delivery.example({
+      businessUserId: req.params.businessId, settings: { fee_cents: cents('fee_cents'), free_from_cents: cents('free_from_cents'), min_order_cents: cents('min_order_cents') },
+      taxBps: settings.tax_rate_bps, withOffer: req.query.with_offer !== '0', keeps: perms.finance || perms.refund,
+    }) });
+  } catch (err) {
+    sendError(res, err, 'Delivery example error');
   }
 });
 
@@ -417,6 +457,27 @@ businessRouter.post('/:businessId/catalog/items/orderable', privateAnswer, verif
   }
 });
 
+// Which items the shop brings itself: `add` from now on, `remove` not any more. It says nothing of whether the shop delivers at all.
+businessRouter.post('/:businessId/catalog/items/brought', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'catalog.edit'))) return;
+    const { businessId } = req.params;
+    const [add, remove] = ['add', 'remove'].map((key) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[key]));
+    if (add.error || remove.error || !(add.value.length + remove.value.length)) {
+      return res.status(400).json({ error: 'Choose the items you bring.', code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
+    }
+    if (add.value.some((id) => remove.value.includes(id))) return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: 'add' });
+    const updated = await orderableItems.setBrought(businessId, add.value, true) + await orderableItems.setBrought(businessId, remove.value, false);
+    if (updated) {
+      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+        targetId: null, metadata: { count: updated, changes: { brought: true } } }).catch(() => null);
+    }
+    res.json({ updated, items: await orderableItems.brought(businessId) });
+  } catch (err) {
+    sendError(res, err, 'Brought items error');
+  }
+});
+
 businessRouter.patch('/:businessId/catalog/items/:itemId/stock', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
@@ -436,6 +497,8 @@ const batchRoute = (run, status = 200) => [privateAnswer, verifyToken, async (re
 }];
 businessRouter.get('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params }) => batches.read(params.businessId, params.itemId)));
 businessRouter.post('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, body, user }) => batches.offer(params.businessId, params.itemId, body, { actorId: user.id })));
+businessRouter.get('/:businessId/catalog/items/:itemId/batch/results', ...batchRoute(async (req) => require('../services/businessCommerce/batchResults')
+  .read(req.params.businessId, req.params.itemId, { finance: await has(req, 'finance.view') })));
 businessRouter.delete('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, query, user }) => batches.takeBack(params.businessId, params.itemId, { ordinary: query.ordinary === '1', actorId: user.id })));
 
 // ── Buyers, their own orders ─────────────────────────────────

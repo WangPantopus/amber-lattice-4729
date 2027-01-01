@@ -1,5 +1,6 @@
 'use client';
 
+import { useCalendarCheck } from './CalendarCheck';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -33,13 +34,26 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') as string : '';
   const hour = (name: string, usual: string) => (date && /^\d{2}:\d{2}$/.test(params.get(name) ?? '') ? params.get(name) as string : usual);
   const [from0, to0] = [hour('from', '08:00'), hour('to', '14:00')];
+  const calendar = useCalendarCheck([businessId, dayId, repeat, request, offerTo, date, from0, to0].join('|'));
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
   const [problem, setProblem] = useState('');
+  const denied = () => {
+    setStart(null);
+    setDay(null);
+    setList(null);
+    setProblem('You no longer have access to edit this day.');
+  };
   useEffect(() => {
     const from = dayId ?? repeat;
+    let live = true;
     Promise.all([crewDays.crewList(businessId), from ? crewDays.readDay(from) : null]).then(([found, saved]) => {
+      if (!live) return;
+      if (!found.can_edit || (saved && !saved.can_edit)) {
+        denied();
+        return;
+      }
       setList(found);
       if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return; }
       const asked = found.requests.find((r) => r.id === request);
@@ -47,7 +61,14 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       const service = asked?.service ?? found.services[0].key;
       const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
       setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date, window_start: from0, window_end: to0, ...(fill ? { discoverable: true } : {}) });
-    }).catch((error) => setProblem(apiError(error).message));
+    }).catch((error) => {
+      if (!live) return;
+      setStart(null);
+      setDay(null);
+      setList(null);
+      setProblem(apiError(error).message);
+    });
+    return () => { live = false; };
   }, [businessId, dayId, repeat, request, date, from0, to0, fill]);
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
@@ -58,31 +79,33 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
     <div className={`mx-auto px-4 pt-4 ${isOpen ? 'max-w-2xl pb-4' : `max-w-5xl lg:pb-8 ${besideRound}`}`}>
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill a gap' : repeat ? 'Repeat this route' : offerTo ? 'Make an offer' : 'Create a Crew Day'}</h1>
-      <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer homes nearby the time you have left that day. You come whoever books, and your other customers stay private.' : offerTo ? 'A day, its hours and your prices. Homes compare it with other offers, and each one decides alone.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
+      <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer homes nearby the time you have left that day. You come whoever books, and your other customers stay private.' : offerTo ? asked?.pool ? 'A day, its hours and your prices. Each home on the street says for itself whether it works.' : 'A day, its hours and your prices. Homes compare it with other offers, and each one decides alone.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
       {asked && <p className="mb-5 max-w-2xl rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{offerTo ? [asked.homes_text ? `${asked.homes_text} near ${asked.street_label} are interested` : `A home on ${asked.street_label} is interested`, asked.months_text ?? null, asked.fit_text ?? null, asked.note ? `They said: “${asked.note}”` : null].filter(Boolean).join('. ') : asked.setup_note}</p>}
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
+        <DayForm onDenied={denied} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
           onSubmit={async (form, open, said) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;
-              const { offer } = await crewDays.sendOffer(offerTo, { ...terms, business_id: businessId, hours: said.hours, ...(said.note ? { note: said.note } : {}) });
+              const { offer } = await crewDays.sendOffer(offerTo, { ...terms, business_id: businessId, ...(asked?.pool ? { days: said.days } : { hours: said.hours }), ...(said.note ? { note: said.note } : {}) });
               if (keepAs) dropKept(keepAs);
               router.replace(`/app/businesses/${businessId}/crew-days/offers/${offer.id}`);
               return;
             }
             if (dayId && day) {
               const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];
-              await crewDays.editDay(dayId, Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key === 'center' ? 'center' : key)).map((key) => [key, form[key]])));
+              const changes = Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]]));
+              await calendar.check((checked) => crewDays.editDay(dayId, { ...changes, ...checked }));
               router.replace(back);
               return;
             }
-            const made = await crewDays.createDay({ ...form, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) });
+            const made = await calendar.check((checked) => crewDays.createDay({ ...form, ...checked, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) }));
             if (keepAs) dropKept(keepAs);
             router.replace(`/app/businesses/${businessId}/crew-days/d/${made.id}`);
           }} />
       )}
+      {calendar.prompt}
     </div>
   );
 }

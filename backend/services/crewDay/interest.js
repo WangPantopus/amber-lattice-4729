@@ -189,8 +189,10 @@ async function join(requestId, userId, body = {}) {
   const key = rules.addressKey(home);
   const [before, rows] = await Promise.all([countFor(request), rowsOf([request.id])]);
   const mine = rows.get(String(request.id)).find((row) => String(row.user_id) === String(userId) && row.address_key === key);
+  const fit = fitFrom(body.fit, request.service, mine?.fit);
+  if (mine) await require('./reservations').mustStillFit(request.service, key, userId, fit);
   const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({ request_id: request.id, user_id: userId, home_id: home.id, address_key: key,
-    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit: fitFrom(body.fit, request.service, mine?.fit), updated_at: new Date().toISOString() },
+    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit, updated_at: new Date().toISOString() },
   { onConflict: 'request_id,user_id,address_key' });
   if (error) throw store.unavailable('interest_join', error);
   // The second home makes it a street: crews hear once.
@@ -205,6 +207,7 @@ async function leave(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   if (error) throw store.unavailable('interest_leave', error);
+  await require('./pool').forget(requestId, userId, homeId);
   return { left: true };
 }
 

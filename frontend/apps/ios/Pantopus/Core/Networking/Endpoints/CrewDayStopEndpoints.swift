@@ -33,8 +33,12 @@ enum CrewDayStopEndpoints {
     }
 
     /// `POST /homes/:id/stop`. The same press may be sent again, with the same time: it is never taken twice.
-    static func stop(home id: String, _ body: CrewDayStopBody) -> Endpoint {
-        Endpoint(method: .post, path: home(id, "stop"), body: body)
+    static func stop(
+        home id: String,
+        _ body: CrewDayStopBody,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(method: .post, path: home(id, "stop"), body: body, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /homes/:id/resume`. Danger, damage and a wrong home wait for Pantopus support first.

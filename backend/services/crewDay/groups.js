@@ -2,7 +2,7 @@
 
 /**
  * Which homes go with which offers (docs/product/crew-day/README.md). One function: homes, offers and what each home said works for it go
- * in, the trips that can go and why somebody waits come out. It reads nothing, writes nothing and nobody calls it yet.
+ * in, the trips that can go and why somebody waits come out. It reads nothing, writes nothing and never includes a point in its answer.
  *
  * What it weighs, strictly in this order; a later point never outweighs an earlier one:
  *   1. What is confirmed or being confirmed stays: a home with a visit, and a group its crew is checking.
@@ -15,9 +15,27 @@
  * What a crew pays Pantopus isn't among it and can't be handed in.
  *
  * The same input gives the same answer, in whatever order it comes. Every arrangement of trips is looked at, and for each the best
- * way to fill it (a flow), so nothing is found by luck. The one exception is a trip that depends on its proceeds: it never goes below
- * them, but once in a while another way to reach them is missed. Offers that share no home don't touch each other and are solved apart.
+ * way to fill it (a flow), so nothing is found by luck. A trip that depends on its proceeds never goes below them. Another way to
+ * reach them can be missed, as can a fit around complicated dividing lines once the extra search budget runs out. Offers that share no home don't touch each other and are solved apart.
  */
+
+const travel = require('./travel');
+const rules = require('./rules');
+
+const point = p => Number.isFinite(p?.latitude) && Math.abs(p.latitude) <= 90 &&
+  Number.isFinite(p.longitude) && Math.abs(p.longitude) <= 180;
+
+// Only live offers carry an area. Historical, anonymized replays have no
+// location data. A supplied but unreadable area never admits a new home.
+function together(area, points) {
+  if (!area || !point(area.center) || !Number.isInteger(area.radius_m) || area.radius_m < rules.RADIUS_M.min ||
+      area.radius_m > rules.RADIUS_M.max || !Array.isArray(area.barriers) ||
+      !area.barriers.every(b => Array.isArray(b?.line) && b.line.length >= 2 && b.line.length <= 20 &&
+        b.line.every(p => Array.isArray(p) && p.length === 2 && point({ latitude: p[0], longitude: p[1] })))) return false;
+  return points.every((p, i) => point(p) && rules.distanceMeters(area.center, p) <= area.radius_m &&
+    !travel.between(area.barriers, area.center, p).length &&
+    points.slice(0, i).every(other => !travel.between(area.barriers, other, p).length));
+}
 
 const MOST_TOGETHER = 12;
 const LEVELS = ['protected', 'served', 'first', 'trips', 'proceeds', 'reliable', 'price', 'turn'];
@@ -81,20 +99,40 @@ function solve(homes, offers, kept) {
       proceeds: sum(all, ({ yes }) => yes.proceeds_cents || 0), reliable: sum(all, ({ yes }) => reliability.get(yes.offer)), price: -sum(all, ({ yes }) => yes.price_cents || 0), turn: sum(chosen, (offer) => offer.waited || 0) + sum(all, ({ home }) => home.waited || 0) };
   };
   const proceeds = (offer, placed) => sum(kept.get(offer.id), (home) => home.proceeds_cents || 0) + sum(homes.filter((home) => placed.get(home.key) === offer.id), (home) => yesOf(home, offer.id).proceeds_cents || 0);
-  const attempt = (chosen) => {
+  // Two homes can each see the center around the tip of a short line,
+  // yet a trip between them would cross it. Try both alternatives in key
+  // order, scoring them as usual. Limit the extra work on tangled streets;
+  // if exhausted, discard the conflicting arrangement, never a held home.
+  let remaining = 64;
+  const attempt = (chosen, eligible = homes) => {
     if (chosen.some((a, i) => chosen.some((b, k) => k > i && overlap(a, b)))) return null;
     const room = chosen.map((offer) => Math.max(0, offer.room - kept.get(offer.id).length));
     const least = chosen.map((offer) => (offer.confirmed ? 0 : Math.max(kept.get(offer.id).length ? 0 : 1, (offer.min_homes || 0) - kept.get(offer.id).length)));
     if (least.some((n, j) => n > room[j])) return null;
     const reliability = new Map(chosen.map((offer) => [offer.id, offer.reliability || 0]));
     const weigh = (richer) => (home, yes) => (richer.has(yes.offer) ? whole(yes.proceeds_cents) * E(46) : 0n) + (yes.first ? E(40) : 0n) + whole(yes.proceeds_cents) * E(24) + whole((reliability.get(yes.offer) || 0) * 1000) * E(18) - whole(yes.price_cents) * E(6) + whole(home.waited);
-    let placed = fill(homes, chosen, room, least, weigh(new Set()));
+    let placed = fill(eligible, chosen, room, least, weigh(new Set()));
     if (!placed) return null;
     const poor = () => chosen.filter((offer) => !offer.confirmed && offer.min_proceeds_cents && proceeds(offer, placed) < offer.min_proceeds_cents);
     if (poor().length) {
       // The same number of homes, with those that bring this trip most.
-      placed = fill(homes, chosen, room, least, weigh(new Set(poor().map((offer) => offer.id))));
+      placed = fill(eligible, chosen, room, least, weigh(new Set(poor().map((offer) => offer.id))));
       if (!placed || poor().length) return null;
+    }
+    for (const offer of chosen) {
+      if (!offer.area?.barriers?.length) continue; // eslint-disable-line no-continue
+      const added = eligible.filter(h => placed.get(h.key) === offer.id);
+      for (const [i, a] of added.entries()) {
+        const b = added.slice(i + 1).find(h => travel.between(offer.area.barriers, a.point, h.point).length);
+        if (!b) continue; // eslint-disable-line no-continue
+        if (!remaining) return null;
+        remaining -= 1;
+        const without = omit => attempt(chosen, eligible.map(h => h !== omit ? h :
+          { ...h, accepts: h.accepts.filter(yes => yes.offer !== offer.id) }));
+        const left = without(b);
+        const right = without(a);
+        return !left || (right && compare(right.score, left.score) > 0) ? right : left;
+      }
     }
     return { chosen, placed, score: score(chosen, placed) };
   };
@@ -113,7 +151,7 @@ function solve(homes, offers, kept) {
  * `homes`: [{ key, waited?, visit?: offer id, held?: offer id, proceeds_cents?, accepts: [{ offer, first?, proceeds_cents?, price_cents? }] }]. `visit`: it has its
  * place there. `held`: its group is with the crew, and it isn't given to another trip meanwhile.
  * `offers`: [{ id, crew, date, from, to, room, min_homes?, min_proceeds_cents?, confirmed?, reliability?, waited? }]. `room`: homes it can take in all, by
- * places and by minutes. Without a minimum it goes for one home.
+ * places and by minutes. Without a minimum it goes for one home. A live offer also has area { center, radius_m, barriers }, and its homes have point.
  *
  * Answers { trips: [{ offer, homes, added, first }], short: [{ offer, homes, needs }], waiting: [{ home, why }] }. `short`: a group whose crew is
  * checking and that no longer reaches its minimum; its homes stay with it. `why`: 'nothing_yet' (it said yes to none), 'too_few', 'full'.
@@ -126,12 +164,18 @@ function match({ homes: givenHomes, offers: givenOffers }) {
   const kept = new Map(offers.map((offer) => [offer.id, []]));
   const free = [];
   const open = (home) => ({ ...home, accepts: (home.accepts || []).filter((yes) => byId.has(yes.offer)).sort((a, b) => byKey(a.offer, b.offer)) });
-  const keep = (id, home) => kept.get(id).push({ key: home.key, held: !home.visit, proceeds_cents: home.proceeds_cents ?? home.accepts?.find((yes) => yes.offer === id)?.proceeds_cents });
+  const keep = (id, home) => kept.get(id).push({ key: home.key, point: home.point, held: !home.visit, proceeds_cents: home.proceeds_cents ?? home.accepts?.find((yes) => yes.offer === id)?.proceeds_cents });
   // Visits first, then a group that is with its crew, as far as the trip has room: who doesn't fit any more may go elsewhere.
   for (const home of homes.filter((one) => one.visit && byId.has(one.visit))) keep(home.visit, home);
   for (const home of homes.filter((one) => !one.visit).sort((a, b) => (b.waited || 0) - (a.waited || 0) || byKey(a.key, b.key))) {
     if (home.held && byId.has(home.held) && kept.get(home.held).length < byId.get(home.held).room) keep(home.held, home);
     else free.push(open(home));
+  }
+  for (const home of free) {
+    home.accepts = home.accepts.filter(({ offer }) => {
+      const trip = byId.get(offer);
+      return !Object.hasOwn(trip, 'area') || together(trip.area, [...kept.get(offer).map(h => h.point), home.point]);
+    });
   }
   free.sort((a, b) => byKey(a.key, b.key));
   // Offers that share a home, or a crew at one time, belong together.
@@ -161,4 +205,4 @@ function match({ homes: givenHomes, offers: givenOffers }) {
   return { trips: trips.sort((a, b) => byKey(a.offer, b.offer)), short, waiting };
 }
 
-module.exports = { match };
+module.exports = { match, together };

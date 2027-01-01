@@ -114,7 +114,9 @@ async function ordinaryWork(gig, clinicalDirectoryOnly, question) {
   const words = authored(gig);
   if (question !== undefined) {
     if (typeof question !== 'string' || !question.trim() || tellsTooMuch(question.normalize('NFKC'))) return false;
-    words.push(question);
+    // Read the service noun at the end of a question like the existing "haul away".
+    // Keep the message itself, other fields and sentence boundaries intact.
+    words.push(question.replace(/\bhaul[-\u2010\u2011]away(?=[ \t]*(?:[?.!,]|$))/gi, 'haul away'));
   }
   if (await clinicalDirectoryOnly(...words) !== false
     || tellsTooMuch([gig.title, gig.description, gig.scope_description].join(' '))) return false;

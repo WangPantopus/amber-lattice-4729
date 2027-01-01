@@ -119,6 +119,11 @@ data class BuyerOrderDto(
     @Json(name = "pickup_timezone") val pickupTimezone: String? = null,
     /** The discount is a punch-card reward, not a coupon. */
     @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
+    /**
+     * It ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the words of
+     * its notice. Null otherwise, and from an older server.
+     */
+    @Json(name = "ended_text") val endedText: String? = null,
     /** The part a gift card paid; null without one. */
     @Json(name = "gift_card") val giftCard: PaidByGiftCardDto? = null,
     /** What the buyer's card paid or will pay. */
@@ -177,6 +182,8 @@ data class OrderExternalSyncDto(
     val provider: String? = null,
     @Json(name = "external_order_id") val externalOrderId: String? = null,
     val error: String? = null,
+    /** The order ended, and somebody has to cancel it in the register too. */
+    val todo: String? = null,
 )
 
 /** An order in the business's queue (`GET /api/businesses/:businessId/orders`). */
@@ -365,6 +372,16 @@ data class RefundOrderRequest(
 data class ItemStockRequest(
     @Json(name = "in_stock") val inStock: Boolean,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    val option: ItemOptionRef? = null,
+    /** The number they saw: refused (409 `COUNT_CHANGED`) when something was sold since. */
+    @Json(name = "seen_quantity") val seenQuantity: Int? = null,
+)
+
+/** One size or extra of an item, where only that is sold out or back. */
+@JsonClass(generateAdapter = true)
+data class ItemOptionRef(
+    @Json(name = "group_id") val groupId: String,
+    @Json(name = "option_id") val optionId: String,
 )
 
 /** The item as the stock switch answers it (the count is the team's only). */
@@ -376,6 +393,8 @@ data class ItemStockDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     @Json(name = "track_inventory") val trackInventory: Boolean? = null,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    /** Its choices, as they are marked now; null from an older server. */
+    val modifiers: List<CatalogModifierGroupDto>? = null,
 )
 
 /** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */

@@ -23,6 +23,7 @@ const { CrewDayError, ON_ROUTE } = rules;
 const HOUR = 60 * 60 * 1000;
 const COVERS_HOURS = 36;
 const CHECK_HOURS = 6;
+const WATCHES_MOVED = true;
 // A notice is on its way for a moment after the report, so a home counts as untold only after this.
 const UNTOLD_MS = 5 * 60 * 1000;
 const KINDS = ['work_reported', 'review_not_told', 'review_reached'];
@@ -36,7 +37,9 @@ async function load(id) {
 const hours = (n) => (n === 1 ? '1 hour' : `${n} hours`);
 const isOpen = (b) => b.problem_status === 'open';
 /** Something is held and still has to be paid from it. A visit that hasn't come yet gets its hold by the clock (money.runHolds). */
-const counts = (b, day, now) => Boolean(again.endsAt(b)) && !b.missed_at && (b.status === 'done' || (ON_ROUTE.includes(b.status) && b.service_date <= rules.todayIn(day.timezone, new Date(now))));
+const counts = (b, day, now) => Boolean(again.endsAt(b)) && !b.missed_at && (b.status === 'done' || (ON_ROUTE.includes(b.status) && (moved(b) || b.service_date <= rules.todayIn(day.timezone, new Date(now)))));
+/** It got another date, or its home took another open day (./anotherDay.js), and it kept its hold: whether that lasts is looked at on the same day, not only when the visit comes (D14). */
+const moved = (b) => WATCHES_MOVED && b.status === 'booked' && (require('./askDate').movedByItself(b) || b.new_date_choice?.date === b.service_date || require('./anotherDay').movedHere(b));
 
 /** What still has to pass before this visit's money can be taken: [{ key, hours, text }], each with its hours, rounded. */
 function toCome(b, day, now) {
@@ -73,7 +76,8 @@ function steps(b, day, events) {
   const end = rules.localInstant(b.service_date, b.window_end, day.timezone).toUTC().toISO();
   const taken = events.filter((e) => e.kind === 'work_reported').map((e) => e.data?.captured_at).filter(Boolean).pop() || null;
   const failed = events.filter((e) => e.kind === 'review_not_told');
-  const told = b.proposal?.told || null;
+  // A late report tells its household by itself the moment it comes in, and only what failed is written down.
+  const told = b.proposal?.told || (b.proposal?.case?.late && b.done_at && !failed.length ? { at: b.done_at } : null);
   const untold = review.waits(b) && failed.length > 0;
   const row = (key, label, at, text = when(at)) => ({ key, label, at, text });
   return [row('hours_over', 'Hours over', end),
@@ -115,12 +119,14 @@ async function page(bookingId) {
 async function queue(now = Date.now()) {
   const read = async (query, where) => { const { data, error } = await query; if (error) throw store.unavailable(where, error); return data; };
   const all = () => supabaseAdmin.from('CrewDayBooking').select('*');
-  const [held, untold] = await Promise.all([
+  const [held, movedOnes, untold] = await Promise.all([
     // The first to end come first, so the ones that are short are always among them.
     read(all().in('status', [...ON_ROUTE, 'done']).eq('hold_state', 'placed').lte('service_date', new Date(now + 24 * HOUR).toISOString().slice(0, 10)).order('hold_expires_at').limit(300), 'proof_held'),
+    // Moved to a later date, or to another open day, with the hold it had.
+    read(all().eq('status', 'booked').eq('hold_state', 'placed').gt('service_date', new Date(now + 24 * HOUR).toISOString().slice(0, 10)).or('proposal->date_ask->>state.eq.answered,new_date_choice.not.is.null,proposal->other_day->>date.not.is.null').order('hold_expires_at').limit(300), 'proof_moved'),
     read(all().eq('status', 'done').is('charge_due_at', null).is('household_confirmed_at', null).order('done_at').limit(200), 'proof_untold'),
   ]);
-  const rows = [...new Map([...held, ...untold].map((b) => [String(b.id), b])).values()];
+  const rows = [...new Map([...held, ...movedOnes, ...untold].map((b) => [String(b.id), b])).values()];
   if (!rows.length) return [];
   const [days, events] = await Promise.all([store.daysById(rows.map((b) => b.crew_day_id)), eventsOf(rows.map((b) => b.id))]);
   const found = rows.map((booking) => {

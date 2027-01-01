@@ -15,6 +15,11 @@ enum CrewDayEndpoints {
         "\(base)/visits/\(id)"
     }
 
+    /// `GET /api/ai/health`: whether Ask Pantopus can read Crew Days. Route `backend/routes/ai.js`.
+    static var askReads: Endpoint {
+        Endpoint(method: .get, path: "/api/ai/health", timeout: 8, retries: false)
+    }
+
     // MARK: The invitation
 
     /// `GET /public/:code`. Route `backend/routes/crewDays.js:38`.
@@ -132,9 +137,15 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
     }
 
+    /// This home's own yes to an offer, its first choice, or its yes taken back: answers with the whole request.
+    /// `POST /offers/:id/works`. Route `backend/routes/crewDays.js`.
+    static func works(offer id: String, _ body: CrewDayWorksBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/works", body: body)
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
-    static func read(visit id: String) -> Endpoint {
-        Endpoint(method: .get, path: visit(id))
+    static func read(visit id: String, fresh: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: visit(id), cachePolicy: fresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy)
     }
 
     /// `POST /visits/:id/details`: which home, what fits it and its note. Route `backend/routes/crewDays.js:86`.
@@ -158,13 +169,14 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card`: another card, tried at once. Route `backend/routes/crewDays.js:93`.
-    static func card(visit id: String, setupIntentId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card", body: ["setup_intent_id": setupIntentId], timeout: 45)
+    static func card(visit id: String, _ body: CrewDayCardBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:95`.
-    static func cardCheck(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card-check", body: [String: String](), timeout: 45)
+    /// `shown` is the server's code of the card and the hold this is about: another one by then, and nothing is taken for it.
+    static func cardCheck(visit id: String, shown: String? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card-check", body: shown.map { ["shown": $0] } ?? [:], timeout: 45)
     }
 
     /// `POST /visits/:id/leave`. Route `backend/routes/crewDays.js:96`.
@@ -183,8 +195,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/new-date`: a date offered, or `cancel`. Route `backend/routes/crewDays.js:99`.
-    static func newDate(visit id: String, proposalId: String, choice: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
+    static func newDate(visit id: String, _ body: CrewDayNewDateBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/new-date", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.
@@ -224,6 +236,16 @@ enum CrewDayEndpoints {
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {
         let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
         return Endpoint(method: .post, path: "\(visit(id))/looks-good", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/tries/:number/settle`: what became of that very tap. One that never arrived is closed in the same step.
+    static func settle(visit id: String, number: UUID) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(visit(id))/tries/\(number.uuidString.lowercased())/settle",
+            body: [String: String](),
+            timeout: 45
+        )
     }
 
     /// `POST /visits/:id/pay`: a payment that waits, on the card that is saved. It may answer with the bank's own approval.
@@ -291,6 +313,16 @@ enum CrewDayEndpoints {
     /// `PUT /visits/:id/photos`: the photos for its price. Route `backend/routes/crewDays.js:106`.
     static func photos(visit id: String, paths: [String]) -> Endpoint {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
+    }
+
+    /// `POST /visits/:id/uploads/left-out`, or a crew's `/homes/:id/…`: a photo that isn't wanted any more goes from the
+    /// storage, unless something of the visit still names it a while later.
+    static func leftOut(_ path: String, of place: CrewDayPhotoPlace) -> Endpoint {
+        let whose = switch place {
+        case let .price(id), let .report(id): visit(id)
+        case let .work(id), let .extra(id), let .answer(id): "\(base)/homes/\(id)"
+        }
+        return Endpoint(method: .post, path: "\(whose)/uploads/left-out", body: ["path": path])
     }
 
     /// `POST /visits/:id/reminder`: one reminder, in half a year or a year. Route `backend/routes/crewDays.js`.

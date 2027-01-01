@@ -13,6 +13,7 @@ struct CrewDayHomeView: View {
     @State private var minutes = 20
     /// Opened to write to the household: the page goes to the conversation once it is read.
     @State private var showsMessages: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.besideList) private var besideList
     private let hidesMoney: Bool
     private let onBack: @MainActor () -> Void
@@ -63,6 +64,20 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.sheet == nil { await model.load() } }
+        .onAppear { model.workStart.show() }
+        .onDisappear {
+            model.workStart.leave()
+            if model.sheet == nil { model.forgetPhotoReview() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.forgetPhotoReview() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
+            if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
+        }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
+        .onChange(of: model.page == nil) { _, closed in if closed { isStopping = false } }
+        .onChange(of: reports.asked) { _, _ in model.checkPhotoReader() }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .crewDayStopping($isStopping, homeId: model.homeId)
@@ -86,9 +101,11 @@ struct CrewDayHomeView: View {
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
+        case let .takeOut(review): CrewDayPhotoOutSheet(review: review, page: page, model: model).id(review.id)
         case .finish:
             CrewDayFinishSheet(
-                work: .init(homeId: page.id, dayId: page.day.id, place: page.home.shownName, asked: page.included),
+                work: .init(page.home, dayId: page.day.id, asked: page.included),
+                isLate: page.home.isAfterItsDay(in: page.day.timezone),
                 onUnfinished: tellWhatIsLeft,
                 onClose: model.close
             )
@@ -140,7 +157,7 @@ struct CrewDayHomeView: View {
         if let problem = home.problem { theCase(problem, page) }
         if !page.photos.isEmpty {
             CrewDayPanel(title: "Your report", identifier: "crewDay.home.report") {
-                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true)
+                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true, takeOut: takeOut(page))
                 if let summary = page.summary { CrewDayWords(text: summary) }
             }
             .crewDaySection(.leading, 5)
@@ -192,12 +209,12 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 4)
         }
-        if let offer = problem.offer, offer.status != "replaced" {
-            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false).crewDaySection(.leading, 4)
-        }
+        offered(problem, page)
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
     }
+}
 
+extension CrewDayHomeView {
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
     @ViewBuilder
     private func extra(_ home: CrewDayHomeDTO) -> some View {
@@ -226,6 +243,7 @@ struct CrewDayHomeView: View {
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
+            if let moved = home.movedText, moved != home.state.label { CrewDayWords(text: moved) }
             // A stopped home's card says it all, and what to do first.
             if home.stop == nil, let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
             CrewDayDue(home: home)
@@ -343,15 +361,36 @@ struct CrewDayHomeView: View {
             }
         }
     }
+}
 
-    private func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
+private extension CrewDayHomeView {
+    func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
         var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
         if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
     }
-}
 
-private extension CrewDayHomeView {
+    /// The report's photos that the server says can be taken out, and the question that comes first.
+    func takeOut(_ page: CrewDayHomePageDTO, ofReturn: Bool = false) -> CrewDayPhotoTakeOut? {
+        guard let reader = model.photoReader, reader == reports.asked,
+              let report = CrewDayPhotoReport(page, ofReturn: ofReturn, reader: reader) else { return nil }
+        return CrewDayPhotoTakeOut(paths: Set(report.shown)) { photo in
+            let needsPhoto = report.rules.only.contains(photo.path) || model.needsReplacement[report]?.contains(photo.path) == true
+            let review = CrewDayPhotoReview(report: report, photo: photo, needsPhoto: needsPhoto)
+            Task { await model.reviewPhoto(review) }
+        }
+    }
+
+    /// What the crew offered and, once it went back, what it reports of that visit.
+    @ViewBuilder
+    func offered(_ problem: CrewDayProblemDTO, _ page: CrewDayHomePageDTO) -> some View {
+        if let offer = problem.offer, offer.status != "replaced" {
+            let out = takeOut(page, ofReturn: true)
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false, takeOut: out)
+                .crewDaySection(.leading, 4)
+        }
+    }
+
     /// Work that stopped here: on this phone still, or with the server, and what was done until then.
     @ViewBuilder
     func stopped(_ page: CrewDayHomePageDTO) -> some View {

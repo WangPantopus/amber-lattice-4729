@@ -115,6 +115,8 @@ async function look(userId, exact) {
     // Only the shop's card payments may still be off: it can be paid at the counter then.
     return { met: Boolean(slot && seen.scheduled_for_at) && seen.warnings.every((warning) => warning.code === 'BUSINESS_CANNOT_RECEIVE'), time_text: seen.scheduled_pickup_text };
   } catch (err) {
+    // The size they wait for is there, and sold out for now.
+    if (err.details?.option_sold_out) return { met: false, sold_out: true };
     // The item, an option or the place isn't there any more, or the shop's page is down: that is an answer. Anything else is unread.
     if (isAnswer(err)) return { met: false, no: err.message };
     throw err;
@@ -229,7 +231,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
       throw err;
     }
   };
-  const { selected } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds));
+  const { selected } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds, { soldOutToo: true }));
   const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId, itemIds: item.details?.batch ? [item.id] : [] }));
   const zone = place.timezone || DEFAULT_ZONE;
   if (wish === 'pickup' && !place.scheduled_pickup_enabled) throw refused("This shop doesn't take orders for a later time.", 'WATCH_DAY');

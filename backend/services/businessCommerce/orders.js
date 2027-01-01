@@ -37,14 +37,18 @@ const guestCheckout = require('../guestCheckout');
 const accountPhone = require('../accountPhone');
 const settingsOf = require('./settings');
 const orderableItems = require('./orderableItems');
+const soldAt = require('./soldAt');
+const { nothingToChoose } = require('./storefront');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
+const endNotice = require('./endNotice');
 const slots = require('./pickupSlots');
 const batches = require('./batch');
 const storefront = require('./storefront');
+const stockCheck = require('./stockCheck');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { payWords } = require('./payWords');
@@ -86,22 +90,20 @@ async function context(businessUserId) {
 }
 
 /**
- * The location an order is picked up at: the one asked for (it must be this business's), else its primary.
+ * The location an order is picked up at: the one asked for (it must be this business's), else its primary, or the one place customers
+ * can come to where the primary is somebody's home (soldAt.pickupAt).
  * { id, timezone, is_primary }, `timezone` being where its clock is: the one it keeps, else its map point's (the rule
  * its hours are read by, scheduling/businessHours.locationZone), so a location that never saved a time zone is not
  * "always open", told the time in another zone, or numbered by another place's day.
  */
 async function pickupLocation(ctx, locationId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location, address, location_type, show_exact_location')
     .eq('business_user_id', ctx.business.id).eq('is_active', true).limit(50);
   if (error) throw unavailable();
-  const all = (data || []).map((l) => ({ id: l.id, timezone: locationZone(l), is_primary: l.is_primary }));
-  if (locationId) {
-    const asked = all.find((l) => l.id === locationId);
-    if (!asked) throw invalid('location_id', "That pickup location isn't available.");
-    return asked;
-  }
-  return all.find((l) => l.id === ctx.profile.primary_location_id) || all.find((l) => l.is_primary) || all[0] || null;
+  const all = data || [];
+  const found = locationId ? all.find((l) => l.id === locationId) : soldAt.pickupAt(all, ctx.profile.primary_location_id);
+  if (locationId && !found) throw invalid('location_id', "That pickup location isn't available.");
+  return found ? { id: found.id, timezone: locationZone(found), is_primary: found.is_primary } : null;
 }
 
 /** Whether the pickup location's hours say it is open now: true, false, or null when it keeps no hours. */
@@ -334,7 +336,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
-      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want), slot }),
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want), slot, asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
@@ -348,16 +350,19 @@ const windowView = (window) => ({ from: window.clash ? null : window.from, until
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
  * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
- * coupon or reward). None of it for anyone else, nor with the switch off.
+ * coupon or reward). A bag an outside assistant put together (`mcp_agent`) only hears that the price changed. None of it for anyone else.
  */
 async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
-  if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
+  const outside = body.way_in === 'mcp_agent';
+  if (!outside && (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer)))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
   const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
+  const changed = seen !== null && seen !== pickupTotal
+    ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when ${outside ? 'your assistant' : 'we'} found it.` } : null;
+  if (outside) return changed ? { changed } : {};
   return {
-    changed: seen !== null && seen !== pickupTotal
-      ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
-    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
+    changed,
+    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid && priced.stockCheck !== stockCheck.ASK
       ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };
 }
@@ -378,12 +383,16 @@ async function transition(orderId, from, to, patch = {}) {
 }
 
 /**
- * An order with no card payment (paid at pickup, or covered by a gift card) is a visit its customer made: counted when
- * it is picked up, and taken back when it is called off. A card order's visit is its payment's. Never waited for,
- * never throws, and changes no fee (BusinessCustomer.visit_count).
+ * Recount visits after a handover or cancellation. A card can be captured before pickup, so its payment
+ * alone cannot refresh the visit. A timer closing an order is no handover.
+ * Keep the existing non-card recount and leave other card purchases to their payment flow.
  */
 function countVisitAgain(order) {
-  if (!order?.customer_user_id || order.payment_id) return;
+  if (!order?.customer_user_id) return;
+  if (order.payment_id) {
+    if (!['pickup', 'curbside'].includes(order.fulfillment_mode)) return;
+    if (order.status !== 'cancelled' && !tender.wasPickedUp(order)) return;
+  }
   void require('../businessCustomers').recountBusinessCustomer(order.business_user_id, order.customer_user_id);
 }
 
@@ -735,9 +744,11 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   order = await withTender(order, priced, viewer);
   // Another try of this same request has started its card meanwhile: the same sheet, never a second payment.
   if (order.payment_id) return pickUp(order, answer);
+  // As its things were counted before this order took them; a replay priced them after that, and can't say (stockCheck.js).
+  const counted = placed.replayed ? null : priced.stockCheck;
   // Nothing left for a card to pay: no PaymentIntent, and the order goes to the business now.
-  if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create'), placed.replayed ? 200 : 201);
-  return startCard(order, { ctx, viewer, priced, basis, answer, status: placed.replayed ? 200 : 201 });
+  if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create', counted), placed.replayed ? 200 : 201);
+  return startCard(order, { ctx, viewer, priced, basis, answer, counted, status: placed.replayed ? 200 : 201 });
 }
 
 const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
@@ -757,8 +768,8 @@ async function pickUp(order, answer) {
  * Sends the business a card order that has nothing left for a card to pay (markAuthorized does it, as for an order
  * whose card was authorized). One that could not be sent just now is said so: the same request again sends it.
  */
-async function sendUnpaid(order, source) {
-  const sent = await markAuthorized(order, { source });
+async function sendUnpaid(order, source, counted = null) {
+  const sent = await markAuthorized(order, { source, counted });
   if (sent.status === 'pending_payment') throw unavailable("We couldn't place this order. Please try again.");
   return sent;
 }
@@ -778,11 +789,11 @@ async function withTender(order, priced, viewer) {
 }
 
 /** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
-async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, status }) {
+async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, counted, status }) {
   let order = placedOrder;
   let started;
   try {
-    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis });
+    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis, stockCheck: counted });
     const linked = await transition(order.id, ['pending_payment'], null, { payment_id: started.payment.id });
     if (!linked.ok) throw closedError(linked.current_status);
     order = linked.order;
@@ -816,7 +827,7 @@ async function keepCoupon(order, payment, { started = false } = {}) {
  * webhook, a replayed create and the sweeper: any of them, any number of times, one order sent and one set of notices.
  * Answers the order as it now stands (still pending_payment when the card isn't authorized yet).
  */
-async function markAuthorized(order, { source = 'confirm' } = {}) {
+async function markAuthorized(order, { source = 'confirm', counted = null } = {}) {
   if (order.payment_mode !== 'prepaid') return order;
   if (order.status !== 'pending_payment') {
     // A hold placed after the checkout ran out of time is let go.
@@ -868,9 +879,10 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   }
   if (!moved.changed) return moved.order;
   logger.info('businessOrders.placed', { orderId: order.id, source });
-  const tellPlaced = (placedOrder) => events.placed(placedOrder)
+  const asksFirst = ctx.settings.auto_accept_prepaid && await stockCheck.waits(moved.order, counted || await payments.stockCheckOf(order));
+  const tellPlaced = (placedOrder) => events.placed(placedOrder, { asksFirst })
     .catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
-  if (ctx.settings.auto_accept_prepaid) {
+  if (ctx.settings.auto_accept_prepaid && !asksFirst) {
     // Accepted for the business at once: its team hears of a new order that is already accepted (afterAccepted),
     // never "tap to accept". Only when that fails is it an order waiting for someone.
     try {
@@ -1205,22 +1217,21 @@ async function cancelPaid(order, words, actorId) {
   return ended;
 }
 
-const ENDED_NOTICE = { declined: 'order_declined', expired: 'order_expired', cancelled: 'order_cancelled' };
 /** Somebody with an account is to hear of this end. Not of one they called off (that tells nobody but the shop), nor of one a refund ended (it has its own notice). */
-const isToHear = (order) => Boolean(ENDED_NOTICE[order.status] && order.placed_at && order.customer_user_id)
+const isToHear = (order) => Boolean(endNotice.TYPES[order.status] && order.placed_at && order.customer_user_id)
   && (order.status !== 'cancelled' || (Boolean(order.accepted_at) && order.decline_reason !== 'Refunded'));
 const TO_HEAR = 'status.in.(declined,expired),and(status.eq.cancelled,accepted_at.not.is.null,or(decline_reason.is.null,decline_reason.neq.Refunded))';
 
 /**
  * Orders of the last hour that ended by the shop or by the clock without the buyer having heard: the server stopped between the two. Told now, by
  * the same steps, with what is known by now of their money. The notice has a key of its own, so nobody hears twice, also when two servers look at
- * once. Not a guest: their email has none. Answers how many notices this look stored.
+ * once, nor whoever deleted it (endNotice.js). Not a guest: their email has none. Answers how many notices this look stored.
  *
  * All of that hour is looked through, page by page (`size`), so that a busy one leaves nobody out, and only what somebody is to hear of takes a place.
  */
 async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
   const [from, until] = [60, 2].map((minutes) => new Date(now - minutes * 60 * 1000).toISOString());
-  const keyOf = (order) => `${ENDED_NOTICE[order.status]}:${order.id}`;
+  await endNotice.forgetOld(now).catch((err) => logger.warn('businessOrders.deleted_notices_kept', { error: err.message }));
   let told = 0;
   for (let last = null; ;) {
     let asked = supabaseAdmin.from('BusinessOrder').select('id, status, closed_at').not('placed_at', 'is', null).not('customer_user_id', 'is', null).or(TO_HEAR)
@@ -1232,8 +1243,8 @@ async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
     if (error) throw new Error(error.message);
     const ended = data || [];
     // eslint-disable-next-line no-await-in-loop
-    const heard = new Set((await shared.readByIds(ended.map(keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
-    for (const { id } of ended.filter((order) => !heard.has(keyOf(order)))) {
+    const heard = new Set((await shared.readByIds(ended.map(endNotice.keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
+    for (const { id } of ended.filter((order) => !heard.has(endNotice.keyOf(order)))) {
       // One that can't be told now doesn't keep the others from it.
       // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
       told += await tellEnd(id).catch((err) => { logger.warn('businessOrders.close_events_skipped', { orderId: id, error: err.message }); return 0; });
@@ -1565,21 +1576,73 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
 
 // ── Stock ────────────────────────────────────────────────────
 
+const STOCK_COLUMNS = 'id, name, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, updated_at';
 const lowStock = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity) && item.stock_quantity > 0 && item.stock_quantity <= 3;
 
-/** The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. */
-async function quickStockToggle(businessUserId, itemId, body, actorId) {
+/**
+ * One option of an item, sold out or back ("Large"): the rest of it stays on sale. With the last size the item itself is sold out, and with the first one
+ * back it is too, so that lists and searches, which don't read the options, say the same. Two sizes changed at the same moment are both kept.
+ */
+async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here }, actorId) {
+  const { group_id: groupId, option_id: optionId } = option || {};
+  if (typeof groupId !== 'string' || typeof optionId !== 'string') throw invalid('option', 'Choose which one is sold out.');
+  for (let tries = 0; tries < 8; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
+    const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(STOCK_COLUMNS)
+      .eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    if (error) throw unavailable();
+    if (!item) throw notFound();
+    const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
+    const found = groups.find((group) => String(group.id) === groupId)?.options?.find((one) => String(one.id) === optionId);
+    if (!found) throw invalid('option', "That isn't one of its options any more.");
+    if ((found.sold_out !== true) === here) return { ...item, updated_at: views.iso(item.updated_at), low_stock: lowStock(item) };
+    const modifiers = groups.map((group) => (String(group.id) !== groupId ? group : { ...group, options: group.options.map((one) => {
+      if (String(one.id) !== optionId) return one;
+      const { sold_out: _was, ...rest } = one;
+      return here ? rest : { ...rest, sold_out: true };
+    }) }));
+    const none = nothingToChoose(modifiers);
+    const ranOut = item.track_inventory === true && !(item.stock_quantity > 0);
+    const whole = none ? { in_stock: false } : nothingToChoose(groups) && !ranOut ? { in_stock: true } : {};
+    // eslint-disable-next-line no-await-in-loop
+    const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update({ modifiers, ...whole, updated_at: new Date().toISOString() })
+      .eq('id', itemId).eq('business_user_id', businessUserId).eq('updated_at', item.updated_at).select(STOCK_COLUMNS).maybeSingle();
+    if (saveError) throw unavailable("We couldn't save that. Please try again.");
+    if (saved) {
+      // eslint-disable-next-line no-await-in-loop
+      await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: here ? 'catalog.back_in_stock' : 'catalog.sold_out',
+        targetType: 'BusinessCatalogItem', targetId: itemId, metadata: { option: String(found.name || '').slice(0, 60) } }).catch(() => null);
+      return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
+    }
+  }
+  throw unavailable("We couldn't save that. Please try again.");
+}
+
+/**
+ * The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. With `option`
+ * ({ group_id, option_id }), one of its options instead of the whole item.
+ */
+async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0) {
   if (!UUID.test(String(itemId || ''))) throw notFound();
   if (typeof body?.in_stock !== 'boolean') throw invalid('in_stock', 'Choose in stock or sold out.');
+  if (body.option) return quickOptionToggle(businessUserId, itemId, body, actorId);
   const hasCount = Object.prototype.hasOwnProperty.call(body, 'stock_quantity');
   const count = hasCount ? body.stock_quantity : undefined;
   if (hasCount && count !== null && !(Number.isSafeInteger(count) && count >= 0 && count <= 100000)) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
+  // "Still right": the number they had before their eyes. Sold or changed since, theirs isn't written over it.
+  const seen = body.seen_quantity;
+  if (seen !== undefined && !Number.isSafeInteger(seen)) throw invalid('seen_quantity', 'Say which number you saw.');
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock, details').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, external_provider, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
+  if (seen !== undefined && (item.track_inventory !== true || item.stock_quantity !== seen)) {
+    throw fail(409, 'COUNT_CHANGED', item.track_inventory === true && Number.isSafeInteger(item.stock_quantity)
+      ? `It changed while you were looking: ${item.stock_quantity} now. Please look again.` : 'It changed while you were looking. Please look again.',
+    { details: { stock_quantity: item.track_inventory === true ? item.stock_quantity : null } });
+  }
   // A batch is so many: back in stock, somebody has to say how many.
   if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
     throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
@@ -1588,9 +1651,18 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
   else if (body.in_stock && item.track_inventory && !(item.stock_quantity > 0)) Object.assign(next, { track_inventory: false, stock_quantity: null });
-  const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update(next)
-    .eq('id', itemId).eq('business_user_id', businessUserId)
-    .select('id, name, is_orderable, in_stock, track_inventory, stock_quantity, updated_at').maybeSingle();
+  // Back on sale with every size marked sold out, nobody could order it: then the sizes are back too.
+  if (body.in_stock && nothingToChoose(item.modifiers)) {
+    next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
+  }
+  const time = storefront.countTime(item, next, { counted: hasCount, at: next.updated_at });
+  if (time) next.details = { ...item.details, ...time };
+  let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
+  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again.
+  const asRead = Boolean(next.modifiers || next.details || seen !== undefined);
+  if (asRead) write = write.eq('updated_at', item.updated_at);
+  const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
+  if (!saveError && !saved && asRead && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
@@ -1645,9 +1717,9 @@ const limitOf = (value, fallback, max) => {
 
 async function queueCounts(businessUserId) {
   const count = (statuses) => supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
-    .eq('business_user_id', businessUserId).in('status', statuses);
+    .eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null);
   const [placed, progress, ready, scheduled] = await Promise.all([count(['placed']), count(['accepted', 'preparing']), count(['ready']),
-    count(QUEUE_FILTERS.scheduled).not('placed_at', 'is', null).gt('scheduled_for_at', new Date().toISOString())]);
+    count(QUEUE_FILTERS.scheduled).gt('scheduled_for_at', new Date().toISOString())]);
   if (placed.error || progress.error || ready.error) throw unavailable();
   // The scheduled count never fails the queue: unread is none.
   return { placed: placed.count || 0, in_progress: progress.count || 0, ready: ready.count || 0, scheduled: scheduled.error ? 0 : scheduled.count || 0 };
@@ -1768,7 +1840,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
   const location = await pickupLocation(ctx, locationId);
   let [window, none, prep] = [null, false, prepMinutes];
   if (itemIds.length) {
-    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, prep_minutes, available_at_location_ids, details')
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details')
       .eq('business_user_id', businessUserId).in('id', itemIds);
     if (error) throw unavailable();
     const nowMs = Date.now();

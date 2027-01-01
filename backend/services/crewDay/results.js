@@ -93,7 +93,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const net = statement.state.amount_cents;
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
   const waits = new Set(statement.delayed?.homes || []);
-  const inside = statement.homes.filter((h) => (estimate ? h.net_cents !== null : h.counted) && !waits.has(h.id));
+  const inside = require('./statement').inSums(statement.homes, estimate).filter((h) => !waits.has(h.id));
   const tax = inside.reduce((sum, h) => sum + (h.tax_cents || 0), 0);
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
@@ -101,7 +101,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const minutes = costs?.minutes ?? worth.measured(rows, day);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
-  const paid = statement.homes.filter((h) => h.counted).length;
+  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.card_refused).length;
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
     statement.delayed?.text,
@@ -110,7 +110,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   ].filter(Boolean);
   return {
     id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
-    homes: paid || statement.homes.length, homes_text: countText(paid || statement.homes.length, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
+    homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
     net_cents: net, tax_cents: tax, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
@@ -160,6 +160,16 @@ async function list(businessId, userId, before = null) {
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
 
+/** For the season plan (./seasonPlan.js), which asks first who may read it: results of a stretch, and how many days are planned in the next thirty. */
+async function between(businessId, from, to) {
+  const ahead = DateTime.fromISO(to).plus({ days: 30 }).toISODate();
+  const [found, planned] = await Promise.all([
+    supabaseAdmin.from('CrewDay').select('*, work:CrewDayBooking!inner(id)').not('work.done_at', 'is', null).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['open', 'in_progress', 'done']).gte('service_date', from).lte('service_date', to).order('service_date', { ascending: false }).order('id').limit(SEASON_DAYS),
+    supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['draft', 'awaiting_crew', 'pending_review', 'open']).gte('service_date', to).lte('service_date', ahead)]);
+  if (found.error || planned.error) throw store.unavailable('results_between', found.error || planned.error);
+  return { days: await resultsOf(found.data.map(({ work: _work, ...day }) => day)), planned: planned.count || 0 };
+}
+
 /** One day's, whether it is over or not. */
 async function ofDay(dayId, userId) {
   const day = await open(dayId, userId);
@@ -197,4 +207,4 @@ async function seasons(businessId, userId) {
   return { seasons: list, text: found.length > SEASON_DAYS ? `The last ${SEASON_DAYS} days, once their money settled.` : 'Days of the last two years, once their money settled.', empty_text: list.length ? null : 'Your seasons show up here once a finished day has settled.' };
 }
 
-module.exports = { costsOf, setCosts, resultOf, list, ofDay, seasons, recordsOf };
+module.exports = { costsOf, setCosts, resultOf, list, between, ofDay, seasons, recordsOf };
