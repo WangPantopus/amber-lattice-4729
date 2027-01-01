@@ -331,8 +331,7 @@ class SlotPickerViewModel
                 if (link != null && result is NetworkResult.Success) {
                     val slots = link.slots(result.data, service, selectedHostId)
                     if (slots == null) {
-                        val notice = link.openingRevision != null
-                        _state.value = if (notice) SlotPickerUiState.OpeningGone else SlotPickerUiState.Error(link.changedMessage)
+                        _state.value = link.changedState()
                     } else {
                         readHosts(result.data.hosts)
                     }
@@ -584,6 +583,9 @@ sealed interface SlotPickerUiState {
         val message: String,
     ) : SlotPickerUiState
 }
+
+private fun LinkedOpening.changedState(): SlotPickerUiState =
+    if (openingRevision == null) SlotPickerUiState.Error(changedMessage) else SlotPickerUiState.OpeningGone
 
 private fun providerChoice(
     args: SlotPickerArgs,
