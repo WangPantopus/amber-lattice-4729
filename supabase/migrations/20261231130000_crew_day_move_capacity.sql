@@ -121,6 +121,18 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  -- Only cancellation or completion clears rain. A stale write must not free a
+  -- participant's place for a refill, then count it again on the next proposal.
+  -- Calling off duty is final too. Keep that date, without losing other updates.
+  IF TG_OP = 'UPDATE' AND OLD.kind = 'offer' AND NEW.status NOT IN ('cancelled', 'done') THEN
+    NEW.proposed_dates := COALESCE(NEW.proposed_dates, OLD.proposed_dates);
+    IF OLD.pilot->'duty'->(OLD.service_date::text)->>'off_at' IS NOT NULL
+      AND NEW.pilot->'duty'->(OLD.service_date::text)->>'off_at' IS NULL THEN
+      NEW.pilot := NEW.pilot || jsonb_build_object('duty',
+        (CASE WHEN jsonb_typeof(NEW.pilot->'duty') = 'object' THEN NEW.pilot->'duty' ELSE '{}'::jsonb END)
+        || jsonb_build_object(OLD.service_date::text, OLD.pilot->'duty'->(OLD.service_date::text)));
+    END IF;
+  END IF;
   NEW.pilot := NEW.pilot - 'explicit_rain_places';
   IF TG_OP = 'UPDATE' AND (OLD.pilot->>'explicit_rain_places' = 'true' OR (
     OLD.confirmed_at IS NOT NULL AND OLD.proposed_dates IS NULL
