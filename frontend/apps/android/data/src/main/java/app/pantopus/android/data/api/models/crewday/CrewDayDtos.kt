@@ -151,9 +151,17 @@ data class CrewDayRainDateDto(
     val text: String? = null,
 )
 
+/** A credit goes back after payment. Only the server's words, including a sponsor when there is one, belong beside the price. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCreditLineDto(
+    val text: String = "",
+    val note: String? = null,
+)
+
 /** The offer, the same for everyone: an invitation, the day of a visit, and a day near the person's home. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOfferDto(
+    val credit: CrewDayCreditLineDto? = null,
     /** The same work without the street. Null for the crew itself, and where there is no way. */
     @Json(name = "by_itself") val byItself: CrewDayByItselfDto? = null,
     val id: String = "",
@@ -644,6 +652,7 @@ data class CrewDayCalendarDto(
 /** A household's own page (`GET /api/crew-days/visits/:id`). */
 @JsonClass(generateAdapter = true)
 data class CrewDayVisitDto(
+    val credit: CrewDayCreditLineDto? = null,
     /** The same work without the street: beside a price that isn't accepted yet, or once this day is nothing any more. */
     @Json(name = "by_itself") val byItself: CrewDayByItselfDto? = null,
     val id: String = "",

@@ -580,6 +580,7 @@ data class CrewDayWalkUpsBody(
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
+    val credits: List<CrewDayCreditLineDto> = emptyList(),
     val id: String = "",
     val code: String = "",
     val title: String = "",
