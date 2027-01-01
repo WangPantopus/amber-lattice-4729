@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.ui.theme.PantopusColors
 
 /**
@@ -23,4 +24,4 @@ fun actionAccent(): Color = if (LocalHostedInTab.current) PantopusColors.busines
  * What a Business Mode tab puts at the top of a hosted screen's own scrolling column (Home's command center over the
  * dashboard), so it scrolls with the screen instead of taking room from it; null everywhere else.
  */
-val LocalHostedTop = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+val LocalHostedTop = staticCompositionLocalOf<(@Composable (BusinessAccessDto) -> Unit)?> { null }
