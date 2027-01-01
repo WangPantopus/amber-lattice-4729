@@ -23,6 +23,7 @@ struct CrewDayFinishSheet: View {
     @State private var problem: String?
     /// It was finished before: closing the form after a change finishes it again.
     @State private var wasFinished: Bool
+    @State private var review: UUID?
     @State private var isUnfinished = false
     /// The crew's words as they were just read with a signal, for a report that holds none of them any more. Only on the screen.
     private let read: [String]
@@ -39,6 +40,7 @@ struct CrewDayFinishSheet: View {
         let started = CrewDayReports.shared.started(work, isLate: isLate)
         read = started?.isTrimmed == true ? work.ticks : []
         _report = State(initialValue: started)
+        _review = State(initialValue: CrewDayReports.shared.stops.review(of: work.homeId))
         _wasFinished = State(initialValue: started.map { [.waiting, .needsYou].contains($0.stage) } ?? false)
         _tray = State(initialValue: Self.tray(of: started))
     }
@@ -57,6 +59,10 @@ struct CrewDayFinishSheet: View {
 
     private var homeId: String {
         work.homeId
+    }
+
+    private var canFinish: Bool {
+        reports.mayWork(on: work.dayId, since: reader) && !reports.stops.waits(homeId) && reports.stops.review(of: homeId) == review
     }
 
     private var isOnline: Bool {
@@ -130,9 +136,7 @@ struct CrewDayFinishSheet: View {
         .onChange(of: reports.report(of: homeId)?.isTrimmed) { _, isTrimmed in
             if isTrimmed == true, let kept = reports.report(of: homeId) { report = kept }
         }
-        .onChange(of: reports.asked) { _, _ in
-            if !reports.mayWork(on: work.dayId, since: reader) { onClose() }
-        }
+        .onChange(of: canFinish, initial: true) { _, canFinish in if !canFinish { onClose() } }
         .onAppear { reports.startChanging(homeId, dayId: work.dayId) }
         .onDisappear { settle() }
     }
@@ -208,8 +212,7 @@ struct CrewDayFinishSheet: View {
     }
 
     private func change(_ make: (inout CrewDayReport) -> Void) {
-        guard reports.mayWork(on: work.dayId, since: reader) else { return }
-        guard var changed = report else { return }
+        guard canFinish, var changed = report else { return }
         make(&changed)
         // One the server refused is being put right: it is a draft until it is sent again.
         changed.stage = .draft
@@ -232,7 +235,7 @@ struct CrewDayFinishSheet: View {
 
     private func finish() {
         pressed = true
-        guard missing == nil, let report, reports.mayWork(on: work.dayId, since: reader) else { return }
+        guard canFinish, missing == nil, let report else { return }
         if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
@@ -247,7 +250,7 @@ struct CrewDayFinishSheet: View {
     /// has all it needs is finished again, since nobody would think of it as a draft.
     private func settle() {
         defer { reports.stopChanging(homeId) }
-        guard reports.mayWork(on: work.dayId, since: reader) else { return }
+        guard canFinish else { return }
         if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty, report.proofNote?.isEmpty != false {
             reports.remove(report)
         } else if wasFinished, !isUnfinished, let report, report.stage == .draft, missing == nil {

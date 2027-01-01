@@ -76,8 +76,10 @@ extension CrewDayReports {
     }
 
     private func holds(_ yes: CrewDayAsked, home: String) -> @MainActor @Sendable () throws -> Void {
-        { [weak self] in
-            guard let self, asked == yes, !stops.waits(home) else { throw CancellationError() }
+        let review = stops.review(of: home)
+        return { [weak self] in
+            guard let self, asked == yes, !stops.waits(home), stops.review(of: home) == review,
+                  report(of: home)?.stage == .waiting, changing[home] == nil else { throw CancellationError() }
         }
     }
 
