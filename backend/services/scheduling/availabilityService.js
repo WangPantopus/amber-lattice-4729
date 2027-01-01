@@ -434,7 +434,7 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
     }
     // Only seats in the same class share time. A service may have changed
     // length since an earlier seat was booked, including on a personal page.
-    if (groupTimes && groupTimes.some((t) => (t.startAt !== s || t.endAt !== e)
+    if (groupTimes && groupTimes.some((t) => (t.shareable === false || t.startAt !== s || t.endAt !== e)
       && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
@@ -759,10 +759,14 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     let query = supabaseAdmin
       .from('Booking')
       .select('id, owner_type, owner_id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-      .in('host_user_id', hosts)
       .in('status', ['pending', 'confirmed'])
       .lt('start_at', toIso)
       .gt('end_at', fromIso);
+    // A change of instructor does not vacate an existing seat. Include just this
+    // event's bookings for other hosts, never their unrelated appointments.
+    query = groupEventTypeId
+      ? query.or(`host_user_id.in.(${hosts.join(',')}),event_type_id.eq.${groupEventTypeId}`)
+      : query.in('host_user_id', hosts);
     // A move should ignore the original booking and all its co-host reservations on every page.
     if (excludeBookingId) {
       query = query.neq('id', excludeBookingId)
@@ -770,17 +774,35 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     }
     return query;
   };
-  const [bookings, tasks] = await Promise.all([calendarRows(bookingsQuery), taskIntervals(memberIds, fromMs, toMs, requireComplete)]);
+  const [bookings, tasks, crewDays] = await Promise.all([
+    calendarRows(bookingsQuery),
+    taskIntervals(memberIds, fromMs, toMs, requireComplete),
+    businessHostId ? crewDayBusyIntervals(businessHostId, fromMs, toMs).catch(() => {
+      throw scheduleUnavailable();
+    }) : [],
+  ]);
+
+  // A route without a named team occupies the whole business. Keep these
+  // intervals anonymous, including when a moved visit stands on its own.
+  for (const { startMs, endMs, userIds } of crewDays) {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs
+      || (userIds !== null && (!Array.isArray(userIds) || !userIds.length || !userIds.every(isUuid)))) throw scheduleUnavailable();
+    for (const id of memberIds) {
+      if (userIds === null || userIds.includes(id)) busy[id].push({ start: startMs, end: endMs });
+    }
+  }
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
   for (const b of bookings) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
-    if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
+    if (groupEventTypeId && b.event_type_id === groupEventTypeId) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
       const endMs = Date.parse(b.end_at);
       groupTimes.push({
+        // Sharing requires the same active instructor and an explicitly shared seat.
+        shareable: b.enforce_exclusive === false && b.host_user_id === memberIds[0],
         startAt: startMs, endAt: endMs,
         start: startMs - (b.buffer_before_min || 0) * MIN_MS,
         end: endMs + (b.buffer_after_min || 0) * MIN_MS,

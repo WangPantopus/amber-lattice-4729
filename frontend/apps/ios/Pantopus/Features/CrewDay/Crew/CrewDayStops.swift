@@ -127,6 +127,14 @@ final class CrewDayStops {
     /// Everybody's on this phone.
     private var all: [CrewDayKeptStop]
     private var arrived: [CrewDayHeardStop] = []
+    /// A Stop invalidates an earlier open report and any outstanding upload for that home.
+    private var reviews: [String: (account: String, token: UUID)] = [:]
+    private var failures: [String: (account: String, issue: SaveIssue)] = [:]
+
+    enum SaveIssue: Equatable {
+        case keeping, takingBack, acknowledging, received
+    }
+
     /// Homes the server has a stop of, with their day, until the route is read again: what is kept of it still has them open.
     private(set) var taken: [String: String] = [:]
     /// The one on its way now.
@@ -134,8 +142,7 @@ final class CrewDayStops {
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var again: Task<Void, Never>?
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
-    /// The server has one: what waited behind it can go.
-    @ObservationIgnored var onArrived: (@MainActor () -> Void)?
+    @ObservationIgnored weak var reports: CrewDayReports?
     /// The server says that this home isn't theirs any more.
     @ObservationIgnored var onLost: (@MainActor (CrewDayKeptStop) -> Void)?
     /// As long as a report is kept.
@@ -177,24 +184,88 @@ final class CrewDayStops {
         mine.first { $0.homeId == homeId }
     }
 
-    /// Stopped here and not with the server yet: nothing at this home goes on, and no report of it is sent.
+    /// Only pending Stops are retried, but a final refusal also holds its report until the worker reads it.
     func waits(_ homeId: String) -> Bool {
-        stop(of: homeId)?.isWaiting == true
+        stop(of: homeId) != nil
+    }
+
+    func isUnconfirmed(_ homeId: String) -> Bool {
+        guard let stop = stop(of: homeId) else { return false }
+        return issue(for: stop) != .received
+    }
+
+    func review(of homeId: String) -> UUID? {
+        guard let review = reviews[homeId], review.account == account else { return nil }
+        return review.token
     }
 
     // MARK: Writing it down
 
-    /// On the page at once, and tried in any case, also where the phone has no room to write it down.
-    func keep(_ stop: CrewDayKeptStop) {
-        all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
-        all.append(stop)
-        write()
+    func issue(for stop: CrewDayKeptStop) -> SaveIssue? {
+        guard stop.account == account, let failure = failures[stop.homeId], failure.account == stop.account else { return nil }
+        return failure.issue
     }
 
-    /// Taken back by the worker, or a refusal that was read.
-    func remove(_ stop: CrewDayKeptStop) {
+    /// Publishing the Stop first holds this home under the same main actor as dispatch. No suspension before both saves.
+    func keep(_ stop: CrewDayKeptStop) {
+        reviews[stop.homeId] = (stop.account, UUID())
         all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
-        write()
+        all.append(stop)
+        save(stop)
+    }
+
+    /// Even without room for one, attempt the other. The urgent Stop can still leave while saving is retried.
+    private func save(_ stop: CrewDayKeptStop) {
+        let keptStop = write()
+        let keptDraft = reports?.keepDraft(after: stop) == true
+        failures[stop.homeId] = keptStop && keptDraft ? nil : (stop.account, .keeping)
+    }
+
+    func retrySaving(_ stop: CrewDayKeptStop, issue: SaveIssue, session: Int) {
+        guard session == AuthManager.shared.requestSessionGeneration, self.stop(of: stop.homeId) == stop,
+              self.issue(for: stop) == issue else { return }
+        if issue == .keeping { save(stop) } else { dismiss(stop, for: issue) }
+    }
+
+    /// A deliberate take-back cancels the Stop only. The report still needs review and another press of Send.
+    func takeBack(_ stop: CrewDayKeptStop, session: Int) {
+        guard session == AuthManager.shared.requestSessionGeneration, stop.isWaiting,
+              sending != stop.homeId, issue(for: stop) != .received else { return }
+        dismiss(stop, for: .takingBack)
+    }
+
+    func acknowledge(_ stop: CrewDayKeptStop, session: Int) {
+        guard session == AuthManager.shared.requestSessionGeneration, !stop.isWaiting else { return }
+        dismiss(stop, for: .acknowledging)
+    }
+
+    /// Even after a restart with an older pending Stop, require a durable draft before removing its block.
+    private func dismiss(_ stop: CrewDayKeptStop, for reason: SaveIssue) {
+        guard self.stop(of: stop.homeId) == stop else { return }
+        guard reports?.keepDraft(after: stop) == true, removeSaved(stop) else {
+            failures[stop.homeId] = (stop.account, reason)
+            reminders()
+            return
+        }
+        failures[stop.homeId] = nil
+        reviews[stop.homeId] = (stop.account, UUID())
+        reminders()
+    }
+
+    private func removeSaved(_ stop: CrewDayKeptStop) -> Bool {
+        guard self.stop(of: stop.homeId) == stop else { return false }
+        let remaining = all.filter { $0 != stop }
+        guard CrewDayReportFiles.write(remaining) else { return false }
+        all = remaining
+        return true
+    }
+
+    /// The manager number may disappear during a send. A replacement press still needs its own answer.
+    private func pending(_ stop: CrewDayKeptStop) -> CrewDayKeptStop? {
+        guard let current = self.stop(of: stop.homeId), current.isWaiting, current.account == stop.account,
+              current.dayId == stop.dayId, current.pressedAt == stop.pressedAt,
+              current.reason == stop.reason, current.note == stop.note else { return nil }
+        return current
     }
 
     /// The manager's number goes with the end of the day, and at once with a home that isn't theirs any more.
@@ -220,15 +291,30 @@ final class CrewDayStops {
     }
 
     func keepOnly(_ stays: (String) -> Bool) {
+        reviews = reviews.filter { stays($0.value.account) }
+        failures = failures.filter { stays($0.value.account) }
         arrived.removeAll { !stays($0.account) }
         guard all.contains(where: { !stays($0.account) }) else { return }
         all.removeAll { !stays($0.account) }
         write()
     }
 
-    private func write() {
-        CrewDayReportFiles.write(all)
-        CrewDayStopReminder.set(for: mine)
+    @discardableResult
+    private func write() -> Bool {
+        let written = CrewDayReportFiles.write(all)
+        reminders()
+        return written
+    }
+
+    private func reminders() {
+        CrewDayStopReminder.set(for: mine.filter { canSend($0) })
+    }
+
+    func canSend(_ stop: CrewDayKeptStop) -> Bool {
+        switch issue(for: stop) {
+        case nil, .keeping: stop.isWaiting
+        case .takingBack, .acknowledging, .received: false
+        }
     }
 
     // MARK: Sending it
@@ -236,6 +322,10 @@ final class CrewDayStops {
     /// Sends what waits, one after another. `now`: somebody pressed for it, so it is tried whatever the phone thinks of its
     /// connection.
     func sendWaiting(now: Bool = false) {
+        // Migrate a waiting report left behind an older Stop, including when this app opens offline.
+        for stop in mine where issue(for: stop) == nil && reports?.report(of: stop.homeId)?.stage == .waiting {
+            save(stop)
+        }
         guard sending == nil, now || NetworkMonitor.shared.isOnline, let first = next([]) else { return }
         again?.cancel()
         background.begin()
@@ -249,21 +339,26 @@ final class CrewDayStops {
             sending = nil
             background.end()
             if !failed.isEmpty { tryLater() }
-            onArrived?()
         }
     }
 
     private func next(_ failed: Set<String>) -> CrewDayKeptStop? {
-        mine.first { $0.isWaiting && !failed.contains($0.homeId) }
+        mine.first { canSend($0) && !failed.contains($0.homeId) && reports?.mayWork(on: $0.dayId) == true }
     }
 
     /// False without an answer: it stays and goes again, the same as it is. A refusal is final.
     private func send(_ stop: CrewDayKeptStop) async -> Bool {
         do {
-            let answer: CrewDayStopAnswer = try await APIClient.shared.request(CrewDayStopEndpoints.stop(home: stop.homeId, stop.body))
+            guard let reports else { return false }
+            let reader = reports.asked
+            let endpoint = CrewDayStopEndpoints.stop(home: stop.homeId, stop.body) { [weak self] in
+                guard let self, let current = pending(stop), canSend(current),
+                      reader.account == stop.account, reports.mayWork(on: stop.dayId, since: reader) else { throw CancellationError() }
+            }
+            let answer: CrewDayStopAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
             // Signed out meanwhile: nothing of it is shown to whoever comes next.
-            guard all.contains(where: { $0.homeId == stop.homeId && $0.account == stop.account }) else { return true }
-            remove(stop)
+            guard let current = pending(stop) else { return true }
+            dismiss(current, for: .received)
             taken[stop.homeId] = stop.dayId
             if let text = answer.stopSent?.text, !text.isEmpty {
                 arrived.removeAll { $0.homeId == stop.homeId }
@@ -274,12 +369,13 @@ final class CrewDayStops {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
+            guard pending(stop) != nil else { return true }
             guard Self.isFinal(error) else { return false }
             switch error as? APIError {
-            case .forbidden, .notFound: onLost?(stop)
+            case .forbidden, .notFound, .clientError(status: 410, _): onLost?(stop)
             default: break
             }
-            if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {
+            if var now = pending(stop) {
                 now.said = CrewDayErrors.message(error)
                 // The number goes with a final no. Where the day is still theirs, its route says it again.
                 now.manager = nil

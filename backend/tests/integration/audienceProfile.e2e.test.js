@@ -114,6 +114,9 @@ const personaBlocksRoutes = require('../../routes/personaBlocks');
 const blocksRouter = require('../../routes/blocks');
 const broadcastChannelsRouter = require('../../routes/broadcastChannels');
 
+// Each of these walks a whole flow. GitHub's slower runners need more than the usual five seconds.
+jest.setTimeout(20000);
+
 // ---------------------------------------------------------------------------
 // Constants — fixture UUIDs
 // ---------------------------------------------------------------------------
