@@ -1065,7 +1065,7 @@ async function freeBookingId(eventType, startMs, user) {
  */
 async function sweepUnstarted({ limit = 100 } = {}) {
   const { data, error } = await supabaseAdmin.from('Booking').select('*')
-    .eq('owner_type', 'business').eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null)
+    .eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null)
     .gt('policy_snapshot->price_cents', 0).lte('created_at', new Date(Date.now() - 10 * MIN_MS).toISOString())
     .gte('start_at', new Date(Date.now() - DAY_MS).toISOString()).order('created_at').limit(limit);
   if (error) {
@@ -1112,8 +1112,11 @@ async function giveBackTime(booking, reason) {
   await syncCohostSiblings(booking.id, { status: 'cancelled' });
 }
 
+/** True for a booking that has to be paid for and has no payment: it was never begun, or never joined to the booking. */
+const hasNoPayment = (b) => !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+
 /** True for a booking that takes a payment which was never begun. */
-const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+const isUnstarted = (b) => b.status === 'pending' && hasNoPayment(b);
 
 /**
  * Where a business's booking that waits to be paid for stands. Stripe says first whether it was paid.
@@ -1503,7 +1506,10 @@ async function approveBooking(bookingId, actorUserId, { reviewed = null } = {}) 
   if (Date.parse(ctx.booking.end_at) <= Date.now()) {
     throw new BookingError("This booking's time has passed, so it can't be approved. Decline it, and any payment goes back.", 409, 'BOOKING_TIME_PASSED');
   }
-  if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
+  const unpaid = ctx.booking.owner_type === 'business'
+    ? schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size > 0
+    : hasNoPayment(ctx.booking) && !ctx.booking.cohost_of_booking_id;
+  if (unpaid) {
     throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
   }
   // Capture the held payment FIRST; if capture fails, leave the booking pending rather than
@@ -1524,11 +1530,10 @@ async function approveBooking(bookingId, actorUserId, { reviewed = null } = {}) 
   const updated = await transitionBooking(bookingId, ['pending'], { status: 'confirmed' }, ctx.booking.payment_id ? undefined : expectedVersion);
   if (!updated && reviewed && !ctx.booking.payment_id) throw changedSince();
   if (!updated) {
-    // Someone declined/cancelled between our capture and the flip — release the funds we
-    // just took so the terminal state (declined/cancelled) keeps its refund invariant.
-    if (ctx.booking.payment_id) {
-      await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined' });
-    }
+    // Turned down while its money was being taken: the guest gets all of it back. One that was cancelled, or accepted
+    // twice at once, is never refunded here: the cancel decided what goes back, and an accepted one is paid for.
+    const now = ctx.booking.payment_id ? (await getBookingContext(bookingId))?.booking : null;
+    if (now?.status === 'declined') await refundDeclined(now, actorUserId);
     throw new BookingError('Cannot approve: the booking is no longer pending.', 409, 'BAD_STATE');
   }
   await syncCohostSiblings(bookingId, { status: 'confirmed' });
@@ -1588,7 +1593,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
 /**
  * The guest's payment sheet closed, or Stripe says their card was approved: a business's booking is charged and
  * confirmed at once. One the business approves itself keeps the card held, and the business hears of it now. A
- * person's and a home's booking wait for their host as before; this only says whether they are paid.
+ * person's and a home's booking wait for their host as before; this only asks whether they are paid.
  * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment, or is gone: not paid
  */
 async function settlePaidBooking(bookingId) {
@@ -1596,10 +1601,11 @@ async function settlePaidBooking(bookingId) {
   if (!ctx || !ctx.booking.payment_id) return null;
   const { booking } = ctx;
   // Already confirmed, or closed: nothing is taken or given back by asking.
-  const open = booking.owner_type === 'business' && booking.status === 'pending';
+  const pending = booking.status === 'pending';
+  const open = pending && booking.owner_type === 'business';
   const needsApproval = booking.policy_snapshot?.requires_approval ?? ctx.eventType?.requires_approval;
   if (open && !needsApproval) return chargeAndConfirm(ctx);
-  const held = await payments.isHeldOrPaid(booking.payment_id, { ask: open });
+  const held = await payments.isHeldOrPaid(booking.payment_id, { ask: pending });
   if (open && held && await claimNotice(booking.id, 'request_notice')) {
     await notify.notifyBookingEvent({ booking, eventType: ctx.eventType, page: ctx.page, kind: 'request', manageToken: await emailManageToken(booking) });
   }
@@ -2235,6 +2241,7 @@ module.exports = {
   createResourceBooking,
   approveBooking,
   settlePaidBooking,
+  hasNoPayment,
   NOT_ANSWERED,
   sweepUnpaidBookings,
   declineBooking,
