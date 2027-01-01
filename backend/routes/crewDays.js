@@ -256,7 +256,7 @@ router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form'
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 // A crew's plan for the season (services/crewDay/seasonPlan.js). 404 until its switch is on.
-router.get('/business/:businessId/season-plan', verifyToken, answer('season_plan', (req) => seasonPlan.page(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/season-plan', verifyToken, answer('season_plan', (req) => seasonPlan.page(req.params.businessId, req.user.id, Date.now(), req.query.day_id)));
 router.post('/business/:businessId/season-plan/pause', verifyToken, answer('season_plan_pause', (req) => seasonPlan.act(req.params.businessId, req.user.id, 'pause', req.body || {})));
 router.post('/business/:businessId/season-plan/resume', verifyToken, answer('season_plan_resume', (req) => seasonPlan.act(req.params.businessId, req.user.id, 'resume', req.body || {})));
 router.put('/business/:businessId/season-plan/days/:dayId', verifyToken, answer('season_plan_day', (req) => seasonPlan.setDay(req.params.businessId, req.params.dayId, req.user.id, req.body || {})));

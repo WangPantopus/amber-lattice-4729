@@ -18,6 +18,7 @@ const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { isUuid } = require('../../utils/pagingValues');
 const clock = require('./clock');
 const funds = require('./funds');
 const rules = require('./rules');
@@ -138,6 +139,41 @@ async function openFund(cycle, terms, actor, verify) {
   return fund.state === 'draft' ? funds.move(fund.id, 'funded', fund.places * fund.home_cents, `cycle:${cycle.id}`, { actor }) : fund;
 }
 
+const openForCredits = day => ['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status);
+
+// Neither the first location nor the first paid month is a default. The
+// provider must bind this actor and this day to one current, paid bill.
+function creditCycle(day, plan, cycles, now) {
+  const terms = plan?.expected;
+  if (!day || !terms || !plan.plan_revision || plan.status !== 'active' || day.business_user_id !== terms.businessId ||
+      !terms.billRef || !Number.isSafeInteger(terms.billVersion) || terms.paidThrough <= now) return null;
+  const at = DateTime.fromISO(`${day.service_date}T12:00`, { zone: day.timezone || ZONE }).toMillis();
+  const current = cycles.filter(c => c.business_user_id === day.business_user_id && c.location_id === plan.location_id &&
+    c.refunded_cents === 0 && Date.parse(c.starts_at) <= now && now < Date.parse(c.ends_at));
+  if (current.length !== 1) return null;
+  const [cycle] = current;
+  return cycle.source === terms.channel && cycle.ref === terms.billRef && cycle.version === terms.billVersion &&
+    cycle.price_cents === plan.price_cents && cycle.tier === plan.tier && Date.parse(cycle.ends_at) === terms.paidThrough &&
+    Date.parse(cycle.starts_at) <= at && at < terms.paidThrough ? cycle : null;
+}
+
+async function creditTarget(businessId, userId, dayId, views, cycles) {
+  if (!isUuid(dayId) || !views.some(view => view.can.credits)) return null;
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  if (!day || day.business_user_id !== businessId || !openForCredits(day)) return null;
+  await require('./days').requireCrew(day, userId, 'profile.edit');
+  const bound = await plansOf(businessId, userId, day.id);
+  if (bound.length !== 1) return null;
+  const [plan] = bound;
+  if (!views.some(view => view.can.credits && view.location_id === plan.location_id && view.plan_revision === plan.plan_revision)) return null;
+  const cycle = creditCycle(day, plan, cycles, Date.now());
+  if (!cycle) return null;
+  await readBill(cycle);
+  const latest = await store.getDay(day.id, { kind: 'offer' });
+  if (!latest || latest.updated_at !== day.updated_at || !await canBill(businessId, userId) || Date.now() >= plan.expected.paidThrough) return null;
+  return { crew_day_id: day.id, location_id: plan.location_id, cycle_id: cycle.id };
+}
+
 /** PUT /business/:id/season-plan/days/:dayId { homes }: how many homes of this day get a credit. The number to have, not one to add. */
 async function setDay(businessId, dayId, userId, body = {}) {
   mustBeOn();
@@ -148,19 +184,17 @@ async function setDay(businessId, dayId, userId, body = {}) {
   const { homes } = body;
   if (!Number.isInteger(homes) || homes < 0 || homes > 100) throw bad('Enter a number of homes, from 0 to 100.', 'homes');
   const plan = await forWrite(businessId, userId, body, day.id);
-  const at = DateTime.fromISO(`${day.service_date}T12:00`, { zone: day.timezone || ZONE }).toMillis();
-  const cycle = (await cyclesOf(businessId)).find(c => c.id === body.cycle_id && c.location_id === plan.location_id);
-  if (!cycle || plan.status !== 'active' || cycle.refunded_cents !== 0 || cycle.source !== plan.expected.channel ||
-      cycle.ref !== plan.expected.billRef || cycle.version !== plan.expected.billVersion || cycle.price_cents !== plan.price_cents ||
-      cycle.tier !== plan.tier || Date.parse(cycle.ends_at) !== plan.expected.paidThrough ||
-      Date.parse(cycle.starts_at) > Date.now() || !(Date.parse(cycle.starts_at) <= at && at < plan.expected.paidThrough)) {
+  const cycle = creditCycle(day, plan, await cyclesOf(businessId), Date.now());
+  if (!cycle || cycle.id !== body.cycle_id) {
     throw refuse(409, 'NO_PAID_MONTH', 'Check the paid month and the location of this Crew Day.');
   }
   const verify = async () => {
     await readBill(cycle);
     const latest = await store.getDay(day.id, { kind: 'offer' });
     if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId) throw stale();
-    await forWrite(businessId, userId, body, day.id);
+    const current = await forWrite(businessId, userId, body, day.id);
+    const paid = creditCycle(latest, current, await cyclesOf(businessId), Date.now());
+    if (!paid || paid.id !== cycle.id || !sameBill(paid, cycle)) throw stale();
   };
   if (homes === 0) {
     const existing = await fundOf(cycle.id);
@@ -170,7 +204,7 @@ async function setDay(businessId, dayId, userId, body = {}) {
     }
     return page(businessId, userId);
   }
-  if (!['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
+  if (!openForCredits(day)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
   const terms = settings();
   if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
   if (!funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
@@ -221,7 +255,7 @@ function project(location, actor, snapshot, now) {
   const expected = { revision, actor, businessId: location.business_user_id, locationId: location.id, channel: line.channel,
     contract: line.contract, billRef: line.billRef, billVersion: line.billVersion, version: line.version, state: line.state, status, tier: line.tier, priceCents: line.priceCents, currency: line.currency,
     start: line.start, paidThrough: line.paidThrough, cancelAtPeriodEnd: line.cancelAtPeriodEnd, nextTier: view.next_tier };
-  return { location_id: location.id, status, tier: line.tier, price_cents: line.priceCents, paid_through: new Date(line.paidThrough).toISOString(),
+  return { location_id: location.id, label: location.label, status, tier: line.tier, price_cents: line.priceCents, paid_through: new Date(line.paidThrough).toISOString(),
     expected, operationId: line.operationId, plan_revision: authorized ? digest(expected) : null };
 }
 
@@ -230,7 +264,7 @@ async function plansOf(businessId, userId, dayId = null) {
   if (!source) return [];
   try {
     const [snapshot, locations] = await Promise.all([source.of(businessId, { userId, dayId }),
-      funds.read(supabaseAdmin.from('BusinessLocation').select('id,business_user_id,is_active').eq('business_user_id', businessId).eq('is_active', true), 'season_locations')]);
+      funds.read(supabaseAdmin.from('BusinessLocation').select('id,business_user_id,is_active,label').eq('business_user_id', businessId).eq('is_active', true), 'season_locations')]);
     if (dayId && snapshot?.dayId !== dayId) return [];
     return locations.filter(location => !dayId || location.id === snapshot.dayLocationId).map(location => project(location, userId, snapshot, Date.now())).filter(Boolean);
   } catch {
@@ -281,7 +315,7 @@ async function worthOf(businessId, cycles, now) {
 }
 
 /** GET /business/:id/season-plan */
-async function page(businessId, userId, now = Date.now()) {
+async function page(businessId, userId, now = Date.now(), dayId = undefined) {
   mustBeOn();
   await mustSee(businessId, userId);
   // A billing outage must not take away the statements already earned.
@@ -295,6 +329,7 @@ async function page(businessId, userId, now = Date.now()) {
   const eligible = cycles.filter(c => views.some(one => one.can.credits && one.location_id === c.location_id));
   return {
     plans: views,
+    ...(dayId === undefined ? {} : { credit_target: await creditTarget(businessId, userId, dayId, views, cycles).catch(() => null) }),
     text: views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
     cycles: cycles.map((c) => cycleView(c, now)), cycles_text: cycles.length ? 'Each paid month has a statement and a file for your accounting. They stay here when you pause.' : null,
     credits: { ...await creditView(businessId, eligible, now), can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
@@ -357,4 +392,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { RULES, on, settings, project, verifiedCycle, recordCycle, page, act, setDay, statement, run };
+module.exports = { RULES, on, settings, project, verifiedCycle, creditCycle, recordCycle, page, act, setDay, statement, run };
