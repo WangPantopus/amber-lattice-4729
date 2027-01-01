@@ -145,6 +145,8 @@ async function holdCoupon(payment, minutes = CHECKOUT_COUPON_MINUTES) {
     if (row === undefined) return { ok: false, reason: 'unavailable' };
     if (row?.payment_id === payment.id) return { ok: true };
   }
+  // An earlier try found that the offer had ended, and wrote it on the coupon.
+  if (kept.error === 'not_valid' && (await coupons().readRedemption(couponOf(payment)).catch(() => null))?.status === 'expired') return { ok: false, reason: 'expired' };
   return { ok: false, reason: { redeemed: 'already_redeemed', in_use: 'in_use', expired: 'expired', unavailable: 'unavailable' }[kept.error] || 'not_applicable' };
 }
 

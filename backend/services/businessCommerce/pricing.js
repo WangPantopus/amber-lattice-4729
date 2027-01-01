@@ -152,7 +152,7 @@ const COUPON_REASONS = {
  * Nothing is written or held. Answers null when none was sent, else
  * { applied: true, redemption, discountCents, label, campaignId, deliveryId } or { applied: false, reason, error, deliveryId }.
  */
-async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null, brought = false }) {
+async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null, brought = false, forLater = Boolean(body.scheduled_for_at) }) {
   const deliveryId = body.offer_delivery_id || null;
   const code = body.coupon_code || null;
   const redemptionId = body.offer_redemption_id || null;
@@ -164,7 +164,7 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
   // An order that is brought always has such a time, so it is said at once, before one is chosen.
   if (brought) return refused('not_for_later', "Your coupon can't be used for a delivery yet, so it isn't in this total. It stays saved.");
-  if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
+  if (forLater) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
   const coupons = require('../coupons/offerRedemptions');
   try {
     let id = redemptionId;
@@ -259,8 +259,12 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
   if (subtotal <= 0) throw invalid('items', "This bag has nothing to pay for, so it can't be ordered here.");
 
+  const window = batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes);
+  const prepMinutes = prep || settings.default_prep_minutes;
   const coupon = await couponFor({
     body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId, brought: Boolean(bring),
+    // A batch that can't be picked up now is for later before a time is chosen: no total that goes up with the time.
+    forLater: Boolean(body.scheduled_for_at) || batches.nowRefusal(window, prepMinutes, { nowMs })?.code === 'PICKUP_TIME_NEEDED',
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
   });
   // The business's punch card, and the reward the buyer asked to use (never beside a coupon: assertOneSource).
@@ -281,11 +285,11 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const wayIn = body.way_in === 'elsewhere' && require('./saleOrigin').shownElsewhere(body.origin_mark, { businessId: businessUserId, userId: viewer?.id || null, locationId })
     ? 'search' : wayInOf(body.way_in);
   return {
-    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
+    lines, outOfStock, coupon, wayIn, window,
     loyalty: reward, giftCard, dueCents: due, ...(brought ? { bring: brought } : {}),
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
-    prepMinutes: prep || settings.default_prep_minutes,
+    prepMinutes,
     stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
   };
 }
