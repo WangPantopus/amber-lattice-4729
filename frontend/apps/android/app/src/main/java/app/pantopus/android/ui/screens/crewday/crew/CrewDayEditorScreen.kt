@@ -108,6 +108,15 @@ fun CrewDayEditorScreen(
                 val refused by viewModel.refusedAt.collectAsStateWithLifecycle()
                 // Said at its field, it isn't said here once more.
                 if (refused?.text != problem) CrewDayProblem(problem)
+                if (ui.retryTeams) {
+                    CrewDayButton(
+                        "Try loading teams again",
+                        viewModel::retryTeams,
+                        Modifier.testTag("crewDay.editor.retryTeams"),
+                        busy = busy != null,
+                    )
+                    return@CrewDayBottomBar
+                }
                 Next(ui, at.takeIf { steps }, busy, viewModel)
                 // An offer isn't a day: there is no draft of it to keep.
                 if (!viewModel.offering) {

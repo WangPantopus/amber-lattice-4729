@@ -165,6 +165,8 @@ data class CrewDayEditorUi(
     val route: CrewDayNextRouteDto? = null,
     /** Null: the business runs one crew, or teams aren't open. */
     val teams: CrewTeamsDto? = null,
+    /** A refused team must be read again before another save or offer. */
+    val retryTeams: Boolean = false,
     /** The saved day's status, and the team and things it was saved with; null for a new one. */
     val savedStatus: String? = null,
     val savedTeam: String? = null,
@@ -355,16 +357,47 @@ class CrewDayEditorViewModel
             if (at != null) kept[STEP_KEY] = WORK
         }
 
+        private fun closeEditor(error: NetworkError) {
+            kept[STEP_KEY] = WORK
+            _state.value = CrewDayUiState.Error(error)
+        }
+
         private suspend fun refused(error: NetworkError) {
+            if (error.code in ACCESS_LOST) return closeEditor(error)
             if (error.crewDayCode != "TEAM_NEEDED") return say(error.crewDayMessage, error.crewDayField)
-            // The first read may have failed, or the business may have changed teams while the form was open.
-            // Replace only the choices. A late answer must not reset the draft or submit it again.
+            kept[STEP_KEY] = WORK
+            // A rejected choice is no longer usable, even if the next read never arrives.
+            ui { it.copy(teams = null, retryTeams = true, form = it.form.copy(teamId = null, equipmentIds = null)) }
+            reloadTeams()
+        }
+
+        fun retryTeams() {
+            if (_busy.value != null || _state.value.loaded?.retryTeams != true) return
+            _busy.value = TEAMS
+            viewModelScope.launch {
+                reloadTeams()
+                _busy.value = null
+            }
+        }
+
+        private suspend fun reloadTeams() {
             val list = _state.value.loaded?.list ?: return
-            val teams = teamsFor(list)
+            val result = crews.teams(businessId)
             if (_state.value.loaded?.list !== list) return
-            if (teams != null) ui { it.copy(teams = teams) }
-            val message = if (teams != null && _state.value.loaded?.asksTeam == true) "Pick which team goes." else error.crewDayMessage
-            say(message, TEAM_FIELD)
+            when (result) {
+                is NetworkResult.Failure ->
+                    if (result.error.code in ACCESS_LOST) {
+                        closeEditor(result.error)
+                    } else {
+                        say("We couldn't reload the teams. Your changes are still here.")
+                    }
+                is NetworkResult.Success -> {
+                    val page = result.data.takeIf { it.on && it.teams.isNotEmpty() }
+                    ui { it.copy(teams = page, retryTeams = false) }
+                    val message = if (_state.value.loaded?.missingTeam != null) "Pick which team goes." else "Check the day before saving."
+                    say(message, TEAM_FIELD)
+                }
+            }
         }
 
         private val _saved = MutableSharedFlow<CrewDaySaved>(extraBufferCapacity = 1)
@@ -411,22 +444,19 @@ class CrewDayEditorViewModel
                 if (refused != null) {
                     _state.value = CrewDayUiState.Error(refused)
                 } else if (list is NetworkResult.Success) {
-                    start(list.data, (day as? NetworkResult.Success)?.data, teamsFor(list.data))
+                    if (!list.data.canEdit) return@launch closeEditor(NetworkError.Forbidden)
+                    val teams = crews.teams(businessId)
+                    if (teams is NetworkResult.Failure && teams.error is NetworkError.Forbidden) return@launch closeEditor(teams.error)
+                    val page = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
+                    start(list.data, (day as? NetworkResult.Success)?.data, page)
                 }
             }
-        }
-
-        /** Read with the form, and only where the business may run several routes. */
-        private suspend fun teamsFor(list: CrewDayListDto): CrewTeamsDto? {
-            if (!list.canEdit) return null
-            val page = (crews.teams(businessId) as? NetworkResult.Success)?.data
-            return page?.takeIf { it.on && it.teams.isNotEmpty() }
         }
 
         /** Another team: busy hours filled from the last one's jobs go with it, ones typed by hand stay. */
         fun pickTeam(id: String) {
             val now = _state.value.loaded ?: return
-            if (now.team?.id == id) return
+            if (now.team?.id == id || now.teams?.teams?.none { it.id == id } != false) return
             if (_refusedAt.value?.field == TEAM_FIELD) say(null)
             val filled = now.jobs.orEmpty().filterNot { it.otherTeam }.map { CrewDayBusyDto(it.start, it.end) }
             val busy = if (now.form.busy == filled) emptyList() else now.form.busy
@@ -748,7 +778,7 @@ class CrewDayEditorViewModel
         /** Saves the day; [preview]: then shows it as homes will see it. The server checks the whole form as one. */
         fun save(preview: Boolean) {
             val now = _state.value.loaded ?: return
-            if (_busy.value != null) return
+            if (_busy.value != null || now.retryTeams) return
             val missing = missing(now, goesOut = preview && now.opens)
             say(missing)
             if (missing != null) return
@@ -787,7 +817,7 @@ class CrewDayEditorViewModel
         fun sendOffer() {
             val now = _state.value.loaded ?: return
             val request = requestId ?: return
-            if (_busy.value != null) return
+            if (_busy.value != null || now.retryTeams) return
             say(missing(now, goesOut = true))
             if (_problem.value != null) return
             _busy.value = OFFER
@@ -914,6 +944,8 @@ class CrewDayEditorViewModel
                 "Say how many minutes one home takes, your way there included: 10 to 600. A day never takes more homes than fit."
             const val CAPACITY_FIELD = "capacity"
             const val TEAM_FIELD = "team_id"
+            private val ACCESS_LOST = setOf(NetworkError.Forbidden.code, NetworkError.NotFound.code, NetworkError.Unauthorized.code)
+            private const val TEAMS = "teams"
             const val MINUTES_FIELD = "minutes_per_home"
         }
     }
