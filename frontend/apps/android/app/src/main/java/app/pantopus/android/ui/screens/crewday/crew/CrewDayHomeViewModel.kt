@@ -163,7 +163,22 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success) answerPhotos.clear()
         }
 
+        /** The photo that takes the place of a report's only one. */
+        val insteadPhotos =
+            CrewDayPhotoTray(
+                viewModelScope,
+                kept,
+                "crewDay.photoOut.photos",
+                max = 1,
+            ) { repository.uploadWorkPhoto(id, it, purpose = "done") }
+
+        fun takePhotoOut(path: String) =
+            step("photo_out", "Photo taken out.") {
+                repository.takePhotoOut(id, path, insteadPhotos.paths).also { if (it is NetworkResult.Success) insteadPhotos.clear() }
+            }
+
         override fun onCleared() {
+            insteadPhotos.clear()
             extraPhotos.clear()
             answerPhotos.clear()
             super.onCleared()

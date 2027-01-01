@@ -8,6 +8,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -41,6 +43,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.LocalCrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
@@ -69,6 +72,8 @@ fun CrewDayHomeScreen(
     val scope = rememberCoroutineScope()
     var sheet by rememberSaveable { mutableStateOf(step?.takeIf { it in CREW_SHEETS }) }
     var reporting by rememberSaveable { mutableStateOf(step == CrewDayHomeViewModel.DONE) }
+    // A sent report's photo that is about to be taken out.
+    var taking by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun report(home: CrewDayHomeDto) {
         scope.launch {
@@ -95,6 +100,7 @@ fun CrewDayHomeScreen(
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             sheet = null
+            taking = null
             done.notice?.let(toast::success)
         }
     }
@@ -141,7 +147,16 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
-            HomeFacts(home) { open(it) }
+            // Over a photo of a sent report stands the way to take it out, for whoever the server lets.
+            val takeable =
+                home.photoOut?.let { out ->
+                    CrewDayPhotoOut(out.paths) { path ->
+                        open(null)
+                        viewModel.insteadPhotos.clear()
+                        taking = path
+                    }
+                }
+            CompositionLocalProvider(LocalCrewDayPhotoOut provides takeable) { HomeFacts(home) { open(it) } }
             val writing by viewModel.writing.collectAsStateWithLifecycle()
             CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
                 CrewDayThread(home.thread, "the household", crewSide = true, writing, onSend = viewModel::send.takeIf { home.canMessage })
@@ -152,6 +167,13 @@ fun CrewDayHomeScreen(
     val shown = sheet
     if (home != null && shown != null) {
         CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
+    }
+    val path = taking
+    val out = home?.photoOut
+    if (path != null && out != null && path in out.paths) {
+        CrewPane {
+            CrewDayPhotoOutSheet(path in out.only, viewModel, busy != null, problem, { taking = null }) { viewModel.takePhotoOut(path) }
+        }
     }
 }
 

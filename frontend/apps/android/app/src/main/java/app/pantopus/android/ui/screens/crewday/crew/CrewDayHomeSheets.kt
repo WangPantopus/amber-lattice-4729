@@ -18,9 +18,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -256,5 +258,34 @@ private fun BlockedSheet(
                 )
             }
         }
+    }
+}
+
+/** Asked once, over a sent report's photo. [only]: it is the report's only one, so another one goes up first. */
+@Composable
+internal fun CrewDayPhotoOutSheet(
+    only: Boolean,
+    viewModel: CrewDayHomeViewModel,
+    working: Boolean,
+    problem: String?,
+    onClose: () -> Unit,
+    onTake: () -> Unit,
+) {
+    val photos by viewModel.insteadPhotos.photos.collectAsStateWithLifecycle()
+    CrewDaySheet("Take this photo out?", onClose, "crewDay.photoOut") {
+        Text("The home can't see it any more. This can't be undone.", style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
+        if (only) {
+            CrewDayCaution("It's the report's only photo. Add one that takes its place.")
+            CrewDayPhotoPicker(photos, viewModel.insteadPhotos)
+        }
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Take it out",
+            onTake,
+            Modifier.testTag("crewDay.photoOut.take"),
+            CrewDayButtonStyle.Danger,
+            busy = working,
+            enabled = !only || photos.any { it.path != null },
+        )
     }
 }
