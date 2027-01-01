@@ -56,6 +56,8 @@ final class RescheduleReassignViewModel {
 
     private(set) var submitting = false
     private(set) var succeeded = false
+    /// For the booking's own page, as the sheet closes: someone else changed it first, or it moved but not to the person picked.
+    private(set) var said: String?
     /// The business's team by name, for "Assign to".
     private var team: [AssignmentMember] = []
     var error: String?
@@ -333,12 +335,17 @@ final class RescheduleReassignViewModel {
         submitting = true
         error = nil
         do {
-            _ = try await actions.reschedule(id: booking.id, startAt: slot.start, hostUserId: hostUserId)
+            let picked = selectedReassignHostId
+            let moved = try await actions.reschedule(
+                id: booking.id, startAt: slot.start, hostUserId: hostUserId, reviewed: ReviewedBooking(booking)
+            )
+            if let picked, picked != moved.hostUserId { said = await handOver(moved, to: picked) }
             succeeded = true
         } catch let SchedulingError.slotConflict(_, _, alternatives) where alternatives.isEmpty {
             await timeIsGone()
         } catch let scheduling as SchedulingError {
-            handle(scheduling)
+            said = scheduling.bookingChanged
+            if said == nil { handle(scheduling) }
         } catch {
             self.error = "Couldn't save the new time — try again."
         }
@@ -397,6 +404,24 @@ final class RescheduleReassignViewModel {
             }
         default:
             error = scheduling.userMessage ?? "Couldn't save the new time — try again."
+        }
+    }
+}
+
+private extension RescheduleReassignViewModel {
+    /// A move takes the person picked only where the team shares the service. Elsewhere it stays with whoever had it, so the
+    /// one picked is asked for by name, from the booking as it is now. Answers what to say when that failed: it has moved.
+    func handOver(_ moved: BookingDTO, to picked: String) async -> String? {
+        let name = team.first { $0.id == picked }?.name ?? "them"
+        do {
+            _ = try await actions.reassign(id: booking.id, hostUserId: picked, reviewed: ReviewedBooking(moved))
+            return nil
+        } catch SchedulingError.transport, SchedulingError.server {
+            // No answer, or a fault on the way: it may have gone through.
+            return "Moved, but we couldn't check that it went to \(name)."
+        } catch {
+            let why = (error as? SchedulingError)?.userMessage
+            return ["Moved, but it couldn't go to \(name).", why].compactMap { $0 }.joined(separator: " ")
         }
     }
 }
