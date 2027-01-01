@@ -126,7 +126,12 @@ const unturnedSetup = line => line.state === 'asked' && cardSetup(line) && line.
 // An older worker could mark a duplicate paid or refused from a later
 // visit. Neither the terminal label nor stored error text ties it to
 // this setup. Project status on reread only, without rewriting history.
-const ambiguousCard = line => cardSetup(line) && ENDED.includes(line.state) && line.state !== 'void' &&
+// What the card form itself was refused for (./cards.js, chosen), by the
+// request's own answer and before any yes was on record. That stays true
+// whatever the visit shows by now, so its own words are said again.
+const FORM_REFUSED = ['PAYMENT_METHOD_INVALID', 'WALLET_NOT_HERE', 'WALLET_FORM_OLD', 'CARD_UNREAD'];
+const formRefused = line => line.state === 'refused' && line.turn == null && FORM_REFUSED.includes(line.error?.code);
+const ambiguousCard = line => cardSetup(line) && !formRefused(line) && ENDED.includes(line.state) && line.state !== 'void' &&
   !(Number.isSafeInteger(line.turn) && line.turn > 0);
 const forRead = line => ambiguousCard(line) ? { ...line, error: CARD_STATUS } : line;
 /** The visit as it is, and the tap by that very read. */
@@ -199,7 +204,7 @@ function view(line, booking) {
     return { id: line.try_id, outcome: 'refused', known: true, again: mayGoOn(line, booking), text: line.error.message };
   }
   const outcome = ENDED.includes(line.state) ? line.state : 'asked';
-  return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && mayGoOn(line, booking), text: TEXT[outcome] || null };
+  return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && mayGoOn(line, booking), text: (formRefused(line) ? line.error.message : TEXT[outcome]) || null };
 }
 // For a tap that has ended without anything of its own, while the visit has been taken care of since: by another yes that had its turn after this one. "Nothing of it stands" beside a hold on the
 // very same card would read as if there were none, and there is nothing left to approve once another card holds.

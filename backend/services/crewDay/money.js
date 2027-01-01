@@ -1063,7 +1063,11 @@ async function checkCard(bookingId, seen = null) {
   const invoice = await rail().readInvoice(booking.invoice_id);
   if (!invoice?.payment_id || invoice.status === 'void') return booking;
   if (invoice.status === 'paid') return (await onInvoicePaid(invoice)) || booking;
-  await stripeService().syncPaymentAuthorizationStatus(invoice.payment_id);
+  // Another check, or the webhook, may write the bank's yes in the same moment, and then this one can't. Where it is written the check goes on, under the claim like any other.
+  await stripeService().syncPaymentAuthorizationStatus(invoice.payment_id).catch(async (err) => {
+    const now = await rail().readPayment(invoice.payment_id).catch(() => null);
+    if (now?.payment_status !== 'authorized') throw err;
+  });
   const payment = await rail().readPayment(invoice.payment_id);
   if (payment.payment_status !== 'authorized') return booking;
   const day = await store.getDay(booking.crew_day_id);

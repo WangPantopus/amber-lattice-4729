@@ -367,14 +367,18 @@ async function requireCrew(day, userId, permission = null) {
   return access;
 }
 
+/** Of somebody who is in the business already (requireCrew): on the day's route, or may edit. */
+async function opensHomes(day, userId) {
+  return (day.assigned_user_ids || []).map(String).includes(String(userId)) || (await crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
+}
+
 /**
  * Who may work a day's homes and read what they wrote: the people on its route, and the business's owners and editors.
  * Anyone else on the team sees the day, never a home's messages, and can't report its work or move it.
  */
 async function requireRoute(day, userId) {
   await requireCrew(day, userId);
-  if ((day.assigned_user_ids || []).map(String).includes(String(userId))) return;
-  if ((await crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess) return;
+  if (await opensHomes(day, userId)) return;
   throw new CrewDayError(403, 'NOT_ON_ROUTE_TEAM', 'Only the people working this route can open its homes. Ask an owner to add you.');
 }
 
@@ -935,6 +939,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };
