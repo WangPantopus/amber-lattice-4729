@@ -107,7 +107,8 @@ export function useUniversalSearch(
                 subtitle: b.business_type || undefined,
                 meta: [b.city, b.state].filter(Boolean).join(', ') || undefined,
                 imageUrl: b.profile_picture_url || null,
-                href: businessPagePath(b.username || b.id, 'global_search'),
+                // A business result counts as Search. Items in search are linked separately by ItemResult.
+                href: businessPagePath(b.username || b.id, 'search'),
               });
             }
             for (const l of res?.listings || []) {

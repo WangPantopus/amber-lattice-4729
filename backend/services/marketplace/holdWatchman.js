@@ -157,7 +157,9 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   const counts = (one) => one.payment_status === 'authorized' || one.payment_status === 'capture_pending' || month(ms(one.held_at || one.created_at)) === month(sent) || (one.captured_at && month(ms(one.captured_at)) === month(sent));
   const approved = (one) => ms(one.held_at || one.payment_succeeded_at || one.captured_at);
   const before = all.filter((one) => one.id !== payment.id && LIVE.has(one.payment_status) && approved(one) <= sent - NEWS && ms(one.created_at) <= sent - NEWS && counts(one));
-  if (before.reduce((sum, one) => sum + one.amount_total - (one.refunded_amount || 0), amount) > Math.min(most.month, permission.month_cents)) found.push('OVER_MONTH');
+  // (A late or no-show fee counts as what was charged.)
+  const paid = (one) => (one.metadata?.gig_fee?.state === 'captured' ? one.metadata.gig_fee.fee_cents : one.amount_total);
+  if (before.reduce((sum, one) => sum + paid(one) - (one.refunded_amount || 0), amount) > Math.min(most.month, permission.month_cents)) found.push('OVER_MONTH');
 
   const others = automatic.filter((one) => one.id !== attempt.id && did(one, 'held'));
   // For the same permission, or for the same search while the one before was open or had been bought. (Let go before this one was sent: they may have allowed it anew.)
@@ -165,7 +167,7 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   if (others.some((one) => one.watch_id === attempt.watch_id || (one.rule && one.rule === permission.rule_id && ms(did(one, 'held').at) <= sent && free(one) > sent + CLOCKS))
       || (attempt.payment_id && payment.id !== attempt.payment_id)) found.push('TWICE');
   // Open at the same moment as this one was sent: held before it, and not let go or charged yet.
-  const over = (one) => Math.min(...['let_go', 'charged', 'given_back'].map((name) => ms(did(one, name)?.at)).filter(Number.isFinite), Infinity);
+  const over = (one) => Math.min(...['let_go', 'charged', 'given_back', 'fee', 'theirs'].map((name) => ms(did(one, name)?.at)).filter(Number.isFinite), Infinity);
   if (others.some((one) => one.user_id === attempt.user_id && ms(did(one, 'held').at) <= sent && over(one) > sent + CLOCKS)) found.push('TWO_OPEN');
 
   // One that couldn't stay is ordinary, if it was gone in five minutes: whatever the reason was.
@@ -193,6 +195,8 @@ const readLimits = async () => {
 };
 const HOLD = 'id, watch_id, user_id, provider_ref, payment_id, reservation_state, reserved_cents, reserved_at, events';
 const holds = (fields) => supabaseAdmin.from('AgentAttempt').select(fields).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping');
+// What is counted together with a helper who was booked by itself: one open hold, and two late cancellations.
+const either = (fields) => supabaseAdmin.from('AgentAttempt').select(fields).eq('provider_kind', 'pantopus_native').in('spend_category', ['shopping', 'home_service']);
 /** Every row of a read, a page at a time. `make`: the read, new for each page. */
 async function readAll(make, what) {
   const found = [];
@@ -206,9 +210,9 @@ async function readAll(make, what) {
 // What can bear on a hold of the last weeks: another one of theirs for the same search, and two late cancellations within thirty days, the second at most thirty days before it.
 const BEFORE = LOOK_BACK + 61 * 24 * HOUR;
 /** Every hold of this buyer. */
-const holdsOf = async (userId, now) => (await readAll(() => holds(`${HOLD}, watch:watch_id(rule:permission->>rule_id)`).eq('user_id', userId).gte('created_at', new Date(now - BEFORE).toISOString()), 'Holds')).map(({ watch, ...one }) => ({ ...one, rule: watch?.rule || null }));
+const holdsOf = async (userId, now) => (await readAll(() => either(`${HOLD}, watch:watch_id(rule:permission->>rule_id)`).eq('user_id', userId).gte('created_at', new Date(now - BEFORE).toISOString()), 'Holds')).map(({ watch, ...one }) => ({ ...one, rule: watch?.rule || null }));
 /** When this buyer, or this seller, canceled one late, from the record of each hold: it stays when a listing goes. */
-const latesIn = (attempts, side) => attempts.map((one) => did(one, 'ended')).filter((ended) => ended?.late && ended.by === side).map((ended) => ms(ended.at));
+const latesIn = (attempts, side) => attempts.map((one) => did(one, 'ended')).filter((ended) => ended?.late && (ended.by === side || (side === 'buyer' && ended.by === 'poster'))).map((ended) => ms(ended.at));
 const lateOfSeller = async (userId, now) => latesIn(await readAll(() => holds('id, events').eq('terms_snapshot->>seller_id', userId).contains('events', JSON.stringify([{ did: 'ended', by: 'seller', late: true }])).gte('created_at', new Date(now - BEFORE).toISOString()), 'Holds'), 'seller');
 
 /** Which hold a payment is: by the number it carries, or by the attempt that points to it when it has lost that (`lost`). */
@@ -632,7 +636,7 @@ async function watch(now = Date.now()) {
   // An email about a stop that nobody got: also when there is no payment that it stands on.
   if (shared.limits.stopped_at && !shared.limits.told_at) await tellFounder(null, null, shared.limits.stopped_why || 'It was stopped');
   for (let after = null; ;) {
-    let query = supabaseAdmin.from('Payment').select(PAYMENT).not('metadata->>agent_attempt_id', 'is', null).gte('created_at', new Date(now - LOOK_BACK).toISOString()).order('id').limit(200);
+    let query = supabaseAdmin.from('Payment').select(PAYMENT).not('metadata->>agent_attempt_id', 'is', null).is('gig_id', null).gte('created_at', new Date(now - LOOK_BACK).toISOString()).order('id').limit(200);
     if (after) query = query.gt('id', after);
     const page = await rows(query, 'Payments');
     for (const payment of page) {

@@ -11,13 +11,14 @@ const PLACE_WORDS = new Set(['at', 'from']);
 // Said around a shop's name; alone they ask for nothing: "something from Cedar Farm".
 const EMPTY_WORDS = new Set(['at', 'from', 'the', 'a', 'an', 'in', 'some', 'any', 'something', 'anything', 'there']);
 const SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'with', 'and', 'or', 'in', 'some', 'any', 'size', 'please']);
-const SAME = new Map([['ounce', 'oz'], ['ounces', 'oz'], ['pound', 'lb'], ['pounds', 'lb'], ['lbs', 'lb'], ['lg', 'large'], ['med', 'medium'], ['sm', 'small']]);
+const SAME = new Map([['ounce', 'oz'], ['ounces', 'oz'], ['pound', 'lb'], ['pounds', 'lb'], ['lbs', 'lb'], ['lg', 'large'], ['med', 'medium'], ['sm', 'small'],
+  ['l', 'large'], ['m', 'medium'], ['s', 'small']]);
 
 const plain = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase();
 /** One word without its marks: "Farm's," is "farms". */
 const keyOf = (word) => plain(word).replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
-/** The words and numbers of a text, a number apart from its unit: "32oz jam" is 32, oz, jam. */
-const wordsOf = (text) => (plain(text).match(/\d+(?:\.\d+)?|[a-z]+/g) || []).map((word) => SAME.get(word) || word).filter((word) => !SMALL_WORDS.has(word));
+/** The words and numbers of a text, a number apart from its unit: "32oz jam" is 32, oz, jam. "M" is medium, "extra large" is XL. */
+const wordsOf = (text) => (plain(text).replace(/\b(?:extra|x)[ -](large|small)\b/g, (_, size) => (size === 'large' ? 'xl' : 'xs')).match(/\d+(?:\.\d+)?|[a-z]+/g) || []).map((word) => SAME.get(word) || word).filter((word) => !SMALL_WORDS.has(word));
 /** The words of the thing asked for, without a price limit or a time. */
 const askedWords = (said) => wordsOf(thingIn(said));
 

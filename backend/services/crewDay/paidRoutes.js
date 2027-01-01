@@ -277,7 +277,9 @@ async function take({ key, cents, charges = 1, reader = 'household', about = {},
   }
 }
 /** The two older ways take nothing new, whatever else is open. */
-const olderWay = (reader = 'household') => refusal('paused', reader);
+const olderWay = (reader = 'household') => (reader === 'household'
+  ? new CrewDayError(409, 'PAID_ROUTES_PAUSED', 'This group day no longer takes new reservations. No card was used.')
+  : refusal('paused', reader));
 
 const STAYS = {
   crew: 'Visits can\'t move to another day while Pantopus reviews something. This one stays as it is. You can answer later, or say no.',
