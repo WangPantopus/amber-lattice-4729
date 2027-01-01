@@ -2467,6 +2467,31 @@ async function claimWaitlistOpening({ entry, et, opening, provider, page, actorI
   return Boolean(claimed);
 }
 
+// The claim may have waited for another writer. Resolve the public choice again
+// before a notice can leave. Keep the claim as evidence even when delivery stops.
+async function providerStillAvailable({ entry, page, et, opening, provider, actorId }) {
+  const { data: current, error } = await readEventType(et.id);
+  if (error) throw error;
+  if (!current?.is_active || current.owner_type !== 'business' || current.owner_id !== et.owner_id
+    || current.visibility !== 'public' || current.page_id !== et.page_id || current.slug !== et.slug
+    || isVisitType(current) || await isUnpublishedBusiness(et.owner_id)) return false;
+  const { data: live, error: pageError } = await supabaseAdmin.from('BookingPage').select('id')
+    .eq('id', current.page_id).eq('owner_type', 'business').eq('owner_id', current.owner_id)
+    .eq('is_live', true).eq('is_paused', false).eq('slug', page.slug).eq('timezone', page.timezone).maybeSingle();
+  if (pageError) throw pageError;
+  if (!live || (await publicEventType(current, true)).terms_revision !== entry.reviewed_terms_revision) return false;
+  await assertCanManageOwner('business', current.owner_id, actorId, 'edit');
+  try {
+    await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", actorId);
+    await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", provider.userId);
+    const choice = await chosenHost(current, entry.requested_public_host_id);
+    return choice?.userId === provider.userId && Date.parse(opening.start_at) > Date.now();
+  } catch (err) {
+    if (err.code === 'HOST_NOT_OFFERED' || err.code === 'UNABLE_TO_BOOK') return false;
+    throw err;
+  }
+}
+
 router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
 router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
   const { entry, page, et, reviewed } = res.locals.waitlist;
@@ -2477,6 +2502,10 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWait
     return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not check this request. Refresh the waitlist.' });
   }
   if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
+
+  if (res.locals.waitlist.provider && !await providerStillAvailable(res.locals.waitlist)) {
+    return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This opening changed. No notice was sent.' });
+  }
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
   let sent = false;
