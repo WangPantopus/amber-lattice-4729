@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One new function and nothing else: no table, column, index, trigger or row changes. An older backend
--- never calls it, and a newer one counts by itself until it is here (backend/services/crewDay/sure.js).
+-- never calls it. Deploy the function before the backend that uses it (backend/services/crewDay/sure.js).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -31,7 +31,8 @@ BEGIN
   IF day.confirmed_at IS NOT NULL THEN
     RETURN 'already';
   END IF;
-  IF day.status <> 'open' OR day.decide_by IS NULL OR day.decide_by <= now() THEN
+  -- The day lock may have taken us past the deadline. now() still reports the transaction start.
+  IF day.status <> 'open' OR day.decide_by IS NULL OR day.decide_by <= clock_timestamp() THEN
     RETURN 'closed';
   END IF;
   -- NO KEY: a new row that only points at the visit, such as the invoice of a card being asked, is no change of it.
@@ -44,7 +45,13 @@ BEGIN
   IF sure = 0 OR sure < p_homes OR (p_homes IS NULL AND refused > 0) THEN
     RETURN 'fewer';
   END IF;
-  UPDATE public."CrewDay" SET confirmed_at = now(), confirmed_by = 'crew', updated_at = now() WHERE id = day.id;
+  -- Check again after locking and counting the homes. Record the same instant we checked.
+  WITH decision AS (SELECT clock_timestamp() AS decided_at)
+  UPDATE public."CrewDay" SET confirmed_at = decision.decided_at, confirmed_by = 'crew', updated_at = decision.decided_at
+    FROM decision WHERE id = day.id AND decide_by > decision.decided_at;
+  IF NOT FOUND THEN
+    RETURN 'closed';
+  END IF;
   RETURN 'confirmed';
 END;
 $$;
