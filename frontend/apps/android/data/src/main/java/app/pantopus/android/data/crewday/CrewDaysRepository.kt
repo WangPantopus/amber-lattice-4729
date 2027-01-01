@@ -382,10 +382,10 @@ private val NetworkError.crewDayTry: CrewDayTryDto?
     get() =
         crewDayBody()?.optJSONObject("try")?.let {
             CrewDayTryDto(
-                id = it.optString("id"),
-                outcome = it.optString("outcome"),
-                known = it.optBoolean("known"),
-                again = it.optBoolean("again"),
+                id = it.opt("id") as? String ?: "",
+                outcome = it.opt("outcome") as? String ?: "",
+                known = it.opt("known") == true,
+                again = it.opt("again") as? Boolean,
                 text = it.takeUnless { one -> one.isNull("text") }?.optString("text"),
             )
         }
