@@ -88,7 +88,7 @@ async function offerHome(day, given, proposal) {
     if (attempt) booking = await bookings().loadBooking(given.id);
     const { kept, closed = {} } = caseMoves(booking);
     // Whether it had left the day by itself (./moved.js): that stays so, whatever it is offered now.
-    kept.left_day = require('./moved').left(booking) || undefined;
+    kept.left_day = require('./moved').left(booking, day) || undefined;
     // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
     const { letting_go: asked } = booking.proposal || {};
     if (asked) kept.letting_go = { ...asked, lost: true };
@@ -142,7 +142,7 @@ async function proposeDates(dayId, userId, body = {}) {
   await require('./calendars').mustBeFree(day, { dates });
   // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
   // may move again: its homes go with it from wherever the last rain put them.
-  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b));
+  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b, day));
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // One date for all of them: homes of this day that moved there before may have taken the time. With more dates each home reads which are left.

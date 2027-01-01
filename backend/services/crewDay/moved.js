@@ -46,11 +46,18 @@ async function ready() {
  */
 const whole = (day) => Boolean(day.proposed_dates) || day.status === 'done' || pilot.calledOff(day);
 /** Whether this home left the day by itself. The date it picked last says it, else what was kept when it was offered another one or moved to one it asked for. */
-const left = (b) => Boolean((b.new_date_choice || b.proposal)?.left_day);
+// On a confirmed day newly called off, the database marks every subsequent rain
+// participant. Older whole days keep their unmarked participants as before.
+const marker = (b) => (b.new_date_choice || b.proposal)?.left_day;
+const left = (b, day) => {
+  const offDate = Boolean(day?.confirmed_at && b.service_date) && b.service_date !== day.service_date;
+  if (offDate && !whole(day)) return true;
+  return marker(b) ?? (offDate && day.pilot?.explicit_rain_places === true);
+};
 /** For whoever writes a home's new date: whether it leaves by itself with it. On the day's own date it is back. */
-const leaves = (b, day, date) => date !== day.service_date && (left(b) || !whole(day));
+const leaves = (b, day, date) => date !== day.service_date && (left(b, day) || !whole(day));
 /** Whether this home isn't on the day's own date any more. */
-const away = (b, day) => Boolean(day?.confirmed_at && b.service_date) && b.service_date !== day.service_date && (!whole(day) || left(b));
+const away = (b, day) => Boolean(day?.confirmed_at && b.service_date) && b.service_date !== day.service_date && left(b, day);
 /** The same, and its place is somebody else's to take. */
 const gone = (b, day) => known && away(b, day);
 /** Whether this home has one of the day's places. */
@@ -69,12 +76,20 @@ const goneBy = (b, day, at) => gone(b, day) && Date.parse(movedAt(b)) <= at;
 /** Expected from another date: in no sum of this day until its work is done. From then on it is real money, and stands with the rest. */
 const later = (b, day) => away(b, day) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at;
 
+/** Places that wait for a group's homes: nobody else is shown them. */
+async function kept(dayId) {
+  const { data, error } = await supabaseAdmin.rpc('crew_day_places_kept', { p_day: dayId });
+  if (error) throw store.unavailable('other_days_kept', error);
+  return Number(data) || 0;
+}
+
 /** Whether this home can come (back) to this date. */
 async function hasPlace(day, booking, date) {
-  if (date !== day.service_date || !await ready() || !away(booking, day)) return true;
+  if (date !== day.service_date || booking.service_date === date || !day.confirmed_at || !await ready()) return true;
+  if (!away(booking, day) && marker(booking) === false) return true;
   const now = await require('./places').keep(await store.getDay(day.id));
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id);
-  return require('./places').leftOf(now, rows.filter((b) => holds(b, now)).length) > 0;
+  return require('./places').leftOf(now, rows.filter((b) => holds(b, now)).length) > await kept(now.id);
 }
 
 /** A home has just moved: whoever waits for a place gets its price. */
@@ -99,4 +114,4 @@ function moneyOf(day, rows, shares) {
     text: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} moved to another day and ${theirs.length === 1 ? 'isn\'t' : 'aren\'t'} counted here: ${rules.formatMoney(sum('pays_cents'))}.` };
 }
 
-module.exports = { ready, left, leaves, away, gone, goneBy, holds, later, hasPlace, placeOpened, text, named, moneyOf };
+module.exports = { ready, left, leaves, away, gone, goneBy, holds, later, kept, hasPlace, placeOpened, text, named, moneyOf };

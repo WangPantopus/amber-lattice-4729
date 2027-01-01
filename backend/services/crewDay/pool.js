@@ -211,6 +211,7 @@ function neighborsSay(yeses, own, timezone) {
 
 /** What a home had said is gone with it: it left the street, or took its request back. */
 async function forget(requestId, userId, homeId = null) {
+  await require('./reservations').leftStreet(requestId, userId, homeId);
   let query = supabaseAdmin.from('CrewDayAcceptance').delete().eq('request_id', requestId).eq('user_id', userId);
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
@@ -241,4 +242,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, isOf, onStreet, reaches, priceForMe, forOffers, mine, works, countFor, standingYeses, withoutBlocked, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
+module.exports = { priceFor, setting, ready, isPooled, takesPart, street, homesOf, yesesTo, isOf, onStreet, reaches, priceForMe, forOffers, mine, works, countFor, standingYeses, withoutBlocked, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
