@@ -46,8 +46,12 @@ const badTerms = () => refused(400, 'REMINDER_TERMS', 'Choose how often, a day, 
 const atLimit = () => refused(409, 'REMINDER_LIMIT', 'You have five of these reminders already. End one first.');
 
 const table = () => supabaseAdmin.from('AgentRequest');
+function checkLimit(error) {
+  if (error?.code === 'PT409' && error.message === 'REMINDER_LIMIT') throw atLimit();
+}
 async function read(query) {
   const { data, error } = await query;
+  checkLimit(error);
   if (error) {
     logger.warn('order_reminder.unread', { error: error.message });
     throw unavailable();
@@ -212,7 +216,7 @@ async function set(order, body, now = Date.now()) {
   const userId = order.customer_user_id;
   const row = await ownRow(userId, order.id);
   if (isOn(row) && sameTerms(row, terms)) return state(order, { row, now });
-  if (row && momentOf(row.updated_at) !== version) throw await changed(order, now);
+  if ((row ? momentOf(row.updated_at) : null) !== version) throw await changed(order, now);
 
   const zone = isOn(row) ? row.subject.zone : await zoneOf(order);
   const keeps = isOn(row) && row.subject.every === terms.every && row.subject.weekday === terms.weekday;
@@ -231,36 +235,26 @@ async function set(order, body, now = Date.now()) {
     return state(order, { row: saved, now });
   }
   if (!await mayBeSet(order, now)) throw refused(409, 'REMINDER_NOT_READY', "You can't set a reminder for this order right now.");
-  // Of several set at the same moment, each looks again after it was written: there are never more than five, and one that went over is
-  // taken back as if it hadn't been.
-  for (let round = 0; round < 4; round += 1) {
-    if ((await waitingOf(userId)).length >= LIMIT) break;
-    const saved = row ? await write(row, { ...next, outcome: {} }) : await create(userId, order.id, next);
-    if (!saved) {
-      const there = await ownRow(userId, order.id);
-      if (isOn(there) && sameTerms(there, terms)) return state(order, { row: there, now });
-      throw await changed(order, now);
-    }
-    if ((await waitingOf(userId)).length <= LIMIT) return state(order, { row: saved, now });
-    await takeBack(saved, row);
-    await new Promise((go) => { setTimeout(go, 50 + Math.random() * 400); });
-  }
-  throw atLimit();
+  // Admission, including reopening an ended reminder, is checked in the write
+  // transaction by guard_order_reminder_limit. Never undo a committed sixth row.
+  const saved = row ? await write(row, { ...next, outcome: {} }) : await create(userId, order.id, next);
+  if (saved) return state(order, { row: saved, now });
+  const there = await ownRow(userId, order.id);
+  if (isOn(there) && sameTerms(there, terms)) return state(order, { row: there, now });
+  throw await changed(order, now);
 }
 
 /** Null: it is there already. */
 async function create(userId, orderId, next) {
   const { data, error } = await table().insert({ id: idFrom(KIND, userId, orderId), user_id: userId, origin: 'nudge', kind: KIND, ...next }).select(FIELDS).single();
   if (error?.code === '23505') return null;
+  checkLimit(error);
   if (error) {
     logger.warn('order_reminder.not_kept', { error: error.message });
     throw unavailable();
   }
   return data;
 }
-const takeBack = (saved, before) => read(before
-  ? table().update(before).eq('id', saved.id).eq('updated_at', saved.updated_at)
-  : table().delete().eq('id', saved.id).eq('updated_at', saved.updated_at));
 
 /** One change of a reminder that is on. `how` gets the row and gives what to write, or null when it stands that way already. */
 async function change(order, how, now) {
@@ -339,6 +333,12 @@ async function visit(row, now) {
   else if (answer === 'skip') await leave(why);
   // Not read: the next run asks again, until the day is over.
   if (answer !== 'go' || await pauses.isPaused(row.user_id)) return false;
+
+  // Do not deliver an excess reminder left by a pre-guard writer. Keep the
+  // earliest five stable as other reminders advance to their next dates.
+  const admitted = await read(table().select('id').eq('user_id', row.user_id).eq('kind', KIND)
+    .eq('status', 'waiting').order('created_at').order('id').limit(LIMIT));
+  if (!admitted.some(({ id }) => id === row.id)) return false;
 
   // From here on it is this server's. Whoever paused, changed or ended it before this has won.
   const mine = await write(row, { outcome: { ...row.outcome, sending: subject.on } });

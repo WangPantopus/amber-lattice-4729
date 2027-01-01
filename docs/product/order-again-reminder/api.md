@@ -67,7 +67,7 @@ All under `/api/orders/:orderId/reorder-reminder`, signed in.
 | Request | Body | What it does |
 | --- | --- | --- |
 | `GET` | | The answer above. |
-| `POST` | `{ "every_days": 14, "weekday": 5, "ends_on": "2027-03-26", "version": … }` | Sets it, or changes the one there is. `version`: as last read, also `null`. The same choice again changes nothing and is no refusal, so a lost answer can be sent again unchanged. Only the end changed: the next date stays. A paused one stays paused. |
+| `POST` | `{ "every_days": 14, "weekday": 5, "ends_on": "2027-03-26", "version": … }` | Sets it, or changes the one there is. `version`: as seen when the form opened, including `null`. A background refresh cannot replace it. On a conflict, show the current state and use its version only on an explicit resubmission. The same choice again changes nothing and is no refusal, so a lost answer can be sent again unchanged. Only the end changed: the next date stays. A paused one stays paused. |
 | `POST …/skip` | `{ "next_on": "2027-01-08" }` | Leaves out that one date. `next_on`: the date the person sees. Sent twice it skips one date, not two. |
 | `POST …/pause` | | Stops this one until it is resumed. |
 | `POST …/resume` | | Goes on in the same rhythm, with the next date from now. |
