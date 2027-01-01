@@ -32,6 +32,30 @@ extension CrewDayVisitDTO {
     }
 }
 
+private extension CrewDayVisitDTO {
+    /// This exception starts a new typed setup only where the same numbered, payable action still exists.
+    var offersTypedEntry: Bool {
+        guard isGuest == false, !day.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              visit.date?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false, !state.key.isEmpty,
+              paidRoutes?.open == true, !waitsForBank, problem?.status != "open",
+              ["booked", "on_the_way", "payment_failed"].contains(status), tries?.contains("card") == true,
+              actions.filter({ $0.key == "fix_card" }).count == 1, !actions.contains(where: { $0.key == "approve_extra" }),
+              let terms = yes?.card, terms.totalCents > 0, terms.currency == "usd",
+              !terms.shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !terms.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if let pay, pay.with != "pay" || pay.totalCents != terms.totalCents { return false }
+        if let walkUp { return walkUp.state == "asking" && status == "booked" && walkUp.totalCents == terms.totalCents }
+        return agreement != nil
+    }
+
+    func stillOffersTypedEntry(after shown: Self) -> Bool {
+        offersTypedEntry && shown.offersTypedEntry && id == shown.id && day.id == shown.day.id && status == shown.status &&
+            visit == shown.visit && yes?.card == shown.yes?.card && bank == shown.bank && pay == shown.pay &&
+            agreement == shown.agreement && walkUp == shown.walkUp &&
+            actions.first { $0.key == "fix_card" } == shown.actions.first { $0.key == "fix_card" }
+    }
+}
+
 extension CrewDayVisitModel {
     /// Accepts the quote on the page, for the total it shows, with a card saved for it.
     func reserve(_ terms: CrewDayVisitDTO.ReservationTerms, mayArrange: Bool?) async {
@@ -77,19 +101,20 @@ extension CrewDayVisitModel {
 
     /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
     func changeCard(_ yes: CrewDayYes?) async {
-        guard identity.isCurrent, sheet == .card, isFree, visit?.mayChangeCard == true,
-              !cardTerms.isReading, !cardTerms.isOld, !cardTerms.isShut else { return }
+        guard await readyToChangeCard(yes) else { return }
         let (visitId, wasAsking, isDue) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
         // Keep the note before sending, including on servers that do not yet take its number.
         let key = isDue ? "card" : "hold"
-        guard unsure == nil, noted == nil else { return }
+        guard let presented = visit, canReviewCard(presented) else { return }
         cardTerms.cardNow = nil
-        let presented = visit
+        let opened = card.opening
+        let away = CrewDayAway.count()
         let isWanted: @MainActor () -> Bool = {
-            self.identity.isCurrent && self.sheet == .card && self.visit == presented && presented?.id == visitId
+            self.identity.isCurrent && self.sheet == .card && self.card.opening == opened && self.visit == presented &&
+                presented.id == visitId
         }
         let bank = isDue || visit?.tries?.contains("card") == true ? bank(key) : nil
-        let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
+        let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank, changingCard: true) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
             let request = try self.noted(key, tap)
             self.card.sentChange(setupId)
@@ -104,6 +129,8 @@ extension CrewDayVisitModel {
             return
         }
         if let error = card.lastError, needsCardStatus(error) {
+            if isWanted(), away == CrewDayAway.count(), let mark = directWalletRefusal(error),
+               await reviewTypedEntry(from: presented, after: mark) { return }
             return await cardStatusOnly(visible: isWanted())
         }
         let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
@@ -131,6 +158,90 @@ extension CrewDayVisitModel {
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
         }
+    }
+
+    private func readyToChangeCard(_ yes: CrewDayYes?) async -> Bool {
+        guard let shown = visit, canReviewCard(shown) else { return false }
+        guard card.needsTypedReview else { return true }
+        guard card.isChosen, let yes, CrewDayYes(shown.yes?.card) == yes else {
+            closeCardReview()
+            return false
+        }
+        return await reviewTypedEntry(from: shown)
+    }
+
+    private func closeCardReview() {
+        sheet = nil
+        problem = "Check the latest visit before using another card."
+    }
+
+    private func canReviewCard(_ shown: CrewDayVisitDTO) -> Bool {
+        identity.isCurrent && sheet == .card && isFree && visit == shown && shown.id == id && shown.mayChangeCard &&
+            !cardTerms.isReading && !cardTerms.isOld && !cardTerms.isShut && unsure == nil && noted == nil &&
+            CrewDayUnsure.kept(for: id) == nil
+    }
+
+    func chooseCard(for shown: CrewDayVisitDTO) async {
+        guard canReviewCard(shown) else { return }
+        if card.needsTypedReview, await !reviewTypedEntry(from: shown) { return }
+        guard let current = visit, canReviewCard(current) else { return }
+        await card.choose(visitId: id) {
+            self.identity.isCurrent && self.sheet == .card && self.visit == current && self.id == current.id &&
+                CrewDayUnsure.kept(for: self.id) == nil
+        }
+    }
+
+    /// Only the direct reply to the original card request can offer this. Status reads never can.
+    private func directWalletRefusal(_ error: any Error) -> CrewDayUnsure? {
+        guard !card.needsTypedReview, case .clientError(status: 422, _) = error as? APIError,
+              card.refusal == "WALLET_NOT_HERE", let mark = noted, mark.isMine, mark.isNumbered, mark.isCardChange,
+              let attempt = CrewDayTryDTO.from(error), attempt.isOf(mark.id),
+              attempt.known, attempt.outcome == "refused", attempt.again else { return nil }
+        return mark
+    }
+
+    /// Read after the refusal, again before setup, and on the household's separate consent tap.
+    /// Keep the old number under way throughout the first read so no other page can settle it meanwhile.
+    private func reviewTypedEntry(from shown: CrewDayVisitDTO, after mark: CrewDayUnsure? = nil) async -> Bool {
+        guard !cardTerms.isReading, sheet == .card, identity.isCurrent, shown.id == id,
+              visit == shown, pending == nil, noted == mark, CrewDayUnsure.kept(for: id) == mark else { return false }
+        let opened = card.opening
+        let away = CrewDayAway.count()
+        turn += 1
+        let asked = turn
+        cardTerms.isReading = true
+        defer { if card.opening == opened { cardTerms.isReading = false } }
+        let fresh: CrewDayVisitDTO?
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.read(visit: id, fresh: true), expectedSessionGeneration: identity.session
+            )
+            fresh = answer.booking
+        } catch {
+            if denied(error) { return false }
+            fresh = nil
+        }
+        guard identity.isCurrent, turn == asked, sheet == .card, card.opening == opened, visit == shown else { return false }
+        guard !Task.isCancelled, away == CrewDayAway.count(), pending == nil, noted == mark, CrewDayUnsure.kept(for: id) == mark,
+              let fresh, fresh.stillOffersTypedEntry(after: shown) else {
+            if mark == nil {
+                closeCardReview()
+                if let fresh { show(fresh) }
+            }
+            return false
+        }
+        if let mark {
+            answered(mark)
+            guard CrewDayUnsure.kept(for: id) == nil else {
+                pending = CrewDayUnsure.kept(for: id)
+                sheet = nil
+                return false
+            }
+            card.requireTypedReview()
+        }
+        show(fresh)
+        cardTerms = CrewDayCardTerms(fresh)
+        return true
     }
 
     private func needsCardStatus(_ error: any Error) -> Bool {
