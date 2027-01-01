@@ -187,9 +187,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     const end = heard.onItsWay ? 'open' : endOf(tap, heard.booking, became, Boolean(heard.byPage));
     if (end === 'over') {
       dropTap(id, tap);
+      const neutral = tap.statusOnly === 'duplicate' ? (doubt.current?.tap.id === tap.id && doubt.current.text) || CARD_STATUS : '';
       if (doubt.current?.tap.id === tap.id) setDoubt(null);
-      // What was said while it waited is over with it. A decline's own sentence stays.
-      setProblem((now) => (heard.booking.status === 'paid' || (now && now === waitingWords.current) ? '' : now));
+      // What was said while it waited is over with it. A decline's own sentence stays, and so do the words about a card change nobody can confirm.
+      setProblem((now) => neutral || (heard.booking.status === 'paid' || (now && now === waitingWords.current) ? '' : now));
       return true;
     }
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? (heard.onItsWay ? ON_ITS_WAY : null) });
@@ -488,14 +489,17 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     // The answer came to somebody else's sign-in: it says nothing to them, and nothing is asked or written for it.
     const notMine = () => { setBank(null); setSheet(null); const changed = new NotMine(); setProblem(changed.message); return changed; };
     // Status only never completes a card form. Use the visit authorized for this request or read it again.
-    const currentCardStatus = async (booking: Visit | null, text?: string | null, duplicate = false) => {
+    const currentCardStatus = async (booking: Visit | null, text?: string | null, duplicate = false, became: crewDays.CrewDayTry | null = null) => {
       if (left.current.signal.aborted || key.current !== who || !mine()) return new NotMine();
-      keepCardStatus(duplicate ? { ...tap, statusOnly: 'duplicate' } : tap, text);
+      const noted: SentTap = duplicate ? { ...tap, statusOnly: 'duplicate' } : tap;
+      keepCardStatus(noted, text);
       showStanding();
+      // It may go on, but only from the visit as it is read now. If that fails the note stays, and the next reading asks again.
+      const over = became?.again === true && !pendingCard(noted, became) && !cardStatusOnly(noted, became);
       const turn = begin();
       try {
-        const now = booking?.id === id ? booking : (await ours(() => crewDays.readVisit(id, who))).booking;
-        if (!left.current.signal.aborted && key.current === who && mine() && now.id === id && doubt.current?.tap.id === tap.id) turn.show(now);
+        const now = booking?.id === id && !over ? booking : (await ours(() => crewDays.readVisit(id, who))).booking;
+        if (!left.current.signal.aborted && key.current === who && mine() && now.id === id && doubt.current?.tap.id === tap.id && turn.show(now) && over) endTap(noted, { booking: now, try: became ?? undefined });
       } catch (error) {
         const gone = goneLink(error);
         if (gone && key.current === who && mine()) onGone?.(gone);
@@ -511,7 +515,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       const became = tryOf(error);
       if (way === 'card' && apiError(error).code === 'CARD_STATUS_ONLY') {
         const data = (error as { data?: { message?: string; error?: string } }).data;
-        throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true);
+        throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true, became);
       }
       if (way === 'card' && apiError(error).code === 'WALLET_NOT_HERE') {
         const { status, message } = apiError(error);

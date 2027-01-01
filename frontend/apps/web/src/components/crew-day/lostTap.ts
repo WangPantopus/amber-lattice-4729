@@ -114,11 +114,10 @@ export function pendingCard(tap: SentTap, became: crewDays.CrewDayTry | null) {
 /** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
 export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
   if (tap.way !== 'card') return false;
-  if (tap.statusOnly === 'duplicate') return true;
-  if (tap.numbered && became?.id === tap.id && became.known === true) {
-    if (became.outcome === 'refused' && became.again === false) return true;
-    if (became.again === true) return false;
-  }
+  const said = tap.numbered && became?.id === tap.id && became.known === true ? became : null;
+  // The server settled this very number and lets the home go on, also after a duplicate.
+  if (said?.again === true) return false;
+  if (tap.statusOnly === 'duplicate' || (said?.outcome === 'refused' && said.again === false)) return true;
   return tap.statusOnly === 'read';
 }
 
