@@ -59,7 +59,8 @@ async function chosen(booking, body = {}, { readRepeat = false } = {}) {
     const { card } = intent.payment_method;
     if (!card) throw notSaved();
     let walletSetup;
-    if (readRepeat && card.wallet && body.yes) {
+    // Only once wallets are on. Until then a wallet in the form is a card like any other, as it always was.
+    if (readRepeat && card.wallet && body.yes && require('./switches').on('pay_wallets')) {
       walletSetup = await require('./paymentYes').walletAttempt(booking, body);
       if (!walletSetup) return { statusOnly: true };
     }

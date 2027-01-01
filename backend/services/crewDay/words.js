@@ -180,9 +180,9 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
+      if (require('./debits').cantAsk(b.bank_debit)) return state('bank_pays', 'warn', 'Your bank account can\'t pay this visit', 'Nothing is charged. Go back to your card, and it pays for the work.', 'you');
       if (require('./debits').waiting(b.bank_debit)) return state('bank_pays', 'info', 'Your payment is waiting', "Your card won't be charged while the bank payment waits.", null);
       if (require('./debits').waitsForStaff(b.bank_debit)) return state('bank_pays', 'info', 'Your bank took its payment back', 'Nothing is charged right now. Pantopus looks at it and writes to you.', null);
-      if (require('./debits').cantAsk(b.bank_debit)) return state('bank_pays', 'warn', 'Your bank account can\'t pay this visit', 'Nothing is charged. Go back to your card, and it pays for the work.', 'you');
       if (require('./debits').busy(b.bank_debit)) return state('bank_pays', 'info', 'Your bank payment is on its way', `${m(b.bank_debit.cents)} from ${cards.label({ card_brand: b.bank_debit.bank_name, card_last4: b.bank_debit.bank_last4 })}. That can take until ${rules.formatDay(b.bank_debit.expected_on)}. Your card isn't charged meanwhile.`, null);
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');

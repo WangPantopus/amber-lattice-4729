@@ -23,5 +23,8 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    One that can't be asked any more, because the visit changed or this way to pay was switched off, waits for the home to go back to its
    card: the home and staff are told once. Staff are told too when the bank hasn't answered a day after it was asked, or three days after the
    money was expected, and when money that arrived can't be written down as paid for a day.
+   Only the account that chose the bank account can go back to its card, and only for the card and the sum its page shows: the page sends
+   `shown` and `total_cents` with the bank account, and `bank-off` needs both.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).
+   With the switch off nothing about wallets changes: the website's form and Apple's sheet show them by themselves, and such a card is taken.

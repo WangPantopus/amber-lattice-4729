@@ -80,14 +80,15 @@ function matches(wallet, intent, booking, day, use, list) {
     meta.wallet_use === use && meta.wallet_terms === terms(booking, day, use, meta.wallets);
 }
 
-// Only the expanded payment method identifies a wallet. Older setups,
-// reservations and disabled forms never authorize a new wallet.
+// Only the expanded payment method identifies a wallet. With the switch on,
+// older setups and reservations never authorize one. With it off nothing
+// changes: the website's form and Apple's sheet show wallets by themselves.
 async function named(card, intent, booking) {
-  if (card.wallet == null) return card.brand || 'card';
+  if (card.wallet == null || !switches.on('pay_wallets')) return card.brand || 'card';
   const wallet = card.wallet.type;
   const known = typeof wallet === 'string' && Object.hasOwn(NAMES, wallet);
   const refused = () => new CrewDayError(422, 'WALLET_NOT_HERE', `${known ? NAMES[wallet] : 'This wallet'} can't be used for this visit. Type in your card instead.`);
-  if (!known || !booking || !switches.on('pay_wallets')) throw refused();
+  if (!known || !booking) throw refused();
   const [current, day] = await Promise.all([
     require('./money').readBooking(booking.id), require('./store').getDay(booking.crew_day_id),
   ]).catch(() => []);

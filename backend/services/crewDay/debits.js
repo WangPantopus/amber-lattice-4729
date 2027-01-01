@@ -53,8 +53,10 @@ const decided = (debit) => Object.values(DECIDED).includes(debit?.reason);
 /** Why one doesn't go on by itself, once somebody was told: it can't be asked as the visit is now, or the bank's answer is overdue. Empty again when it goes on. */
 const CANT_ASK = 'cant_ask';
 const NO_ANSWER = 'no_answer';
+/** The same where the visit isn't the payer's any more, as after an account was deleted: no card is asked, and only staff hear of it. */
+const OTHER_PAYER = 'other_payer';
 /** Pure: chosen, and it can't pay this visit. The home goes back to its card, or nothing is charged. */
-const cantAsk = (debit) => debit?.state === 'chosen' && debit.reason === CANT_ASK;
+const cantAsk = (debit) => debit?.state === 'chosen' && !debit.hidden && debit.reason === CANT_ASK;
 /** Pure: taken back before the visit was paid. Nothing goes on by itself: staff decide. */
 const waitsForStaff = (debit) => Boolean(debit) && debit.state === 'settled' && !debit.told_at && (debit.reason === TAKEN || decided(debit));
 const read = async (query, where) => { const { data, error } = await query; if (error) throw store.unavailable(where, error); return data; };
@@ -101,10 +103,11 @@ const move = (debit, from, fields) => {
 // A guest link or a new owner of the visit is not the payer of an earlier debit.
 const owns = (b, who) => Boolean(b && !cards.paysAsGuest(b) && who?.userId === b.household_user_id && !who.token);
 const samePayer = (b, debit) => Boolean(b && !cards.paysAsGuest(b) && b.id === debit.booking_id && b.household_user_id === debit.household_user_id);
-const notFound = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that bank payment.");
+// Never a 404: the visit is there, and an app would close its page.
+const notFound = () => new CrewDayError(409, 'NOT_OPEN', 'Only the account that reserved this visit can pay it from a bank account.');
 // A missing reply is not permission to try the card or withdraw the request.
 const canChange = debit => debit?.state === 'chosen' && !debit.hidden && !debit.submitted && debit.asked_at == null && debit.intent_id == null;
-const waiting = debit => debit?.hidden || debit?.state === 'asked' || (debit?.state === 'chosen' && (!canChange(debit) || !debit.fits || !mayChoose()));
+const waiting = debit => debit?.hidden || debit?.state === 'asked' || (debit?.state === 'chosen' && (!canChange(debit) || !debit.fits || cantAsk(debit) || !mayChoose()));
 
 /** Money is on its way, or has arrived and the visit hasn't heard yet: nothing else may be taken for this visit, and its price stays. */
 const busy = (debit) => Boolean(debit) && (UNDER_WAY.includes(debit.state) || (debit.state === 'settled' && !debit.told_at));
@@ -286,20 +289,24 @@ async function heard(debit, intent) {
 /** Writes down once why it doesn't go on, and tells staff, and the home where it can do something. It never fails what it is called from. */
 async function tell(debit, reason) {
   let marked = null;
+  const was = debit.reason ?? null;
+  // What its bank said gives way only to "somebody else's visit now". What staff decided, or have to, never does.
+  if (was === reason || was === TAKEN || decided(debit) || (was !== null && reason !== OTHER_PAYER)) return;
   try {
-    const mine = await read(table().update({ reason }).eq('id', debit.id).eq('state', debit.state).is('reason', null).select('*').maybeSingle(), 'debit_told');
+    const same = (q) => (was === null ? q.is('reason', null) : q.eq('reason', was));
+    const mine = await read(same(table().update({ reason }).eq('id', debit.id).eq('state', debit.state)).select('*').maybeSingle(), 'debit_told');
     if (!mine) return;
     marked = mine;
-    logger.error('crewDay.debit_waits', { debitId: debit.id, bookingId: debit.booking_id, reason });
+    logger.error('crewDay.debit_waits', { debitId: debit.id, bookingId: debit.booking_id, reason, was });
     const booking = debit.booking_id ? await require('./money').readBooking(debit.booking_id) : null;
     if (!booking) { await require('./notices').bankWithoutVisit(debit); return; }
     const day = await store.getDay(booking.crew_day_id);
     await store.addEvent({ day, booking, actorRole: 'system', kind: 'bank_waits', data: { reason }, visibleTo: 'operator' });
-    await require('./notices').bankWaits(day, booking, mine, { canSwitch: reason === CANT_ASK });
+    await require('./notices').bankWaits(day, booking, mine, { canSwitch: reason === CANT_ASK && canChange(mine) && samePayer(booking, mine) });
   } catch (err) {
     logger.warn('crewDay.debit_not_told', { debitId: debit.id, error: err.message });
     // Nobody heard, so it doesn't count as told: the next run tries again.
-    if (marked) await read(table().update({ reason: null }).eq('id', debit.id).eq('state', marked.state).eq('reason', reason).select('id'), 'debit_untold').catch(() => {});
+    if (marked) await read(table().update({ reason: was }).eq('id', debit.id).eq('state', marked.state).eq('reason', reason).select('id'), 'debit_untold').catch(() => {});
   }
 }
 /** The bank was asked and doesn't say, wants something from the home first, or its money is here and the visit can't be marked paid: a person looks. Nothing else is charged meanwhile. */
@@ -313,13 +320,16 @@ const overdue = (debit, now = Date.now()) => (debit.state === 'asked' ? now - Da
  */
 async function takes(booking) {
   const debit = await forPayment(booking.id);
-  if (debit && !samePayer(booking, debit)) return true;
+  if (debit && !samePayer(booking, debit)) { if (!busy(debit)) await tell(debit, OTHER_PAYER); return true; }
   if (debit?.state !== 'chosen') return blocksCard(debit);
   // A blocked or stale choice stays held for reconciliation. Only an explicit
   // withdrawal before submission can return it to the normal card path.
-  if (!mayChoose() || !canChange(debit) || booking.status !== 'done' || !fitsChoice(booking, debit, most())) return true;
-  await require('./money').invoiceTerms(await store.getDay(booking.crew_day_id), booking);
-  const asked = await move(debit, ['chosen'], { state: 'asked', asked_at: nowIso(), expected_on: expected() });
+  if (!mayChoose() || !canChange(debit) || booking.status !== 'done' || !fitsChoice(booking, debit, most())) { await tell(debit, CANT_ASK); return true; }
+  const day = await store.getDay(booking.crew_day_id);
+  // The bank is asked for no other day (./debitBank.js, ask). Said before it counts as asked: until then the home can go back to its card.
+  if (day?.commitment !== 'guaranteed') { await tell(debit, CANT_ASK); return true; }
+  await require('./money').invoiceTerms(day, booking);
+  const asked = await move(debit, ['chosen'], { state: 'asked', asked_at: nowIso(), expected_on: expected(), reason: null });
   if (!asked) throw new Error('the debit changed just now');
   try {
     const result = await heard(asked, await bank.ask(asked));
@@ -419,7 +429,8 @@ async function forStaff(booking, debit = undefined) {
   const now = debit === undefined ? display(await of(booking.id), booking) : debit;
   if (!now || now.hidden) return null;
   const line = { asked: 'Payment is waiting for a response from the bank. Nothing else is charged meanwhile.', pending: `On its way until ${until(now)}. Nothing else is charged meanwhile.`, settled: 'Arrived.', failed: 'It didn\'t come, so the card pays.', returned: 'Its bank took it back.', chosen: waiting(now) ? 'Payment is waiting. The card will not be charged while the bank choice stands.' : 'Pays after the work.' }[now.state];
-  const text = { [TAKEN]: now.told_at ? line : 'Its bank took the money back before the visit was paid. Nothing is charged until you decide.', [DECIDED.card]: 'Its bank took the money back. The card pays, as staff decided.', [DECIDED.nobody]: 'Its bank took the money back. Nobody pays, as staff decided.' }[now.reason] || line;
+  const text = { [TAKEN]: now.told_at ? line : 'Its bank took the money back before the visit was paid. Nothing is charged until you decide.', [DECIDED.card]: 'Its bank took the money back. The card pays, as staff decided.', [DECIDED.nobody]: 'Its bank took the money back. Nobody pays, as staff decided.',
+    [CANT_ASK]: 'It can\'t pay this visit as it is now. Nothing is charged until the home goes back to its card.', [NO_ANSWER]: now.told_at ? line : now.state === 'settled' ? 'It arrived, but the visit couldn\'t be marked paid. Look at it. Nothing else is charged meanwhile.' : 'Its answer is overdue. Look for it at the bank. Nothing else is charged meanwhile.' }[now.reason] || line;
   return { state: now.state, text: `${m(now.cents)} from ${bank.label(now)}. ${text}`, account: bank.label(now), can_decide: waitsForStaff(now) && !decided(now) };
 }
 /** The bank took back what had arrived: its payment says so. The home can't pay this way again, and a person at Pantopus reads it. */
@@ -482,4 +493,4 @@ async function view(booking, day, debit, who) {
   return { state, text, account, can_change: false };
 }
 
-module.exports = { fitsChoice, waiting, pausesCard, waitsForStaff, decide, forStaff, UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };
+module.exports = { fitsChoice, waiting, pausesCard, waitsForStaff, cantAsk, overdue, decide, forStaff, UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };

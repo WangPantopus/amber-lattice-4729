@@ -930,6 +930,7 @@ const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back',
 async function bankWaits(day, booking, debit, { canSwitch }) {
   const sum = rules.formatReceipt(debit.cents);
   await team('A Crew Day bank payment doesn\'t go on', day, { type: visit('problem_opened'), body: canSwitch ? `${sum} for a home on ${day.title} can't be asked from its bank account as the visit is now. Nothing is charged until the home goes back to its card. Its hold ends by itself, so look at it today.`
+    : debit.reason === 'other_payer' ? `${sum} for a home on ${day.title} was to come from the bank account of somebody who no longer has this visit. No card is charged. Look at debit ${debit.id}, and settle the visit with the home.`
     : `${debit.state === 'settled' ? `${sum} arrived from the bank account of a home on ${day.title}, but the visit couldn't be marked paid.` : `The bank hasn't said what became of ${sum} for a home on ${day.title}.`} Nothing else is charged meanwhile. Look for debit ${debit.id} at the bank.` });
   if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
