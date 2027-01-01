@@ -115,9 +115,9 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
       )}
       {answer && !answer.in_area && <StateCard tone="warn" title="Outside this route" body={answer.message} />}
       {problem && <div className="space-y-2"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={() => setAgain((n) => n + 1)}>Check the price again</button></div>}
-      <fieldset className="space-y-2" disabled={disabled} data-missing={pressed && !optionId ? 'true' : undefined}>
+      <fieldset className="space-y-2" disabled={disabled} data-missing={pressed && !optionId ? 'true' : undefined} aria-describedby={pressed && !optionId ? 'crew-day-option-missing' : undefined}>
         <legend className="mb-1.5 text-sm font-semibold text-app-text">What fits your home?</legend>
-        {pressed && !optionId && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what fits your home.</p>}
+        {pressed && !optionId && <p id="crew-day-option-missing" className="text-[0.8125rem] leading-5 text-app-error">Pick what fits your home.</p>}
         {options.map((o) => <Choice key={o.id} name="crew-day-option" checked={optionId === o.id} onChange={() => set({ optionId: o.id })} title={o.label}
           detail={o.needs_look ? 'The crew sends you a private price' : null} aside={o.price_cents === null ? 'Quote' : dollars(o.price_cents)} />)}
       </fieldset>

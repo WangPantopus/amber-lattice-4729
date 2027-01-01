@@ -346,7 +346,8 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 }
 
 /** The customer, signed in, may book this. */
-const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
+const assertMayBook = (eventType, user, chosenWorkerId = null) =>
+  assertNoBlock(eventType, user?.id, "You can't book with this business.", chosenWorkerId);
 
 // How many of a business's earlier bookings under one email are read for the accounts that made them.
 const EARLIER_BOOKINGS = 50;
@@ -474,6 +475,52 @@ async function confirmedEmailOf(user) {
   const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
   if (error) throw error;
   return data?.user?.email_confirmed_at && normalizeEmail(data.user.email) === email ? email : null;
+}
+
+/** Reservation copies block time only. Contact, intake and guest access stay on the primary. */
+async function insertTeam(row, others) {
+  const id = row.id || crypto.randomUUID();
+  const primary = { ...row, id, cohost_of_booking_id: null };
+  const shadows = others.map(host => ({
+    ...ownerColumns(row.owner_type, row.owner_id),
+    id: crypto.randomUUID(),
+    cohost_of_booking_id: id,
+    host_user_id: host,
+    page_id: row.page_id,
+    event_type_id: row.event_type_id,
+    start_at: row.start_at,
+    end_at: row.end_at,
+    status: row.status,
+    location_mode: row.location_mode,
+    buffer_before_min: row.buffer_before_min,
+    buffer_after_min: row.buffer_after_min,
+    enforce_exclusive: row.enforce_exclusive,
+    recurrence_group_id: row.recurrence_group_id,
+    created_via: row.created_via,
+    intake_answers: {},
+    policy_snapshot: {},
+  }));
+  // Different services can share the same hosts in opposite priority order.
+  // Take host locks in a consistent order without changing the lead host.
+  const rows = [primary, ...shadows].sort((a, b) => a.host_user_id.localeCompare(b.host_user_id));
+  const { data, error } = await supabaseAdmin.from('Booking').insert(rows).select('*');
+  if (error) return { error };
+  // PostgREST does not promise that the first returned row is the primary.
+  const received = new Map(Array.isArray(data) ? data.map(booking => [booking?.id, booking]) : []);
+  const complete = expected => {
+    const saved = received.get(expected.id);
+    return saved && saved.cohost_of_booking_id === expected.cohost_of_booking_id
+      && saved.host_user_id === expected.host_user_id && saved.status === row.status
+      && saved.owner_id === row.owner_id && saved.owner_type === row.owner_type
+      && saved.event_type_id === row.event_type_id && Date.parse(saved.start_at) === Date.parse(row.start_at)
+      && Date.parse(saved.end_at) === Date.parse(row.end_at)
+      && saved.buffer_before_min === row.buffer_before_min && saved.buffer_after_min === row.buffer_after_min
+      && saved.enforce_exclusive === row.enforce_exclusive;
+  };
+  if (data?.length !== rows.length || received.size !== rows.length || !rows.every(complete)) {
+    throw new BookingError("We couldn't verify the whole team. Check your bookings before trying again.", 503, 'BOOKING_UNAVAILABLE');
+  }
+  return { data: received.get(id) };
 }
 
 /**
@@ -616,7 +663,13 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     created_by: actorUserId,
   };
 
-  const { data: inserted, error } = await supabaseAdmin.from('Booking').insert(row).select('*').single();
+  // The primary and every required host reserve time in one statement. A last-host
+  // conflict rolls back the statement, without a compensating delete that could
+  // cascade into a newer reservation or leave a partial meeting on timeout.
+  const others = [...new Set(attendees)].filter(uid => uid && uid !== hostUserId);
+  const { data: inserted, error } = others.length
+    ? await insertTeam(row, others)
+    : await supabaseAdmin.from('Booking').insert(row).select('*').single();
   let booking = inserted;
   if (error) {
     if (isOverlapViolation(error) || (id && error.code === '23505')) {
@@ -631,41 +684,6 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     }
     logger.error('[bookingService] insert failed', { error: error.message, errorCode: error.code });
     throw new BookingError('Could not create the booking.', 500, 'CREATE_FAILED');
-  }
-
-  // Collective events: every required co-host must hold a DB-visible reservation. Both overlap
-  // guards key on host_user_id (the Booking_no_overlap constraint and the busy engine), and
-  // neither sees BookingAttendee rows — so without sibling rows the co-hosts' time stayed
-  // bookable everywhere else. One sibling Booking per non-primary required member, linked via
-  // cohost_of_booking_id (FK ON DELETE CASCADE: siblings die with the primary, including the
-  // payment-failure rollback delete below). NOT best-effort: a co-host who lost their slot in
-  // the pre-check race means the meeting cannot be held, so the whole booking aborts.
-  if (mode === 'collective') {
-    const coHosts = [...new Set(attendees)].filter((uid) => uid && uid !== hostUserId);
-    if (coHosts.length) {
-      const { error: sibErr } = await supabaseAdmin.from('Booking').insert(
-        coHosts.map((uid) => ({
-          ...row,
-          ...(id ? { id: crypto.randomUUID() } : {}),
-          host_user_id: uid,
-          cohost_of_booking_id: booking.id,
-          // Reservation shadows keep the meeting facts but no invitee identity/contact —
-          // notify + reminder fan-outs key on these and would double-send to the invitee.
-          invitee_user_id: null,
-          invitee_email: null,
-          invitee_phone: null,
-          guest_checkout_token_hash: null,
-        }))
-      );
-      if (sibErr) {
-        await supabaseAdmin.from('Booking').delete().eq('id', booking.id); // cascades to any siblings
-        if (isOverlapViolation(sibErr)) {
-          throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
-        }
-        logger.error('[bookingService] co-host reservation insert failed', { bookingId: booking.id, error: sibErr.message });
-        throw new BookingError('Could not create the booking.', 500, 'CREATE_FAILED');
-      }
-    }
   }
 
   // The time is theirs: now one session of their package is taken for it, and only then is it booked.
@@ -1298,7 +1316,8 @@ async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, sub
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
   const { data: eventType } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
-  if (!eventType || eventType.owner_type !== 'business' || !payments.isPriced(eventType) || eventType.requires_approval
+  if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
+    || !payments.isPriced(eventType) || eventType.requires_approval
     || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;
   const { money } = require('../businessMoney/shared');
   const booked = pricedWithCoupon(eventType, netCents);

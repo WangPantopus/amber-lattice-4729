@@ -11,6 +11,7 @@
  * theirs to see here, is left out and named in `not_included`, so the assistant never fills a gap
  * with a guess.
  */
+const { isDeepStrictEqual } = require('node:util');
 const { DateTime } = require('luxon');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
@@ -21,7 +22,7 @@ const readTools = require('./readTools');
 const { dueMail } = require('./readToolsMail');
 const followUps = require('./followUps');
 const {
-  OTHERS_WORDS, clip, chosenHome, zoneOr, todayIn,
+  OTHERS_WORDS, clip, chosenHome, zoneOr, todayIn, isUuid,
 } = require('./assistantKit');
 
 const DEFAULT_DAYS = 7;
@@ -229,6 +230,43 @@ async function getSchedule(args, ctx) {
   };
 }
 
+/**
+ * A worker looking at their own day in Business Mode. Use the signed-in
+ * person and their selected team membership from the server. Never use a
+ * worker picked by a model or add this to the personal schedule or a chat.
+ * The calendar covers the whole business, so it cannot answer for one branch.
+ * Null means use the ordinary calendar, never that the day is free.
+ */
+async function readWorkerDay(context, { date, tz } = {}) {
+  const { userId, businessId, membershipId, role, purpose, locationId, conversationId } = context || {};
+  if (purpose !== 'my_day' || locationId != null || conversationId != null
+    || ![userId, businessId, membershipId].every(isUuid) || userId.toLowerCase() === businessId.toLowerCase()
+    || typeof date !== 'string' || typeof tz !== 'string' || tz.length > 128) return null;
+
+  const { canManageOwner } = require('../scheduling/schedulingShared');
+  const { getActiveMembership, getRoleRank } = require('../../utils/businessPermissions');
+  const { myDay, dayBrief } = require('../scheduling/availabilityService');
+  if (typeof myDay !== 'function' || typeof dayBrief !== 'function') return null;
+
+  const sameSeat = async () => {
+    const seat = await getActiveMembership(businessId, userId, { throwOnError: true });
+    return seat && seat.id === membershipId && seat.role_base === role
+      && getRoleRank(role) >= getRoleRank('staff');
+  };
+  if (!(await canManageOwner('business', businessId, userId, 'view')) || !(await sameSeat())) return null;
+
+  // Reassignment or cancellation can change the day without changing the
+  // membership. Compare only the permitted projection, at the same instant.
+  const read = () => myDay({ businessId, workerId: userId, date, tz });
+  const first = await read();
+  if (!first || first.date !== date || first.timezone !== tz || !(await sameSeat())) return null;
+  const current = await read();
+  if (!current || !(await sameSeat())) return null;
+  const now = Date.now();
+  const result = dayBrief(current, now);
+  return result && isDeepStrictEqual(result, dayBrief(first, now)) ? result : null;
+}
+
 const SCHEDULE_TOOL_NAMES = new Set(['get_schedule']);
 
 async function runScheduleReadTool(name, args, ctx) {
@@ -241,4 +279,4 @@ async function runScheduleReadTool(name, args, ctx) {
   }
 }
 
-module.exports = { scheduleReadToolDefinitions, runScheduleReadTool, SCHEDULE_TOOL_NAMES };
+module.exports = { scheduleReadToolDefinitions, runScheduleReadTool, SCHEDULE_TOOL_NAMES, readWorkerDay };

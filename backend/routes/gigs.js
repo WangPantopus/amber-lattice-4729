@@ -1971,19 +1971,78 @@ router.get('/bid-stats', verifyToken, async (req, res) => {
  * GET /api/gigs/reliability/:userId
  * Get public reliability stats for a user (for profile badges).
  */
-router.get('/reliability/:userId', async (req, res) => {
+router.get('/reliability/:userId', optionalAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const { userId } = req.params;
+    // A signed-in reader's blocks and preview permissions depend on their identity.
+    // Keep a failed sign-in check distinct from someone opening a public link.
+    const viewer = req.user?.id || null;
+    const staleWebSession = req.cookies?.pantopus_session === '1'
+      && !req.cookies?.pantopus_access && !req.headers.authorization;
+    if (!viewer && (req.authRejected || staleWebSession)) {
+      return res.status(401).json({ error: 'Invalid or expired token', code: 'SESSION_REFRESH_REQUIRED' });
+    }
+    if (!viewer && req.authUnavailable) {
+      return res.status(503).json({ error: 'Could not check your sign-in right now. Please try again.', code: 'AUTH_UNAVAILABLE' });
+    }
 
+    const { previewAudience, previewProfileAccess } = require('../utils/profilePreview');
+    const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+    const linkRule = require('../services/profilePage/oldReads');
     const { data: user, error } = await supabaseAdmin
       .from('User')
       .select(
-        'id, no_show_count, late_cancel_count, gigs_completed, gigs_posted, reliability_score, average_rating, review_count'
+        'id, profile_visibility, account_type, no_show_count, late_cancel_count, gigs_completed, gigs_posted, reliability_score, average_rating, review_count'
       )
-      .eq('id', userId)
-      .single();
+      .eq('id', req.params.userId)
+      .maybeSingle();
 
-    if (error || !user) return res.status(404).json({ error: 'User not found' });
+    if (error && error.code !== '22P02') throw error;
+    if (!user || await isUnpublishedBusiness(user.id)) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const preview = previewAudience(req, user.id);
+    if (preview.refusal) return res.status(preview.refusal.status).json(preview.refusal.body);
+    if (preview.audience || viewer !== user.id) {
+      const hidden = () => res.status(403).json({ error: 'This profile is private' });
+      if (user.account_type === 'system') return hidden();
+      if (preview.audience) {
+        if (!(await previewProfileAccess(preview.audience, user)).canOpen) return hidden();
+      } else {
+        const visibility = user.profile_visibility || 'public';
+        if (visibility !== 'public' && !(viewer && visibility === 'registered')) return hidden();
+        if (!await isSearchable(viewer, user.id)) return hidden();
+        if (viewer) {
+          if (await isScopedBlocked(viewer, user.id, 'any')) return hidden();
+          const blockers = await supabaseAdmin.from('UserBlock').select('blocker_user_id')
+            .eq('blocker_user_id', user.id).eq('blocked_user_id', viewer).limit(1);
+          if (blockers.error || !Array.isArray(blockers.data)) throw blockService.blockCheckUnavailable();
+          if (blockers.data.length) return hidden();
+        }
+      }
+    }
+
+    // The main profile link controls work and review visibility separately.
+    // A badge or completion rate would reconstruct hidden reliability data.
+    if (linkRule.appliesTo(req, preview.audience)) {
+      const parts = await linkRule.savedLinkParts(user.id);
+      if (parts) {
+        const visible = linkRule.limitPublicProfile(user, parts, new Map());
+        return res.json({
+          user_id: user.id,
+          reliability_score: null,
+          completion_rate: null,
+          no_show_count: 0,
+          late_cancel_count: 0,
+          gigs_completed: visible.gigs_completed ?? 0,
+          gigs_posted: visible.gigs_posted ?? 0,
+          average_rating: visible.review_count > 0 ? visible.average_rating ?? 0 : 0,
+          review_count: visible.review_count ?? 0,
+          badge: null,
+          badge_label: null,
+        });
+      }
+    }
 
     // Compute completion rate from gig data
     const totalAttempted =
@@ -2018,8 +2077,11 @@ router.get('/reliability/:userId', async (req, res) => {
         : null,
     });
   } catch (err) {
-    logger.error('Reliability fetch error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch reliability stats' });
+    logger.warn('Reliability unavailable', { errorCode: err.code });
+    res.status(503).json({
+      error: "This profile can't be loaded right now. Please try again.",
+      code: 'PROFILE_UNAVAILABLE',
+    });
   }
 });
 

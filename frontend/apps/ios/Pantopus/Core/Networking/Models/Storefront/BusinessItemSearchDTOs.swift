@@ -133,6 +133,9 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         /// The nearest of its places that sells the thing, which the distance and the hours are about ("East, Washougal").
         /// Nil for a business with one place.
         public let placeName: String?
+        /// Its handle and its town, as the answer for another shop beside something sold out gives them.
+        public let username: String?
+        public let town: String?
 
         private struct Place: Decodable {
             let name: String?
@@ -144,6 +147,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case reviewCount = "review_count"
             case distanceMiles = "distance_miles"
             case openNow = "open_now"
+            case username, town
         }
 
         public init(from decoder: any Decoder) throws {
@@ -156,6 +160,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
             openNow = c.lenient(Bool.self, forKey: .openNow)
             placeName = c.lenient(Place.self, forKey: .location)?.name
+            username = c.lenient(String.self, forKey: .username)
+            town = c.lenient(String.self, forKey: .town)
         }
     }
 
@@ -176,6 +182,11 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         shops = c.contains(.shops) ? c.lossyList(Shop.self, forKey: .shops) : nil
         shopsUnread = c.lenient(Bool.self, forKey: .shopsUnread) ?? false
     }
+}
+
+/// `GET /api/businesses/:businessId/items/:itemId/elsewhere`: one thing like it at one other shop, or none.
+public struct ItemElsewhereResponse: Decodable, Sendable, Hashable {
+    public let item: BusinessItemSearchResponse.Item?
 }
 
 /// The items in the main search's answer (`GET /api/identity/search?include_items=1`); none from a server that doesn't

@@ -8,7 +8,19 @@ const errorMessage = (err: unknown, fallback: string) =>
 /**
  * The business's own Stripe payout account. Invoices, payment links and the counter QR take payments only once Stripe
  * has enabled it (the server refuses them before); its balance and payouts are in Stripe's dashboard.
+ *
+ * The notice about a refused payout opens here. The page isn't told whether one was refused, so what it says about that
+ * is general help. It goes to everyone who may see the business's money, and Stripe's dashboard opens only for its
+ * primary owner: the others get PayoutHelpForTeam, without a link.
  */
+export function PayoutHelpForTeam() {
+  return (
+    <p className="text-sm text-app-secondary">
+      If a payout wasn&apos;t accepted, the business&apos;s primary owner can check the bank details in Stripe.
+    </p>
+  );
+}
+
 export default function PaymentsTab({ businessId }: { businessId: string }) {
   const [stripeAccount, setStripeAccount] = useState<StripeAccount | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,6 +88,22 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
   const hasAccount = !!stripeAccount;
   const needsInfo = hasAccount && !stripeAccount.details_submitted;
 
+  // Stripe opens its dashboard only once the business's details are with it.
+  const stripeHelp = stripeAccount?.details_submitted ? (
+    <div className="space-y-3">
+      <p className="text-sm text-app-secondary">If your bank didn&apos;t accept a payout, check the bank details in Stripe.</p>
+      <button
+        onClick={handleDashboard}
+        className="w-full flex items-center justify-center gap-2 px-4 py-3 border border-app-strong rounded-lg text-sm font-medium text-app-strong hover:bg-surface-raised transition"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+        </svg>
+        Open Stripe Dashboard
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-6">
       {/* Payout Account */}
@@ -122,15 +150,7 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
               </div>
             </div>
 
-            <button
-              onClick={handleDashboard}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 border border-app-strong rounded-lg text-sm font-medium text-app-strong hover:bg-surface-raised transition"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-              </svg>
-              Open Stripe Dashboard
-            </button>
+            {stripeHelp}
           </div>
         ) : (
           <div className="space-y-4">
@@ -184,6 +204,8 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
                 Verification pending...
               </div>
             )}
+
+            {stripeHelp}
           </div>
         )}
       </div>
