@@ -29,6 +29,8 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
     @Kept var title: String
     @Kept var streetLabel: String
     @Kept var city: String
+    @KeptPart var serviceDate: String?
+    @KeptPart var status: String?
     @Kept var dateText: String
     @Kept var windowText: String
     let state: State
@@ -40,6 +42,8 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, city, state, capacity, committed
+        case status
+        case serviceDate = "service_date"
         case teamName = "team_name"
         case streetLabel = "street_label"
         case dateText = "date_text"
