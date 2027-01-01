@@ -768,7 +768,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   const lat = Number(gig.latitude ?? gig.location?.latitude);
                   const lng = Number(gig.longitude ?? gig.location?.longitude);
                   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-                  const canSeeExactAddress = isPoster || (iAmWorker && !gig.automatic_booking?.address_from) || Boolean(gig.locationUnlocked);
+                  const canSeeExactAddress = isPoster || (iAmWorker && !gig.automatic_booking?.address_from && gig.locationUnlocked !== false) || Boolean(gig.locationUnlocked);
                   return (
                     <div className="py-2">
                       <div className="h-64 w-full rounded-xl overflow-hidden border border-app-border">
@@ -940,7 +940,6 @@ function GigDetails({ gigId }: { gigId: string }) {
             {/* Payment breakdown (owner and worker) */}
             <ErrorBoundary>
               <PaymentSection
-                asked={asked === undefined ? undefined : asked?.id ?? null}
                 actorId={currentUserId}
                 onChanged={handleRefresh}
                 gigId={gigId}

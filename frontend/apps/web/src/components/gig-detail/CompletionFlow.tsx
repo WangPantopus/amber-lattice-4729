@@ -235,7 +235,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const openCancelModal = () => {
     // Work has started: it ends by agreement, on its own card.
     if (gig?.ending) { setEndingAsked((n) => n + 1); return; }
-    if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : 'cancel');
+    // A helper whom Pantopus booked can't make it: "cancel" would count as the poster's.
+    if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : !isOwner && booking?.cancel ? 'worker_release' : 'cancel');
   };
 
   const handleReportNoShow = async () => {
@@ -585,7 +586,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           {iAmWorkerAssigned && !booking?.cancel && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
-          {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
+          {(gig?.ending ? canSuggestEnding : (iAmWorkerAssigned && !booking?.cancel) || iAmWorkerInProgress) && (
             <button
               onClick={openCancelModal}
               className="w-full mt-3 text-sm text-red-600 hover:text-red-800 hover:underline"

@@ -61,7 +61,7 @@ export default function IdentityCheck() {
       } catch (error) {
         if (!current) return;
         // A server from before this has nothing to check.
-        if (statusOf(error) === 404) goOn(); else setFailed(true);
+        if (statusOf(error) === 404) goOn(); else { setFailed(true); setSlow(true); }
       }
     };
     void read(0);
