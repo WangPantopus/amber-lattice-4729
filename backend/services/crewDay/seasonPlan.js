@@ -127,7 +127,8 @@ async function stopFund(cycle, reason) {
 // until post finishes. The database checks the local facts under its own locks.
 // No retry on an uncertain result and no fallback to separate fund writes.
 const hasSpend = source => typeof source?.spendIfCurrent === 'function' && typeof source.bill === 'function';
-async function postCredits(source, plan, day, cycle, terms, homes) {
+async function postCredits(source, plan, day, cycle, fund, body) {
+  const { homes } = body;
   const { expected, plan_revision: revisionId } = plan;
   const { businessId, actor } = expected;
   let open = true;
@@ -139,9 +140,11 @@ async function postCredits(source, plan, day, cycle, terms, homes) {
     const bill = verifiedCycle(cycle, receipt);
     if (!await canBill(businessId, actor) || !open || source !== RULES.source || !on() ||
         Date.now() >= expected.paidThrough || (homes > 0 && !funds.mayPromise())) throw stale();
+    const terms = settings();
+    requireCreditReview(day, plan, cycle, terms, fund, body);
     posted = await funds.call('crew_day_season_places', {
       p_actor: actor, p_business: businessId, p_day: day.id, p_day_updated_at: day.updated_at,
-      p_cycle: cycle.id, p_bill: bill, p_terms: terms, p_places: homes,
+      p_cycle: cycle.id, p_bill: bill, p_terms: !fund && homes === 0 ? null : terms, p_places: homes,
     });
     return posted;
   };
@@ -192,7 +195,26 @@ function creditCycle(day, plan, cycles, now) {
     Date.parse(cycle.starts_at) <= at && at < terms.paidThrough ? cycle : null;
 }
 
-async function creditTarget(businessId, userId, dayId, views, cycles) {
+// Keep the exact day timestamp and unrounded settings on the server.
+// Two different monthly limits may buy the same number of whole places.
+function creditReview(day, plan, cycle, terms, fund) {
+  const budget = allocation(cycle, terms, fund);
+  if (!budget || !day.updated_at || !openForCredits(day) || !plan.plan_revision) return null;
+  const { home_cents, cap_cents } = budget;
+  const credit_revision = digest([plan.plan_revision, cycle.id, day.id, day.updated_at, day.service_date, day.timezone,
+    day.status, home_cents, cap_cents, terms.cap_cents]);
+  return { crew_day_id: day.id, location_id: plan.location_id, cycle_id: cycle.id, home_cents, cap_cents, credit_revision };
+}
+
+function requireCreditReview(day, plan, cycle, terms, fund, body) {
+  const target = creditReview(day, plan, cycle, terms, fund);
+  if (!target || body.credit_revision !== target.credit_revision ||
+      body.home_cents !== target.home_cents || body.cap_cents !== target.cap_cents) {
+    throw refuse(409, 'PLAN_CHANGED', 'Check the Crew Day and credit amounts again before continuing.');
+  }
+}
+
+async function creditTarget(businessId, userId, dayId, views, cycles, credits) {
   if (!isUuid(dayId) || !views.some(view => view.can.credits)) return null;
   const day = await store.getDay(dayId, { kind: 'offer' });
   if (!day || day.business_user_id !== businessId || !openForCredits(day)) return null;
@@ -204,10 +226,12 @@ async function creditTarget(businessId, userId, dayId, views, cycles) {
   const cycle = creditCycle(day, plan, cycles, Date.now());
   if (!cycle) return null;
   await readBill(cycle);
-  if (!allocation(cycle, settings(), await fundOf(cycle.id))) return null;
+  const fund = await fundOf(cycle.id);
   const latest = await store.getDay(day.id, { kind: 'offer' });
   if (!latest || latest.updated_at !== day.updated_at || !await canBill(businessId, userId) || Date.now() >= plan.expected.paidThrough) return null;
-  return { crew_day_id: day.id, location_id: plan.location_id, cycle_id: cycle.id };
+  const target = creditReview(latest, plan, cycle, settings(), fund);
+  const shown = credits.cycles.find(one => one.cycle_id === cycle.id && one.location_id === plan.location_id);
+  return target && shown && target.home_cents === shown.home_cents && target.cap_cents === shown.cap_cents ? target : null;
 }
 
 /** PUT /business/:id/season-plan/days/:dayId { homes }: how many homes of this day get a credit. The number to have, not one to add. */
@@ -227,15 +251,9 @@ async function setDay(businessId, dayId, userId, body = {}) {
   const source = RULES.source;
   if (!hasSpend(source)) throw notReady();
   if (homes > 0 && !openForCredits(day)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
-  let terms;
-  if (homes === 0) {
-    const existing = await fundOf(cycle.id);
-    if (existing && (existing.kind !== 'season' || existing.business_user_id !== businessId)) throw stale();
-    terms = existing?.terms ?? null;
-  } else {
-    terms = settings();
-    if (!terms || !funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', "Credits can't be given yet.");
-  }
+  if (homes > 0 && !funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', "Credits can't be given yet.");
+  const fund = await fundOf(cycle.id);
+  requireCreditReview(day, plan, cycle, settings(), fund, body);
   await readBill(cycle);
   const [latest, cycles] = await Promise.all([store.getDay(day.id, { kind: 'offer' }), cyclesOf(businessId)]);
   if (!latest || !latest.updated_at || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId ||
@@ -243,7 +261,8 @@ async function setDay(businessId, dayId, userId, body = {}) {
   const current = await forWrite(businessId, userId, body, day.id);
   const paid = creditCycle(latest, current, cycles, Date.now());
   if (source !== RULES.source || !paid || paid.id !== cycle.id || !sameBill(paid, cycle)) throw stale();
-  await postCredits(source, current, latest, paid, terms, homes);
+  requireCreditReview(latest, current, paid, settings(), fund, body);
+  await postCredits(source, current, latest, paid, fund, body);
   return page(businessId, userId);
 }
 
@@ -359,12 +378,13 @@ async function page(businessId, userId, now = Date.now(), dayId = undefined) {
       can: { pause: writable && one.status === 'active', resume: writable && Boolean(one.resume_text), credits: writable && hasSpend(RULES.source) && one.status === 'active' && Boolean(plan.expected.billRef) && Number.isSafeInteger(plan.expected.billVersion) && Boolean(settings()) && funds.mayPromise() } };
   });
   const eligible = cycles.filter(c => views.some(one => one.can.credits && one.location_id === c.location_id));
+  const credits = await creditView(businessId, eligible, now);
   return {
     plans: views,
-    ...(dayId === undefined ? {} : { credit_target: await creditTarget(businessId, userId, dayId, views, cycles).catch(() => null) }),
+    ...(dayId === undefined ? {} : { credit_target: await creditTarget(businessId, userId, dayId, views, cycles, credits).catch(() => null) }),
     text: views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
     cycles: cycles.map((c) => cycleView(c, now)), cycles_text: cycles.length ? 'Each paid month has a statement and a file for your accounting. They stay here when you pause.' : null,
-    credits: { ...await creditView(businessId, eligible, now), can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
+    credits: { ...credits, can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
   };
 }
 
