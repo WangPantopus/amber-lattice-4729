@@ -8,6 +8,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.models.crewday.CrewDayServiceDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTripControlsDto
+import app.pantopus.android.data.api.models.crewday.CrewTeamsDto
+import app.pantopus.android.data.api.models.crewday.tripControls
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -35,6 +39,29 @@ data class CrewDayTeammate(
     val id: String,
     val name: String,
 )
+
+private const val CHANGED_DAY = 409
+
+private data class OpeningAssignment(
+    val service: CrewDayServiceDto,
+    val controls: CrewDayTripControlsDto?,
+    val roster: CrewTeamsDto,
+) {
+    fun covers(day: CrewDayDetailDto): Boolean {
+        val assigned = day.team ?: return !roster.on || roster.teams.size < 2
+        val current = roster.teams.singleOrNull { it.id == assigned.id } ?: return false
+        return roster.on && assigned.equipment.all { it.id in current.equipmentIds }
+    }
+}
+
+internal val CrewDayDetailDto.mayOpenDay get() = canEdit && can.open && paidRoutes?.open != false
+
+private fun CrewDayDetailDto.sameOpening(now: CrewDayDetailDto): Boolean {
+    val taxes = notTaxed == now.notTaxed && taxIncluded == now.taxIncluded && taxText == now.taxText
+    val assignment = assignedUserIds == now.assignedUserIds && rainCheck == now.rainCheck
+    val controls = paidRoutes == now.paidRoutes && pilot == now.pilot && now.mayOpenDay
+    return taxes && assignment && controls && sameTrip(now)
+}
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
 @HiltViewModel
@@ -82,6 +109,7 @@ class CrewDayBoardViewModel
 
         private fun closeBoard(error: NetworkError) {
             if (!closeIfDenied(error)) return
+            calendarReview.leave()
             _needsCount.value = false
             _team.value = null
             _past.value = null
@@ -93,7 +121,8 @@ class CrewDayBoardViewModel
             if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             val asked = reports.beforeReading()
             val result = repository.day(dayId)
-            if (!stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
+            val mismatch = result is NetworkResult.Success && !belongsHere(result.data)
+            if (!stillReading() || mismatch) return boardFailure(NetworkError.Forbidden)
             when (result) {
                 is NetworkResult.Success -> reports.keepDay(dayId, result.data.mornings(businessId), asked)
                 is NetworkResult.Failure -> {
@@ -105,10 +134,86 @@ class CrewDayBoardViewModel
             return result
         }
 
-        fun openDay(notTaxed: Boolean = false) =
-            act(OPEN, { "Your Crew Day is open. Share the link." }) {
-                calendarReview.submit { repository.open(dayId, notTaxed, it) }
+        private fun belongsHere(day: CrewDayDetailDto): Boolean {
+            val legacy = day.businessUserId == null && !day.hasTripConditions
+            return day.id == dayId && (day.businessUserId == businessId || legacy)
+        }
+
+        private fun boardFailure(error: NetworkError): NetworkResult.Failure {
+            closeBoard(error)
+            return NetworkResult.Failure(error)
+        }
+
+        private fun changedDay() =
+            NetworkResult.Failure(NetworkError.ClientError(CHANGED_DAY, "The day or team changed. Review it again before opening."))
+
+        private suspend fun openingAssignment(day: CrewDayDetailDto): NetworkResult<OpeningAssignment> {
+            val crew = repository.list(businessId)
+            if (crew is NetworkResult.Failure) return boardFailure(crew.error)
+            val list = (crew as NetworkResult.Success).data
+            if (!stillReading() || !list.canEdit) return boardFailure(NetworkError.Forbidden)
+            val service = list.services.singleOrNull { it.key == day.service } ?: return changedDay()
+            val teams = crews.teams(businessId)
+            return when {
+                teams is NetworkResult.Success -> NetworkResult.Success(OpeningAssignment(service, list.tripControls, teams.data))
+                teams is NetworkResult.Failure && teams.error == NetworkError.NotFound && day.team == null ->
+                    NetworkResult.Success(OpeningAssignment(service, list.tripControls, CrewTeamsDto()))
+                else -> boardFailure((teams as NetworkResult.Failure).error)
             }
+        }
+
+        /** Re-read the private detail after the roster, even when retrying a one-use calendar answer. */
+        private suspend fun opening(day: CrewDayDetailDto): NetworkResult<OpeningAssignment> {
+            val assignment = openingAssignment(day)
+            if (assignment is NetworkResult.Failure) return assignment
+            val fresh = read()
+            if (fresh is NetworkResult.Failure) return fresh
+            val now = (fresh as NetworkResult.Success).data
+            val checked = (assignment as NetworkResult.Success).data
+            return when {
+                !now.canEdit || now.businessUserId != businessId -> boardFailure(NetworkError.Forbidden)
+                !day.sameOpening(now) || !checked.covers(now) -> {
+                    show(now)
+                    changedDay()
+                }
+                else -> assignment
+            }
+        }
+
+        fun openDay(
+            shown: CrewDayDetailDto,
+            notTaxed: Boolean,
+        ) {
+            if (!stillReading() || !shown.mayOpenDay || busy.value != null) return
+            val asks = shown.notTaxed == false && shown.taxRateBp == 0
+            val here = calendarReview.thisVisit()
+            val current = { here() && stillReading() && state.value.loaded?.let(shown::sameOpening) == true }
+            if (!current() || asks != notTaxed) return say("Check this day again before opening.")
+            var first: OpeningAssignment? = null
+            act(OPEN, { "Your Crew Day is open. Share the link." }) {
+                calendarReview.submit(stillCurrent = current) { checked ->
+                    val live = opening(shown)
+                    if (live is NetworkResult.Failure) return@submit live
+                    val assignment = (live as NetworkResult.Success).data
+                    if (!current() || (checked == true && first != assignment)) return@submit changedDay()
+                    first = assignment
+                    openReviewed(notTaxed, checked)
+                }
+            }
+        }
+
+        private suspend fun openReviewed(
+            notTaxed: Boolean,
+            checked: Boolean?,
+        ): NetworkResult<CrewDayStep> {
+            val result = repository.open(dayId, notTaxed, checked)
+            return when {
+                !stillReading() -> NetworkResult.Failure(NetworkError.Forbidden)
+                result is NetworkResult.Failure -> boardFailure(result.error)
+                result is NetworkResult.Success && !belongsHere(result.data.day) -> boardFailure(NetworkError.Forbidden)
+                else -> result
+            }
+        }
 
         // Clearing or closing the sheet must never restore a count that may already have been used.
         private val _needsCount = MutableStateFlow(false)

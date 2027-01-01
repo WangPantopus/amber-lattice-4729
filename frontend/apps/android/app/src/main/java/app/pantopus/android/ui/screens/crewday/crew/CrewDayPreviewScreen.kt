@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -77,9 +76,9 @@ fun CrewDayPreviewScreen(
         val window = LocalView.current.rootView
         var below by remember { mutableStateOf(0.dp) }
         // A day somebody else prepared can still be without it: the crew says it here.
-        var untaxed by rememberSaveable { mutableStateOf(false) }
-        var pressed by rememberSaveable { mutableStateOf(false) }
-        val asks = day.can.open && day.notTaxed == false && day.taxRateBp == 0
+        var untaxed by remember(day, day.hasTripConditions) { mutableStateOf(false) }
+        var pressed by remember(day, day.hasTripConditions) { mutableStateOf(false) }
+        val asks = day.mayOpenDay && day.notTaxed == false && day.taxRateBp == 0
         val unsaid = asks && !untaxed
         // At large text these lines would leave no room for the invitation: they scroll with it then, and stand before it.
         val large = density.fontScale >= LARGE_TEXT
@@ -88,7 +87,7 @@ fun CrewDayPreviewScreen(
             if (asks) {
                 CrewDayChoice(
                     untaxed,
-                    { untaxed = !untaxed },
+                    { if (busy == null) untaxed = !untaxed },
                     "This work isn't taxed",
                     Modifier.testTag("crewDay.preview.notTaxed"),
                     detail = day.taxText,
@@ -148,11 +147,11 @@ fun CrewDayPreviewScreen(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
                     {
                         pressed = true
-                        if (!unsaid) viewModel.openDay(notTaxed = asks)
+                        if (!unsaid) viewModel.openDay(day, notTaxed = asks)
                     },
                     Modifier.testTag("crewDay.openForBooking"),
                     busy = busy == CrewDayBoardViewModel.OPEN,
-                    enabled = day.can.open,
+                    enabled = day.mayOpenDay,
                 )
                 CrewDayButton("Keep editing", onKeepEditing, Modifier.testTag("crewDay.keepEditing"), CrewDayButtonStyle.Secondary)
             }
