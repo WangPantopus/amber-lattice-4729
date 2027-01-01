@@ -3,8 +3,8 @@
 // D12 — Recurring / multi-session setup. One decision lays down many linked
 // bookings ("every Tuesday for 6 weeks"), distinct from a package credit wallet.
 // Authed (personal customer) via SchedulingOwner → POST /scheduling/bookings/
-// recurring. Reads the event-type context from query params (event-type id +
-// base start time), computes the occurrence list client-side, and follows the
+// recurring. The address names only the service and the first start; the service's
+// name, length, price and terms are read from the server. Computes the occurrence list client-side, and follows the
 // design's two-step flow: "Review N bookings" → Frame 4 recap → "Confirm N bookings".
 //
 // Design fixes applied (recurring-frames.jsx):
@@ -17,6 +17,7 @@
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
   Repeat,
@@ -32,7 +33,7 @@ import {
   X,
 } from "lucide-react";
 import clsx from "clsx";
-import type { SlotConflict } from "@pantopus/types";
+import type { EventType, SlotConflict } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
 import { dateFromToday, uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 import { requestId } from "@/components/money/money";
@@ -44,6 +45,7 @@ import {
 } from "@/components/scheduling";
 import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import EmptyState from "@/components/ui/EmptyState";
+import ErrorState from "@/components/ui/ErrorState";
 import {
   formatDay,
   formatTime,
@@ -376,7 +378,69 @@ function watchEntry(onChange: () => void) {
 
 const submittedEntry = () => Boolean(window.history.state?.recurringRequest);
 
+/** When a customer of this service may cancel, in the service's own terms. */
+function cancelTerms(service: EventType): string {
+  if (service.allow_invitee_cancel === false) return "Customers can’t cancel this service online.";
+  const free = service.refund_policy === "full" ? 0 : service.cancellation_window_min || 0;
+  return free > 0
+    ? `Customers can cancel free until ${durationLabel(free)} before a visit.`
+    : "Customers can cancel free before a visit.";
+}
+
+function ServiceTerms({ service }: { service: EventType }) {
+  return (
+    <div className="space-y-1 rounded-xl bg-app-surface-sunken p-3 text-xs text-app-text-secondary" data-testid="series-terms">
+      <p className="text-[13px] font-bold text-app-text [overflow-wrap:anywhere]">
+        {service.name} · {durationLabel(service.default_duration)}
+        {service.price_cents > 0 ? ` · ${money(service.price_cents, service.currency)} each` : ""}
+      </p>
+      {/* A business's service booked by its own team takes no payment; its price is collected after the visit. */}
+      {service.owner_type === "business" && service.price_cents > 0 && <p>Nothing is charged now. You collect the price after each visit.</p>}
+      <p>{cancelTerms(service)}</p>
+      <p>These visits go on the calendar without a customer’s name.</p>
+    </div>
+  );
+}
+
+/** Nothing can be set up until the server has said what the service is, and that this person may see it. */
 export default function RecurringSetup() {
+  const owner = useSchedulingOwner();
+  const params = useSearchParams();
+  const id = params?.get("eventTypeId") || params?.get("event_type_id") || "";
+  const service = useQuery({
+    queryKey: ["series-service", owner.ownerType, owner.ownerId ?? owner.homeId ?? "", id],
+    queryFn: async () => (await scheduling.getEventType(id, owner)).eventType,
+    enabled: Boolean(id),
+    staleTime: 0,
+    retry: false,
+  });
+
+  // No event-type context → honest, actionable empty state.
+  if (!id) {
+    return (
+      <EmptyState
+        icon={Repeat}
+        title="Start a series from an event type"
+        description={'Open an event type that allows recurrence and choose "Book a series" to set up repeating sessions here.'}
+      />
+    );
+  }
+  // Dates already chosen stay on screen if a later read fails.
+  if (!service.data) {
+    return service.isError ? (
+      <ErrorState
+        title="We couldn’t open this service"
+        message="Check your connection, and that you can manage this calendar."
+        onRetry={() => void service.refetch()}
+      />
+    ) : (
+      <div className="h-64 animate-pulse rounded-2xl bg-app-surface-muted" role="status" aria-label="Loading the service" />
+    );
+  }
+  return <SeriesSetup service={service.data} />;
+}
+
+function SeriesSetup({ service }: { service: EventType }) {
   const owner = useSchedulingOwner();
   const searchParams = useSearchParams();
   const params = useMemo(
@@ -385,12 +449,7 @@ export default function RecurringSetup() {
   );
   const tz = useMemo(() => params.get("tz") || viewerTimezone(), [params]);
 
-  const eventTypeId = params.get("eventTypeId") || params.get("event_type_id");
-  const eventName = params.get("eventName") || "your event";
-  const hostName = params.get("host") || null;
-  const durationMin = Number(params.get("duration")) || 30;
-  const priceCents = Number(params.get("price")) || 0;
-  const currency = params.get("currency") || "USD";
+  const { id: eventTypeId, name: eventName, default_duration: durationMin, price_cents: priceCents, currency } = service;
 
   const first = useMemo(() => firstVisit(params.get("start"), tz), [params, tz]);
   const [interval, setInterval] = useState<Interval>("weekly");
@@ -444,7 +503,7 @@ export default function RecurringSetup() {
   const timeLabel = first ? formatTime(first.date + "T" + first.time + ":00Z", "UTC") : "Check time";
 
   const confirm = async () => {
-    if (!eventTypeId || sending.current || receipt || problem || !activeOccurrences.length) return;
+    if (sending.current || receipt || problem || !activeOccurrences.length) return;
     sending.current = true;
     setSubmitting(true);
     setConflict(null);
@@ -498,17 +557,6 @@ export default function RecurringSetup() {
       return next;
     });
   };
-
-  // No event-type context → honest, actionable empty state.
-  if (!eventTypeId) {
-    return (
-      <EmptyState
-        icon={Repeat}
-        title="Start a series from an event type"
-        description={'Open an event type that allows recurrence and choose "Book a series" to set up repeating sessions here.'}
-      />
-    );
-  }
 
   if (receipt) {
     const booked = receipt.filter((row) => row.outcome === "Booked").length;
@@ -578,7 +626,6 @@ export default function RecurringSetup() {
             </p>
             <p className="text-[11px] text-app-text-muted">
               {eventName}
-              {hostName ? ` · with ${hostName}` : ""}
             </p>
           </div>
         </div>
@@ -586,6 +633,8 @@ export default function RecurringSetup() {
         <p className="text-sm text-app-text-secondary">
           Times in {tz}. If a date is unavailable, the other visits can still be booked.
         </p>
+
+        <ServiceTerms service={service} />
 
         {/* Recap card with per-row remove buttons */}
         <div className="rounded-2xl border border-app-border bg-app-surface p-3 shadow-sm">
@@ -851,8 +900,7 @@ export default function RecurringSetup() {
             </button>
           )}
           <p className="text-center text-[11px] text-app-text-muted">
-            {eventName}
-            {hostName ? ` · with ${hostName}` : ""} · times in {tz}
+            {eventName} · times in {tz}
           </p>
         </div>
       </div>

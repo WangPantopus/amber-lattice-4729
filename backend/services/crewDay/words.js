@@ -538,6 +538,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'cant_get_in': return `${the} couldn't get in: ${d.note}`;
     case 'on_the_way': return `${the} ${you ? 'is' : 'are'} on the way, expected ${rules.formatInstantWindow(d.eta_start, d.eta_end, day.timezone)}.`;
     case 'work_reported': return `${the} reported the work done.`;
+    case 'photo_out': return `${event.actor_role === 'operator' ? 'Pantopus' : the} took a photo out of the report.${d.replaced ? ' Another one is in its place.' : ''}`;
     case 'household_confirmed': return `${them} said it looks good.`;
     case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;

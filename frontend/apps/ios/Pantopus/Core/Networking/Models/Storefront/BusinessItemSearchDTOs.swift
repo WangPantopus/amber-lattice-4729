@@ -133,11 +133,13 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         /// The nearest of its places that sells the thing, which the distance and the hours are about ("East, Washougal").
         /// Nil for a business with one place.
         public let placeName: String?
+        public let placeId: String?
         /// Its handle and its town, as the answer for another shop beside something sold out gives them.
         public let username: String?
         public let town: String?
 
         private struct Place: Decodable {
+            let id: String?
             let name: String?
         }
 
@@ -159,7 +161,9 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             reviewCount = c.lenient(Int.self, forKey: .reviewCount) ?? 0
             distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
             openNow = c.lenient(Bool.self, forKey: .openNow)
-            placeName = c.lenient(Place.self, forKey: .location)?.name
+            let place = c.lenient(Place.self, forKey: .location)
+            placeName = place?.name
+            placeId = place?.id
             username = c.lenient(String.self, forKey: .username)
             town = c.lenient(String.self, forKey: .town)
         }
