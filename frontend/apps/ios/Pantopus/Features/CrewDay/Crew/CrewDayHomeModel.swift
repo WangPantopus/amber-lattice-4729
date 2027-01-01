@@ -30,7 +30,8 @@ final class CrewDayHomeModel {
         /// "What's the problem?"
         case problem
         /// Extra work, with its price for the household or without one for a manager.
-        case extra(prices: Bool)
+        case extra(prices: Bool, suggestion: CrewDayPackageFit? = nil)
+        case scope
         /// "What was done?", on stopped work.
         case stopReport
         /// Damage that was there before the crew came.

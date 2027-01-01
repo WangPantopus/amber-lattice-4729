@@ -115,6 +115,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var terms: some View {
+        CrewDayPackageCard(package: visit.package)
         CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
         if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         CrewDayChecks(items: visit.day.included)

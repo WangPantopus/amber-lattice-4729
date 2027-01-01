@@ -148,6 +148,7 @@ struct CrewDayVisitView: View {
         case .finished: finished(visit, proxy: proxy)
         case .receipt: receipt(visit, proxy: proxy)
         }
+        if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
     }
 
     @ViewBuilder

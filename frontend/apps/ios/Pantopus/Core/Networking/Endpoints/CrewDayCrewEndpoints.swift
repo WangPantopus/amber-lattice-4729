@@ -224,8 +224,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/quote`. Route `backend/routes/crewDays.js:161`.
-    static func quote(home id: String, totalCents: Int, scope: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope))
+    static func quote(home id: String, totalCents: Int, scope: String, minutes: Int?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope, minutes: minutes))
     }
 
     /// `POST /homes/:id/decline` and `/release`. Routes `backend/routes/crewDays.js:162` and `:163`.
@@ -326,9 +326,10 @@ enum CrewDayCrewEndpoints {
     private struct Quote: Encodable {
         let totalCents: Int
         let scope: String
+        let minutes: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case scope
+            case scope, minutes
             case totalCents = "total_cents"
         }
     }

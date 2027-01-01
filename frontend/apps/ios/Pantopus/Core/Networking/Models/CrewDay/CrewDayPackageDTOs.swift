@@ -69,11 +69,12 @@ struct CrewDayPackageFit: Decodable, Hashable {
     let text: String?
     @Kept var reasons: [String]
     @Kept var missing: [String]
+    let same: Bool?
     let moreCents: Int?
     let moreMinutes: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case outcome, package, label, text, reasons, missing
+        case outcome, package, label, text, reasons, missing, same
         case optionId = "option_id"
         case moreCents = "more_cents"
         case moreMinutes = "more_minutes"
