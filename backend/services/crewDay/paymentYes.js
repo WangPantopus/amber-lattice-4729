@@ -147,14 +147,27 @@ async function page(booking, day) {
 /** The number of one yes: the same words on the same card, tapped twice in one moment or after an answer that got lost, are on record once. */
 const idOf = (bookingId, way, shown, card) => require('../businessMoney/invoicePayments').uuidFrom(`crew-day-yes:${bookingId}:${way}:${shown}:${card.payment_method_id}`);
 /** Whether this very yes, with this card, has done its work already: the tap that came twice, also after its answer got lost and the visit is paid by now. */
-async function doneBefore(booking, way, shown, card) {
+async function doneBefore(booking, way, shown, card, walletYes = null) {
   if (typeof shown !== 'string' || booking.payment_method_id !== card.payment_method_id) return false;
   // While its card is being asked nobody can say yet what came of it.
   const saved = [...rules.ON_ROUTE, 'new_dates'].includes(booking.status) && !booking.hold_state && !require('./money').claimLive(booking.hold_claimed_at);
   if (!(booking.hold_state === 'placed' || booking.status === 'paid' || saved)) return false;
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('id', idOf(booking.id, way, shown, card)).eq('booking_id', booking.id).maybeSingle();
+  if (walletYes && (!shown || !Number.isSafeInteger(walletYes.total_cents) || walletYes.total_cents <= 0 ||
+      ![...rules.ON_ROUTE, 'new_dates', 'paid'].includes(booking.status) || asksBank(booking) ||
+      require('./money').claimLive(booking.hold_claimed_at) || require('./money').claimLive(booking.charge_claimed_at))) return false;
+  const fields = walletYes ? 'crew_day_id,actor_role,actor_user_id,kind,data' : 'id';
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select(fields).eq('id', idOf(booking.id, way, shown, card)).eq('booking_id', booking.id).maybeSingle();
   if (error) throw store.unavailable('card_yes', error);
-  return Boolean(data);
+  if (!walletYes) return Boolean(data);
+  // The event can be present before the card has taken its turn. Only
+  // acknowledge an exact prior yes for the method still on this visit.
+  const yes = data?.data;
+  return data?.kind === 'card_yes' && data.actor_role === 'household' && data.actor_user_id === booking.household_user_id &&
+    data.crew_day_id === booking.crew_day_id && yes?.way === 'card' && yes.shown === shown &&
+    Number.isInteger(yes.turn) && yes.turn > 0 && yes.turn <= booking.hold_attempts &&
+    yes.payment_method_id === booking.payment_method_id && yes.total_cents === walletYes.total_cents &&
+    yes.price_cents === booking.price_cents && yes.tax_cents === booking.tax_cents && yes.quote_no === booking.quote_no &&
+    yes.date === booking.service_date && yes.terms === TERMS && yes.currency === CURRENCY;
 }
 
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */

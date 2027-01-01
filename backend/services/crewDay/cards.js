@@ -44,7 +44,7 @@ async function setupFor(customer, about) {
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
 
 /** The card the household chose: { payment_method_id, card_brand, card_last4 } to keep on the booking. */
-async function chosen(booking, body = {}) {
+async function chosen(booking, body = {}, { readRepeat = false } = {}) {
   if (body.setup_intent_id) {
     if (!/^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id))) throw notSaved();
     let intent;
@@ -58,6 +58,11 @@ async function chosen(booking, body = {}) {
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
     if (!card) throw notSaved();
+    // A lost card-change reply can be read after its form expired. Never
+    // hand the old method back as a new choice.
+    if (readRepeat && card.wallet && body.yes && await require('./paymentYes').doneBefore(
+      booking, 'card', body.yes.shown, { payment_method_id: intent.payment_method.id }, body.yes,
+    )) return { repeated: true };
     const brand = await require('./wallets').named(card, intent, booking);
     return { payment_method_id: intent.payment_method.id, card_brand: brand, card_last4: card.last4 || null };
   }
