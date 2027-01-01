@@ -164,6 +164,7 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
   await require('./paidRoutes').mustNotBeStopped(side);
   const proposal = withAsk(booking, { state: 'answered', terms, offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
+  proposal.left_day = require('./moved').leaves(booking, day, to.date);
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms, covered });
   if (failure === 'bank') {
@@ -177,6 +178,7 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
   }
   if (failure) return { failure };
   await event(day, moved, { actorRole: 'system' }, 'date_moved', { from, to });
+  await require('./moved').placeOpened(day, moved);
   await notices().visitMoved(day, moved).catch(() => {});
   return { moved };
 }
@@ -210,6 +212,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('crew');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
+  if (!await require('./moved').hasPlace(day, booking, date)) throw new CrewDayError(409, 'TIME_TAKEN', `${dayText(date)} is full by now. Pick another day.`, { field: 'date' });
   pilot.mustFit(day, to, { field: 'date' });
   if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
@@ -246,6 +249,7 @@ async function answerHome(booking, day, who, body = {}) {
   }
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
+  if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   pilot.mustFit(day, asked.offer);
   if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
@@ -323,6 +327,12 @@ async function finishMoves() {
       // The crew's insurance reached that day when both agreed. While nobody can say so any more nothing moves; when its time is over the visit stays where it is.
       if (!await require('./insured').reaches(day, to.date)) {
         result.moves_waiting += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      // The day's last place went meanwhile.
+      if (!await require('./moved').hasPlace(day, booking, to.date)) {
+        await endWaiting(await bookings().loadBooking(booking.id), day);
+        result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }
       // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?

@@ -102,7 +102,7 @@ async function askedFromLine(askingIds) {
 /** How many more homes a day that mixes lengths can take: [[how many of each kind]], none that another one covers. */
 function more(day, rows, homes = here(day, rows)) {
   const { kinds, fit } = kept(day);
-  const committed = rows.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length;
+  const committed = require('./reads').committedIn(rows, day);
   return day.pilot.places.none ? [] : mixes.left(countOf(kinds, homes), fit, day.capacity - committed);
 }
 /** The most homes that still fit, or null where the day counts homes alone. */
@@ -116,7 +116,7 @@ async function takes(day, booking, { asked = false, line = false } = {}) {
   const { kinds, fit } = kept(day);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id);
   const homes = here(day, rows);
-  let taken = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  let taken = rows.filter((b) => require('./moved').holds(b, day)).length;
   if (day.pilot.places.none) return false;
   const counts = countOf(kinds, homes);
   const add = (b) => { counts[kindOf(kinds, b)] += 1; taken += 1; };

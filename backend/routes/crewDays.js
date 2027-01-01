@@ -291,7 +291,7 @@ router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', asyn
 }));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
 router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
-router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
+router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId, body) => days.confirmEarly(id, userId, body)));
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
 router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));

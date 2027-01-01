@@ -567,8 +567,9 @@ async function edit(dayId, userId, body = {}) {
     const committed = rows.filter((b) => rules.COMMITTED.includes(b.status));
     const form = parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) });
     if (asked.includes('capacity') && ['open', 'in_progress'].includes(day.status)) require('./trials').mustKeep(day, form.capacity);
-    if (form.capacity < committed.length) {
-      throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${committed.length} homes have reserved, so the day needs room for at least ${committed.length}.`);
+    const there = committed.filter((b) => require('./moved').holds(b, day)).length;
+    if (form.capacity < there) {
+      throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${there} homes have reserved, so the day needs room for at least ${there}.`);
     }
     // A home still asking for something the list drops would have nothing left to price.
     const kept = new Set([...form.price_options, ...form.add_ons].map((o) => o.id));
@@ -637,22 +638,17 @@ async function announceConfirmed(day, { except = null } = {}) {
     .not('confirmed_at', 'is', null).is('confirm_notified_at', null).select('*').maybeSingle();
   if (!mine) return;
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.status === 'booked');
-  await store.addEvent({ day: mine, actorRole: 'system', kind: 'day_confirmed', data: { by: mine.confirmed_by, homes: homes.length }, visibleTo: 'both' });
+  await store.addEvent({ day: mine, actorRole: 'system', kind: 'day_confirmed', data: { by: mine.confirmed_by, homes: homes.filter(rules.sure).length }, visibleTo: 'both' });
   for (const home of homes) if (home.id !== except) await notices.dayConfirmed(mine, home).catch(() => {}); // eslint-disable-line no-await-in-loop
-  await notices.dayConfirmedForCrew(mine, homes.length).catch(() => {});
+  await notices.dayConfirmedForCrew(mine, homes.filter(rules.sure).length).catch(() => {});
 }
 
-/** POST /:id/confirm: the crew goes ahead before the minimum, at the same prices. */
-async function confirmEarly(dayId, userId) {
+/** POST /:id/confirm { homes }: the crew goes ahead before the minimum, at the same prices. `homes`: how many its page said are sure; they are counted again as it confirms (./sure.js). */
+async function confirmEarly(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await requireCrew(day, userId, 'profile.edit');
   if (day.confirmed_at) return day;
-  if (day.status !== 'open' || new Date() >= new Date(day.decide_by)) throw new CrewDayError(409, 'DAY_NOT_OPEN', "This day can't be confirmed now.");
-  const { data: confirmed, error } = await supabaseAdmin.from('CrewDay').update({ confirmed_at: new Date().toISOString(), confirmed_by: 'crew', updated_at: new Date().toISOString() })
-    .eq('id', day.id).eq('status', 'open').is('confirmed_at', null).select('*').maybeSingle();
-  if (error) throw store.unavailable('confirm', error);
-  const now = confirmed || await store.getDay(day.id);
-  if (!now.confirmed_at) throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.');
+  const now = await require('./sure').confirm(day, body.homes ?? null);
   await announceConfirmed(now);
   return now;
 }

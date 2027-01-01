@@ -23,6 +23,7 @@ const mixes = require('./mixes');
 const pilot = require('./pilot');
 const rules = require('./rules');
 const store = require('./store');
+const moved = require('./moved');
 
 const teams = () => require('./teams');
 const ofTeam = (day) => teams().on() && Boolean(day.team_id);
@@ -126,6 +127,8 @@ async function worked(day) {
   const zone = was.zone || other;
   const later = jobs.filter((job) => !keysOf(job).some((key) => known.includes(key)));
   const wanted = was.wanted || day.capacity;
+  // From here on without the homes that moved and gave their place back (./moved.js).
+  for (const b of rows.filter((one) => moved.gone(one, day))) rows.splice(rows.indexOf(b), 1);
   const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
   const why = await teams().blocks(day);
@@ -147,6 +150,7 @@ const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
 async function keep(given) {
+  await moved.ready();
   let day = given;
   for (let left = 4; left > 0; left -= 1) {
     if (!day || day.kind !== 'offer' || !['open', 'in_progress'].includes(day.status) || !day.minutes_per_home || day.service_date < rules.todayIn(day.timezone)) return day;
@@ -176,7 +180,7 @@ async function change(given, capacity, minutes = given.minutes_per_home, options
   if (!minutes || (capacity === given.capacity && !longer)) return { capacity };
   const day = { ...given, minutes_per_home: minutes, price_options: options };
   const { later } = await worked(day);
-  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status));
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => moved.holds(b, day));
   const now = await mixed(day, later, rows.filter((b) => b.service_date === day.service_date));
   const fits = now.fits + rows.filter((b) => b.service_date !== day.service_date).length;
   // Fewer than before is always possible.

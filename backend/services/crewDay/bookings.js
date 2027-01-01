@@ -91,10 +91,11 @@ async function liveDayByCode(code) {
 }
 
 async function committedCount(dayId) {
-  const { count, error } = await supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true })
+  await require('./moved').ready();
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('status, service_date, proposal, new_date_choice, day:crew_day_id(service_date, confirmed_at, proposed_dates, pilot)')
     .eq('crew_day_id', dayId).in('status', rules.COMMITTED);
   if (error) throw store.unavailable('committed_count', error);
-  return count || 0;
+  return data.filter((b) => require('./moved').holds(b, b.day)).length;
 }
 
 /** Moves a booking from one of `from` to new fields. CHANGED when it moved meanwhile; the database's own refusals by code. */
