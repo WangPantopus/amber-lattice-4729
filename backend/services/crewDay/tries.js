@@ -121,8 +121,14 @@ const CARD_STATUS = { status: 409, code: 'CARD_STATUS_ONLY', message: "We can't 
 const statusOnly = line => line.error?.code === 'CARD_STATUS_ONLY';
 // Before paymentYes.take records a turn, a lost reply may have been a
 // duplicate setup. Older lines kept the consent but no setup indicator.
-const unturnedSetup = line => line.state === 'asked' && line.way === 'card' && line.turn == null &&
-  (line.checking_setup ?? Boolean(line.yes));
+const cardSetup = line => line.way === 'card' && (line.checking_setup ?? Boolean(line.yes));
+const unturnedSetup = line => line.state === 'asked' && cardSetup(line) && line.turn == null;
+// An older worker could mark a duplicate paid or refused from a later
+// visit. Neither the terminal label nor stored error text ties it to
+// this setup. Project status on reread only, without rewriting history.
+const ambiguousCard = line => cardSetup(line) && ENDED.includes(line.state) && line.state !== 'void' &&
+  !(Number.isSafeInteger(line.turn) && line.turn > 0);
+const forRead = line => ambiguousCard(line) ? { ...line, error: CARD_STATUS } : line;
 const currentVisit = async (id, who) => (await require('./bookings').householdBooking(id, who, { readOnly: true })).booking;
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
@@ -302,6 +308,9 @@ async function settle(bookingId, who, raw) {
     line = await insert(booking, who, never) ? never : await read(booking.id, id);
   }
   line = await look(booking.id, line, LEFT_ALONE_MS.own);
+  if (ambiguousCard(line) && !statusOnly(line)) {
+    return { booking: await currentVisit(booking.id, who), try: view(forRead(line), booking) };
+  }
   if (unturnedSetup(line)) return { booking: await currentVisit(booking.id, who), try: view(line, booking) };
   const now = ENDED.includes(line.state) ? await unnoted(booking.id, id) : await money().readBooking(booking.id);
   if (statusOnly(line)) return { booking: await currentVisit(booking.id, who), try: view(line, now) };
@@ -314,7 +323,8 @@ const refuse = (code, message, line, booking) => Object.assign(new CrewDayError(
 const NOT_NOW = 'Another payment tap of this visit is still under way, so nothing was asked for this one.';
 
 /** The same number once more: what the first one did, and nothing else. */
-async function repeated(booking, line, asked, who) {
+async function repeated(booking, stored, asked, who) {
+  const line = forRead(stored);
   if (line.state === 'void') throw refuse('TRY_CLOSED', 'This tap was closed before it reached us. Nothing was asked of your card. Look at the terms and tap again.', line, booking);
   const other = UNSAID.includes(line.way) && (line.price_cents !== booking.price_cents || line.payment_method_id !== booking.payment_method_id);
   if (line.asked !== asked || other) throw refuse('TRY_CHANGED', statusOnly(line) || unturnedSetup(line) ? CARD_STATUS.message : 'This isn\'t the request it was before, so nothing was asked. Look at the terms and tap again.', line, booking);
