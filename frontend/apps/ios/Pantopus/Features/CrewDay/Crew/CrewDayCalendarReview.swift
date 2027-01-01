@@ -43,10 +43,14 @@ final class CrewDayCalendarReview {
     }
 
     /// Nothing is tried again unless the server asked for this specific check and the person agreed on this screen.
-    func request<Reply: Decodable & Sendable>(_ endpoint: Endpoint, as _: Reply.Type = Reply.self) async throws -> Reply {
+    func request<Reply: Decodable & Sendable>(
+        _ endpoint: Endpoint,
+        as _: Reply.Type = Reply.self,
+        beforeRetry: (@MainActor () async throws -> Bool)? = nil
+    ) async throws -> Reply {
         let seen = CrewDayReports.shared.asked
         do {
-            return try await APIClient.shared.request(endpoint)
+            return try await APIClient.shared.request(endpoint, expectedSessionGeneration: seen.session)
         } catch {
             guard !presenters.isEmpty, waiting == nil, !Task.isCancelled, seen == CrewDayReports.shared.asked,
                   case .clientError(409, _) = error as? APIError, let raw = MoneyErrorBody.rawBody(of: error),
@@ -64,6 +68,11 @@ final class CrewDayCalendarReview {
                 }
             }
             guard agreed, !Task.isCancelled, seen == CrewDayReports.shared.asked else { throw error }
+            if let beforeRetry {
+                guard try await beforeRetry(), !Task.isCancelled, seen == CrewDayReports.shared.asked, !presenters.isEmpty else {
+                    throw error
+                }
+            }
             let checked = Endpoint(
                 method: endpoint.method,
                 path: endpoint.path,
@@ -80,7 +89,7 @@ final class CrewDayCalendarReview {
                 namesDevice: endpoint.namesDevice,
                 dispatchGuard: endpoint.dispatchGuard
             )
-            return try await APIClient.shared.request(checked)
+            return try await APIClient.shared.request(checked, expectedSessionGeneration: seen.session)
         }
     }
 

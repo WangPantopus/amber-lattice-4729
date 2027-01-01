@@ -18,6 +18,7 @@ extension CrewDayFormModel {
         var isOutside: Bool
         var prepNote: String
         var tax: String
+        var conditions: CrewDayTripDraft
     }
 
     var terms: Terms {
@@ -28,7 +29,8 @@ extension CrewDayFormModel {
             excluded: draft.excluded,
             isOutside: draft.isOutside,
             prepNote: draft.prepNote,
-            tax: draft.tax
+            tax: draft.tax,
+            conditions: draft.conditions
         )
     }
 
@@ -64,6 +66,7 @@ extension CrewDayFormModel {
             }
         }
         kept.addOns = all.addOns
+        kept.worth = all.worth
         kept.included = all.included
         kept.excluded = all.excluded
         kept.outsideOnly = all.outsideOnly

@@ -87,7 +87,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @Kept var canEdit: Bool
     @KeptPart private var controls: CrewDayTripControls?
     var worthControls: CrewDayTripControls? {
-        canEdit ? controls : nil
+        guard canEdit, let controls, controls.leastProceeds || controls.acceptsItself else { return nil }
+        return controls
     }
 
     let readiness: Readiness

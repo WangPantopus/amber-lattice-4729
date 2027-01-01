@@ -18,6 +18,27 @@ struct CrewDayTripControls: Decodable, Hashable {
     }
 }
 
+/// Only the conditions the crew can enter. Advance acceptance is never copied from a saved day or template.
+struct CrewDayTripTerms: Codable, Hashable {
+    var minProceedsCents: Int?
+    var maxStops: Int?
+    var minutes: Int?
+    var travelMinutes: Int?
+    var stories: [Int]?
+    var packages: [String]?
+
+    var isEmpty: Bool {
+        self == Self()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case minProceedsCents = "min_proceeds_cents"
+        case maxStops = "max_stops"
+        case travelMinutes = "travel_minutes"
+        case minutes, stories, packages
+    }
+}
+
 extension CrewDayDetailDTO {
     /// An editor can see a second minimum on a private day. Never repeat it to households or use it to decide the trip.
     var publicMinimum: Int? {
@@ -33,6 +54,8 @@ extension CrewDayDetailDTO {
 
     /// The day's saved form, to change it or start another like it.
     struct Form: Decodable, Hashable {
+        @KeptPart var worth: CrewDayTripTerms?
+        @KeptPart var worthText: [String]?
         @KeptPart var center: CrewDayPoint?
         @Kept var radiusM: Int
         @Kept var windowStart: String
@@ -53,7 +76,8 @@ extension CrewDayDetailDTO {
         @KeptPart var taxText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case center, commitment, busy, places, mix
+            case center, commitment, busy, places, mix, worth
+            case worthText = "worth_text"
             case radiusM = "radius_m"
             case windowStart = "window_start"
             case windowEnd = "window_end"

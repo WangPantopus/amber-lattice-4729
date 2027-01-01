@@ -134,7 +134,9 @@ struct CrewDayFormBody: Encodable {
         var capacity: Int?
         var bookingClosesAt: String?
         var commitment: String?
-        var minHomes: Int?
+        /// Send null explicitly to clear a prior home minimum or remove saved conditions. Nil omits the key.
+        var minHomes: Int??
+        var worth: CrewDayTripTerms??
         var decideBy: String?
         var showCount: Bool?
         var discoverable: Bool?
@@ -166,6 +168,7 @@ struct CrewDayFormBody: Encodable {
             case windowEnd = "window_end"
             case bookingClosesAt = "booking_closes_at"
             case minHomes = "min_homes"
+            case worth
             case decideBy = "decide_by"
             case showCount = "show_count"
             case minutesPerHome = "minutes_per_home"
@@ -202,6 +205,7 @@ struct CrewDayFormBody: Encodable {
             drop(.bookingClosesAt) { $0.bookingClosesAt = nil }
             drop(.commitment) { $0.commitment = nil }
             drop(.minHomes) { $0.minHomes = nil }
+            drop(.worth) { $0.worth = nil }
             drop(.decideBy) { $0.decideBy = nil }
             drop(.showCount) { $0.showCount = nil }
             drop(.discoverable) { $0.discoverable = nil }

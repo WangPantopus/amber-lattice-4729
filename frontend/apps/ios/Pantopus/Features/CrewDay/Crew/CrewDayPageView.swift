@@ -325,6 +325,7 @@ extension CrewDayPageView {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
             if let mix = day.form.mix?.text { CrewDayWords(text: mix, isQuiet: true) }
+            ForEach(Array(model.tripLines.enumerated()), id: \.offset) { _, line in CrewDayWords(text: line) }
             if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }

@@ -67,23 +67,34 @@ final class CrewDayPageModel {
         phase.value
     }
 
+    private var tripReader: CrewDayAsked?
+
+    var tripLines: [String] {
+        guard tripReader == CrewDayReports.shared.asked, let day, day.id == dayId, day.businessUserId == businessId,
+              day.canEdit, let worth = day.form.worth, !worth.isEmpty else { return [] }
+        return day.form.worthText ?? []
+    }
+
     func load() async {
         guard busy == nil else { return }
         readNumber += 1
-        let read = readNumber
+        let number = readNumber
+        let session = CrewDayReports.shared.asked.session
         do {
             let day: CrewDayDetailDTO = try await CrewDayReports.shared.current {
-                try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
+                try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId), expectedSessionGeneration: session)
             }
-            guard read == readNumber, busy == nil else { return }
+            guard number == readNumber, busy == nil, !Task.isCancelled, session == CrewDayReports.shared.asked.session else { return }
             needsConfirmationRead = false
             phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
+            let reader = CrewDayReports.shared.asked
+            tripReader = busy == nil && day.canEdit && reader.account != nil ? reader : nil
             comeUp(on: day)
-        } catch is CancellationError {
-            return
         } catch {
-            guard read == readNumber, busy == nil else { return }
+            guard number == readNumber, busy == nil else { return }
+            tripReader = nil
+            if error is CancellationError || session != CrewDayReports.shared.asked.session { return }
             switch error as? APIError {
             case .forbidden, .notFound: CrewDayReports.shared.forgetRoute(of: dayId)
             default: break
