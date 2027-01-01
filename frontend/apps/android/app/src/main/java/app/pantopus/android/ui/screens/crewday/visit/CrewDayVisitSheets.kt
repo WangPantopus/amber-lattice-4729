@@ -407,7 +407,7 @@ private fun DatesSheet(
                 enabled = picked.isNotEmpty(),
             )
         }
-        if (visit.instead.isNotEmpty()) {
+        if (visit.otherDays.isNotEmpty()) {
             CrewDayButton("See ${visit.day.crew?.name ?: "this crew"}'s other days", ways.onOtherDays, style = CrewDayButtonStyle.Quiet)
         }
         CrewDayButton("None of these, cancel free", ways.onNoDate, style = CrewDayButtonStyle.Quiet)

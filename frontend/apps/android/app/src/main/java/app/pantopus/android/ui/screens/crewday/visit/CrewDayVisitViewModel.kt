@@ -12,7 +12,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
-import app.pantopus.android.data.api.models.crewday.CrewDayInsteadConsentBody
 import app.pantopus.android.data.api.models.crewday.CrewDayInsteadDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
@@ -679,8 +678,7 @@ class CrewDayVisitViewModel
          */
         fun moveTo(day: CrewDayInsteadDto) =
             dateYes(MOVE, CrewDayPayTap.Instead, null) { number ->
-                val consent = CrewDayInsteadConsentBody(day.date, day.windowStart, day.windowEnd, day.totalCents)
-                repository.moveVisit(id, CrewDayInsteadBody(day.code, consent, day.cardOk, day.hold, day.cardText, tryId = number))
+                repository.moveVisit(id, CrewDayInsteadBody(day.code, day.yes?.yes(), tryId = number))
             }
 
         private val _hiding = MutableStateFlow<CrewDayInsteadDto?>(null)

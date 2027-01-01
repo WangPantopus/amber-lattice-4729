@@ -494,35 +494,21 @@ data class CrewDayInsteadDto(
     val hold: String? = null,
     /** What becomes of the hold on its card. */
     @Json(name = "card_text") val cardText: String? = null,
-    /** Set where the card is asked anew: it goes back with the yes as it came. */
-    @Json(name = "card_ok") val cardOk: CrewDayInsteadCardDto? = null,
     val text: String? = null,
-)
+    /** This day's own yes: what a tap on it agrees to, in the words of [cardText]. */
+    val yes: CrewDayYesTermsDto? = null,
+) {
+    /** Nobody can agree to a day without its own yes, to the very sum and words that stand here. */
+    val canMove: Boolean get() = yes != null && yes.isWhole && yes.totalCents == totalCents && yes.text == cardText
+}
 
-@JsonClass(generateAdapter = true)
-data class CrewDayInsteadCardDto(
-    @Json(name = "total_cents") val totalCents: Int = 0,
-    @Json(name = "card_last4") val cardLast4: String? = null,
-)
-
-/** The home's yes to exactly the day, the hours, the total and the card that stood there. */
+/** Another day by its code, with the [yes] that stood there; without one it is only put away. */
 @JsonClass(generateAdapter = true)
 data class CrewDayInsteadBody(
     val code: String,
-    val consent: CrewDayInsteadConsentBody? = null,
-    @Json(name = "card_ok") val cardOk: CrewDayInsteadCardDto? = null,
-    val hold: String? = null,
-    @Json(name = "card_text") val cardText: String? = null,
+    val yes: CrewDayYesBody? = null,
     /** This very tap, where the server takes its number. */
     @Json(name = "try_id") val tryId: String? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class CrewDayInsteadConsentBody(
-    val date: String,
-    @Json(name = "window_start") val windowStart: String,
-    @Json(name = "window_end") val windowEnd: String,
-    @Json(name = "total_cents") val totalCents: Int,
 )
 
 @JsonClass(generateAdapter = true)
@@ -779,7 +765,10 @@ data class CrewDayVisitDto(
     /** The taps that take a number, each by the last part of its address (`pay`, `looks-good`…); null from an older server. */
     val tries: List<String>? = null,
     @Json(name = "package") val pack: CrewDayPackageDto? = null,
-)
+) {
+    /** The ones of [instead] this home can say yes to. */
+    val otherDays: List<CrewDayInsteadDto> get() = instead.filter { it.canMove }
+}
 
 /** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
 @JsonClass(generateAdapter = true)

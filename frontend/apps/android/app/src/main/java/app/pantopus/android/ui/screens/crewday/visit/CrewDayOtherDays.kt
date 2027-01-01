@@ -44,7 +44,7 @@ internal fun OtherDays(
     var picked by remember { mutableStateOf<CrewDayInsteadDto?>(null) }
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayVisitViewModel.MOVE) picked = null } }
     val stands = !visit.visit.off
-    val days = visit.instead.filter { it.code != hiding?.code && it.code !in putAway }
+    val days = visit.otherDays.filter { it.code != hiding?.code && it.code !in putAway }
     if (days.isNotEmpty() || hiding != null) {
         CrewDayCard(title = "Other days ${visit.day.crew?.name ?: "this crew"} comes", modifier = modifier.testTag("crewDay.instead")) {
             if (days.isNotEmpty()) {
@@ -66,7 +66,7 @@ internal fun OtherDays(
             }
         }
     }
-    picked?.let { MoveQuestion(it, stands, it in visit.instead, busy == CrewDayVisitViewModel.MOVE, viewModel) { picked = null } }
+    picked?.let { MoveQuestion(it, stands, it in visit.otherDays, busy == CrewDayVisitViewModel.MOVE, viewModel) { picked = null } }
 }
 
 @Composable
