@@ -1,5 +1,4 @@
--- D22. Apply after 20261231130140 and 20261231101900. Backwards compatible:
--- the existing signatures, callers, grants and lock order stand. No table or data changes.
+-- D22. Apply after 20261231130140 and 20261231101900. Backwards compatible: yes. The existing signatures, callers, grants and lock order stand. No table or data changes.
 -- Roll back the reader first. With team scheduling paused, restore crew_day_busy from
 -- 20261229401020 and crew_day_team_held and crew_day_hold_resources from 20261231101900.
 -- Then drop crew_day_staff_snapshot, crew_day_staff_time and crew_day_apply_claims in that order.
@@ -226,5 +225,8 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.crew_day_hold_resources(uuid, tstzrange) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.crew_day_team_held() FROM PUBLIC, anon, authenticated;
 
 COMMIT;
