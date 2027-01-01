@@ -399,7 +399,7 @@ final class DeepLinkRouter {
 
     /// A calendar hint cannot also select a time. Only a waitlist opening fixes its length.
     enum BookingTime: Hashable {
-        case slot(start: Date, minutes: Int?)
+        case slot(start: Date, minutes: Int?, hostID: String? = nil)
         case day(String)
     }
 
@@ -1421,7 +1421,17 @@ final class DeepLinkRouter {
     private func opening(_ items: [URLQueryItem]) -> BookingTime? {
         let starts = items.filter { $0.name == "opening" }
         let lengths = items.filter { $0.name == "minutes" }
-        let otherTerms = ["host", "slot", "coupon", "offer", "source", "start", "end", "duration", "payment_intent"]
+        let hosts = items.filter { $0.name == "host" }
+        // A named opening is only valid with the one service, start and length it offered.
+        let hostID: String?
+        if hosts.isEmpty {
+            hostID = nil
+        } else {
+            guard items.count == 3, hosts.count == 1, let raw = hosts.first?.value,
+                  let host = UUID(uuidString: raw), host.uuidString.lowercased() == raw.lowercased() else { return nil }
+            hostID = host.uuidString.lowercased()
+        }
+        let otherTerms = ["slot", "preferredDay", "coupon", "offer", "source", "start", "end", "duration", "payment_intent"]
         guard !items.contains(where: { otherTerms.contains($0.name) }),
               starts.count == 1, let start = starts.first?.value,
               start.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$/#) != nil,
@@ -1431,7 +1441,7 @@ final class DeepLinkRouter {
         let format = ISO8601DateFormatter()
         if start.contains(".") { format.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
         guard format.string(from: date) == start else { return nil }
-        return .slot(start: date, minutes: minutes)
+        return .slot(start: date, minutes: minutes, hostID: hostID)
     }
 
     /// A Crew Day comparison can point at a calendar day. Keep it in the business's
@@ -1463,7 +1473,7 @@ final class DeepLinkRouter {
             return .payLink(token: first, coupon: coupon, stopsEmails: queryValue("stop_emails", in: comps) == "1")
         case "book":
             let items = comps?.queryItems ?? []
-            if items.contains(where: { $0.name == "opening" || $0.name == "minutes" }) {
+            if items.contains(where: { $0.name == "opening" || $0.name == "minutes" || $0.name == "host" }) {
                 guard rest.count == 2, first != "o", let second, second != "embed",
                       let offer = opening(items) else { return nil }
                 return .bookService(slug: first, eventTypeSlug: second, time: offer)
@@ -1480,6 +1490,7 @@ final class DeepLinkRouter {
                 time: bookingTime(items, allowDay: rest.count == 2)
             )
         case "booking":
+            guard comps?.queryItems?.contains(where: { $0.name == "host" }) != true else { return nil }
             return .manageBooking(token: first)
         default:
             return nil
