@@ -16,7 +16,7 @@ import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 import type { ResultsRow } from './mailCampaignMoney';
 
 /** What the stock switch answers (team only, so a count is in it). */
-export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers'> & { low_stock?: boolean; updated_at?: string };
+export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers' | 'option_counts'> & { low_stock?: boolean; updated_at?: string };
 
 // ---- An item's options ----
 
@@ -790,7 +790,9 @@ export interface OrderErrorDetails {
   total_cents?: number;
   total_text?: string;
   available_at?: string;
-  items?: { catalog_item_id: string; name: string; available: number | null }[];
+  /** `option_id` when one size is short and not the whole item; `options` lists every size that is short. */
+  items?: { catalog_item_id: string; name: string; available: number | null; option_id?: string | null; option_name?: string | null;
+    options?: { option_id: string | null; option_name: string | null; available: number | null }[] }[];
   resume_at?: string | null;
   cap_cents?: number;
   cap_text?: string;

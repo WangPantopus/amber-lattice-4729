@@ -387,8 +387,15 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
   // About what is in this bag: a bag with a batch is given its own times, and the menu's batch says nothing about another bag.
   const open = storeLine({ ...commerce, batch_open: false }, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
-  const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
-  for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
+  const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item]));
+  /** How many of what this line holds are left: undefined where it isn't short. Where one size is short, only its lines are. */
+  const leftOf = (line: ShownLine): number | null | undefined => {
+    const short = shortOf.get(line.itemId);
+    if (!short) return priced?.items.some((item) => item.catalog_item_id === line.itemId && !item.in_stock) ? 0 : undefined;
+    if (!short.option_id) return short.available;
+    // A line's choice is the option's id, or "group:option" where two groups share one.
+    return (short.options ?? [short]).find((size) => size.option_id && line.optionIds.some((id) => id === size.option_id || id.endsWith(`:${size.option_id}`)))?.available;
+  };
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on
   // screen, which is what a card and a gift card pay, and where and when it is picked up. It outlives a reload.
   const askedFor = priced ? [priced.amount_due_cents ?? priced.total_cents, priced.total_cents, priced.gift_card?.applied_cents ?? 0,
@@ -776,7 +783,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
           <ul className="divide-y divide-app-border-subtle" data-testid="bag-lines">
             {lines.map((line) => {
-              const left = line.problem ? undefined : shortOf.get(line.itemId);
+              const left = line.problem ? undefined : leftOf(line);
               // Two that share no time: either can be taken out.
               const parted = apart && batchState(line.item) === 'open';
               const problem = line.problem === 'sold_out' && line.item ? WHY_NOT_WORDS[whyNot(line.item) ?? 'sold_out'] : line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'

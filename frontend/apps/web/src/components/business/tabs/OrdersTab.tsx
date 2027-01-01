@@ -272,7 +272,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
               : <div className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label="Loading the order" />}
         </Drawer>
       )}
-      {panel === 'stock' && <QuickStock businessId={businessId} onClose={() => setPanel(null)} />}
+      {panel === 'stock' && <QuickStock businessId={businessId} canEdit={canEditItems} onClose={() => setPanel(null)} />}
       {panel === 'items' && <OrderableDrawer businessId={businessId} onClose={() => setPanel(null)} onSettings={(next) => { setChanged(next); refresh(); }} />}
       {panel === 'settings' && settings && (
         <OrderingSettings businessId={businessId} settings={settings} payoutsHref={payoutsHref} onClose={() => setPanel((now) => (now === 'settings' ? null : now))}
