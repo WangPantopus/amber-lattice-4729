@@ -158,6 +158,9 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let needsPickupCode: Bool
     /// Nobody typed its code or marked it for a day, so the clock closed it: no word on whether it was picked up.
     public let isUnconfirmed: Bool
+    /// The shop brings it, and where it is; nil for one that is picked up.
+    public let delivery: OrderDeliveryDTO?
+    public let fulfillment: OrderFulfillmentDTO?
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -169,7 +172,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, items
+        case id, status, items, delivery, fulfillment
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
@@ -251,6 +254,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
         needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
         isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
+        delivery = c.lenient(OrderDeliveryDTO.self, forKey: .delivery)
+        fulfillment = c.lenient(OrderFulfillmentDTO.self, forKey: .fulfillment)
     }
 }
 

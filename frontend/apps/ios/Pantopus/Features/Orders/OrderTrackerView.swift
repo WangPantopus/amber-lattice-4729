@@ -49,6 +49,7 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
+        .looksAfterAddress(model)
         .onChange(of: isHidden, initial: true) { was, isHidden in
             model.isHidden = isHidden
             if was, !isHidden { Task { await model.read() } }
@@ -139,8 +140,10 @@ struct OrderTrackerView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     pass(order)
                     // Nobody said that it was picked up: there is no last step to light.
-                    if !order.isUnconfirmed { OrderSteps(status: order.status) }
+                    if !order.isUnconfirmed { OrderSteps(status: order.status, delivery: order.delivery) }
                     standing(order)
+                    // What they can do comes before where it goes, once something is wrong with it.
+                    if let delivery = order.delivery, delivery.line == nil { deliveryCard(order, delivery) }
                     if let side = order.carSide { OrderCarSide(order: order, side: side, model: model) }
                     if let code = order.pickupCode {
                         OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }
@@ -150,6 +153,7 @@ struct OrderTrackerView: View {
                     finished(order)
                     buttons(order)
                     if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
+                    if let delivery = order.delivery, delivery.line != nil { deliveryCard(order, delivery) }
                 }
                 .placeColumn(.leading, order: 0)
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -163,8 +167,8 @@ struct OrderTrackerView: View {
             .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
-        .refreshable { await model.read() }
-        .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready }
+        .refreshable { await model.refresh() }
+        .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready && order.delivery == nil }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
@@ -231,10 +235,10 @@ struct OrderTrackerView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let pickup = order.scheduledPickupText {
+                if let pickup = order.scheduledPickupText, order.delivery?.state != .back {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                         Icon(.calendarClock, size: 13, color: Theme.Color.business)
-                        Text("Pickup \(pickup)")
+                        Text("\(order.delivery == nil ? "Pickup" : "Planned for") \(pickup)")
                             .scaledFont(13.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -259,11 +263,6 @@ struct OrderTrackerView: View {
                 chip
             }
         }
-    }
-
-    private func passLabel(_ order: StorefrontOrderDTO) -> String {
-        if order.carSide != nil { return "They bring it to your car" }
-        return order.status.isOpen && !order.needsPickupCode ? "Show at the counter" : "Order number"
     }
 
     // MARK: - After
@@ -306,7 +305,7 @@ struct OrderTrackerView: View {
 
     @ViewBuilder
     private func actionButtons(_ order: StorefrontOrderDTO) -> some View {
-        if let place = mapsPlace(order.business) {
+        if order.delivery == nil, let place = mapsPlace(order.business) {
             MapsAsk { ask in
                 quiet("Directions", icon: .navigation) { ask(place) }
                     .accessibilityHint("Asks which maps app to open")
@@ -317,11 +316,6 @@ struct OrderTrackerView: View {
             .disabled(model.isOpeningChat)
             .accessibilityLabel("Message \(order.business.name)")
             .accessibilityIdentifier("orderTracker.message.business")
-    }
-
-    private func mapsPlace(_ business: StorefrontOrderDTO.Business) -> MapsPlace? {
-        guard let latitude = business.latitude, let longitude = business.longitude else { return nil }
-        return .point(latitude: latitude, longitude: longitude, name: business.name)
     }
 
     private func quiet(_ title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -344,6 +338,16 @@ struct OrderTrackerView: View {
 // MARK: - The pass, whole
 
 private extension OrderTrackerView {
+    func passLabel(_ order: StorefrontOrderDTO) -> String {
+        if order.carSide != nil { return "They bring it to your car" }
+        return order.status.isOpen && !order.needsPickupCode && order.delivery == nil ? "Show at the counter" : "Order number"
+    }
+
+    func mapsPlace(_ business: StorefrontOrderDTO.Business) -> MapsPlace? {
+        guard let latitude = business.latitude, let longitude = business.longitude else { return nil }
+        return .point(latitude: latitude, longitude: longitude, name: business.name)
+    }
+
     func pass(_ order: StorefrontOrderDTO) -> some View {
         let chip = StorefrontPaymentChip(order: order.core, isRefundBack: order.refund != nil)
         // How much came back is a longer line than fits beside the order's number: it has the row under them.
@@ -393,12 +397,23 @@ private extension OrderTrackerView {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(order.delivery == nil ? "" : "orderTracker.delivery.says")
+            }
+            if let line = order.delivery?.line {
+                StorefrontNotice(icon: .alertCircle, text: line, tone: .warning)
+                    .padding(.top, Spacing.s1)
+                    .accessibilityIdentifier("orderTracker.delivery.line")
             }
         }
     }
 
+    func deliveryCard(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> some View {
+        OrderDeliveryCard(order: order, delivery: delivery, address: model.address) { try await model.deliveryPhoto() }
+    }
+
     func headline(_ order: StorefrontOrderDTO) -> String {
         if order.isUnconfirmed { return "This order was closed" }
+        if let delivery = order.delivery, let words = OrderDeliveryWords.headline(order, delivery) { return words }
         return switch order.status {
         case .pendingPayment: "Checking your card\u{2026}"
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
@@ -436,6 +451,9 @@ private extension OrderTrackerView {
         let card = order.paymentMode == .prepaid
         if order.isUnconfirmed {
             return "Nobody marked it as picked up, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
+        }
+        if let delivery = order.delivery, OrderDeliveryWords.headline(order, delivery) != nil {
+            return OrderDeliveryWords.detail(order, delivery)?.nilIfBlank
         }
         switch order.status {
         case .pendingPayment:

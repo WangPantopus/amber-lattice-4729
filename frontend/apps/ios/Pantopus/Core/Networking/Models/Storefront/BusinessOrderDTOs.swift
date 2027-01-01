@@ -45,6 +45,13 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case recordPayment = "record_payment"
         case removePayment = "remove_payment"
         case handOver = "hand_over"
+        // One the shop brings.
+        case deliveryLeave = "delivery_leave"
+        case deliveryHandOn = "delivery_hand_on"
+        case deliveryDone = "delivery_done"
+        case deliveryBack = "delivery_back"
+        case deliveryCollected = "delivery_collected"
+        case deliveryLeaveOut = "delivery_leave_out"
     }
 
     public func allows(_ action: Action) -> Bool {
@@ -154,6 +161,8 @@ public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case scheduled
     case inProgress = "in_progress"
     case ready
+    /// Left the shop to be brought, or came back from it.
+    case onTheWay = "on_the_way"
     case completed
     /// What waits for the shop's answer about money, whatever stage the order is in (`order_help`).
     case refundAsks = "refund_asks"

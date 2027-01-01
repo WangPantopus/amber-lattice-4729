@@ -142,6 +142,7 @@ struct BusinessOrderRefundSheet: View {
             }
         }
         .onAppear { waiting = BusinessRefundAttempts.waiting(order.id) }
+        .closesOnceMoved(order, in: viewModel, isSending: isSending || waiting != nil || isStopped)
         .onChange(of: viewModel.shown(opened), initial: true) { _, now in note(now) }
         .onChange(of: since) { _, since in
             // What was typed goes with the form. A tap meant for the refund button doesn't start again.
@@ -292,6 +293,24 @@ struct BusinessOrderRefundSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("businessOrders.refund.endsOrder")
         }
+        if let ends = endsDelivery {
+            Text(ends)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("businessOrders.refund.endsDelivery")
+        }
+    }
+
+    /// All that is left of one still to be brought, also typed as a part: it ends the order. What a gift card's part comes to only the
+    /// server knows.
+    private var endsDelivery: String? {
+        let now = viewModel.shown(opened)
+        guard now.delivery != nil, now.status.isOpen, !isPart || cents != nil else { return nil }
+        let isAll = !isPart || (cents ?? 0) >= left
+        guard isAll || order.giftCard != nil else { return nil }
+        return (isAll ? "This cancels the order." : "If nothing more can go back after this, it cancels the order.") +
+            (now.toldToBringItBack ?? "")
     }
 
     private var whereItGoes: String {

@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.OrderBusinessDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.ui.components.EmptyState
@@ -84,8 +85,11 @@ fun OrderTrackerScreen(
     /** "Write to Pantopus": the feedback form, about this order. */
     onWrite: (about: String) -> Unit = {},
     help: OrderHelpViewModel = hiltViewModel(),
+    /** Where it goes, for one the shop brings. */
+    address: OrderAddressViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val goesTo by address.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LifecycleResumeEffect(Unit) {
         viewModel.resume()
@@ -98,6 +102,12 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
     LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
+    LaunchedEffect(Unit) {
+        address.saves.collect {
+            toast.success("Your new address is saved.")
+            viewModel.refresh()
+        }
+    }
     Box(
         modifier =
             Modifier
@@ -107,18 +117,27 @@ fun OrderTrackerScreen(
                 .testTag("orderTracker"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = "Your pickup pass", onBack = onBack)
+            ContentDetailTopBar(title = if (ui.order?.delivery == null) "Your pickup pass" else "Your order", onBack = onBack)
             val order = ui.order
             val failed = ui.failed
             when {
                 order != null ->
-                    PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+                    PullToRefreshBox(
+                        isRefreshing = ui.refreshing,
+                        onRefresh = {
+                            viewModel.refresh()
+                            // It, too, may have been put right on another device.
+                            if (order.isStillBrought) address.read()
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                         Tracker(
                             order = order,
                             cancelling = ui.cancelling,
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
                             car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
+                            place = { OrderDeliveryCard(order, goesTo, address) },
                             actions =
                                 OrderTrackerActions(
                                     message = {
@@ -166,6 +185,7 @@ fun OrderTrackerScreen(
         }
         ToastHost(controller = toast)
     }
+    ui.order?.let { OrderAddressSheet(it, goesTo, address::draft, address::save, address::close) }
     BusinessReviewSheetHost(review)
 }
 
@@ -189,6 +209,8 @@ private fun Tracker(
     help: @Composable () -> Unit = {},
     /** An order that is brought out to the car. */
     car: @Composable () -> Unit = {},
+    /** Where one goes that the shop brings. */
+    place: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     var asksCancel by remember { mutableStateOf(false) }
@@ -198,27 +220,18 @@ private fun Tracker(
     ) {
         CommercePill(order.statusLine, order.statusTone, modifier = Modifier.testTag("orderTracker.status"))
         Pass(order)
-        order.step?.let { StepBar(it) }
-        if (order.step == null) {
-            CommerceBanner(
-                title = order.statusText ?: order.statusLine,
-                text =
-                    listOf(order.declineReason, order.endedMoneyLine)
-                        .filterNot { it.isNullOrBlank() }
-                        .joinToString(" · ")
-                        .ifEmpty { "This order is closed." },
-                tone = if (order.isUnconfirmed) CommerceTone.Plain else CommerceTone.Bad,
-                modifier = Modifier.testTag("orderTracker.ended"),
-            )
-        }
+        Standing(order)
+        // What they can do comes before where it goes, once something is wrong with it.
+        val wants = order.delivery?.line != null
+        if (!wants) place()
         car()
         PickupCode(order, renewingCode, actions.newCode)
         if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
             // At the car all there is to know stands above.
-            if (order.isOpen && order.carSide == null) PickupNote(business)
+            if (order.isOpen && order.carSide == null && order.delivery == null) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                if (order.isOpen && business.routable) {
+                if (order.isOpen && business.routable && order.delivery == null) {
                     CommerceButton(
                         title = "Directions",
                         icon = PantopusIcon.Navigation,
@@ -246,6 +259,7 @@ private fun Tracker(
             }
         }
         if (order.help != null) help()
+        if (wants) place()
         ReceiptCard(order)
         if (!order.isOpen && !order.asksHow) {
             CommerceButton(
@@ -279,6 +293,25 @@ private fun Tracker(
                 ) { Text("Cancel order", color = PantopusColors.error) }
             },
             dismissButton = { TextButton(onClick = { asksCancel = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+/** How far it is, or how it ended. */
+@Composable
+private fun Standing(order: BuyerOrderDto) {
+    order.step?.let { if (order.showsSteps) StepBar(it, order.stepNames) }
+    OrderDeliveryLines(order)
+    if (order.step == null) {
+        CommerceBanner(
+            title = order.statusText ?: order.statusLine,
+            text =
+                listOf(order.declineReason, order.endedMoneyLine)
+                    .filterNot { it.isNullOrBlank() }
+                    .joinToString(" · ")
+                    .ifEmpty { "This order is closed." },
+            tone = if (order.isUnconfirmed) CommerceTone.Plain else CommerceTone.Bad,
+            modifier = Modifier.testTag("orderTracker.ended"),
         )
     }
 }
@@ -361,6 +394,7 @@ private fun Pass(order: BuyerOrderDto) {
             Text(
                 when {
                     order.carSide != null -> "They bring it to your car"
+                    order.delivery != null -> "Delivery"
                     toShow -> "Show at the counter"
                     else -> "Pickup order"
                 },
@@ -376,8 +410,9 @@ private fun Pass(order: BuyerOrderDto) {
                 modifier = Modifier.testTag("orderTracker.code"),
             )
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            order.scheduledPickupText?.let {
-                Text("Pickup $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
+            order.scheduledPickupText?.takeIf { order.delivery?.state != DeliveryState.BACK }?.let {
+                val word = if (order.delivery == null) "Pickup" else "Planned for"
+                Text("$word $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
                 // Somebody away from the store's own clock is told whose time that is.
                 storeClockNote(order.pickupTimezone)?.let { note ->
                     Text(note, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("orderTracker.storeClock"))
@@ -419,21 +454,22 @@ private val BuyerOrderDto.moneyWords: String
 private val BuyerOrderDto.wentBack: String?
     get() = refundedCents?.takeIf { it > 0 && paymentState == "partially_refunded" }?.let { "${MoneyText.money(it)}\u00A0of\u00A0$total" }
 
-private val STEPS = listOf("Sent", "Accepted", "Ready", "Picked up")
-
 @Composable
-private fun StepBar(step: Int) {
+private fun StepBar(
+    step: Int,
+    names: List<String>,
+) {
     val palette = commercePalette
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) { contentDescription = "Step ${step + 1} of ${STEPS.size}: ${STEPS[step]}" }
+                .semantics(mergeDescendants = true) { contentDescription = "Step ${step + 1} of ${names.size}: ${names[step]}" }
                 .testTag("orderTracker.steps"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        STEPS.forEachIndexed { index, label ->
-            val done = index < step || step == STEPS.lastIndex
+        names.forEachIndexed { index, label ->
+            val done = index < step || step == names.lastIndex
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -498,6 +534,14 @@ private fun PickupNote(business: OrderBusinessDto) {
     }
 }
 
+private val BuyerOrderDto.arrivedWords: String
+    get() =
+        when {
+            isUnconfirmed -> ""
+            delivery == null -> "Picked up! "
+            else -> "$statusLine! "
+        }
+
 /** After pickup: a review that counts as a paying customer's when a card paid for it, and the same again. */
 @Composable
 private fun PickedUp(
@@ -505,7 +549,7 @@ private fun PickedUp(
     actions: OrderTrackerActions,
 ) {
     CommerceBanner(
-        title = (if (order.isUnconfirmed) "" else "Picked up! ") + "How was ${order.businessName}?",
+        title = order.arrivedWords + "How was ${order.businessName}?",
         text =
             when {
                 order.canReview != true -> "Thanks for ordering."
@@ -578,6 +622,7 @@ private fun Amounts(order: BuyerOrderDto) =
                 good = true,
             )
         }
+        BringingCost(order)
         if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
         if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
         CommerceAmountRow("Total", order.total, total = true)
@@ -589,6 +634,14 @@ private fun Amounts(order: BuyerOrderDto) =
             CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
         }
     }
+
+/** What bringing it cost; a pickup costs nothing extra, and says nothing of it. */
+@Composable
+private fun BringingCost(order: BuyerOrderDto) {
+    val way = order.fulfillment?.takeIf { it.isBrought } ?: return
+    way.feeText?.let { CommerceAmountRow(way.label ?: "Delivery", it) }
+    way.bigItems.orEmpty().forEach { CommerceAmountRow(it.label ?: "Big item: ${it.name.orEmpty()}", it.chargeText) }
+}
 
 /** The part a gift card paid, and what the buyer's card did; nothing without one. */
 @Composable

@@ -62,6 +62,7 @@ struct BusinessOrdersView: View {
             }
         }
         .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
+        .looksAfterDeliveries(viewModel)
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .onChange(of: missedHasLeft) { _, hasLeft in
@@ -103,6 +104,12 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case let .deliveryPeople(order):
+            BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
+        case let .leaveOut(order):
+            BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
+        case let .doorPhoto(order):
+            BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:
@@ -474,6 +481,7 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
             handOver: viewModel.handOverActions(for: order),
+            delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion
         )
     }

@@ -32,6 +32,8 @@ final class OrderTrackerModel {
     var review: BusinessReviewModel?
     /// "Something was wrong".
     let help: OrderHelpModel
+    /// Where it goes, for one the shop brings.
+    let address: OrderAddressModel
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
     /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
@@ -43,6 +45,7 @@ final class OrderTrackerModel {
         self.orderId = orderId
         self.api = api
         help = OrderHelpModel(api: api)
+        address = OrderAddressModel(orderId: orderId, api: api)
         state = seed.map(State.loaded) ?? .loading
         help.onOrder = { [weak self] in self?.answered($0) }
         help.onRead = { [weak self] in await self?.readForTap() }
@@ -87,6 +90,11 @@ final class OrderTrackerModel {
 
     func read() async {
         _ = await readNow()
+    }
+
+    /// The photo it was left at the door with: a new link each time.
+    func deliveryPhoto() async throws -> OrderDeliveryPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.ownDeliveryPhoto(orderId: orderId), api: api)
     }
 
     /// A read that began before a tap was answered is out of date: it must not take the answer back.
@@ -217,6 +225,11 @@ final class OrderTrackerModel {
         } catch {
             toast = ToastMessage(text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again."), kind: .error)
         }
+    }
+
+    func addressSaved() {
+        toast = ToastMessage(text: "Your new address is saved.", kind: .success)
+        Task { await read() }
     }
 
     func writeReview() {

@@ -12,6 +12,11 @@ enum BusinessOrdersSheet: Identifiable {
     case decline(BusinessOrderDTO)
     case refund(BusinessOrderDTO)
     case declineRefund(BusinessOrderDTO)
+    /// One the shop brings: who left with it or has it now, and what isn't in it.
+    case deliveryPeople(BusinessOrderDTO)
+    case leaveOut(BusinessOrderDTO)
+    /// It was left at the door: the camera opens at once.
+    case doorPhoto(BusinessOrderDTO)
     case stock
     case orderable
     case settings
@@ -21,6 +26,9 @@ enum BusinessOrdersSheet: Identifiable {
         case let .decline(order): "decline-\(order.id)"
         case let .refund(order): "refund-\(order.id)"
         case let .declineRefund(order): "declineRefund-\(order.id)"
+        case let .deliveryPeople(order): "deliveryPeople-\(order.id)"
+        case let .leaveOut(order): "leaveOut-\(order.id)"
+        case let .doorPhoto(order): "doorPhoto-\(order.id)"
         case .stock: "stock"
         case .orderable: "orderable"
         case .settings: "settings"
@@ -63,7 +71,7 @@ struct BusinessOrderDeclineSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text(money)
+                    Text(money + (viewModel.shown(order).toldToBringItBack ?? ""))
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -109,7 +117,7 @@ struct BusinessOrderDeclineSheet: View {
                 ) {
                     isSending = true
                     _ = await viewModel.decline(order, reason: reason, note: note, soldOut: soldOut)
-                    isSending = false
+                    // Sending until it is gone: its own change isn't somebody else's.
                     dismiss()
                 }
                 .padding(Spacing.s4)
@@ -118,6 +126,7 @@ struct BusinessOrderDeclineSheet: View {
             }
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
+        .closesOnceMoved(order, in: viewModel, isSending: isSending)
         .keepsTypedWords(!note.isEmpty, isBusy: isSending)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
@@ -129,6 +138,9 @@ struct BusinessOrderDeclineSheet: View {
 
     private var money: String {
         guard order.paymentMode == .prepaid else { return "\(order.customer.firstName) hasn't paid anything yet." }
+        if callsOff, order.refundedCents > 0, order.delivery != nil {
+            return "\(order.customer.firstName) gets the rest back, \(BusinessMoneyFormat.money(order.totalCents - order.refundedCents))."
+        }
         if callsOff { return "\(order.customer.firstName) gets all of \(order.totalText) back." }
         if order.needsNoCard { return "Nothing is taken from \(order.customer.firstName)." }
         return "The hold on \(order.customer.firstName)'s card is let go. Nothing is charged."

@@ -147,6 +147,9 @@ data class BuyerOrderDto(
     @Json(name = "pickup_code") val pickupCode: String? = null,
     /** The shop brings it out to the car, and whether they said they are there. Only on the order's own read, while it is open. */
     @Json(name = "car_side") val carSide: BuyerCarSideDto? = null,
+    /** The shop brings it, and where it is; null for one that is picked up. */
+    val delivery: OrderDeliveryDto? = null,
+    val fulfillment: OrderFulfillmentDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -268,6 +271,9 @@ data class BusinessOrderDto(
     @Json(name = "pickup_code_locked_until") val pickupCodeLockedUntil: String? = null,
     /** It goes out to a car; null for one picked up inside. */
     @Json(name = "car_side") val carSide: TicketCarSideDto? = null,
+    /** The shop brings it, and where it is; null for one that is picked up. */
+    val delivery: OrderDeliveryDto? = null,
+    val fulfillment: OrderFulfillmentDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 

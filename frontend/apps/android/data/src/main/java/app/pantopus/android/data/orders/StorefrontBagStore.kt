@@ -336,6 +336,8 @@ class StorefrontBagStore
             /** Sign-out: no bag of the last account stays on the phone. */
             suspend fun forgetAccounts(context: Context) {
                 ShownMarks.forget()
+                // And a photo at a customer's door that was still waiting to be sent.
+                DeliveryPhotoFiles.forgetAccounts(context)
                 context.storefrontBags.edit { it.clear() }
             }
         }
