@@ -119,6 +119,8 @@ internal fun TradeForm(
 
     val things = (mine as? MyThingsState.Ready)?.things.orEmpty()
     val chosen = things.filter { it.id in picked }
+    val money = tradeAmount(cash)
+    val invalidAmount = cash.isNotEmpty() && money == null
     val first = listing.sellerFirstName()
     val firstUpper = first.replaceFirstChar { it.uppercase() }
 
@@ -160,9 +162,8 @@ internal fun TradeForm(
             }
         }
         if (things.isNotEmpty()) {
-            SendBar(somethingChosen = chosen.isNotEmpty(), sending = send.sending) {
-                val money = cash.toDoubleOrNull()?.takeIf { it > 0 }
-                viewModel.offer(chosen.map { it.id }, money, note.trim().ifEmpty { null }, onSent)
+            SendBar(somethingChosen = chosen.isNotEmpty(), invalidAmount = invalidAmount, sending = send.sending) {
+                if (!invalidAmount) viewModel.offer(chosen.map { it.id }, money?.takeIf { it > 0 }, note.trim().ifEmpty { null }, onSent)
             }
         }
     }
@@ -206,8 +207,9 @@ private fun ColumnScope.MoneyAndNote(
     FormHeading("Add money, if you like")
     OutlinedTextField(
         value = cash,
-        // Only what reads as an amount goes in: nothing that was typed may be left out of the offer unsaid.
-        onValueChange = { typed -> typed.replace(',', '.').takeIf(DOLLARS::matches)?.let(onCash) },
+        // Keep every keystroke. Dropping a second separator can turn a typo into a different price.
+        onValueChange = onCash,
+        isError = cash.isNotEmpty() && tradeAmount(cash) == null,
         prefix = { Text("$") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -239,19 +241,29 @@ private fun FormHeading(words: String) =
 @Composable
 private fun SendBar(
     somethingChosen: Boolean,
+    invalidAmount: Boolean,
     sending: Boolean,
     onSend: () -> Unit,
 ) = Column(
     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s5, vertical = Spacing.s3),
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
 ) {
-    if (!somethingChosen) Text("Pick at least one thing.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+    if (invalidAmount) {
+        Text(
+            "Enter an amount like 12.50 or 12,50, or leave it blank.",
+            fontSize = 14.sp,
+            color = PantopusColors.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    } else if (!somethingChosen) {
+        Text("Pick at least one thing.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+    }
     CareButton(
         "Send trade offer",
         onSend,
         Modifier.fillMaxWidth().testTag("trade.send"),
         kind = CareButtonKind.Filled,
-        enabled = somethingChosen,
+        enabled = somethingChosen && !invalidAmount,
         busy = sending,
     )
 }
@@ -353,5 +365,7 @@ private val CARD = RoundedCornerShape(16.dp)
 private const val SEARCH_FROM = 6
 
 /** Dollars and cents, up to the most that the server takes. */
+private fun tradeAmount(raw: String): Double? = raw.replace(',', '.').takeIf(DOLLARS::matches)?.toDoubleOrNull()
+
 private val DOLLARS = Regex("""\d{0,8}(\.\d{0,2})?""")
 private const val NOTE_MAX = 500
