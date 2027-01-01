@@ -1,3 +1,4 @@
+-- Backwards compatible: yes. Existing apps keep the same directory RPC.
 -- Item search can start at a public storefront even when the main location
 -- is farther away. Keep the directory's primary-only searches unchanged.
 BEGIN;
