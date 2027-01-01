@@ -45,6 +45,14 @@ enum CrewDayCrewEndpoints {
         "\(base)/homes/\(id)"
     }
 
+    static func packages(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/packages/\(service)")
+    }
+
+    static func scope(home id: String, answers: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/scope", body: ["answers": answers])
+    }
+
     // MARK: Its days
 
     /// `GET /business/:businessId`. Route `backend/routes/crewDays.js:133`.

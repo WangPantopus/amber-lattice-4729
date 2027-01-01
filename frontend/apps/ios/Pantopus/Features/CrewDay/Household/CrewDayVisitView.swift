@@ -309,6 +309,7 @@ struct CrewDayVisitView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: visit.visit.text, isOff: visit.visit.off)
+            CrewDayProblemNote(text: visit.needsPackageReview ? "Refresh or check your details to verify this package and price." : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)

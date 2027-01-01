@@ -20,6 +20,7 @@ extension CrewDayDetailDTO {
         @KeptPart var minutesPerHome: Int?
         /// The day takes fewer homes than its crew set, since another job came onto its calendar. Nil while nothing is taken away.
         @KeptPart var places: Places?
+        @KeptPart var mix: Places?
         @KeptList var busy: [CrewDayBusy]
         @Kept var replyHours: Int
         @Kept var taxRateBp: Int
@@ -29,7 +30,7 @@ extension CrewDayDetailDTO {
         @KeptPart var taxText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case center, commitment, busy, places
+            case center, commitment, busy, places, mix
             case radiusM = "radius_m"
             case windowStart = "window_start"
             case windowEnd = "window_end"

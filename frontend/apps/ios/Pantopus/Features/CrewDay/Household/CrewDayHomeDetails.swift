@@ -201,6 +201,7 @@ final class CrewDayHomeDetailsModel {
             longitude: homeId == nil ? address?.longitude : nil,
             addressLine: homeId == nil ? address?.line : nil,
             optionId: option,
+            answers: nil,
             addOnIds: addOnIds
         )
         isAsking = true
