@@ -304,7 +304,8 @@ const settled = (businessUserId) => settle(businessUserId).catch((err) => { logg
 async function run() {
   if (!on()) return {};
   const due = new Date(Date.now() - EVERY_MS).toISOString();
-  const { data, error } = await supabaseAdmin.from(TABLE).select(SELECT).eq('link.status', 'active').or(`tried_at.is.null,tried_at.lte.${due}`).order('tried_at', { nullsFirst: true }).limit(200);
+  // One whose grant was taken back isn't read any more, but it is looked at like the rest: when its person leaves, its hours go too.
+  const { data, error } = await supabaseAdmin.from(TABLE).select(SELECT).in('link.status', ['active', 'revoked']).or(`tried_at.is.null,tried_at.lte.${due}`).order('tried_at', { nullsFirst: true }).limit(200);
   if (error) throw store.unavailable('calendars_due', error);
   const touched = new Set();
   let done = 0;
