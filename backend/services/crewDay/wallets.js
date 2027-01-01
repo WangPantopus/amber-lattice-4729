@@ -131,4 +131,7 @@ async function setup(booking, day, body = {}) {
   }
 }
 
-module.exports = { NAMES, proven, fitting, useFor, offered, setup, named };
+/** POST /requests/:id/reservation/card-setup: a card kept for a day that isn't open. No wallet is taken for that (cards.js, chosenFor), and with the switch on the form says so. */
+const withoutVisit = (form) => (switches.on('pay_wallets') ? { ...form, pay_with: cardOnly('later') } : form);
+
+module.exports = { withoutVisit, NAMES, proven, fitting, useFor, offered, setup, named };

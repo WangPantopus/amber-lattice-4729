@@ -256,7 +256,7 @@ const cardAbout = (requestId, userId) => ({ crew_day_request_id: String(requestI
 /** POST /requests/:id/reservation/card-setup */
 async function cardSetup(requestId, userId) {
   await about(requestId, userId);
-  return cards.openFor(userId, cardAbout(requestId, userId));
+  return require('./wallets').withoutVisit(await cards.openFor(userId, cardAbout(requestId, userId)));
 }
 
 const rowsFor = (reservationId, alternatives, at) => alternatives.map((one) => ({ reservation_id: reservationId, proposal_id: one.offer_id, option_id: one.option_id, add_on_ids: one.add_on_ids, line_items: one.line_items, price_cents: one.price_cents, tax_cents: one.tax_cents, first_choice: one.first, consent_text: one.consent_text, consent_at: at }));
