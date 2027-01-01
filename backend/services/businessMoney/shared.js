@@ -24,6 +24,7 @@ const logger = require('../../utils/logger');
  * The card's delivery or shipping charge includes its share of large-item fees.
  * Only a catalog order can exclude these amounts from the sale. Reject a
  * broken split before it can change the price, a refund or a statement.
+ * Nothing charged is right for every order, a pickup too.
  */
 function orderFulfillment(payment) {
   const meta = payment.metadata || {};
@@ -34,7 +35,7 @@ function orderFulfillment(payment) {
   const { fulfillment_cents: total, item_charges_cents: itemCharges = 0 } = meta;
   const { amount_total: paid, tip_cents: tip = 0 } = payment;
   const tax = meta.tax_cents ?? 0;
-  if (meta.type !== 'catalog_order' || !['local_delivery', 'shipping'].includes(meta.fulfillment_mode)
+  if (meta.type !== 'catalog_order' || (total !== 0 && !['local_delivery', 'shipping'].includes(meta.fulfillment_mode))
     || ![paid, total, itemCharges, tax, tip ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
     || itemCharges > total || total > paid - (tip ?? 0) - tax) {
     throw new Error('Inconsistent order fulfillment amounts');
@@ -117,7 +118,11 @@ async function feeBasisFor({ businessUserId, customerUserId, gigId = null, disco
   const { data: task, error: taskError } = await supabaseAdmin.from('Gig').select('id')
     .eq('id', gigId).eq('user_id', customerUserId).eq('accepted_by', businessUserId)
     .not('accepted_at', 'is', null).in('status', ['assigned', 'in_progress', 'completed']).maybeSingle();
-  return !taskError && task ? 'pantopus' : 'own';
+  if (taskError) {
+    logger.warn('businessMoney.fee_basis_task_read_failed', { businessUserId, gigId, error: taskError.message });
+    return 'own';
+  }
+  return task ? 'pantopus' : 'own';
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */

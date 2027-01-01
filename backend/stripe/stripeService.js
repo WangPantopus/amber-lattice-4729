@@ -1449,7 +1449,8 @@ class StripeService {
         else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
-        if (fulfillmentCents > 0) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
+        // Kept at 0 as well: the big-item charges beside it are only readable with it.
+        if (sale.fulfillmentCents !== undefined) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
         saleColumns = {
           sold_type: sale.soldType,
           sold_id: sale.soldId || null,
