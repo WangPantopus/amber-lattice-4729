@@ -15,7 +15,7 @@
  *  - After the move the visit has its place, whatever a bank says. A card that is refused is repaired as after any refused hold.
  *  - A credit was put aside for the day it was promised on, so a visit that has one stays there. One that its bank account pays moves only to a day that goes ahead
  *    whoever else books: the bank is asked for no other (./debitBank.js, ask).
- *  - Off, unless CREW_DAY_ANOTHER_DAY=on. It needs the database's step for it, so it goes on after that.
+ *  - Off. It isn't in the pilot, so its setting alone opens nothing (./switches.js). It needs the database's step for it, and goes on after that.
  */
 
 const { DateTime } = require('luxon');
@@ -42,8 +42,8 @@ const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', '
 const m = (cents) => rules.formatReceipt(cents);
 const isOn = () => switches.on('another_day');
 const CHANGED = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-// The other day, not this visit: NOT_FOUND means that the visit itself is gone, and an app closes its page then.
-const NO_SUCH_DAY = () => new CrewDayError(404, 'OTHER_DAY_GONE', 'We couldn\'t find that day.');
+// The other day, not this visit. Never a 404: the apps take that for the visit itself, whatever the code says, and close its page.
+const NO_SUCH_DAY = () => new CrewDayError(409, 'OTHER_DAY_GONE', 'We couldn\'t find that day.');
 const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t move to another day now. You can still cancel free, or write to the crew.');
 const HAS_CREDIT = () => new CrewDayError(409, 'NOT_MOVABLE', 'The credit for this visit belongs to this day, so the visit can\'t move to another one. You can still cancel free, or write to the crew.');
 const BANK_PAYS = () => new CrewDayError(409, 'NOT_MOVABLE', 'Your bank account can pay only for a day that goes ahead whoever else books, and that one isn\'t certain yet. Go back to your card first, then move.');

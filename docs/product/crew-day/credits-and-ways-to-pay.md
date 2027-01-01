@@ -22,6 +22,6 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    written down is never marked paid: staff decide whether the card pays or nobody does, once, and until then nothing is charged. Money that goes back to a bank account takes days, and reads as on its way until it has arrived.
    One that can't be asked any more, because the visit changed or this way to pay was switched off, waits for the home to go back to its
    card: the home and staff are told once. Staff are told too when the bank hasn't answered a day after it was asked, or three days after the
-   money was expected.
+   money was expected, and when money that arrived can't be written down as paid for a day.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).

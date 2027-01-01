@@ -124,10 +124,10 @@ function expected(at = DateTime.utc()) {
   return day.toISODate();
 }
 
-/** Why this home can't pay this visit from its bank account, or null while it can. */
+/** Why this home can't pay this visit from its bank account, or null while it can. Never NOT_FOUND: the visit is there, and an app would close its page. */
 async function whyNot(booking, day) {
   const no = (code, text) => ({ code, text });
-  if (!mayChoose()) return no('NOT_FOUND', 'This isn\'t available.');
+  if (!mayChoose()) return no('NOT_OPEN', 'Paying from a bank account isn\'t available. Your card pays as before.');
   if (cards.paysAsGuest(booking)) return no('ACCOUNT_NEEDED', 'Paying from a bank account needs a Pantopus account.');
   if (day.commitment !== 'guaranteed') return no('NOT_GUARANTEED', 'A bank account can pay only for a trip that goes ahead whoever else books.');
   if (![...rules.ON_ROUTE, 'done'].includes(booking.status) || rules.asking(booking) || !booking.payment_method_id) return no('NOT_NOW', 'Reserve with a card first. Then you can choose your bank account.');
@@ -151,7 +151,7 @@ const words = (booking) => {
 };
 const codeOf = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
 
-const asserted = async (booking, day) => { const why = await whyNot(booking, day); if (why) throw new CrewDayError(why.code === 'NOT_FOUND' ? 404 : 409, why.code, why.text); };
+const asserted = async (booking, day) => { const why = await whyNot(booking, day); if (why) throw new CrewDayError(409, why.code, why.text); };
 const unready = (err) => { if (err instanceof CrewDayError) throw err; logger.warn('crewDay.debit_not_opened'); throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t reach your bank\'s page. Your card pays as before. Please try again in a moment.'); };
 
 /** POST /visits/:id/bank-setup */
@@ -210,19 +210,26 @@ async function heard(debit, intent) {
 
 /** Writes down once why it doesn't go on, and tells staff, and the home where it can do something. It never fails what it is called from. */
 async function tell(debit, reason) {
+  let marked = null;
   try {
     const mine = await read(table().update({ reason }).eq('id', debit.id).eq('state', debit.state).is('reason', null).select('*').maybeSingle(), 'debit_told');
     if (!mine) return;
+    marked = mine;
     logger.error('crewDay.debit_waits', { debitId: debit.id, bookingId: debit.booking_id, reason });
     const booking = debit.booking_id ? await require('./money').readBooking(debit.booking_id) : null;
     if (!booking) { await require('./notices').bankWithoutVisit(debit); return; }
     const day = await store.getDay(booking.crew_day_id);
     await store.addEvent({ day, booking, actorRole: 'system', kind: 'bank_waits', data: { reason }, visibleTo: 'operator' });
     await require('./notices').bankWaits(day, booking, mine, { canSwitch: reason === CANT_ASK });
-  } catch (err) { logger.warn('crewDay.debit_not_told', { debitId: debit.id, error: err.message }); }
+  } catch (err) {
+    logger.warn('crewDay.debit_not_told', { debitId: debit.id, error: err.message });
+    // Nobody heard, so it doesn't count as told: the next run tries again.
+    if (marked) await read(table().update({ reason: null }).eq('id', debit.id).eq('state', marked.state).eq('reason', reason).select('id'), 'debit_untold').catch(() => {});
+  }
 }
-/** The bank was asked and doesn't say, or wants something from the home first: a person looks. Nothing else is charged meanwhile. */
+/** The bank was asked and doesn't say, wants something from the home first, or its money is here and the visit can't be marked paid: a person looks. Nothing else is charged meanwhile. */
 const overdue = (debit, now = Date.now()) => (debit.state === 'asked' ? now - Date.parse(debit.asked_at) > SILENT_MS
+  : debit.state === 'settled' ? !debit.told_at && debit.reason !== TAKEN && !decided(debit) && now - Date.parse(debit.settled_at) > SILENT_MS
   : debit.state === 'pending' && Boolean(debit.expected_on) && DateTime.fromISO(debit.expected_on, { zone: 'utc' }).plus({ days: OVERDUE_DAYS + 1 }).toMillis() < now);
 
 /**
@@ -294,7 +301,7 @@ async function follow(debit) {
     await store.addEvent({ day, booking, actorRole: 'system', kind: 'bank_failed', visibleTo: 'household' });
   }
   // Its bank gave it back after all: it paid like any other.
-  await move(now, [now.state], { told_at: nowIso(), ...(now.reason === TAKEN ? { reason: null } : {}) });
+  await move(now, [now.state], { told_at: nowIso(), ...([TAKEN, NO_ANSWER].includes(now.reason) ? { reason: null } : {}) });
   // It is told first: until then the charge itself leaves the visit alone.
   if (now.state === 'failed') await money.charge(await money.readBooking(booking.id), { reason: 'bank_failed' });
   return now.state;
@@ -341,7 +348,7 @@ async function forStaff(booking) {
   if (!now) return null;
   const line = { asked: 'Its bank is being asked.', pending: `On its way until ${until(now)}. Nothing else is charged meanwhile.`, settled: 'Arrived.', failed: 'It didn\'t come, so the card pays.', returned: 'Its bank took it back.', chosen: 'Pays after the work.' }[now.state];
   const text = { [TAKEN]: now.told_at ? line : 'Its bank took the money back before the visit was paid. Nothing is charged until you decide.', [DECIDED.card]: 'Its bank took the money back. The card pays, as staff decided.', [DECIDED.nobody]: 'Its bank took the money back. Nobody pays, as staff decided.',
-    [CANT_ASK]: 'It can\'t pay this visit as it is now. Nothing is charged until the home goes back to its card.', [NO_ANSWER]: 'Its answer is overdue. Look for it at the bank. Nothing else is charged meanwhile.' }[now.reason] || line;
+    [CANT_ASK]: 'It can\'t pay this visit as it is now. Nothing is charged until the home goes back to its card.', [NO_ANSWER]: now.told_at ? line : now.state === 'settled' ? 'It arrived, but the visit couldn\'t be marked paid. Look at it. Nothing else is charged meanwhile.' : 'Its answer is overdue. Look for it at the bank. Nothing else is charged meanwhile.' }[now.reason] || line;
   return { state: now.state, text: `${m(now.cents)} from ${bank.label(now)}. ${text}`, account: bank.label(now), can_decide: waitsForStaff(now) && !decided(now) };
 }
 /** The bank took back what had arrived: its payment says so. The home can't pay this way again, and a person at Pantopus reads it. */
