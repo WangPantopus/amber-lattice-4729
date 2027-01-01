@@ -52,6 +52,9 @@ const WRONG_CODES_AN_HOUR = 10;
 const HOUR_MS = 60 * 60 * 1000;
 // How long one caller has a card's code email to itself (sendCode); the hourly job sends one that was left.
 const SEND_LEASE_MS = 5 * 60 * 1000;
+// What a gift card can do, said to whoever buys or holds one: the same words on the web and in both apps. Nothing about an end or rights in it.
+const WORKS_TEXT = 'It pays for orders placed on Pantopus. It can’t be used at another business, or to pay in person.';
+const BACK_TEXT = 'If an order is declined, cancelled or refunded, what the gift card paid goes back on it.';
 const NOT_FOUND_HERE = "We couldn't find a gift card with that code for this business.";
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -580,7 +583,7 @@ async function sendTaken(card, row) {
   const hello = card.recipient_name && gift ? `Hi ${card.recipient_name},` : 'Hi,';
   const lead = gift ? `${fromName || 'Someone'} sent you a ${amount} gift card for ${businessName}.` : `Here is your ${amount} gift card for ${businessName}.`;
   const how = `Use it when you order from ${businessName} on Pantopus: add the code at checkout, or save it to your account under Rewards in the Pantopus app. `
-    + `It can be used only at ${businessName}.`;
+    + `It can be used only for orders from ${businessName} on Pantopus, not to pay in person.`;
   const lines = [hello, lead, ...(gift && card.personal_note ? [`"${card.personal_note}"`] : []), `Your code: ${shown(code)}`, how, link];
   const html = `<p>${esc(hello)}</p><p>${esc(lead)}</p>${gift && card.personal_note ? `<p><em>${esc(card.personal_note)}</em></p>` : ''}`
     + `<p style="font-size:20px;letter-spacing:1px"><strong>${esc(shown(code))}</strong></p><p>${esc(how)}</p><p><a href="${esc(link)}">${esc(businessName)} on Pantopus</a></p>`;
@@ -1010,8 +1013,8 @@ async function mine(userId) {
     .in('status', ['active', 'depleted']).order('created_at', { ascending: false }).limit(200);
   if (error) throw unavailable();
   const cards = [...(data || [])].sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
-  const [views, held, closed] = await Promise.all([viewsOf(cards), heldByOrders(cards), closedToCards(cards)]);
-  return { gift_cards: views.map((view) => ({ ...view,
+  const [views, held, closed, lowBalance] = await Promise.all([viewsOf(cards), heldByOrders(cards), closedToCards(cards), require('./giftCardReminder').read(userId)]);
+  return { about_text: `Each one pays only for orders from its own shop on Pantopus. ${BACK_TEXT}`, low_balance: lowBalance, gift_cards: views.map((view) => ({ ...view,
     // Both apps show this line under the card, whatever it is about.
     held_note: [closed.has(view.business.id) && view.balance_cents > 0 ? notTaken(view.business.name) : null, heldNote(view, held.get(view.id))].filter(Boolean).join(' ') || null })) };
 }
@@ -1066,7 +1069,7 @@ async function heldByOrders(cards) {
 
 /** Why a balance is lower than what was spent, in words, or null: an order holds part of it, and may still give it back. */
 function heldNote(view, held) {
-  if (held?.placed > 0) return `${money(held.placed)} is set aside for an order ${view.business.name} hasn’t accepted yet.`;
+  if (held?.placed > 0) return `${money(held.placed)} is set aside for an order ${view.business.name} hasn’t accepted yet. If they don’t, it goes back on the card.`;
   if (held?.unpaid > 0) return `${money(held.unpaid)} is set aside for an order you didn’t finish paying. It’s back in about 15 minutes.`;
   return null;
 }
@@ -1101,7 +1104,7 @@ async function pageKeys({ viewer = null, commerce = null }) {
   try {
     if (!configured() || !commerce || commerce.ordering_enabled !== true || commerce.prepaid_available !== true) return {};
     if (!(await enabledFor(viewer))) return {};
-    return { gift_cards: { available: true, min_cents: MIN_CENTS, max_cents: MAX_CENTS, preset_cents: PRESET_CENTS } };
+    return { gift_cards: { available: true, min_cents: MIN_CENTS, max_cents: MAX_CENTS, preset_cents: PRESET_CENTS, works_text: WORKS_TEXT, back_text: BACK_TEXT } };
   } catch (err) {
     return {};
   }

@@ -24,7 +24,7 @@ export default function OfferPreview({ offer, feePct, picture = false }: { offer
       <div><p className="text-sm font-semibold text-app-text-secondary">{offer.street_label}, {offer.city}</p><p className="text-xl font-bold leading-7 text-app-text">{offer.service_label}</p><When>{date}, {hours}</When></div>
       <StateCard tone={offer.commitment === 'guaranteed' ? 'good' : 'info'} title={offer.commitment === 'guaranteed' ? 'The crew is coming' : `Goes ahead with ${offer.min_homes} homes`}
         body={offer.commitment === 'guaranteed' ? 'Every booking is guaranteed, even if no one else joins.' : `If it falls short${offer.decide_by_text ? ` by ${offer.decide_by_text}` : ''}, nobody pays.`} />
-      <Rows rows={priced.map((o) => ({ label: o.label, value: o.needs_look || !o.price_cents ? 'Private quote' : <>{dollars(o.price_cents)}{feePct !== null && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">You keep, from a new customer, {dollars(keeps(o.price_cents, offer.tax_rate_bp, feePct))}</span>}</> }))} />
+      <Rows rows={priced.map((o) => ({ label: o.label, value: o.needs_look ? 'Private quote' : !o.price_cents ? 'No price yet' : <>{dollars(o.price_cents)}{feePct !== null && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">You keep, from a new customer, {dollars(keeps(o.price_cents, offer.tax_rate_bp, feePct))}</span>}</> }))} />
       <Checks items={offer.included.filter((line) => line.trim())} />
       {offer.excluded.some((line) => line.trim()) && <Term name="Extra">{offer.excluded.filter((line) => line.trim()).join('. ')}.</Term>}
       {offer.prep_note && <Term name="Before the visit">{offer.prep_note}</Term>}

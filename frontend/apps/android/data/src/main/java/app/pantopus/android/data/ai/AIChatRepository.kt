@@ -55,6 +55,7 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
  */
 private val AI_CARDS =
     listOf("pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu") +
+        "pickup_search" +
         listOf("card_sheet").filter { LaunchFeatures.mailbox && LaunchFeatures.holidayCards }
 
 /**

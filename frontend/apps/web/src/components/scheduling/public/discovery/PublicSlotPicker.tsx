@@ -11,7 +11,7 @@
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { FinishBy } from "@/components/quotes/zonedTime";
@@ -29,12 +29,13 @@ import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
 import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
-import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
+import { safeZone, uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 
 interface PublicSlotPickerProps {
   slug: string;
   eventTypeSlug: string;
   eventType: PublicEventType;
+  listed: boolean;
   hostName: string;
   pillar: Pillar;
   /** The clock at the business or home it is booked with. */
@@ -75,6 +76,7 @@ export default function PublicSlotPicker({
   slug,
   eventTypeSlug,
   eventType,
+  listed,
   hostName,
   pillar,
   placeTimezone,
@@ -88,7 +90,13 @@ export default function PublicSlotPicker({
   // the visitor's own. Either can be changed in the picker.
   // A day passed from the provider's calendar uses that zone even for a visit at the customer's home.
   const placeTz = (preferredDay || eventType.location_mode === "in_person") && placeTimezone ? placeTimezone : null;
-  const [tz, setTz] = useState<string>(() => initialFinish?.zone || placeTz || detectTimezone());
+  const query = useSearchParams();
+  const [tz, setTz] = useState(() => {
+    // Back removes the suggested instant but keeps the clock the visitor chose.
+    const chosen = !preferredDay && safeZone(query.get("slot_tz"));
+    return initialFinish?.zone || chosen || placeTz || detectTimezone();
+  });
+  const [missedSlot, setMissedSlot] = useState(false);
   // Known in the browser only: the server that draws the page first has a clock of its own.
   const [elsewhere, setElsewhere] = useState(false);
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
@@ -179,7 +187,7 @@ export default function PublicSlotPicker({
     desired_from?: string;
     desired_to?: string;
   }) => {
-    if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
+    if (!listed || hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
       client_request_id,
       expected_event_type_id: eventType.id,
@@ -240,6 +248,7 @@ export default function PublicSlotPicker({
       if (cutoff === null || end > cutoff) return;
     }
     choice.current.changed = true;
+    setMissedSlot(false);
     setPicked(slot.start);
     const params = new URLSearchParams({
       ...(finishBy === null ? {} : { finish_by: finishBy, finish_tz: tz }),
@@ -263,9 +272,8 @@ export default function PublicSlotPicker({
     );
   };
 
-  // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
-  // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
-  // is still the person's own, on the next screen. A time that is gone, or a value that isn't one, changes nothing.
+  // A link from the embedded calendar or MCP can suggest a time. Only a fresh exact
+  // match opens the form. The customer still reviews and confirms the booking.
   const slotRead = useRef(false);
   useEffect(() => {
     if (slotRead.current) return;
@@ -274,7 +282,9 @@ export default function PublicSlotPicker({
     const asked = here.searchParams.get("slot");
     if (!asked) return;
     // Taken out of the address, so coming back to this page shows the times instead of leaving again.
+    const duration = here.searchParams.get("duration");
     here.searchParams.delete("slot");
+    here.searchParams.delete("duration");
     try {
       window.history.replaceState(window.history.state, "", `${here.pathname}${here.search}${here.hash}`);
     } catch {
@@ -295,10 +305,11 @@ export default function PublicSlotPicker({
         // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
         if (!onScreen.current || choice.current.changed) return;
         const slot = checkedSlots(res, eventType, tz, hostId).find((candidate) => Date.parse(candidate.start) === at);
-        if (slot) handlePick(slot);
+        if (slot && (duration === null || duration === String(eventType.default_duration))) handlePick(slot);
+        else setMissedSlot(true);
       })
       .catch(() => {
-        /* The times below are the page's own read. */
+        if (onScreen.current && !choice.current.changed) setMissedSlot(true);
       });
     // Read once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,6 +347,12 @@ export default function PublicSlotPicker({
         </div>
       </div>
 
+      {missedSlot && (
+        <p role="status" className="rounded-xl bg-app-surface-muted px-4 py-3 text-sm text-app-text">
+          We couldn’t confirm that time. Choose from the latest openings below.
+        </p>
+      )}
+
       {hostMissing ? (
         <div className="space-y-2 rounded-xl border border-app-border bg-app-surface p-3">
           <p className="text-sm text-app-text" role="status">We couldn’t confirm times with the person you chose.</p>
@@ -357,7 +374,7 @@ export default function PublicSlotPicker({
         </p>
       )}
 
-      {/* The service waitlist cannot restrict an opening to a named person. */}
+      {/* Waitlists cover listed services only and cannot promise a named person. */}
       <SlotPicker
         initialDay={tz === placeTz ? preferredDay : null}
         finishBy={finishBy}
@@ -375,7 +392,7 @@ export default function PublicSlotPicker({
         }}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={hostId ? undefined : (day) => {
+        onNotifyMe={!listed || hostId ? undefined : (day) => {
           choice.current.changed = true;
           // Pin the choice when the form opens, even if sign-in expires before submit.
           setAccountOnly(hasActiveSession());
@@ -387,7 +404,7 @@ export default function PublicSlotPicker({
 
       <WaitlistJoinSheet
         key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents, eventType.currency])}
-        open={waitlistOpen && !hostId}
+        open={listed && waitlistOpen && !hostId}
         day={waitlistDay}
         timezone={tz}
         service={eventType}

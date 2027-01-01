@@ -104,6 +104,8 @@ data class BusinessCatalogItemRow(
     val soldAt: List<String> = emptyList(),
     /** Offered as one batch, open or over. */
     val batch: ItemBatchDto? = null,
+    /** Its count is old, or nobody has said when it was made; null for one to go by, and for a register's. */
+    val countAsk: CountAsk? = null,
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -276,6 +278,7 @@ data class BusinessCatalogItemDraft(
             isOrderable = orderable?.let { it && canBeOrdered },
             stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
             sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
+            seenQuantity = stockWas.trim().toIntOrNull(),
             imageUrl = imageUrl,
             imageFileId = imageFileId.takeIf { imageUrl != null },
             sendsPhoto = imageUrl != imageWas,
@@ -466,4 +469,10 @@ internal fun BusinessCatalogManagedItemDto.asRow(): BusinessCatalogItemRow =
         options = modifiers.orEmpty(),
         soldAt = soldAt.orEmpty(),
         batch = batch,
+        countAsk =
+            when {
+                oldCount?.byHand == true -> CountAsk.Old(details?.countedAt)
+                countUndated == true -> CountAsk.Undated
+                else -> null
+            },
     )

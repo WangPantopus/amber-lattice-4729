@@ -121,4 +121,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { isShown, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
+module.exports = { NOT_VISITED, isShown, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
