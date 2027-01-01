@@ -1,4 +1,4 @@
--- Backwards compatible: same signatures, columns and grants. No change to
+-- Backwards compatible: yes. Same signatures, columns and grants. No change to
 -- captured amounts or the paid_count used to price the next transaction.
 -- Closing an unattended pickup on a timer does not record counter money.
 -- A prepaid order can have a real receipt before the customer collects it.
