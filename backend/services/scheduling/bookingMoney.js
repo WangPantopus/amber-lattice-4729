@@ -447,7 +447,7 @@ function balanceTerms(described, basis, lineItems) {
   // The first line is the booking. Tax and any extra work are separate.
   const first = lineItems?.[0];
   if (lineItems !== undefined && (first?.amount_cents !== balanceCents || (first.quantity ?? 1) !== 1)) {
-    throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+    throw fail(409, 'BALANCE_LINE', `${money(balanceCents)} is left to pay for this booking. Keep that as the first line, and add anything extra as its own line.`);
   }
   return { ...depositSale(basis), balanceCents };
 }
