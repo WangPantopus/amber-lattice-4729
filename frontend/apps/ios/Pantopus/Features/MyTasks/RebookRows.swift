@@ -112,7 +112,7 @@ struct RebookShowAll: View {
     }
 }
 
-/// The blue "Rebook", across a card of the strip or as wide as its words in a row.
+/// Fills a card in the strip or fits its label in a row.
 struct RebookButton: View {
     let gig: RebookableGigDTO
     let fillsWidth: Bool
@@ -121,8 +121,8 @@ struct RebookButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Icon(.arrowsRepeat, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
-                Text("Rebook")
+                Icon(.clipboardList, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
+                Text("View task")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextInverse)
             }

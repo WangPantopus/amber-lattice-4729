@@ -55,7 +55,7 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * "Rebook a favorite helper" rail — mirrors iOS `RebookRailView.swift`.
+ * Past helpers above My tasks. Each card opens the original task.
  *
  * Backend: `GET /api/gigs/rebookable` (`backend/routes/gigs.js:2885`).
  * The rail renders nothing while loading, nothing on failure, and nothing
@@ -259,13 +259,13 @@ private fun RebookRailHeader() {
         modifier = Modifier.padding(horizontal = Spacing.s4).testTag("rebookRailHeader"),
     ) {
         Text(
-            text = "Rebook a favorite helper",
+            text = "Past helpers",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
         )
         Text(
-            text = "One tap to rehire",
+            text = "Review your previous tasks",
             fontSize = 12.sp,
             color = PantopusColors.appTextMuted,
         )
@@ -339,13 +339,13 @@ private fun RebookCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PantopusIconImage(
-                    icon = PantopusIcon.ArrowsRepeat,
+                    icon = PantopusIcon.ClipboardList,
                     contentDescription = null,
                     size = 13.dp,
                     tint = PantopusColors.appTextInverse,
                 )
                 Text(
-                    text = "Rebook",
+                    text = "View task",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = PantopusColors.appTextInverse,
