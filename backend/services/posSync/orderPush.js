@@ -7,7 +7,8 @@
  * and nothing is thrown.
  *
  * The ticket carries the buyer's first name and the order code, the lines, and the buyer's note (D-INV-5): never a
- * last name, an email, a phone number or an address.
+ * last name, an email, a phone number or an address. An order that is brought or sent never goes there at all: not its note, not
+ * where it goes, not what that costs (the founder, December 30, 2026).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -41,8 +42,12 @@ async function pickupTextOf(order) {
   return views.scheduleKeys(order, (await views.pickupZones([order])).get(order.location_id) || null).scheduled_pickup_text;
 }
 
+/** The ways of getting an order that a POS hears of: the buyer comes to the counter. */
+const AT_THE_COUNTER = ['pickup', 'curbside'];
+
 /** What the POS is told: built from the order's own rows, with nothing about the buyer beyond a first name. */
 async function ticketOf(order) {
+  if (!AT_THE_COUNTER.includes(order.fulfillment_mode)) throw new Error('An order that is brought or sent is never handed to a POS');
   const { data: lines, error } = await supabaseAdmin.from('BusinessOrderItem')
     .select('name_snapshot, quantity, unit_price_cents, modifiers_cents, selected_modifiers, item_note').eq('order_id', order.id).order('created_at');
   if (error) throw new Error(error.message);
@@ -119,7 +124,7 @@ function wordsFor(err, order, label) {
 async function pushAcceptedOrder(order) {
   let provider = null;
   try {
-    if (!order?.id || order.external_order_id) return { pushed: false };
+    if (!order?.id || order.external_order_id || !AT_THE_COUNTER.includes(order.fulfillment_mode)) return { pushed: false };
     const rows = (await connections.list(order.business_user_id))
       .filter((row) => PUSH_TO.includes(row.provider) && row.status === 'active' && row.push_orders === true)
       .sort((a, b) => PUSH_TO.indexOf(a.provider) - PUSH_TO.indexOf(b.provider));

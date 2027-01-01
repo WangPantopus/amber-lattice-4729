@@ -84,8 +84,10 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: order.business_user_id });
   const coupon = priced.coupon?.applied ? priced.coupon : null;
   // What the card pays, and how it divides: all of it without a gift card; with one, the gift card paid the sale
-  // first, then the tax, then the tip (orderTender.cardShare).
+  // first, then what bringing or sending it costs, the tax and the tip (orderTender.cardShare).
   const share = tender().cardShare(order);
+  // What the card pays for bringing or sending it: the shop's own money, and nothing Pantopus takes a percentage of.
+  const sent = share.feeCents + share.chargesCents;
   const made = await stripeService().createPaymentIntentForGig({
     payerId: viewer.id,
     guest: guestCheckout.paymentGuest(viewer),
@@ -98,16 +100,22 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
       type: 'catalog_order', order_id: order.id, business_user_id: order.business_user_id, order_number: order.order_number, way_in: priced.wayIn,
       ...(stockCheck ? { stock_check: stockCheck } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
+      ...(sent > 0 ? { fulfillment_mode: order.fulfillment_mode, ...(share.chargesCents > 0 ? { item_charges_cents: share.chargesCents } : {}) } : {}),
     },
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
-    sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents,
+    sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents, ...(sent > 0 ? { fulfillmentCents: sent } : {}),
       // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
       payoutAfter: slots().payoutAfter(order) },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
   const payment = made.payment || await readPayment(made.paymentId);
+  // Priced as if it were goods, Pantopus would take its percentage of it: such a payment is never asked for.
+  if (sent > 0 && Number(payment?.metadata?.fulfillment_cents) !== sent) {
+    await stripeService().cancelAuthorization(made.paymentId).catch(() => null);
+    throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
+  }
   return { payment, clientSecret: made.clientSecret };
 }
 
