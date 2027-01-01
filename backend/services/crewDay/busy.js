@@ -72,8 +72,8 @@ async function spansOf(businessId, fromMs, toMs) {
 async function crewDayBusyIntervals(businessId, fromMs, toMs) {
   if (!businessId || !Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new TypeError('crewDayBusyIntervals needs a business and two times');
   if (toMs <= fromMs) return [];
-  // 130150 includes the travel time actually held for each worker. Falling back
-  // to spansOf on an older database could offer a time the worker already owes.
+  // 20261231130330 includes the travel time actually held for each worker. Falling
+  // back to spansOf on an older database could offer a time the worker already owes.
   try {
     const args = { p_business_id: businessId, p_from: new Date(fromMs).toISOString(), p_to: new Date(toMs).toISOString() };
     // An appointment or assignment can change between pages without changing
