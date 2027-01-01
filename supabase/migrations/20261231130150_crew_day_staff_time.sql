@@ -1,7 +1,8 @@
 -- D22. Apply after 20261231130140 and 20261231101900. Backwards compatible:
 -- the existing signatures, callers, grants and lock order stand. No table or data changes.
--- Roll back the reader first. With team scheduling paused, restore the two original
--- functions from 20261229401020 and 20261231101900, then drop crew_day_staff_time.
+-- Roll back the reader first. With team scheduling paused, restore crew_day_busy from
+-- 20261229401020 and crew_day_team_held and crew_day_hold_resources from 20261231101900.
+-- Then drop crew_day_staff_time and crew_day_apply_claims.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -78,7 +79,7 @@ $$;
 -- What it holds already is never in the way of its own day: when the team says later that it needs longer between streets, and somebody else is there
 -- by then, whoever and whatever was on the day keeps the minutes it had. So a day can start, let somebody go or be called off whatever its team says
 -- now. `p_new` are the hours that this change brings (null: none); those, and who or what comes on, are held with today's minutes or not at all.
-CREATE OR REPLACE FUNCTION public.crew_day_hold_resources(p_day_id uuid, p_new tstzrange DEFAULT NULL)
+CREATE FUNCTION public.crew_day_apply_claims(p_day_id uuid, p_new tstzrange, p_opening boolean)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -135,7 +136,7 @@ BEGIN
   -- waiting, without locking the appointment or waiting on any more route rows.
   -- BP.3: only at initial opening can existing work inside the original window
   -- reduce places. A new assignment, extension or move must fit in its own right.
-  IF day.status = 'open' AND own IS NOT NULL
+  IF p_opening AND day.status = 'open' AND own IS NOT NULL
     AND NOT EXISTS (SELECT FROM public."BusinessResourceClaim" c WHERE c.crew_day_id = day.id)
     AND NOT EXISTS (SELECT FROM public."CrewDayBooking" b WHERE b.crew_day_id = day.id
       AND b.status IN ('booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed')) THEN
@@ -169,6 +170,40 @@ BEGIN
     SELECT day.id, w.u, day.business_user_id, w.starts, w.ends FROM unnest(who, since, until) w(u, starts, ends) ORDER BY w.u, w.starts
     ON CONFLICT (crew_day_id, unit_id, guard_start) DO UPDATE SET guard_end = excluded.guard_end, released_at = NULL
       WHERE c.guard_end IS DISTINCT FROM excluded.guard_end OR c.released_at IS NOT NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_apply_claims(uuid, tstzrange, boolean) FROM PUBLIC, anon, authenticated, service_role;
+
+-- The visit trigger and prior callers cannot opt into the opening exception.
+CREATE OR REPLACE FUNCTION public.crew_day_hold_resources(p_day_id uuid, p_new tstzrange DEFAULT NULL)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT public.crew_day_apply_claims(p_day_id, p_new, false)
+$$;
+
+-- Only the day trigger sees the actual transition. A first team on an already
+-- open day is a new assignment, even when it has never had any claims.
+CREATE OR REPLACE FUNCTION public.crew_day_team_held()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF NEW.team_id IS NULL AND (TG_OP = 'INSERT' OR OLD.team_id IS NULL) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'INSERT' OR (OLD.status, OLD.kind, OLD.service_date, OLD.window_start, OLD.window_end, OLD.timezone, OLD.busy, OLD.team_id, OLD.assigned_user_ids, OLD.equipment_ids)
+    IS DISTINCT FROM (NEW.status, NEW.kind, NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone, NEW.busy, NEW.team_id, NEW.assigned_user_ids, NEW.equipment_ids) THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('booking-selection:' || NEW.business_user_id, 0));
+    PERFORM public.crew_day_apply_claims(NEW.id, CASE WHEN TG_OP = 'INSERT' OR (OLD.service_date, OLD.window_start, OLD.window_end, OLD.timezone)
+      IS DISTINCT FROM (NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone) THEN public.crew_day_span(NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone) END,
+      NEW.status = 'open' AND (TG_OP = 'INSERT' OR OLD.status IN ('draft', 'declined', 'awaiting_crew', 'pending_review')));
+  END IF;
+  RETURN NULL;
 END;
 $$;
 
