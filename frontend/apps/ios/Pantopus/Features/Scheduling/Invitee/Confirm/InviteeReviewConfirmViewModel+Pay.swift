@@ -34,6 +34,7 @@ extension InviteeReviewConfirmViewModel {
             unpaidToken = response.manageToken
             unpaidBookingId = response.booking.id
             unpaidSecret = isBusiness ? nil : secret
+            keepCoupon(response.couponReservationVersion)
             // Another tab was opened meanwhile: the card form doesn't open by itself, Pay waits here.
             guard paymentScreen.visit == visit else { return showUnpaid() }
             await pay(manageToken: response.manageToken, clientSecret: secret)
@@ -58,6 +59,8 @@ extension InviteeReviewConfirmViewModel {
     func pay(manageToken: String, clientSecret: String? = nil) async {
         guard attempt.current, let visit = paymentScreen.visit, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
+        // Being paid from here on: only a card form closed without paying lets the coupon go again.
+        let couponHold = BookingCoupon.shared.startPaying(pageSlug: slug, eventTypeSlug: eventTypeSlug)
         let payment = BookingPayment(manageToken: manageToken, client: client, bookingId: id) { [weak self] in
             guard let self else { return false }
             return paymentScreen.visit == visit && attempt.current && unpaidBookingId == id &&
@@ -80,14 +83,17 @@ extension InviteeReviewConfirmViewModel {
             // Accepted and not heard of yet: the booking's own page says how it stands, and only asks.
             finish(manageToken: manageToken)
         case .left:
+            keepCoupon(couponHold?.version)
             showUnpaid()
         case let .declined(message):
+            keepCoupon(nil)
             show(title: "Your payment didn't go through", message: message)
         case let .closed(message):
             forgetUnpaid()
             show(title: "That time was let go", message: message)
             state = .timeReleased
         case let .refused(message), let .tryAgain(message):
+            keepCoupon(nil)
             show(title: "Not paid yet", message: message)
         case .settling:
             showChecking()
@@ -104,6 +110,12 @@ extension InviteeReviewConfirmViewModel {
         // Ready before D3 is pushed: its Done pops back onto this screen, which would otherwise stay in its shimmer.
         state = .ready
         push(.inviteeConfirmed(manageToken: manageToken))
+    }
+
+    /// The booking isn't paid: leaving lets it go, with the coupon, when `version` names its hold.
+    private func keepCoupon(_ version: String?) {
+        let coupons = BookingCoupon.shared
+        coupons.booked(pageSlug: slug, eventTypeSlug: eventTypeSlug, unpaid: .init(version: version))
     }
 
     private func forgetUnpaid() {

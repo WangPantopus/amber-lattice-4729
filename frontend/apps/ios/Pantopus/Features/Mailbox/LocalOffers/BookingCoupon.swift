@@ -32,6 +32,14 @@ final class BookingCoupon {
     /// The coupons of the bookings open now, the newest last.
     private var attached: [Attached] = []
 
+    /// A booking made with a coupon and not paid, which keeps the time and the coupon.
+    struct Unpaid {
+        /// The server's name for that hold; nil when a payment was tried, or the name never came: it isn't let go from here.
+        let version: String?
+    }
+
+    private var unpaid: [Attached.ID: Unpaid] = [:]
+
     @discardableResult
     func attach(_ coupon: Attached) -> Attached {
         attached.append(coupon)
@@ -53,7 +61,10 @@ final class BookingCoupon {
 
         deinit {
             let coupon = coupon
-            Task { @MainActor in BookingCoupon.shared.clear(coupon) }
+            Task { @MainActor in
+                BookingCoupon.shared.clear(coupon)
+                await BookingCoupon.shared.letGo(coupon)
+            }
         }
     }
 
@@ -65,6 +76,51 @@ final class BookingCoupon {
     /// Signed out in the middle of one: the next person's booking takes no coupon of theirs.
     func signedOut() {
         attached = []
+        unpaid = [:]
+    }
+
+    /// The booking this service's coupon went with isn't paid.
+    func booked(pageSlug: String, eventTypeSlug: String, unpaid booking: Unpaid) {
+        guard let coupon = coupon(pageSlug: pageSlug, eventTypeSlug: eventTypeSlug) else { return }
+        unpaid[coupon.id] = booking
+    }
+
+    /// Its payment starts: from now on it may be paid, so leaving no longer lets go of it. Answers how it stood.
+    func startPaying(pageSlug: String, eventTypeSlug: String) -> Unpaid? {
+        coupon(pageSlug: pageSlug, eventTypeSlug: eventTypeSlug).flatMap { unpaid.removeValue(forKey: $0.id) }
+    }
+
+    /// They left the checkout unpaid: the booking is let go, and with it the time and the coupon. Asked once; when that
+    /// didn't work, or mustn't be asked, they are told where the booking is.
+    func letGo(_ coupon: Attached?) async {
+        guard let coupon, let booking = unpaid.removeValue(forKey: coupon.id) else { return }
+        if let version = booking.version {
+            let call = MailOffersEndpoints.release(deliveryId: coupon.deliveryId, version: version)
+            // Its own task: the screen that waits for it may close meanwhile.
+            let answer = Task { try await APIClient.shared.request(call, as: OfferReleaseResponse.self) }
+            if await (try? answer.value) != nil { return }
+        }
+        Task { await sayItIsStillThere() }
+    }
+
+    /// Over whatever is on screen: the checkout may be closed by now.
+    private func sayItIsStillThere() async {
+        // Not on a checkout that is still sliding away.
+        try? await Task.sleep(for: .milliseconds(600))
+        guard AuthManager.shared.accessToken != nil, var top = AppScenes.currentWindow?.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        let alert = UIAlertController(
+            title: "Check your booking",
+            message: "It may still hold your time and your coupon. In My bookings you can see whether it's paid, finish paying or cancel it.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Not now", style: .cancel))
+        alert.addAction(UIAlertAction(title: "My bookings", style: .default) { _ in
+            DeepLinkRouter.shared.handle(path: "/scheduling/my-bookings")
+        })
+        top.present(alert, animated: true)
     }
 
     /// The coupon for this service's booking, if one rides along.
