@@ -116,7 +116,7 @@ const applies = (day, now = Date.now()) => Boolean(switchOf(day)) && mayHave(day
 async function look(day, { exceptId = null, now = Date.now() } = {}) {
   if (!applies(day, now)) return null;
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== exceptId);
-  const taken = reads().committedIn(rows, day);
+  const taken = require('./reads').committedIn(rows, day);
   // A place offered to a home that waited in line is promised until its price ends.
   const promised = await bookings().offeredFromLine(rows.filter((b) => b.status === 'price_offered' && Date.parse(b.quote_expires_at) > now).map((b) => b.id));
   const found = await room(day, rows, { now });
