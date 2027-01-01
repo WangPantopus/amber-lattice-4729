@@ -77,18 +77,24 @@ extension CrewDayVisitModel {
 
     /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
     func changeCard(_ yes: CrewDayYes?) async {
-        guard visit?.mayChangeCard == true, !cardTerms.isReading, !cardTerms.isShut else { return }
+        guard identity.isCurrent, sheet == .card, isFree, visit?.mayChangeCard == true,
+              !cardTerms.isReading, !cardTerms.isOld, !cardTerms.isShut else { return }
         let (visitId, wasAsking, isDue) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
         // A hold is noted where the server takes its number. An older one takes the same tap once more.
         let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
         cardTerms.cardNow = nil
         let presented = visit
-        let isWanted: @MainActor () -> Bool = { self.sheet == .card && self.visit == presented && presented?.id == visitId }
+        let isWanted: @MainActor () -> Bool = {
+            self.identity.isCurrent && self.sheet == .card && self.visit == presented && presented?.id == visitId
+        }
         let bank = pays ? bank(isDue ? "card" : "hold") : nil
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
             return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
+        }
+        if card.refusal == "CARD_STATUS_ONLY" {
+            return await cardStatusOnly(visible: isWanted())
         }
         if let error = card.lastError, denied(error) {
             if pays, leavesOpen(error) { return await lost(error) }
