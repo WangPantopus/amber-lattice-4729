@@ -65,7 +65,7 @@ struct CrewDayFormView: View {
     var body: some View {
         Group {
             if let list = model.list {
-                form(list)
+                form(list).task(id: model.draft.service) { await model.readPackageChoices() }
             } else {
                 VStack(spacing: Spacing.s0) {
                     ContentDetailTopBar(title: title, onBack: onBack, action: nil, scalesType: true)
