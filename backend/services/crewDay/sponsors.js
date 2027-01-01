@@ -180,13 +180,15 @@ async function stop(id, userId, body = {}) {
 }
 
 /**
- * Pantopus puts in what is missing for `need`. Counted from what is there, so a repeat adds nothing. Its ref says how much was covered before, from the same row:
- * the same step told twice is one entry, and when other money moved in between, what is missing then gets an entry of its own.
+ * Pantopus puts in what is missing for a step, `{ kind, cents, ref }`. Counted from what is there, so a repeat adds nothing. Its ref says how much was covered
+ * before, from the same row: the same step told twice is one entry, and when other money moved in between, what is missing then gets an entry of its own.
+ * The entries are read after the sums: sums that the step itself has lowered already, told by somebody else a moment ago, would look like money that is missing.
  */
-async function cover(id, need, ref, actor, note) {
+async function cover(id, step, as, actor, note) {
   const fund = await one(id);
-  const missing = need - funds.freeOf(fund);
-  if (missing > 0) await funds.move(id, 'covered', missing, `${ref}:${fund.covered_cents}`, { actor, note });
+  const missing = step.cents - funds.freeOf(fund);
+  if (missing <= 0 || (await entriesOf(id)).some((e) => e.kind === step.kind && e.ref === step.ref)) return;
+  await funds.move(id, 'covered', missing, `${as}:${fund.covered_cents}`, { actor, note });
 }
 
 /** POST /sponsors/:id/finish: once the day is over or it was stopped, and nothing is sent by itself any more. What a card refused doesn't hold it up: that money stays kept for its home (./funds.js, settle). */
@@ -201,7 +203,7 @@ async function finish(id, userId) {
   const credits = await creditsOf(id);
   if (credits.some((c) => c.state === 'claimed' || funds.stillSends(c))) throw refuse(409, 'FUND_PROMISED', 'A home or the crew still gets something from it. It can end once that is sent.');
   if (credits.some((c) => ['used', 'reversed'].includes(c.state)) && fund.terms.coordination_cents) {
-    if (!(await entriesOf(id)).some((e) => e.kind === 'cost' && e.ref === 'coordination')) { await cover(id, fund.terms.coordination_cents, 'coordination', userId, 'The sponsor\'s money was gone'); await funds.move(id, 'cost', fund.terms.coordination_cents, 'coordination', { actor: userId }); }
+    if (!(await entriesOf(id)).some((e) => e.kind === 'cost' && e.ref === 'coordination')) { await cover(id, { kind: 'cost', cents: fund.terms.coordination_cents, ref: 'coordination' }, 'coordination', userId, 'The sponsor\'s money was gone'); await funds.move(id, 'cost', fund.terms.coordination_cents, 'coordination', { actor: userId }); }
   }
   await funds.set(id, 'closed', 'It ended');
   return page(id);
@@ -230,7 +232,7 @@ async function takenBack(id, userId, body = {}) {
   if (!(await entriesOf(id)).some((e) => e.kind === 'returned' && e.ref === ref)) {
     if (sum > fund.funded_cents - fund.returned_cents) throw bad('That is more than this sponsor paid and hasn\'t had back.', 'cents');
     await stopNow(fund, 'The sponsor\'s money was taken back', userId);
-    await cover(id, sum, `taken:${ref}`, userId, 'The sponsor took its money back');
+    await cover(id, { kind: 'returned', cents: sum, ref }, `taken:${ref}`, userId, 'The sponsor took its money back');
   }
   await funds.move(id, 'returned', sum, ref, { actor: userId, note: 'taken back' });
   return page(id);
