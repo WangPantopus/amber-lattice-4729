@@ -340,16 +340,10 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         }
     }
 
-    /// One-tap rebook from the "Rebook a favorite helper" rail. Opens the
-    /// composer for the completed task's category.
-    ///
-    /// RN additionally prefills the task *title*, which the native compose
-    /// route cannot carry — `HubRoute.composeGig` takes `category` only
-    /// (HubTabRoot.swift:213), and widening it would touch every existing
-    /// caller. Category prefill ships; title prefill is recorded as a gap.
-    public func rebook(_ gig: RebookableGigDTO) {
-        guard canDisplay else { return }
-        onRebook(gig)
+    /// Open the original task by ID. A category alone cannot address a private request.
+    func openPastTask(_ gig: RebookableGigDTO) {
+        guard canDisplay, LaunchFeatures.openGigs, !gig.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        onOpenTask(MyGigDTO(id: gig.id, title: gig.title ?? ""))
     }
 
     public var topBarAction: TopBarAction? {
@@ -470,7 +464,6 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
     private let onLeaveReview: @MainActor (MyGigDTO) -> Void
     private let onPostTask: @MainActor () -> Void
     private let onRepost: @MainActor (MyGigDTO) -> Void
-    private let onRebook: @MainActor (RebookableGigDTO) -> Void
     private let now: @Sendable () -> Date
 
     // MARK: - Local data
@@ -500,7 +493,8 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         onLeaveReview: @escaping @MainActor (MyGigDTO) -> Void = { _ in },
         onPostTask: @escaping @MainActor () -> Void = {},
         onRepost: @escaping @MainActor (MyGigDTO) -> Void = { _ in },
-        onRebook: @escaping @MainActor (RebookableGigDTO) -> Void = { _ in },
+        // Legacy roots still pass a public composer callback. Never use it for a named helper.
+        onRebook _: @escaping @MainActor (RebookableGigDTO) -> Void = { _ in },
         identity: (() -> GigStopViewModel.Identity?)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -515,7 +509,6 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         self.onLeaveReview = onLeaveReview
         self.onPostTask = onPostTask
         self.onRepost = onRepost
-        self.onRebook = onRebook
         self.now = now
     }
 
