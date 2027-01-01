@@ -438,8 +438,9 @@ final class CustomerWaitlist {
             account = viewer
             leaving = nil
         }
-        guard leaving == nil else { return }
+        // A join or refresh during Leave needs one fresh read once the write settles.
         revision += 1
+        guard leaving == nil else { return }
         let request = revision
         left = false
         state = .loading
@@ -465,24 +466,25 @@ final class CustomerWaitlist {
             return
         }
         leaving = entry.id
-        defer { if viewer == account { leaving = nil } }
-        let uncertain = State.check("We couldn’t confirm whether you left. Check your waitlists again.")
+        let request = revision
+        let result: Result<WaitlistLeaveResponse, Error>
         do {
             let endpoint = SchedulingEndpoints.leaveMyWaitlist(id: entry.id) { try viewer.check() }
             let response: WaitlistLeaveResponse = try await client.request(endpoint)
-            guard viewer == Self.current, viewer == account else { return }
-            guard response.waitlist.id == entry.id, response.waitlist.status == "cancelled" else {
-                state = uncertain
-                return
-            }
+            result = .success(response)
+        } catch {
+            result = .failure(error)
+        }
+        guard viewer == account else { return }
+        leaving = nil
+        guard viewer == Self.current else { return }
+        guard request == revision else { return await load(for: viewer) }
+        let uncertain = State.check("We couldn’t confirm whether you left. Check your waitlists again.")
+        switch result {
+        case let .success(response) where response.waitlist.id == entry.id && response.waitlist.status == "cancelled":
             state = .ready(rows.filter { $0.id != entry.id })
             left = true
-        } catch {
-            guard viewer == Self.current, viewer == account else { return }
-            guard let error = error as? SchedulingError else {
-                state = uncertain
-                return
-            }
+        case let .failure(error as SchedulingError):
             switch error {
             case .conflict("WAITLIST_CHANGED", _):
                 state = .check("An opening notice may already be on its way. Check your waitlists again.")
@@ -491,6 +493,8 @@ final class CustomerWaitlist {
             default:
                 state = uncertain
             }
+        default:
+            state = uncertain
         }
     }
 }
