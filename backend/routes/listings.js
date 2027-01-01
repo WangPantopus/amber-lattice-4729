@@ -2,6 +2,7 @@
 // LISTING ROUTES — Marketplace (Buy / Sell / Free)
 // ============================================================
 
+const { randomUUID } = require('node:crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -577,9 +578,8 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
     const expiresAt = endFor(resolvedType);
 
-    // Atomically claim an inventory slot BEFORE inserting the listing.
-    // The RPC uses SELECT ... FOR UPDATE to prevent concurrent creates
-    // from exceeding the cap.
+    // Reserve by listing id. The insert consumes this claim and checks actual occupancy
+    // under the same Home/layer lock, even after a slow request outlives its claim.
     const resolvedLayer = layer || CATEGORY_LAYER_MAP[category] || 'goods';
     // A listing names a Home only when the lister can access that Home (as a
     // magic-post does), so nobody can fill another household's inventory cap
@@ -587,12 +587,12 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     if (homeId && !(await checkHomePermission(homeId, userId, 'home.view')).hasAccess) {
       return res.status(403).json({ error: "You can't list from that Home." });
     }
-    let slotClaimed = false;
-    if (homeId && isAddressAttached) {
+    const claimId = homeId && isAddressAttached ? randomUUID() : null;
+    if (claimId) {
       const maxCount = INVENTORY_CAPS[resolvedLayer] || 10;
       const { data: claimed, error: claimErr } = await supabaseAdmin.rpc(
         'claim_inventory_slot',
-        { p_home_id: homeId, p_layer: resolvedLayer, p_max_count: maxCount },
+        { p_home_id: homeId, p_layer: resolvedLayer, p_max_count: maxCount, p_listing_id: claimId },
       );
       if (claimErr) {
         logger.error('marketplace.create.slot_claim_error', { error: claimErr.message });
@@ -603,10 +603,10 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
           error: `Inventory cap reached: max ${maxCount} active ${resolvedLayer} listings per address`,
         });
       }
-      slotClaimed = true;
     }
 
     const listingData = {
+      ...(claimId ? { id: claimId } : {}),
       user_id: userId,
       title,
       description: description || null,
@@ -693,17 +693,19 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     } catch (insertErr) {
       if (!(insertErr instanceof DealError)) logger.error('marketplace.create.error', { error: insertErr.message, userId });
       // Release the inventory slot if we claimed one before the failed insert
-      if (slotClaimed) {
+      if (claimId) {
         // Query builders are thenables without .catch: wrap the call so it is
         // sent, and log a refused or failed release instead of throwing here.
         const { error: relErr } = await Promise.resolve(supabaseAdmin.rpc('release_inventory_slot', {
           p_home_id: homeId,
           p_layer: resolvedLayer,
+          p_listing_id: claimId,
         })).catch(err => ({ error: err }));
         if (relErr) logger.warn('marketplace.create.slot_release_error', { error: relErr.message });
       }
       if (insertErr instanceof DealError) throw insertErr;
       if (leaving) await leaving.undo();
+      if (insertErr.code === 'PT409' && insertErr.message === 'INVENTORY_CAP') return inventoryFull(res);
       return res.status(500).json({ error: 'Failed to create listing' });
     }
 
@@ -1817,6 +1819,10 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
 });
 
 
+function inventoryFull(res) {
+  return res.status(409).json({ error: 'This Home has no more space for listings of this kind.', code: 'INVENTORY_CAP' });
+}
+
 /** An address-attached listing counts toward its Home's inventory cap. */
 function isAddressAttachedListing(listing) {
   return Boolean(listing?.home_id && listing.is_address_attached);
@@ -1827,10 +1833,11 @@ function isAddressAttachedListing(listing) {
  * builders are thenables without .catch, so the call is wrapped; a refused or
  * failed release is logged, never thrown.
  */
-async function releaseListingSlot(listing, context) {
+async function releaseListingSlot(listing, context, failedClaim = false) {
   const { error } = await Promise.resolve(supabaseAdmin.rpc('release_inventory_slot', {
     p_home_id: listing.home_id,
     p_layer: listing.layer,
+    ...(failedClaim ? { p_listing_id: listing.id } : {}),
   })).catch(err => ({ error: err }));
   if (error) logger.warn('marketplace.slot_release_error', { error: error.message, listingId: listing.id, context });
 }
@@ -1911,12 +1918,12 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // Held for an accepted offer or trade it never gave the slot back: there is none to claim, and it goes back once the item is put away or sold to
     // somebody else.
     const held = isAddressAttachedListing(existing) && await heldForSomeone(existing);
-    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing) && !held;
+    const reclaimsSlot = status === 'active' && !['active', 'pending_pickup'].includes(existing.status) && isAddressAttachedListing(existing);
     if (reclaimsSlot) {
       const maxCount = INVENTORY_CAPS[existing.layer] || 10;
       const { data: claimed, error: claimErr } = await supabaseAdmin.rpc(
         'claim_inventory_slot',
-        { p_home_id: existing.home_id, p_layer: existing.layer, p_max_count: maxCount },
+        { p_home_id: existing.home_id, p_layer: existing.layer, p_max_count: maxCount, p_listing_id: existing.id },
       );
       if (claimErr) {
         logger.error('marketplace.status.slot_claim_error', { error: claimErr.message, listingId: id });
@@ -1949,17 +1956,21 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       .select('id, status, sold_at, archived_at')
       .maybeSingle();
 
+    if (error?.code === 'PT409' && error.message === 'INVENTORY_CAP') {
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_full', true);
+      return inventoryFull(res);
+    }
     if (error?.status) {
-      if (reclaimsSlot) await releaseListingSlot(existing, 'status_refused');
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_refused', true);
       throw error;
     }
     if (!error && !listing) {
-      if (reclaimsSlot) await releaseListingSlot(existing, 'status_changed_meanwhile');
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_changed_meanwhile', true);
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     }
     if (error) {
       logger.error('Error updating listing status', { error: error.message, listingId: id });
-      if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed', true);
       return res.status(500).json({ error: 'Failed to update listing status' });
     }
     // Sold to the buyer whose card was held: that sale gives it back (afterSale).
