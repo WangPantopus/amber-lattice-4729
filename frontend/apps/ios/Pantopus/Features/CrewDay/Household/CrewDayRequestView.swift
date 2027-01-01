@@ -132,7 +132,11 @@ struct CrewDayRequestView: View {
         let live = live(request)
         VStack(spacing: Spacing.s3) {
             CrewDayProblemNote(text: model.problem)
-            if let day = request.offer {
+            if let visit = request.offer?.bookingId {
+                // Reserved on the day that opened: the page leads to the visit, not to a price.
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+            } else if let day = request.offer {
                 PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
             } else if let visit = request.reservedVisit {
