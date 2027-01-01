@@ -74,6 +74,7 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.denyTeamAccess() }
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.

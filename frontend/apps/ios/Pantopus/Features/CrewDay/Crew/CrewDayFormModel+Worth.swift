@@ -23,6 +23,10 @@ extension CrewDayFormModel.Draft {
 }
 
 extension CrewDayFormModel {
+    func keeps(_ cents: Int) -> Int? {
+        list.map { CrewDayOfferPreview.keeps(cents, taxBp: taxRateBp ?? 0, feePct: $0.feePct) }
+    }
+
     /// The prices as they are sent: a tax that was said here goes for all of them, and so do the trip's minutes.
     var sentPrices: [CrewDayPriceInput] {
         let trip = draft.trip
