@@ -144,11 +144,12 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             is NetworkResult.Failure -> {
                 _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
                 val refused = CrewDayUiState.Error(result.error)
-                val leaves = leavesWhenClosed && refused.closed
+                // Asked before what the page shows now: a later answer has let this person in since.
+                val leaves = leavesWhenClosed && refused.closed && turn > shown
                 if (_state.value !is CrewDayUiState.Loaded || leaves) _state.value = refused
                 if (leaves) {
                     // A read that began before this one can't bring it back either.
-                    shown = maxOf(shown, turn)
+                    shown = turn
                     exits++
                     hasLeft()
                 }
