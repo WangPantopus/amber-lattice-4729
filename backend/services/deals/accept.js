@@ -12,7 +12,6 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
-const homes = require('../dispatch/homes');
 const pauses = require('../ai/pauses');
 const standing = require('../ai/rules');
 const notificationService = require('../notificationService');
@@ -21,12 +20,15 @@ const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
 const dealStore = require('./store');
 const compare = require('./compare');
+const fixedWork = require('./fixedWork');
 const places = require('./places');
 const { providerBusyIntervals } = require('../scheduling/availabilityService');
 const scope = require('./scope');
 const takeHome = require('./takeHome');
 const words = require('./words');
 const badges = require('./badge');
+const verified = require('./verified');
+const { verificationPolicy } = require('../../utils/verificationAge');
 const work = require('./work');
 const packet = require('./talk/packet');
 const talks = require('./talk/talks');
@@ -49,12 +51,8 @@ const PAGE = 100;
 const RUN_MS = 25 * 1000;
 const KEEP_MS = 15 * 1000;
 const LIVE = ['pending', 'countered', 'pending_payment', 'accepted'];
-// Somebody looks after a child: that is read before it is promised.
-const NEVER = ['Child Care'];
 // What a description asks for beyond the task's own list. Words can't all be known, so a long one is read by the helper as well.
-const ASKS = /\b(?:must|have to|has to|need(?:s|ed)? to|you(?:['’]ll| will)? need|needed|requir\w*|please|bring|supply|also|plus|insur\w*|waivers?|sign(?:ed|ing)?|licen[cs]\w*|permits?|certif\w*|experienc\w*|references?|background|every|weekly|daily|monthly|each|recurring|ongoing|regular(?:ly)?|(?:two|three|four|five|[2-9]) (?:people|persons|helpers|men|women|guys|workers|movers|of you)|team|\d+[- ]?(?:year|yr|month)s?[- ]?olds?|sons?|daughters?|grand\w+|mother|father|mom|dad|elderly|disab\w*|wheelchair|pets?|dogs?|cats?|medic\w*|driv(?:e|ing)|ladders?|roofs?|gutters?|chemicals?|asbestos|mold|cash|tips?|deposit|unless|only if|if you)\b/i;
 const DESCRIPTION_MOST = 240;
-const CHILDREN = /\b(?:child(?:ren|care)?|kids?|toddlers?|bab(?:y|ies|ysit\w*)|infants?|newborns?)\b/i;
 // The same as a negotiation's own lead (talk/run.js): time to read of it, and to get there.
 const LEAD_MS = 3 * 60 * MINUTE;
 // The poster can pick such a yes until this long before it begins: nobody is booked with five minutes to get there.
@@ -63,39 +61,26 @@ const PICK_BY_MS = 2 * 60 * MINUTE;
 // ─── What may be said yes to ───────────────────────────────────────────────
 
 const MORE = 'id, created_at, updated_at, requires_insurance, deposit_required, required_tools, special_instructions, recurrence, schedule_pattern, scope_description, logistics_details, items, care_details, event_details, remote_details, urgent_details, pickup_address, dropoff_address';
-const said = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value && String(value).trim() && !['none', 'one_time', 'once'].includes(String(value).trim().toLowerCase())));
-
-// What an older or another composer asks beside the list. Empty, "no", and one person say nothing.
-const NOTHING = ['', 'no', 'none', 'n/a', 'na', 'not needed', '1', 'false'];
-function asks(value) {
-  if (value == null || value === false || value === 0 || value === 1) return false;
-  if (Array.isArray(value)) return value.some(asks);
-  if (typeof value === 'object') return Object.values(value).some(asks);
-  return typeof value !== 'string' || !NOTHING.includes(value.trim().toLowerCase());
-}
-const DETAILS = ['scope_description', 'logistics_details', 'items', 'care_details', 'event_details', 'remote_details', 'urgent_details', 'pickup_address', 'dropoff_address'];
-
 /** Why this job isn't known well enough to promise, or null: what it includes, its day and length, and nothing asked for in words alone. Pure. */
 function inDoubt(gig, more, covers) {
   const style = gigPriceRules.priceStyle(gig);
   const text = `${gig.title || ''} ${gig.description || ''}`;
   const description = String(gig.description || '');
-  if (CHILDREN.test(text)) return 'kind';
-  if (style === 'need_now' || NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
+  if (fixedWork.CHILDREN.test(text)) return 'kind';
+  if (style === 'need_now' || fixedWork.NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
   if (!Array.isArray(gig.requirements) || (!gig.requirements.length && scope.catalogue(gig.category).items.length)) return 'scope';
   // Something its words ask for and its list doesn't: which of the two counts is the poster's to say.
-  const listed = new Set(gig.requirements.map((item) => item.key));
-  if (scope.catalogue(gig.category, text).items.some((item) => item.picked && !listed.has(item.key))) return 'scope';
+  if (fixedWork.unsaid(gig, text).length) return 'scope';
   if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
   if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
-  if (description.length > DESCRIPTION_MOST || ASKS.test(description) || DETAILS.some((key) => asks(more[key]))) return 'words';
-  return more.requires_insurance || more.deposit_required || said(more.required_tools) || said(more.special_instructions) || said(more.recurrence) || said(more.schedule_pattern) ? 'words' : null;
+  if (description.length > DESCRIPTION_MOST || fixedWork.ASKS.test(description) || fixedWork.DETAILS.some((key) => fixedWork.asks(more[key]))) return 'words';
+  return more.requires_insurance || more.deposit_required || fixedWork.said(more.required_tools) || fixedWork.said(more.special_instructions) || fixedWork.said(more.recurrence) || fixedWork.said(more.schedule_pattern) ? 'words' : null;
 }
 
-/** The poster can be counted on as far as we can see: an adult with a home we verified. A failed read is no yes. */
+/** Both the posted-price and negotiated paths require an eligible, verified poster. */
 async function posterStands(userId) {
   if (await gigEligibility.adultRefusal(userId, 'post tasks')) return false;
-  return (await homes.verifiedHomeIds(userId)).length > 0;
+  return verified.hasBoth(userId);
 }
 
 /** The yes to a job at its own price, as terms: everything asked for, in the first free hours. Null when it doesn't fit after all. */
@@ -155,7 +140,11 @@ async function fellThrough(sent, since) {
 const STOPS = ['STOPPED', 'FULL'];
 /** Asks the database to write it. Answers { bid } when it is new, else { error }. */
 async function send(row, gig, updatedAt, bid, thread = null) {
-  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt, p_bid: bid, p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null });
+  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', {
+    p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt,
+    p_bid: { ...bid, home_policy: verificationPolicy() },
+    p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null,
+  });
   if (error) throw new Error(`Automatic bid failed: ${error.message}`);
   if (data.error) logger.info('deals.auto_work_refused', { ruleId: row.id, gigId: gig.id, kind: data.error });
   return data.reused ? { error: 'REUSED' } : data;
@@ -268,6 +257,8 @@ async function consider(row, now = Date.now()) {
   const owner = await talks.accountOf(row.user_id);
   if (!owner) throw new Error('Owner read failed');
   if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
+  // Being hired by itself asks for both: until then it finds work and negotiates, and its owner answers. What was said yes to stays.
+  if (!(await verified.hasBoth(row.user_id))) { await tellVerify(row); return 0; }
   const sent = await sentBy([row.id]);
   const fell = await fellThrough(sent, config.auto.given_at);
   if (fell) { await withdraw(row, 'called_off', fell.gig?.title); return 0; }
@@ -308,6 +299,11 @@ async function tell(row, gig, bid, { settled = false } = {}) {
   await standing.recordRun({ ...row, kind: 'deal_said_yes' }, { ok: true, name: 'deal_said_yes', summary: `${settled ? 'Sent the settled bid' : 'Said yes'}: ${gig.title}, ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, price, when, settled } });
 }
 
+/** Once for an instruction, with the way to it. */
+const tellVerify = (row) => standing.notify(row.user_id, {
+  title: 'Verify who you are to go on', body: 'Pantopus can say yes only when you and the poster each have a verified home and identity. Until then I find work for you, and you answer. Bids that are out stay.',
+  link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:not-verified`, ruleId: row.id, kind: 'deal_not_verified',
+});
 /** The server stopped between a yes and saying so: said now, once. A yes of the last two minutes is still being said by whoever wrote it. */
 async function tellLeft(row, sent, now) {
   const fresh = sent.filter((bid) => isLive(bid) && Date.parse(bid.created_at) < now - 2 * MINUTE && Date.parse(bid.created_at) > now - DAY_MS);

@@ -92,9 +92,10 @@ function payeePayment(payment) {
   const visible = publicPayment(payment);
   if (!visible) return visible;
   for (const field of PAYER_PRIVATE_FIELDS) delete visible[field];
-  // That Pantopus held it by itself is between the buyer and Pantopus.
-  if (visible.metadata?.agent_attempt_id) {
-    const { agent_attempt_id: _attempt, hold_stopped_at: _stopped, hold_stop_told_at: _told, leaving_until: _leaving, ...metadata } = visible.metadata;
+  // That Pantopus held it by itself is between the buyer and Pantopus. A helper who was booked that way learns nothing of the home before its address is theirs to read.
+  if (visible.metadata?.agent_attempt_id || visible.metadata?.was_automatic) {
+    delete visible.home_id;
+    const { agent_attempt_id: _attempt, was_automatic: _was, hold_stopped_at: _stopped, hold_stop_told_at: _told, leaving_until: _leaving, ...metadata } = visible.metadata;
     visible.metadata = metadata;
   }
   visible.payment_status = statusForPayee(payment);
