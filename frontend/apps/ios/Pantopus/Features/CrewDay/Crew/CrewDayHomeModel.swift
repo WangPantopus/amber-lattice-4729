@@ -57,7 +57,11 @@ final class CrewDayHomeModel {
     var toast: ToastMessage?
     var sheet: Sheet?
     private var readNumber = 0
-    private let session = AuthManager.shared.requestSessionGeneration
+    private let openedFor = CrewDayReports.shared.asked
+    private var session: Int {
+        openedFor.session
+    }
+
     private(set) var photoReader: CrewDayAsked?
     private(set) var needsReplacement: [CrewDayPhotoReport: Set<String>] = [:]
     /// What the page was opened for comes up by itself, once.
@@ -69,7 +73,12 @@ final class CrewDayHomeModel {
     }
 
     var page: CrewDayHomePageDTO? {
-        phase.value
+        guard let home = phase.value, canShow(home) else { return nil }
+        return home
+    }
+
+    private func canShow(_ home: CrewDayHomePageDTO) -> Bool {
+        home.id == homeId && CrewDayReports.shared.mayWork(on: home.day.id, since: openedFor)
     }
 
     func load() async {
@@ -89,6 +98,10 @@ final class CrewDayHomeModel {
             guard number == readNumber, busy == nil, session == CrewDayReports.shared.asked.session else { return false }
             guard !Task.isCancelled else { throw CancellationError() }
             guard answer.home.id == homeId, !homeId.isEmpty else { throw APIError.notFound }
+            guard canShow(answer.home) else {
+                clearPage()
+                return false
+            }
             CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
@@ -174,6 +187,7 @@ final class CrewDayHomeModel {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: session)
             guard number == readNumber, session == CrewDayReports.shared.asked.session else { return }
             guard answer.home.id == homeId else { throw APIError.notFound }
+            guard canShow(answer.home), page != nil else { throw CancellationError() }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
@@ -211,6 +225,7 @@ final class CrewDayHomeModel {
             )
             guard number == readNumber, session == CrewDayReports.shared.asked.session else { throw CancellationError() }
             guard answer.home.id == homeId else { throw APIError.notFound }
+            guard canShow(answer.home), page != nil else { throw CancellationError() }
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
@@ -264,7 +279,7 @@ extension CrewDayHomeModel {
 
     func closeIfAffected(_ refusal: CrewDayAccessLoss) {
         switch refusal {
-        case let .day(id): guard page?.day.id == id else { return }
+        case let .day(id), let .route(id): guard phase.value?.day.id == id else { return }
         case let .home(id): guard homeId == id else { return }
         }
         clearPage()
@@ -272,6 +287,8 @@ extension CrewDayHomeModel {
 
     func clearPage() {
         forgetPhotoReview()
+        workStart.moved()
+        toast = nil
         phase = .gone
         needsReplacement.removeAll()
         sheet = nil

@@ -39,6 +39,7 @@ final class CrewDayReports {
     var managers: [String: CrewDayPhoneDTO] = [:]
     /// How often something was taken away since the app was opened: an answer to a read begun before is thrown away.
     var losses = 0
+    var routeLosses: [String: (who: CrewDayAsked, closed: Bool)] = [:]
     /// The days, by reader, for which the last word was that there is no number.
     var numberless: Set<String> = []
 
@@ -70,6 +71,7 @@ final class CrewDayReports {
                 self?.sendWaiting()
             }
         }
+        stops.reports = self
         stops.onArrived = { [weak self] in self?.sendReports() }
         stops.onLost = { [weak self] in self?.lost($0) }
         watch()
@@ -134,7 +136,7 @@ final class CrewDayReports {
     /// The stop's report, or a new one for it; nil while nobody is signed in. `isLate`: its day is over.
     func started(_ work: CrewDayWork, isLate: Bool) -> CrewDayReport? {
         readWhatWasLocked()
-        guard let account else { return nil }
+        guard let account, mayWork(on: work.dayId) else { return nil }
         let kept = report(of: work.homeId)
         if let kept, kept.isTrimmed == true { return kept }
         var report = kept ?? CrewDayReport(homeId: work.homeId, account: account, dayId: work.dayId, place: work.place)
@@ -171,7 +173,7 @@ final class CrewDayReports {
     /// Stop was pressed: written down, on the page and on its way at once. False while nobody is signed in: nothing was kept.
     func stop(_ place: CrewDayStopPlace, reason: CrewDayStopReason, note: String) -> Bool {
         readWhatWasLocked()
-        guard let account else { return false }
+        guard let account, mayWork(on: place.dayId) else { return false }
         stops.keep(.init(
             homeId: place.homeId,
             account: account,
@@ -192,6 +194,7 @@ final class CrewDayReports {
 
     /// The worker finished it: it goes now, or as soon as it can.
     func finish(_ report: CrewDayReport) -> Bool {
+        guard report.account == account, mayWork(on: report.dayId) else { return false }
         var report = report
         // Changed after it was finished, it was still finished then.
         if report.finishedAt == nil { report.finishedAt = Date() }
@@ -236,7 +239,8 @@ final class CrewDayReports {
 
     private func nextToSend(_ failed: Set<String>) -> CrewDayReport? {
         mine.first {
-            $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId) && !stops.waits($0.homeId)
+            $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId)
+                && !stops.waits($0.homeId) && mayWork(on: $0.dayId)
         }
     }
 
@@ -291,7 +295,7 @@ final class CrewDayReports {
     /// no stop pressed since that has to go first.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
         guard changing[report.homeId] == nil, !stops.waits(report.homeId), let now = self.report(of: report.homeId),
-              now.stage == .waiting else { return nil }
+              now.stage == .waiting, mayWork(on: now.dayId) else { return nil }
         return now
     }
 

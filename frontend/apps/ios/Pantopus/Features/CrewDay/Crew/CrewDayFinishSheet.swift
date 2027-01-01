@@ -15,6 +15,7 @@ struct CrewDayFinishSheet: View {
     let onUnfinished: (@MainActor () -> Void)?
     let onClose: @MainActor () -> Void
     private let reports = CrewDayReports.shared
+    @State private var reader = CrewDayReports.shared.asked
     @State private var report: CrewDayReport?
     @State private var tray: CrewDayPhotoTray
     @State private var isUnsafe = false
@@ -126,6 +127,9 @@ struct CrewDayFinishSheet: View {
         .onChange(of: reports.report(of: homeId)?.isTrimmed) { _, isTrimmed in
             if isTrimmed == true, let kept = reports.report(of: homeId) { report = kept }
         }
+        .onChange(of: reports.asked) { _, _ in
+            if !reports.mayWork(on: work.dayId, since: reader) { onClose() }
+        }
         .onAppear { reports.startChanging(homeId, dayId: work.dayId) }
         .onDisappear { settle() }
     }
@@ -200,6 +204,7 @@ struct CrewDayFinishSheet: View {
     }
 
     private func change(_ make: (inout CrewDayReport) -> Void) {
+        guard reports.mayWork(on: work.dayId, since: reader) else { return }
         guard var changed = report else { return }
         make(&changed)
         // One the server refused is being put right: it is a draft until it is sent again.
@@ -223,7 +228,7 @@ struct CrewDayFinishSheet: View {
 
     private func finish() {
         pressed = true
-        guard missing == nil, let report else { return }
+        guard missing == nil, let report, reports.mayWork(on: work.dayId, since: reader) else { return }
         if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
@@ -237,11 +242,12 @@ struct CrewDayFinishSheet: View {
     /// However it was closed. What was made stays; an empty one leaves nothing behind; one that was finished before and still
     /// has all it needs is finished again, since nobody would think of it as a draft.
     private func settle() {
+        defer { reports.stopChanging(homeId) }
+        guard reports.mayWork(on: work.dayId, since: reader) else { return }
         if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty {
             reports.remove(report)
         } else if wasFinished, !isUnfinished, let report, report.stage == .draft, missing == nil {
             _ = reports.finish(report)
         }
-        reports.stopChanging(homeId)
     }
 }

@@ -135,6 +135,7 @@ final class CrewDayStops {
     @ObservationIgnored private var again: Task<Void, Never>?
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
     /// The server has one: what waited behind it can go.
+    @ObservationIgnored weak var reports: CrewDayReports?
     @ObservationIgnored var onArrived: (@MainActor () -> Void)?
     /// The server says that this home isn't theirs any more.
     @ObservationIgnored var onLost: (@MainActor (CrewDayKeptStop) -> Void)?
@@ -254,13 +255,18 @@ final class CrewDayStops {
     }
 
     private func next(_ failed: Set<String>) -> CrewDayKeptStop? {
-        mine.first { $0.isWaiting && !failed.contains($0.homeId) }
+        mine.first { $0.isWaiting && !failed.contains($0.homeId) && reports?.mayWork(on: $0.dayId) == true }
     }
 
     /// False without an answer: it stays and goes again, the same as it is. A refusal is final.
     private func send(_ stop: CrewDayKeptStop) async -> Bool {
         do {
-            let answer: CrewDayStopAnswer = try await APIClient.shared.request(CrewDayStopEndpoints.stop(home: stop.homeId, stop.body))
+            guard let reports else { return false }
+            let reader = reports.asked
+            let endpoint = CrewDayStopEndpoints.stop(home: stop.homeId, stop.body) {
+                guard reader.account == stop.account, reports.mayWork(on: stop.dayId, since: reader) else { throw CancellationError() }
+            }
+            let answer: CrewDayStopAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
             // Signed out meanwhile: nothing of it is shown to whoever comes next.
             guard all.contains(where: { $0.homeId == stop.homeId && $0.account == stop.account }) else { return true }
             remove(stop)

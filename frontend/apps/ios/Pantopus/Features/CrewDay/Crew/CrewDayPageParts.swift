@@ -80,7 +80,9 @@ struct CrewDayNextStop: View {
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
             }
-            CrewDayProblemButton(home: home) { model.problemHome = home }
+            CrewDayProblemButton(home: home) {
+                if model.nextStop == home { model.problemHome = home }
+            }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
