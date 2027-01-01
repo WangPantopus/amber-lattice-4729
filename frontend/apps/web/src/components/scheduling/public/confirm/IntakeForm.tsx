@@ -9,6 +9,9 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { authSessionMarker, hasActiveSession, onTokenChange } from "@pantopus/api";
+import { matchesBookingAccount } from "./renewSignIn";
 import {
   AlertCircle,
   CheckCircle2,
@@ -28,6 +31,62 @@ import {
 } from "./confirmUtils";
 
 const MAX_GUESTS = 5;
+
+// Bind both public forms to the session that supplied their contact and payment choices.
+export function useBookingActor(signedIn: boolean | null, id?: string) {
+  const [marker] = useState(authSessionMarker);
+  const [changed, setChanged] = useState(false);
+  const account = useRef<string | undefined>(undefined);
+
+  const current = useCallback(() => {
+    if (!changed && marker === authSessionMarker() && signedIn === hasActiveSession()
+      && (!account.current || account.current === id)) return true;
+    setChanged(true);
+    return false;
+  }, [changed, marker, signedIn, id]);
+
+  useEffect(() => {
+    if (signedIn === null || changed) return;
+    account.current ??= id;
+    const check = () => { current(); };
+    // A session can change while the profile loads, before listeners are attached,
+    // or while the browser has frozen this page in its Back history.
+    check();
+    const unsubscribe = onTokenChange(check);
+    window.addEventListener("pageshow", check);
+    window.addEventListener("storage", check);
+    window.addEventListener("focus", check);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", check);
+      window.removeEventListener("pageshow", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [changed, signedIn, id, current]);
+
+  // Undefined stops submission. Only an explicit guest review returns null.
+  const reviewer = useCallback(async () => {
+    if (!current()) return undefined;
+    if (!signedIn) return null;
+    if (!id) throw new Error("We couldn’t check your sign-in. Try again.");
+    if (await matchesBookingAccount(id) && current()) return id;
+    setChanged(true);
+    return undefined;
+  }, [id, current, signedIn]);
+  return { changed, setChanged, current, reviewer };
+}
+
+export function BookingSessionChanged() {
+  return (
+    <div role="alert" className="mx-auto max-w-md px-4 py-16 text-center">
+      <h1 className="text-sm font-semibold text-app-text">Your sign-in changed</h1>
+      <p className="mt-1 text-xs text-app-text-secondary">If you already confirmed, check your bookings or email before trying again.</p>
+      <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm font-semibold text-app-text underline">
+        Reload to review
+      </button>
+    </div>
+  );
+}
 
 function Overline({ children }: { children: React.ReactNode }) {
   return (
