@@ -245,7 +245,7 @@ internal fun UnsentStop(
     var adding by rememberSaveable(stop.homeId) { mutableStateOf(false) }
     var asking by rememberSaveable(stop.homeId) { mutableStateOf(false) }
     if (stop.problem != null) {
-        StopRefused(stop) { viewModel.takeBackStop(stop.homeId) }
+        StopRefused(stop) { viewModel.acknowledgeStop(stop) }
         return
     }
     val trying = stop.homeId in sending
@@ -303,7 +303,7 @@ internal fun UnsentStop(
                     "Take it back",
                     {
                         asking = false
-                        viewModel.takeBackStop(stop.homeId)
+                        viewModel.takeBackStop(stop)
                     },
                     Modifier.testTag("crewDay.unsentStop.takeBack.button"),
                     CrewDayButtonStyle.Danger,
@@ -344,6 +344,7 @@ private fun StopRefused(
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextStrong,
         )
+        CrewDayQuiet("Any report waiting here stays on this phone. Open it to review and send it.")
         CrewDayButton("OK, I've read it", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
     }
 }
