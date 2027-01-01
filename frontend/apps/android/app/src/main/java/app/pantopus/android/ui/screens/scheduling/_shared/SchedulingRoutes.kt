@@ -184,10 +184,21 @@ object SchedulingRoutes {
     const val ARG_PREFERRED_DAY = "preferredDay"
     const val ARG_PUBLIC_HOST = "publicHost"
     const val ARG_PUBLIC_EVENT = "publicEvent"
+    const val ARG_OPENING_HOST = "openingHost"
     const val PUBLIC_BOOKING =
         "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}&$ARG_MINUTES={$ARG_MINUTES}" +
-            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}&$ARG_PUBLIC_HOST={$ARG_PUBLIC_HOST}&$ARG_PUBLIC_EVENT={$ARG_PUBLIC_EVENT}"
+            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}&$ARG_PUBLIC_HOST={$ARG_PUBLIC_HOST}&$ARG_PUBLIC_EVENT={$ARG_PUBLIC_EVENT}" +
+            "&$ARG_OPENING_HOST={$ARG_OPENING_HOST}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
+
+    /** A named notice cannot be constructed without both a specific time and its duration. */
+    fun namedOpening(
+        slug: String,
+        service: String,
+        slot: String,
+        minutes: Int,
+        openingHost: String,
+    ) = publicBooking(slug, service, slot, minutes) + "&$ARG_OPENING_HOST=${Uri.encode(openingHost)}"
 
     /**
      * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time

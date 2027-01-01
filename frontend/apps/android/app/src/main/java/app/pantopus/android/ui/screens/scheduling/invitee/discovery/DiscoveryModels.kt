@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 /**
  * Shared value types for the A5 invitee-discovery flow (C5 landing → C6 slot
@@ -89,15 +90,17 @@ private fun PublicEventTypeView.providerTerms(): ProviderTerms? {
 data class LinkedOpening(
     val serviceId: String,
     val minutes: Int,
-    /** Only a customer's explicit return from Past sets this. Notices still start with anyone. */
+    /** An explicit choice from Past or a notice for this provider only. */
     val initialHostId: String? = null,
     val providerTerms: ProviderTerms? = null,
+    val openingRevision: String? = null,
 ) {
-    internal val changedMessage: String get() = if (initialHostId == null) OPENING_CHANGED else PROVIDER_CHANGED
+    internal val changedMessage: String get() = if (providerTerms == null) OPENING_CHANGED else PROVIDER_CHANGED
 
     fun matches(service: PublicEventTypeView?): Boolean {
         if (service?.id != serviceId || minutes !in service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }) return false
         if (initialHostId == null) return true
+        if (openingRevision != null) return openingRevision == service.termsRevision
         return service.defaultDuration == minutes && providerTerms != null && providerTerms == service.providerTerms()
     }
 
@@ -136,6 +139,19 @@ data class LinkedOpening(
             val service = response.eventTypes.singleOrNull { it.slug == serviceSlug }
             val minutes = raw?.toIntOrNull()?.takeIf { it in lengths && it.toString() == raw } ?: return null
             return LinkedOpening(eventId, minutes, hostId, service?.providerTerms()).takeIf { it.matches(service) }
+        }
+
+        fun forNotice(
+            service: PublicEventTypeView,
+            start: String?,
+            raw: String,
+            host: String,
+        ): LinkedOpening? {
+            val link = from(service, start, raw) ?: return null
+            val revision = service.termsRevision?.takeIf { it.isNotBlank() } ?: return null
+            val id = runCatching { UUID.fromString(host).toString() }.getOrNull()
+            if (id == null || !id.equals(host, ignoreCase = true)) return null
+            return link.copy(initialHostId = id, openingRevision = revision)
         }
 
         fun from(

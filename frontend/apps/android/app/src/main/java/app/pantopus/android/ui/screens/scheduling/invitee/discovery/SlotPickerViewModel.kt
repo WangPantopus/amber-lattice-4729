@@ -114,7 +114,8 @@ class SlotPickerViewModel
                 viewModelScope.launch {
                     emitContent(slotsLoading = true)
                     val slots = loadSlots(visibleMonth) ?: return@launch
-                    val slot = slots.firstOrNull { startOf(it) == wanted }
+                    val available = offered(slots)
+                    val slot = available.firstOrNull { startOf(it) == wanted }
                     if (slot == null && args.opening != null) {
                         takenSlotStart = args.wantedStart
                     } else if (slot == null && visibleMonth != thisMonth) {
@@ -123,7 +124,7 @@ class SlotPickerViewModel
                         return@launch
                     }
                     monthSlots = slots
-                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, slots).minOrNull()
+                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, available).minOrNull()
                     selectedSlotStart = slot?.start
                     emitContent(slotsLoading = false)
                 }
@@ -386,7 +387,7 @@ class SlotPickerViewModel
                     val date = visibleMonth.atDay(day)
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
-            val canWaitlist = waitlistAvailable && args.oneOffToken == null && !slotsLoading
+            val canWaitlist = waitlistAvailable && args.wantedStart == null && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
                     eventTypeName = args.eventTypeName,
