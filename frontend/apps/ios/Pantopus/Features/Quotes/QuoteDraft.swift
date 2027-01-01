@@ -122,6 +122,31 @@ struct QuoteVisitTerms {
         return lines.joined(separator: "\n")
     }
 
+    /// The visit terms a sent note starts with, back in their fields, and the business's own words after them. Nil for a
+    /// note without them, or with words changed by hand: that one stays as the customer read it.
+    static func read(_ note: String) -> (terms: QuoteVisitTerms, rest: String)? {
+        let parts = note.components(separatedBy: "\n\n")
+        let lines = parts[0].components(separatedBy: "\n")
+        func after(_ start: String) -> String {
+            lines.first { $0.hasPrefix(start) }.map { String($0.dropFirst(start.count)) } ?? ""
+        }
+        var terms = QuoteVisitTerms()
+        terms.included = after("Work per visit — ")
+        terms.excluded = after("Excluded — ")
+        terms.setup = after("First visit only — ")
+        let repeats = after("Optional repeats — ")
+        terms.cadence = Cadence.allCases.first { repeats.hasPrefix("\($0.rawValue), ") } ?? .once
+        let price = repeats.dropFirst(terms.cadence.rawValue.count + 2)
+        if price.hasPrefix("$"), let end = price.range(of: " total per visit") {
+            terms.repeatTotal = String(price[..<end.lowerBound].dropFirst())
+        }
+        let team = after("Team — ")
+        terms.team = team == "To be confirmed" ? "" : team
+        terms.changes = after("Changes and cancellations — ")
+        guard [true, false].contains(where: { terms.summary(scheduled: $0) == parts[0] }) else { return nil }
+        return (terms, parts.dropFirst().joined(separator: "\n\n"))
+    }
+
     var problem: String? {
         if clean(included).isEmpty { return "Describe the work covered by this quote." }
         if clean(excluded).isEmpty { return "Say what is excluded or enter “None”." }
@@ -135,6 +160,14 @@ struct QuoteVisitTerms {
 }
 
 extension QuoteSendViewModel {
+    /// Visit terms go back into their fields, so a new price, time or repeat can't leave the old words standing.
+    func fill(note words: String?) {
+        let sent = words.flatMap(QuoteVisitTerms.read)
+        visits = sent?.terms
+        note = sent?.rest ?? words ?? ""
+        if !note.isEmpty { add(.note) }
+    }
+
     var customerNote: String? {
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = has(.note) && !words.isEmpty ? words : nil

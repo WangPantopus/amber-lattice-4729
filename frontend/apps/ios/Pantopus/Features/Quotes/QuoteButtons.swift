@@ -18,8 +18,11 @@ struct QuoteButtons: View {
     let isBusy: Bool
     /// Calling the job off stopped at its refund: the server's sentence, under the buttons.
     var problem: QuoteRefundProblem?
+    /// Before accepting: whether what the price leaves out has been read. False: nothing is asked and nothing accepted.
+    let termsAreRead: @MainActor () async -> Bool
     let onAction: @MainActor (BusinessQuoteAction) -> Void
 
+    @State private var isReading = false
     @State private var asking: Question?
     @State private var isDeclining = false
     @State private var reason = ""
@@ -80,6 +83,11 @@ struct QuoteButtons: View {
         }
     }
 
+    /// Going through, or reading the quote before it is accepted.
+    private var isWorking: Bool {
+        isBusy || isReading
+    }
+
     /// Whether there is anything to draw.
     static func hasAny(_ card: BusinessQuoteCardDTO, problem: QuoteRefundProblem? = nil) -> Bool {
         let can = card.actions
@@ -103,8 +111,8 @@ struct QuoteButtons: View {
                     .scaledFont(14, weight: .semibold)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .opacity(isBusy ? 0 : 1)
-                if isBusy { ProgressView().tint(Theme.Color.appTextInverse) }
+                    .opacity(isWorking ? 0 : 1)
+                if isWorking { ProgressView().tint(Theme.Color.appTextInverse) }
             }
             .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s2)
@@ -115,8 +123,8 @@ struct QuoteButtons: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isBusy)
-        .accessibilityLabel(isBusy ? "\(label(main)), working" : label(main))
+        .disabled(isWorking)
+        .accessibilityLabel(isWorking ? "\(label(main)), working" : label(main))
         .accessibilityIdentifier("chatQuoteCard.\(tag(main))")
     }
 
@@ -139,8 +147,15 @@ struct QuoteButtons: View {
     private func tap(_ main: Main) {
         switch main {
         case .accept:
-            // The payment sheet says the amount and asks; without one, ask here.
-            if card.actions.payDeposit { onAction(.accept) } else { asking = .accept }
+            guard !isWorking else { return }
+            isReading = true
+            Task {
+                let isRead = await termsAreRead()
+                isReading = false
+                guard isRead else { return }
+                // The payment sheet says the amount and asks; without one, ask here.
+                if card.actions.payDeposit { onAction(.accept) } else { asking = .accept }
+            }
         case .bill: onAction(.bill)
         case .done: asking = .done
         }
@@ -195,10 +210,10 @@ struct QuoteButtons: View {
         Button { button.act() } label: {
             HStack(spacing: Spacing.s2) {
                 // With no main button to spin, the quiet one says it is working.
-                if isBusy, main == nil, button.id == quiet.first?.id { ProgressView().controlSize(.small) }
+                if isWorking, main == nil, button.id == quiet.first?.id { ProgressView().controlSize(.small) }
                 Text(button.label)
                     .scaledFont(13.5, weight: .semibold)
-                    .foregroundStyle(isBusy ? Theme.Color.appTextMuted : Theme.Color.appTextSecondary)
+                    .foregroundStyle(isWorking ? Theme.Color.appTextMuted : Theme.Color.appTextSecondary)
                     .fixedSize()
             }
             // The invoice card's height for a quiet button; its tap area is 44.
@@ -207,7 +222,7 @@ struct QuoteButtons: View {
             .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
-        .disabled(isBusy)
+        .disabled(isWorking)
         .accessibilityIdentifier("chatQuoteCard.\(button.id)")
     }
 
