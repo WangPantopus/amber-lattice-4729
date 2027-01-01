@@ -85,7 +85,7 @@ fun CrewDayStatementScreen(
             page.delayed?.let { late ->
                 CrewDayStateCard("warn", late.text, null) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                        page.homes.filter { it.id in late.homes }.forEach { home ->
+                        page.homes.filter { it.id.isNotBlank() && it.id in late.homes }.forEach { home ->
                             CrewDayButton("Open ${home.label}", { onOpenHome(home.id) }, style = CrewDayButtonStyle.Secondary)
                         }
                     }
@@ -172,7 +172,8 @@ private fun HomeAmounts(
             home.basisText?.let { CrewDayQuiet(it) }
         }
         CrewDayQuiet("Payout: ${home.payout.text}")
-        CrewDayButton("Open ${home.label}", onOpen, style = CrewDayButtonStyle.Quiet)
+        // Without an id the server names no home to open: somebody who may see the money, but not the homes.
+        if (home.id.isNotBlank()) CrewDayButton("Open ${home.label}", onOpen, style = CrewDayButtonStyle.Quiet)
     }
 }
 
