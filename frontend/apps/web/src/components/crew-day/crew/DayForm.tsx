@@ -14,6 +14,7 @@ import OfferPreview, { clock, previewForHomes } from './OfferPreview';
 import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import SameWork, { askAgain } from './SameWork';
+import { focusCondition, useTripConditions } from './TripConditions';
 import WorthIt from './WorthIt';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, ENOUGH_WORK, privateTrip, publicMinimum, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
@@ -45,7 +46,9 @@ export const withTemplate = (form: Form, templates: crewDays.CrewDayTemplate[] =
   if (!kept) return form;
   const fresh = (list: Price[]) => list.map((o) => ({ ...o, id: undefined }));
   return { ...form, included: kept.included, excluded: kept.excluded, outside_only: kept.outside_only ?? form.outside_only, prep_note: kept.prep_note ?? '', tax_rate_bp: kept.tax_rate_bp ?? 0, capacity: kept.capacity ?? form.capacity,
-    radius_m: kept.radius_m ?? form.radius_m, price_options: kept.price_options.length ? fresh(kept.price_options) : form.price_options, add_ons: fresh(kept.add_ons) };
+    ...(kept.worth?.min_proceeds_cents ? { commitment: 'conditional', min_homes: null, show_count: false, decide_by: null } as const : {}),
+    ...(kept.worth?.minutes ? { minutes_per_home: kept.minutes_per_home } : {}),
+    radius_m: kept.radius_m ?? form.radius_m, price_options: kept.price_options.length ? (kept.worth?.packages ? kept.price_options : fresh(kept.price_options)) : form.price_options, add_ons: fresh(kept.add_ons) };
 };
 
 const pricesOf = ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only }: Form) => ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only });
@@ -167,14 +170,15 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, hideMinimum = false, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onRefresh, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, source, tripEditable = false, hideMinimum = false, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onRefresh, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   onRefresh?: (message: string) => void;
   onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
+  source?: crewDays.CrewDayPrivateTrip; tripEditable?: boolean;
   hideMinimum?: boolean; initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
   /** The saved day this form is for. */ dayId?: string | null;
-  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
+  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot' | 'can_edit' | 'worth_controls'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }, verify: () => Promise<void>) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
@@ -307,6 +311,26 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
   useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
+  const [tripSource, setTripSource] = useState(source);
+  const editableTrip = tripEditable && !pantopus;
+  const trip = useTripConditions({ list, form, service: form.service, source: editableTrip ? tripSource : undefined, editable: editableTrip });
+  const [withHomes, setWithHomes] = useState(Boolean(source?.worth?.min_proceeds_cents && start.min_homes));
+  const homesNeeded = form.commitment !== 'conditional' || (trip.proceeds && !withHomes) ? null : form.min_homes ?? 2;
+  const [preference, setPreference] = useState<string | null>(null);
+  const offerKey = offering && step === 'preview' && trip.controls?.accepts_itself
+    ? JSON.stringify([offering, form, trip.draft, withHomes, crew.version, tax, note, hours, days, useTime]) : null;
+  if (preference && preference !== offerKey) setPreference(null);
+  const automaticChoice = Boolean(offerKey && preference === offerKey);
+  const available = () => {
+    let from = minutes(form.window_start);
+    const to = minutes(form.window_end);
+    let free = 0;
+    for (const job of [...taken].sort((a, b) => a.start.localeCompare(b.start))) {
+      free += Math.max(0, Math.min(to, minutes(job.start)) - from);
+      from = Math.max(from, minutes(job.end));
+    }
+    return free + Math.max(0, to - from);
+  };
 
   const typedRate = rateOf(tax);
   const rateOk = typedRate !== null;
@@ -342,6 +366,13 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.needs_look && !o.price_cents);
     if (half) return `Set a price for ${half.label.trim() ? `"${half.label.trim()}"` : 'every line'}, or choose to look at each one.`;
     if (!rateOk) return 'Enter the sales tax as a percent from 0 to 15, like 8.7.';
+    const condition = trip.problem(available());
+    if (condition) return condition;
+    if (trip.proceeds && form.commitment !== 'conditional') return 'Choose a separate trip for a minimum, or clear the amount.';
+    if (homesNeeded !== null && (homesNeeded < 2 || homesNeeded > form.capacity)) return 'Choose how many homes you need within your capacity.';
+    if (trip.worth.max_stops && homesNeeded && trip.worth.max_stops < homesNeeded) return 'Allow enough stops for your minimum number of homes.';
+    if (trip.worth.minutes && (!(packaged || useTime || asksMinutes) || !form.minutes_per_home || form.minutes_per_home * (homesNeeded ?? 1) > trip.worth.minutes))
+      return 'Check the minutes per home and allow enough time for the trip.';
     return null;
   };
   const goTo = (key: StepKey) => {
@@ -368,7 +399,7 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     if (missingIn('work')) setFolds((now) => ({ ...now, trip: true }));
     setTimeout(() => toFirstMissing(box.current), 0);
   };
-  const snapshot = JSON.stringify([form, crew.version, tax, note, hours, days, step, useTime]);
+  const snapshot = JSON.stringify([form, trip.draft, withHomes, automaticChoice, crew.version, tax, note, hours, days, step, useTime]);
   const latest = useRef<string | null>(null);
   useLayoutEffect(() => {
     latest.current = snapshot;
@@ -386,6 +417,7 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
   const onSubmit = async (data: Form, open: boolean, note: Parameters<typeof save>[2]) => {
     try { await save({ ...data, ...crew.assignment }, open, note, verify); }
     catch (error) {
+      setPreference(null);
       refusedWrite(error);
       crew.refused(error);
       if (concernsTeam(error)) {
@@ -430,13 +462,21 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     setBusy(open ? 'open' : 'draft');
     try {
       // Minutes that aren't asked here any more go: null takes a kind's own away.
-      const price_options = packaged || kindsAsked || !hasOwn(form.price_options) ? form.price_options : form.price_options.map((price) => ({ ...price, minutes: null }));
-      await onSubmit({ ...form, price_options, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: packaged || useTime || asksMinutes ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
-        ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours, days });
+      const price_options = packaged || kindsAsked || !hasOwn(trip.options) ? trip.options : trip.options.map((price) => ({ ...price, minutes: null }));
+      const conditions = automaticChoice ? { worth: { ...trip.worth, accepts_itself: true } } : trip.data;
+      await onSubmit({ ...form, ...conditions, price_options, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: packaged || useTime || asksMinutes ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
+        ...(trip.proceeds ? { min_homes: homesNeeded, decide_by: null, show_count: false }
+          : form.commitment === 'guaranteed' ? { show_count: false } : { min_homes: homesNeeded }) }, open, { note: note.trim(), hours, days });
     } catch (error) {
       setEarliest((error as { data?: { earliest_date?: string } })?.data?.earliest_date ?? null);
       setBusy(null);
       const field = (error as { data?: { field?: string } })?.data?.field;
+      if (field === 'worth' || field?.startsWith('worth.')) {
+        if (steps && step !== 'prices') goTo('prices');
+        stop(apiError(error).message);
+        focusCondition(field);
+        return;
+      }
       const ofKind = /^price_options\.\d+\.minutes$/.test(field ?? '');
       if (packaged && field?.startsWith('price_options')) {
         if (steps && step !== 'prices') goTo('prices');
@@ -465,10 +505,16 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
   const serviceField = can('service') && (
     <>
           <Field label="Service" error={wrong.service}>{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value);
+            if (saved && source && privateTrip(source)) {
+              setProblem('Clear the private conditions and save before switching services.');
+              return;
+            }
+            setWithHomes(false);
+            const nextTemplate = list.templates?.find((item) => item.service === next?.key);
             // How long a home takes was said of the other work.
             const itsMinutes = asksMinutes ? { minutes_per_home: list.templates?.find((one) => one.service === e.target.value)?.minutes_per_home ?? null } : {};
             // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
-            if (next && (packaged || (list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)))) {
+            if (next && ((nextTemplate && privateTrip(nextTemplate)) || packaged || (list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)))) {
               const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key, not_taxed: false, ...itsMinutes }, list.templates);
               if (pickedHomes.current) own.capacity = form.capacity;
               else if (!ownHomes.current) {
@@ -480,9 +526,13 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
               // What the pilot's next day must be comes before both.
               Object.assign(own, shaped(own, saved ? null : route));
               setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
+              setTripSource(nextTemplate);
+              trip.reset(nextTemplate, own.price_options);
               set(own);
               return;
             }
+            setTripSource(undefined);
+            trip.reset(undefined, []);
             // Which homes a price is for was said in the last work's own questions, and so was what it is compared with.
             set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, minutes: _minutes, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
@@ -542,8 +592,8 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
   );
   // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
   // A gap is a trip the crew makes anyway. Only when the pilot asks for a minimum is it said and shown.
-  const privateTemplate = !dayId && list.templates?.some((one) => one.service === form.service && privateTrip(one));
-  const privateConditions = hideMinimum || privateTemplate || privateTrip(form);
+  const privateTemplate = list.templates?.some((one) => one.service === form.service && privateTrip(one));
+  const privateConditions = hideMinimum || privateTemplate || privateTrip(form) || trip.active || automaticChoice;
   const publicCount = privateConditions ? null : publicMinimum(form);
   const tripText = publicCount === null ? ENOUGH_WORK : `Goes ahead with ${publicCount} homes`;
   const commitment = can('commitment') && (!fill || form.commitment === 'conditional') && (
@@ -551,16 +601,27 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'conditional'} onChange={() => { const homes = Math.max(2, Math.min(form.min_homes ?? 3, max)); set({ commitment: 'conditional', min_homes: homes, capacity: Math.max(homes, form.capacity) }); }} title="No, it's a separate trip" detail="It goes ahead only with enough homes. If it falls short, nobody pays." /></fieldset>
   );
-  const minimum = form.commitment === 'conditional' && can('min_homes') && (
+  const minimum = form.commitment === 'conditional' && can('min_homes') && (!trip.proceeds || withHomes) && (
     <Card title="How many homes make it worth the trip?"><div className="space-y-4">
       {can('min_homes') && <>
         <Pills legend="Homes you need" name="crew-day-minimum" values={Array.from({ length: max - 1 }, (_, i) => i + 2)} value={form.min_homes ?? 2} onPick={(n) => set({ min_homes: n, capacity: Math.max(n, form.capacity) })} hint={privateConditions ? 'Only the scheduled check of card holds can confirm this day.' : 'You can confirm early at the same prices.'} />
-        {can('decide_by') && <Field label="Decide by" hint="At least two days before. Empty: a week before.">{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={form.service_date || undefined} value={form.decide_by ? form.decide_by.slice(0, 10) : ''} onChange={(e) => set({ decide_by: e.target.value ? new Date(`${e.target.value}T18:00:00`).toISOString() : null })} />}</Field>}
+        {!trip.proceeds && can('decide_by') && <Field label="Decide by" hint="At least two days before. Empty: a week before.">{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={form.service_date || undefined} value={form.decide_by ? form.decide_by.slice(0, 10) : ''} onChange={(e) => set({ decide_by: e.target.value ? new Date(`${e.target.value}T18:00:00`).toISOString() : null })} />}</Field>}
       </>}
     </div></Card>
   );
+  const tripFieldsPrivate = trip.fields && <div className="space-y-3">
+    {trip.fields}
+    {trip.proceeds && (form.commitment === 'conditional' ? <>
+      <Choice crew type="checkbox" checked={withHomes} onChange={() => {
+        setWithHomes(!withHomes);
+        if (!withHomes && !form.min_homes) set({ min_homes: 2, capacity: Math.max(2, form.capacity) });
+      }} title="Also require a minimum number of homes" detail="Both minimums must be met." />
+      {withHomes && <Pills legend="Homes you need" name="trip-minimum" values={Array.from({ length: max - 1 }, (_, i) => i + 2)}
+        value={homesNeeded ?? 2} onPick={(n) => set({ min_homes: n, capacity: Math.max(n, form.capacity) })} />}
+    </> : <button type="button" className={secondaryButton} onClick={() => set({ commitment: 'conditional' })}>Make this a separate trip</button>)}
+  </div>;
   const capacity = can('capacity') && (
-    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }} error={refused?.field === 'capacity' ? refused.text : null}
+    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || homesNeeded === null || n >= homesNeeded)} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }} error={refused?.field === 'capacity' ? refused.text : null}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} ${inTime}.` : `No home fits ${inTime}.`}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
   const rain = can('rain_date') && <RainDate query={query} businessId={businessId} dayId={dayId ?? null} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
@@ -623,18 +684,20 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     );
   }
 
+  const canReplaceTemplate = !privateTemplate || (!!trip.controls && Object.prototype.hasOwnProperty.call(trip.data, 'worth'));
   const saveAsTemplate = async () => {
-    if (!onSaveTemplate || busy || templated === 'saving') return;
+    if (!canReplaceTemplate || !onSaveTemplate || busy || templated === 'saving') return;
     const why = missingIn('prices');
     if (why) { stop(why); return; }
     setTemplated('saving');
-    const { price_options, add_ons, included, excluded, outside_only, prep_note, capacity: homes, radius_m, minutes_per_home } = form;
+    const { add_ons, included, excluded, outside_only, prep_note, capacity: homes, radius_m, minutes_per_home } = form;
     try {
-      await onSaveTemplate(form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null }, verify);
+      const savedTemplate = await onSaveTemplate(form.service, { ...trip.data, price_options: trip.options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null }, verify);
+      if (!trip.matches(savedTemplate)) { onRefresh?.('Check the saved template before making another change.'); return; }
       setTemplated('saved');
     } catch (error) { refusedWrite(error); setProblem(apiError(error).message); setTemplated(''); }
   };
-  const template = onSaveTemplate && list.templates && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
+  const template = onSaveTemplate && list.templates && canReplaceTemplate && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
     : <button type="button" className={`${quietButton} -ml-3 !text-app-business`} disabled={templated === 'saving'} onClick={() => void saveAsTemplate()}><Busy on={templated === 'saving'}>{list.templates.some((one) => one.service === form.service) ? 'Update my template with this' : 'Keep this as my template'}</Busy></button>);
   const short = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const homesThatFit = Math.min(form.capacity, fits ?? form.capacity);
@@ -686,7 +749,7 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
       )}
       {step === 'prices' && (
         <div className={columns}>
-          <Card title="Prices"><div className="space-y-4">{priceIntro}{priceRows}{taxAndReply}{template}</div></Card>
+          <Card title="Prices"><div className="space-y-4">{priceIntro}{priceRows}{taxAndReply}{tripFieldsPrivate}{template}</div></Card>
           <div className={side}>
             {fits !== null && <StateCard tone={fits > 0 ? 'good' : 'warn'} title={fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'}` : 'No home fits'} body={fits > 0 ? `At ${counts} minutes for ${packaged ? 'the longest package' : 'each one'}, ${inTime}.` : 'Change the hours or the minutes for one home.'} />}
             <Card>{capacity}</Card>
@@ -710,6 +773,10 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
             {blocked && !offering && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
             {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
             {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body={pool ? "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several do, and open your day when you like. Other crews never see it." : "It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it."} />}
+            {offerKey && <Card title="Your private preference">
+              <Choice crew type="checkbox" checked={automaticChoice} onChange={() => setPreference(automaticChoice ? null : offerKey)}
+                title="Allow automatic acceptance for this offer only" detail="This saves a preference. You still have to check the calendar and confirm the offer yourself." />
+            </Card>}
             {offering && <Card title="With your offer"><div className="space-y-4">
               <Field label="A note to the homes (optional)" hint="Phone numbers and email addresses are taken out.">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're on the next street that morning." />}</Field>
               <Field label={pool ? 'How long your offer stands' : 'It lasts'}>{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}

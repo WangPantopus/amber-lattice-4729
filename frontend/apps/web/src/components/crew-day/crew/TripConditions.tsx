@@ -68,6 +68,7 @@ export function useTripConditions({ list, source, service, form, editable = true
   const controls = editable ? tripControls(list) : null;
   const { capacity, price_options: prices } = form;
   const [draft, setDraft] = useState(() => initial(source, prices));
+  const reset = (next: Trip | undefined, options: Prices) => setDraft(initial(next, options));
   const set = (change: Partial<typeof draft>) => setDraft((was) => ({ ...was, ...change }));
   const fixed = prices.flatMap((p, i) => !p.needs_look && (p.price_cents ?? 0) > 0 ? [{ p, i, key: priceKey(p, i) }] : []);
   const selected = fixed.filter(({ key }) => draft.prices.includes(key));
@@ -126,6 +127,6 @@ export function useTripConditions({ list, source, service, form, editable = true
       {stale && <><Problem>{problem()}</Problem><button className={quietButton} type="button" onClick={() => set({ prices: [], stories: [] })}>Clear price and height selection</button></>}
     </fieldset>
   );
-  return { fields, controls, problem, matches, active, worth, options, proceeds: !!draft.least,
+  return { fields, controls, problem, matches, active, worth, options, reset, draft, proceeds: !!draft.least,
     data: controls && (active || previouslySet) ? { worth: active ? worth : null } : {} };
 }

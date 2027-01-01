@@ -16,9 +16,9 @@ import DayForm, { blankForm, dropKept, withTemplate } from './DayForm';
 /** A day's saved form, to edit it or to start another like it (a repeat takes a new date and its hours, not its old jobs). */
 const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayForm => ({
   service: day.service, street_label: day.street_label, city: day.city, state: day.region, center: day.center, radius_m: day.radius_m, service_date: repeat ? '' : day.service_date, window_start: day.window_start, window_end: day.window_end,
-  capacity: day.capacity, commitment: day.commitment, min_homes: day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
+  capacity: day.capacity, commitment: day.commitment, min_homes: day.worth?.min_proceeds_cents ? day.min_homes : day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
   reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, not_taxed: day.not_taxed === true, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
-  price_options: day.price_options.map((o) => (repeat ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
+  price_options: day.price_options.map((o) => (repeat && !day.worth?.packages ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
   rain_date: repeat || !day.rain_date ? null : { date: day.rain_date.date, window_start: day.rain_date.window_start, window_end: day.rain_date.window_end },
   ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
 });
@@ -127,7 +127,8 @@ function Editor({ businessId, dayId, notice, reload }: {
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm hideMinimum={!!original && privateTrip(original)} onDenied={revoke} onRefresh={reload}
+        <DayForm tripEditable={!dayId || day?.editable_fields?.includes('worth') === true}
+          source={original ?? list.templates?.find((one) => one.service === start.service)} hideMinimum={!!original && privateTrip(original)} onDenied={revoke} onRefresh={reload}
           onSaveTemplate={async (service, values, verify) => {
             await before(service, verify);
             const { template } = await ask(() => crewDays.saveTemplate(businessId, service, values));
