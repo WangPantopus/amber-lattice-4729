@@ -257,13 +257,15 @@ final class CrewDayReports {
         do {
             let isKnown = !asksFirst(report.homeId)
             if let isOver = try await isHeld(&report) { return isOver }
+            // The yes holds only while nothing was taken away and nobody signed in anew: else the next try asks afresh.
+            let yes = asked
             for photo in given.photos where photo.path == nil {
                 // Its day ended while the photos went up: the next try reads the server's answer as for one that is over.
-                if isKnown, asksFirst(report.homeId) { return false }
+                if yes != asked || (isKnown && asksFirst(report.homeId)) { return false }
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
                 }
-                let path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: report.homeId))
+                let path = try await sendPhoto(jpeg, home: report.homeId, while: yes)
                 // Only this photo's place on the server is new; the rest is as its worker left it meanwhile.
                 guard var now = stillWaiting(report) else { return true }
                 if let at = now.photos.firstIndex(where: { $0.id == photo.id }) { now.photos[at].path = path }
@@ -271,13 +273,9 @@ final class CrewDayReports {
                 report = now
             }
             guard let now = stillWaiting(report) else { return true }
+            guard yes == asked else { return false }
             report = now
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.done(
-                home: report.homeId,
-                photoPaths: report.photos.compactMap(\.path),
-                summary: report.summary,
-                capturedAt: report.takenAt
-            ))
+            let answer = try await sendDone(report, while: yes)
             if report.isAnother(than: answer.home) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)
@@ -363,7 +361,9 @@ extension CrewDayReports {
     /// it was written. Nil when it goes; else whether that is all, or it is tried again later. Where the server says "wait", the
     /// report and its photos stay here until a later try hears a yes.
     private func isHeld(_ report: inout CrewDayReport) async throws -> Bool? {
-        let leave = try await leave(for: report.homeId)
+        // An answer that was overtaken, a yes too, is thrown away and asked for again.
+        let home = report.homeId
+        let leave = try await current { try await self.leave(for: home) }
         guard stillWaiting(report) != nil else { return true }
         switch leave {
         case .goes:
