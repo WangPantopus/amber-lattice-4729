@@ -1485,6 +1485,21 @@ const STRAYS_MS = 30 * 1000;
 const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
+// At authorization the crew bears the rounded card estimate only when its
+// terms say so. The existing platform-paid writer floors its own processing
+// cost. Neither is the reported cost that the rail needs before transfer.
+function matchesAuthorization(b, quote, payment) {
+  const crew = quote.cardFeeBorneBy === 'business';
+  const scaled = b.price_cents * 29;
+  if (!Number.isSafeInteger(scaled) || scaled <= 0) return false;
+  const processing = Math.floor((scaled + (crew ? 500 : 0)) / 1000) + 30;
+  return payment?.payment_status === 'authorized' && payment.sold_id === b.invoice_id &&
+    payment.metadata?.crew_day_booking_id === b.id && payment.metadata.card_fee_by === quote.cardFeeBorneBy &&
+    payment.amount_total === b.price_cents && payment.amount_processing_fee === processing &&
+    payment.amount_platform_fee === quote.platformFeeCents && payment.amount_to_payee === quote.amountToPayeeCents &&
+    (!crew || quote.businessCardFeeCents === processing);
+}
+
 // Before asking for holds, project only the exact accepted terms. A projection
 // never counts as an authorization. At decision time check the current external
 // terms again for every placed card. The locked RPC alone counts actual holds.
@@ -1503,6 +1518,7 @@ async function checkedHomes(day, { placed = false } = {}) {
   const keys = new Set(rows.map((b) => b.address_key?.trim()));
   if (!placed && (keys.size !== rows.length || keys.size < (day.min_homes ?? 1))) return false;
   const packages = require('./packages');
+  const payments = placed ? await paymentsOf(rows) : null;
   const homes = await Promise.all(rows.map(async (b) => {
     if (!b.address_key?.trim() || !b.payment_method_id || b.service_date !== day.service_date ||
         b.line_items?.length !== 1 || b.line_items[0].kind !== 'option' || b.line_items[0].id !== b.option_id ||
@@ -1512,7 +1528,12 @@ async function checkedHomes(day, { placed = false } = {}) {
     const { quote, tax } = visit;
     const card = quote.wholeCardFeeCents;
     const crew = quote.cardFeeBorneBy === 'business';
-    if (!Number.isSafeInteger(card) || card <= 0 || quote.businessCardFeeCents !== (crew ? card : 0) ||
+    if (placed) {
+      const held = payments.get(String(b.id));
+      if (held?.length !== 1 || !matchesAuthorization(b, quote, held[0])) return null;
+    }
+    if (card !== stripeService().estimateCardFeeCents(b.price_cents) || !Number.isSafeInteger(card) || card <= 0 ||
+        quote.businessCardFeeCents !== (crew ? card : 0) ||
         !['crew', 'pantopus'].includes(tax.tax_collected_by) || tax.total_cents !== b.price_cents ||
         tax.pretax_cents + b.tax_cents !== b.price_cents || !Number.isSafeInteger(b.tax_cents)) return null;
     const home = { ...tax, fee_pct: quote.feePct, card_by: crew ? 'crew' : 'pantopus', card_fee_cents: card };
