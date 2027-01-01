@@ -224,13 +224,15 @@ async function receiptsOf(booking) {
   return list;
 }
 
-/** What each hold is for, where it stands and on which card: the first agreement's, untouched by any extra, then each extra's own. One that was charged names none: after a refused charge another card may have paid it. */
-function holdsOf(booking) {
+/** What each hold is for, where it stands and on which card: the first agreement's, untouched by any extra, then each extra's own. After a charge only the payment knows its card. A combined label cannot identify separate charges. */
+function holdsOf(booking, paidWith) {
+  const extras = rules.extraHolds(booking);
+  const card = SETTLED.includes(booking.status) ? (extras.length ? null : paidWith) : cards.label(booking);
   const state = (placed) => (SETTLED.includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : placed ? 'On hold, not charged' : again.asking(booking) ? 'Being checked' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged');
   // Its time is over, or nobody can read when it is, and only the bank knows whether anything of it stands.
   const unsure = (end) => words.ranOut(end) && [...rules.ON_ROUTE, 'done'].includes(booking.status) && !again.asksBank(booking);
-  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: cards.label(booking) },
-    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold.expires_at) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
+  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: card },
+    ...extras.map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold.expires_at) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
       card_text: hold.paid || (booking.status !== 'done' && !rules.ON_ROUTE.includes(booking.status)) ? null : words.extraCardText(booking, hold) }))];
 }
 
@@ -284,7 +286,7 @@ async function householdPage(booking, given = null) {
     steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
+      consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking, paidWith) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
     proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.${events.some((e) => e.kind === 'hold_placed') ? askDate.bothText(booking.price_cents, booking.price_cents) : ''}` } : null,
