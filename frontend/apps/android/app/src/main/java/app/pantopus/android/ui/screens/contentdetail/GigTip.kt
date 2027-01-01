@@ -179,7 +179,7 @@ class GigTipRecovery(
                                 when (next.unavailableReason) {
                                     "TIP_LIMIT" -> "You've reached the 3-tip limit for this task."
                                     "CONNECT_REQUIRED" ->
-                                        "Your helper can't receive tips yet because they haven't set up payouts."
+                                        "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
                                     else -> "This task is not currently available for a tip. Reopen its details before continuing."
                                 }
                     }

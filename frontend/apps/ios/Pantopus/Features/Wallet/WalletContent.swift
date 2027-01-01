@@ -303,6 +303,8 @@ public struct WalletContent: Equatable, Sendable {
     public let hasBalance: Bool
     public let withdrawalRecovery: WalletWithdrawalRecoveryDTO?
     public let withdrawalRecoveryCount: Int
+    /// "Add your bank account", in the server's words: with it the page shows the card and its button instead of the bottom bar's.
+    public var payoutSetup: PayoutSetupDTO?
 
     /// `true` when the server sent at least one lifetime total — drives the
     /// "Lifetime" section's visibility.
@@ -312,6 +314,11 @@ public struct WalletContent: Equatable, Sendable {
 
     public var isOnHold: Bool {
         holdState != nil
+    }
+
+    /// Money waits here or a paid task is ahead, and there is no bank account yet: the card says it and has the button.
+    var waitsForBankAccount: Bool {
+        payoutSetup != nil && !payoutsEnabled && !isOnHold
     }
 
     /// RN `canWithdraw = hasWallet && !wallet.frozen && balance > 0`, plus the

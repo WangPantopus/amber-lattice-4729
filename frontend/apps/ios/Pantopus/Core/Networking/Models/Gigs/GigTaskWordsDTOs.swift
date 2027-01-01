@@ -25,6 +25,8 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
     public let answersNote: String?
     /// Before the start: a new time that was suggested, or the way to suggest one.
     public let newTime: GigNewTimeDTO?
+    /// The picked helper alone, on a paid task: they can't be paid out yet.
+    public let payoutSetup: PayoutSetupDTO?
 
     enum CodingKeys: String, CodingKey {
         case confirmNote = "confirm_note"
@@ -32,6 +34,7 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
         case ending, blocked, answers
         case answersNote = "answers_note"
         case newTime = "new_time"
+        case payoutSetup = "payout_setup"
         case photoRequired = "delivery_proof_required"
     }
 }

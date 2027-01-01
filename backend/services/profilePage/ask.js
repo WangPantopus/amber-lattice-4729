@@ -34,8 +34,8 @@ class AskRefusal extends Error {
 const cannot = () => new AskRefusal(404, 'ASK_CANNOT', 'You can\'t ask about this record.');
 const unavailable = () => new AskRefusal(503, 'ASK_UNAVAILABLE', 'Pantopus AI can\'t answer right now. Try again later.');
 
-const SYSTEM = `You answer one question about a person's record on Pantopus, a neighborhood app, using ONLY the numbered
-lines you are given. Each line is a fact the person who asks may see, with its ink: "seen" (Pantopus's own records),
+const SYSTEM = `You answer one question about a person's record on Pantopus, one app for the place where your life actually happens,
+using ONLY the numbered lines you are given. Each line is a fact the person who asks may see, with its ink: "seen" (Pantopus's own records),
 "signed" (confirmed by someone named), or "said" (the person's own words).
 
 Rules:

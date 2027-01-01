@@ -18,7 +18,12 @@ import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { isSearchScopeAvailable, searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
-import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
+import ItemResults, { ItemResult, ItemsUnread, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
+import FewFound, { useNearbyShops } from '@/components/storefront/FewFound';
+import AreaLine from '@/components/storefront/AreaLine';
+import { sameText } from '@/components/saved/SaveSearchDialog';
+import { plainText } from '@/lib/searchText';
+import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { closestNearLine } from '@/components/businessMap/format';
 import CardAnswer, { useCardAnswer } from '@/components/mailbox/cards/CardAnswer';
@@ -94,6 +99,9 @@ interface DiscoverListViewProps {
   noLocation: boolean;
   /** "Use My Location": the browser asks on this tap, never as the page opens. */
   useMyLocation: () => void;
+  /** What the area looked in is called, and a read of it again once the person chose another. */
+  areaLabel?: string | null;
+  areaChanged: () => void;
   /** Where the businesses are looked for. */
   center?: { lat: number; lng: number } | null;
   homeLoading: boolean;
@@ -148,6 +156,8 @@ export default function DiscoverListView({
   showUniversalUI,
   noLocation,
   useMyLocation,
+  areaLabel = null,
+  areaChanged,
   center = null,
   homeLoading,
   hasHome,
@@ -170,13 +180,22 @@ export default function DiscoverListView({
   const orderLabel = TRUST_LENS_OPTIONS.find((option) => option.value === sort)?.label ?? '';
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
-  const { places } = nearby;
   // The things the words match come first, then the businesses (spec 2.1b); all of them are in the Items nearby tab. None
   // on top while a filter is on that says nothing about a thing (Verified only, a category): they may not fit it.
   // Nearby is around the point, or around the person's home; with neither there is nothing to ask for yet.
   const itemsFit = !onlyBusinessesFit(filters) && filters.categories.length === 0;
   const thing = useFirstItems({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, showBusinessUI && !homeLoading && (!!center || hasHome) && itemsFit);
   const firstItems = thing.items.filter((item) => itemFitsIntent(item, intent) && (!filters.openNow || item.business.open_now === true)).slice(0, FIRST_ITEMS);
+  // Little to buy near there: a few shops to try and "Watch for this" (storefront/FewFound). What it names isn't listed again.
+  // Not for words that ask for businesses, a kind of them or one by its name: the lists here answer those.
+  // However it was typed: "Tany's" is "TANY’S".
+  const asked = plainText(sameText(debouncedQuery));
+  const byName = [...results, ...nearby.places].map(({ name }) => plainText(sameText(name))).some((name) => name === asked || (asked.includes(' ') && name.startsWith(asked)));
+  const few = !showLoading && !error && thing.few && !thing.namesBusiness && !byName && !intent && filterCount === 0 && !filters.openNow;
+  const shops = useNearbyShops({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, few);
+  const places = nearby.places.filter((place) => !shops.shops.some((shop) => shop.id === place.id));
+  const [choosingArea, setChoosingArea] = useState(false);
+  const area = { label: !center ? null : areaLabel === 'Set area' || areaLabel === 'Current location' ? 'where you are' : areaLabel, change: () => setChoosingArea(true) };
   const reading = showLoading || (thing.waiting && !error);
   // Nothing near holds the words: the closest that do, and a line that says so.
   const closest = !reading && !error && results.length === 0 && firstItems.length === 0 ? nearby.closest : null;
@@ -339,10 +358,11 @@ export default function DiscoverListView({
       {showBusinessUI && (
         <>
           {/* No Location Banner */}
-          {noLocation && <NoLocationBanner onUseLocation={useMyLocation} />}
+          {noLocation && <NoLocationBanner onUseLocation={useMyLocation} onChooseArea={area.change} />}
 
           {/* No Home Banner */}
           {!homeLoading && !hasHome && !noLocation && <NoHomeBanner />}
+          {!homeLoading && !hasHome && showBusinessUI && <AreaLine area={area} />}
 
           {/* Worked Nearby Banner */}
           {banner && <WorkedNearbyBanner />}
@@ -369,9 +389,10 @@ export default function DiscoverListView({
               {/* Results column */}
               <div className="flex-1 min-w-0">
                 {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
-                {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} /></div>}
+                {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} area={area} useMyLocation={useMyLocation} /></div>}
                 <div className={showItems ? 'hidden' : undefined}>
-                {closest && listed.length + places.length > 0 && (
+                {/* Not over shops that are near: what is farther says so under its own title. */}
+                {closest && listed.length + places.length > 0 && (closest.businesses.length > 0 || (!shops.reading && shops.shops.length === 0)) && (
                   <p className="mb-3 flex items-start gap-2 rounded-xl bg-primary-50 px-4 py-3 text-sm font-semibold text-primary-700" role="status" data-testid="discover-closest">
                     <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
                     {closestNearLine(closest.near)}
@@ -379,6 +400,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Things to buy or book first */}
+                {!reading && !error && thing.unread && <ItemsUnread retry={thing.retry} />}
                 {!reading && !error && firstItems.length > 0 && (
                   <section className="mb-5" aria-labelledby="doorway-items-title" data-testid="doorway-items">
                     <div className="mb-2 flex min-h-[28px] items-center justify-between gap-3">
@@ -452,7 +474,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (answered && !noLocation ? <NothingElse /> : (
+                {!reading && !failure && !thing.unread && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && !shops.reading && shops.shops.length === 0 && (answered && !noLocation ? <NothingElse /> : (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -479,6 +501,11 @@ export default function DiscoverListView({
                   <p className="text-center text-xs text-app-muted py-6">
                     You&apos;ve seen all {totalCount} results
                   </p>
+                )}
+
+                {/* Little to buy near there: where else to look */}
+                {!hasMore && !reading && few && (
+                  <div className="mt-6 first:mt-0"><FewFound words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} nearby={shops} area={area} found={firstItems.length + shownResults.length + places.length > 0} /></div>
                 )}
 
                 {/* The nearest places not on Pantopus, after all that are */}
@@ -511,7 +538,7 @@ export default function DiscoverListView({
 
           {/* Things to buy or book, all of them */}
           {scope === 'items' && uniShown && (
-            <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} source="global_search" /></div>
+            <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} source="global_search" area={area} useMyLocation={useMyLocation} /></div>
           )}
 
           {/* No query prompt */}
@@ -566,6 +593,8 @@ export default function DiscoverListView({
           )}
         </div>
       )}
+
+      {choosingArea && <ChangeLocationModal onClose={() => setChoosingArea(false)} onLocationChanged={areaChanged} />}
 
       {/* Inline chat drawer */}
       {chatTarget && (

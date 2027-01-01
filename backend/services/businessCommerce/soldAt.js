@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { hidesAddress } = require('../businessLocations');
 
 const MAX_LOCATIONS = 500;
 // Locations nobody comes to.
@@ -15,7 +16,7 @@ const NOT_VISITED = new Set(['service_area_only', 'mailing_only']);
 const listedAt = (item) => (Array.isArray(item?.available_at_location_ids) ? item.available_at_location_ids : []);
 
 async function openLocations(businessId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary, address, location_type, show_exact_location')
     .eq('business_user_id', businessId).eq('is_active', true).limit(1000);
   if (error) throw new Error(error.message);
   return data || [];
@@ -57,6 +58,15 @@ async function leftWithout(businessId, removedId) {
   return data.filter((item) => !listedAt(item).some((id) => open.has(id))).length;
 }
 
+/** How many orders are still to be made and picked up at a location. */
+async function openOrdersAt(businessId, locationId) {
+  const { count, error } = await supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
+    .eq('business_user_id', businessId).eq('location_id', locationId).eq('fulfillment_mode', 'pickup')
+    .in('status', ['placed', 'accepted', 'preparing', 'ready']);
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
 /**
  * Where a service that is booked at `current` (null: the main location) is booked from now on: there, while it is offered
  * there, else at the first location it is offered at.
@@ -69,6 +79,21 @@ async function bookedAt(item, current) {
   return listed.find((id) => open.some((row) => row.id === id)) || current;
 }
 
+/** Whether customers are shown this location's street. Not a home kept private, nor a van or a mailbox (as toPublicBusinessLocation). */
+const isShown = (row) => Boolean(row.address) && (!hidesAddress(row.location_type) || row.show_exact_location === true);
+
+/**
+ * Where a pickup is when nobody named a place: the main one of the business's open locations. Where that one shows no street, as somebody's
+ * home doesn't, and exactly one other does, it is that other: the place every page shows (`pickupPlaces` on the web). With several others
+ * nothing is guessed. For what is picked up alone, never for where a delivery starts. `rows`: raw, or as customers see them.
+ */
+function pickupAt(rows, primaryId) {
+  const main = rows.find((row) => row.id === primaryId) || rows.find((row) => row.is_primary) || rows[0] || null;
+  if (!main || isShown(main)) return main;
+  const others = rows.filter((row) => row.id !== main.id && isShown(row));
+  return others.length === 1 ? others[0] : main;
+}
+
 /** "Downtown, Camas": a location as the team and its customers tell it from the others. */
 function placeName({ label, address, city }) {
   const name = String(label || '').trim();
@@ -79,7 +104,8 @@ function placeName({ label, address, city }) {
 
 /**
  * The business's locations by name (id → "Downtown, Camas"), for saying which one an order is for. Empty for a business with
- * one place to pick up at, which needn't be told. Never throws: unread is empty.
+ * one place to pick up at, which needn't be told, but for one it has switched off: an order still open there is not for the one it has.
+ * Never throws: unread is empty.
  */
 async function pickupNames(businessId) {
   try {
@@ -88,11 +114,11 @@ async function pickupNames(businessId) {
     if (error) throw new Error(error.message);
     const rows = data || [];
     const open = rows.filter((row) => row.is_active && row.address && !NOT_VISITED.has(row.location_type));
-    return open.length > 1 ? new Map(rows.map((row) => [row.id, placeName(row)])) : new Map();
+    return new Map(rows.filter((row) => open.length > 1 || !row.is_active).map((row) => [row.id, placeName(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_names_unread', { businessId, error: err.message });
     return new Map();
   }
 }
 
-module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, bookedAt };
+module.exports = { NOT_VISITED, isShown, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };

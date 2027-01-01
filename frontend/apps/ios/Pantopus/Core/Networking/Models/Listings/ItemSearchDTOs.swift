@@ -19,11 +19,13 @@ public struct ItemSearchFilters: Codable, Sendable, Hashable {
     public var maxPrice: Double?
     /// How far it looks. Only on a row of Saved, which opens the search.
     public var radiusMiles: Double?
+    /// "Watch for this": what shops sell too, for 30 days.
+    public var shops: Bool?
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case category, layer
+        case category, layer, shops
         case isFree = "is_free"
         case isWanted = "is_wanted"
         case minPrice = "min_price"
@@ -40,9 +42,14 @@ public struct SavedItemSearchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let latitude: Double?
     public let longitude: Double?
     public let radiusMiles: Double?
+    public let createdAt: String?
+    /// When a shop watch ends; its owner may have chosen more than 30 days.
+    public var endsAt: String?
 
     enum CodingKeys: String, CodingKey {
         case id, query, filters, latitude, longitude
+        case createdAt = "created_at"
+        case endsAt = "ends_at"
         case notify = "notify_new_matches"
         case radiusMiles = "radius_miles"
     }
@@ -57,8 +64,9 @@ public struct SavedItemSearchesResponse: Decodable, Sendable, Hashable {
 public struct SaveItemSearchBody: Encodable, Sendable {
     let query: String
     let filters: ItemSearchFilters
-    let latitude: Double
-    let longitude: Double
+    /// Only a shop watch may leave its point out: it is around the person's home then.
+    let latitude: Double?
+    let longitude: Double?
     let radiusMiles: Double
     let notify: Bool
 

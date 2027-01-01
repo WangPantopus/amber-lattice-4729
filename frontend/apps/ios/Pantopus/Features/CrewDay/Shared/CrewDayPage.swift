@@ -105,8 +105,36 @@ struct CrewDayPhaseNote<Value: Sendable & Equatable>: View {
     }
 }
 
-/// A short sheet of a page: its title, a line under it, its words and its buttons.
-struct CrewDaySheet<Content: View>: View {
+/// The buttons a page or a sheet keeps at its foot, over what scrolls.
+struct CrewDayDock<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: Spacing.s2, content: content)
+            .padBottomActionWidth()
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .frame(maxWidth: .infinity)
+            .background(Theme.Color.appSurface)
+            .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
+    }
+}
+
+/// The box being typed in, in a sheet. With the keyboard up only a little room is left above the pinned bar, and a box
+/// that fills with words would run on behind it: the sheet scrolls as far as it takes to show all of the box.
+@Observable @MainActor
+final class CrewDaySheetTyping {
+    private(set) var box = ""
+    private(set) var turn = 0
+
+    func show(_ box: String) {
+        (self.box, turn) = (box, turn + 1)
+    }
+}
+
+/// A short sheet of a page: its title, a line under it, its words and its buttons. What `dock` holds stays at the foot; at
+/// the accessibility text sizes, where it would take half the screen, it ends the page instead.
+struct CrewDaySheet<Content: View, Dock: View>: View {
     let title: String
     var line: String?
     var closes = "Cancel"
@@ -114,37 +142,82 @@ struct CrewDaySheet<Content: View>: View {
     var holdsWork = false
     var isBusy = false
     var detents: Set<PresentationDetent> = [.medium, .large]
+    /// False while the dock has nothing in it: an empty bar would cover the page's last rows.
+    var hasDock = true
     let onClose: @MainActor () -> Void
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let dock: () -> Dock
     @State private var height: CGFloat = 320
+    @State private var dockHeight: CGFloat = 0
+    @State private var typing = CrewDaySheetTyping()
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var pinsDock: Bool {
+        Dock.self != EmptyView.self && hasDock && !typeSize.isAccessibilitySize
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let line { CrewDayWords(text: line, isQuiet: true) }
-                    content()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        if let line { CrewDayWords(text: line, isQuiet: true) }
+                        content()
+                        if !pinsDock { dock() }
+                    }
+                    .padding(Spacing.s4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(closes, action: onClose).disabled(isBusy)
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if pinsDock {
+                        CrewDayDock(content: dock)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: typing.turn) { proxy.scrollTo(typing.box) }
+                .background(Theme.Color.appBg)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(closes, action: onClose).disabled(isBusy)
+                    }
                 }
             }
         }
+        .environment(typing)
         .crewDayShowsPartsAtTop()
-        .quoteCardHeight(height)
+        .quoteCardHeight(height + (pinsDock ? dockHeight : 0))
         .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         .closesOnEscape(closes, enabled: !holdsWork && !isBusy, perform: onClose)
         .keepsTypedWords(holdsWork, isBusy: isBusy)
         .sheetLeavesScreenColumn()
+    }
+}
+
+extension CrewDaySheet where Dock == EmptyView {
+    init(
+        title: String,
+        line: String? = nil,
+        closes: String = "Cancel",
+        holdsWork: Bool = false,
+        isBusy: Bool = false,
+        detents: Set<PresentationDetent> = [.medium, .large],
+        onClose: @escaping @MainActor () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            title: title,
+            line: line,
+            closes: closes,
+            holdsWork: holdsWork,
+            isBusy: isBusy,
+            detents: detents,
+            onClose: onClose,
+            content: content
+        ) { EmptyView() }
     }
 }
 

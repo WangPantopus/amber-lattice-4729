@@ -244,7 +244,7 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   return {
     card: cards.ofThing(listing, { cents: item.total, handoff: 'pickup', from: at?.[0], to: at?.[1], now: local, photo: photos[0]?.url, complete: item.fit === 'yes' ? cards.completeOf(item.said, terms.kind, 'owner') : null }),
     ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, asking: result.askingOf(listing), below_asking: null, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
-    when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From a verified neighbor',
+    when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From someone with a verified home',
     has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the owner told you' : 'confirmed by the owner'}` })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
     why: item.fit !== 'ask' ? null : item.why === 'kind' ? 'The owner hasn’t said what kind of thing it is. Look at it first.' : item.asked ? 'Waiting for the owner to answer.' : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
     // The offer is made on the thing's own page, at one of its owner's times.

@@ -244,6 +244,23 @@ For updating the tests that exist:
 - Tests live under `PantopusTests/Features/<Feature>/<…>Tests.swift` and use
   `@MainActor final class … : XCTestCase`.
 
+## Releases
+
+A release is an `ios-vX.Y.Z` tag: GitHub builds, signs and uploads it to TestFlight. Times, limits and what to do when a
+run fails are in [`docs/ci-cd.md`](../../../docs/ci-cd.md), "How long an iPhone release takes".
+
+**When GitHub has no Mac or is broken**, build on a Mac that is signed in to Xcode with an account on the Pantopus team
+(about 20 minutes, 20 GB of disk):
+
+1. Cancel the GitHub run, so the two don't take the same build number.
+2. In a clean checkout of the release's commit, put the release's `STRIPE_PUBLISHABLE_KEY` and
+   `PANTOPUS_LAUNCH_FEATURES` in `.env`, and nothing else.
+3. `scripts/local-release.sh build 3.0.0 115` makes the `.ipa` and checks its numbers, server, keys, pushes and
+   signature. The build number is one more than TestFlight's newest, of any version. Nothing is sent.
+4. `scripts/local-release.sh upload 3.0.0 115` sends it to TestFlight. If that fails, run it again: nothing is rebuilt.
+
+Such a build leaves out what `add-nfc-reading.sh` adds once the store profile has NFC Tag Reading.
+
 ## Performance / build
 
 - `make bootstrap && make open` regenerates the project from `project.yml`.

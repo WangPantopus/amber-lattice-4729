@@ -15,17 +15,18 @@ export const slotsKey = (businessId: string) => ['storefront', 'pickup-slots', b
 /**
  * The times this business offers, read while someone is choosing one. `prepMinutes`: what the bag takes to prepare,
  * once a preview has said; the list then leaves out the times this bag would be refused as too soon. `locationId`: whose
- * times, for a business with several places to pick up at.
+ * times, for a business with several places to pick up at. `items`: what is in the bag, where one of them is a batch with a
+ * window of its own; `windows`: those windows as the page knows them, so that one the shop moved is asked for anew.
  */
-export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null, locationId: string | null = null) {
+export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null, locationId: string | null = null, items: string | null = null, windows: string | null = null) {
   return useQuery({
-    queryKey: [...slotsKey(businessId), locationId, prepMinutes],
+    queryKey: [...slotsKey(businessId), locationId, prepMinutes, items, windows],
     queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, {
-      ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(locationId ? { location_id: locationId } : {}),
+      ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(locationId ? { location_id: locationId } : {}), ...(items ? { items } : {}),
     }, { signal }),
     enabled: enabled && Boolean(businessId),
     // The list for the bag as it was stays up while the one for the bag as it is now is read.
-    placeholderData: (before, query) => (query?.queryKey[slotsKey(businessId).length] === locationId ? before : undefined),
+    placeholderData: (before, query) => (query?.queryKey[slotsKey(businessId).length] === locationId && query.queryKey[slotsKey(businessId).length + 2] === items ? before : undefined),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -59,9 +60,11 @@ export function offeredSlot(slots: PickupSlots | undefined, pickup: BagPickup | 
  * When to pick the order up: as soon as it is ready, or at a day and time the business offers. The times, their words and
  * whether one is full are the server's; they are the business's own local times.
  */
-export default function PickupTime({ closedNow, scheduling, onScheduling, slots, times, pickup, onPick, problem, disabled }: {
+export default function PickupTime({ closedNow, noTimes, scheduling, onScheduling, slots, times, pickup, onPick, problem, disabled }: {
   /** Nothing can be ordered for now: only a later time can be chosen. */
   closedNow: boolean;
+  /** What is said when there is no time to choose; the usual sentence without it. */
+  noTimes?: string;
   scheduling: boolean;
   onScheduling: (scheduling: boolean) => void;
   slots: ReturnType<typeof usePickupSlots>;
@@ -124,7 +127,7 @@ export default function PickupTime({ closedNow, scheduling, onScheduling, slots,
       ) : slots.isError && !times ? (
         <p role="alert" className="mt-2 text-sm text-app-text">The pickup times didn’t load. <button type="button" onClick={() => void slots.refetch()} className="font-semibold underline">Try again</button></p>
       ) : !day ? (
-        <p className="mt-2 text-sm text-app-text-secondary" data-testid="pickup-no-times">No pickup times are open in the next few days.</p>
+        <p className="mt-2 text-sm text-app-text-secondary" data-testid="pickup-no-times">{noTimes ?? 'No pickup times are open in the next few days.'}</p>
       ) : (
         <div className="mt-2 space-y-2">
           <div role="radiogroup" aria-label="Day" className="flex gap-1.5 overflow-x-auto pb-1">

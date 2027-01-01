@@ -136,6 +136,17 @@ fun BusinessLocationEditorScreen(
         }
     }
     holiday?.let { HolidayHoursSheet(it, viewModel) }
+    // The location is gone by then: any way out of this closes the editor.
+    ui.leftToDo?.let { left ->
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text("Location removed") },
+            text = { Text(left) },
+            confirmButton = {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("locationEditor.removed.ok")) { Text("OK") }
+            },
+        )
+    }
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },

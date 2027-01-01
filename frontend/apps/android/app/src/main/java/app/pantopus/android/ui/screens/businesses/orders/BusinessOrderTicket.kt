@@ -50,6 +50,9 @@ import app.pantopus.android.ui.theme.Spacing
 private const val MINUTE_MS = 60_000L
 private const val LONG_WAIT_MS = 90 * MINUTE_MS
 
+/** In place of the state of an order whose code nobody typed for a day. */
+private const val UNCONFIRMED = "unconfirmed"
+
 /** Prep times a counter picks with one tap. */
 private val PREP_CHOICES = listOf(10, 15, 20, 30)
 
@@ -64,6 +67,12 @@ data class OrderTicketActions(
     val refund: (askId: String?) -> Unit,
     /** "We can't refund this". */
     val sayNo: () -> Unit = {},
+    /** The counter's money, taken or taken off again, for an order with a pickup code. */
+    val paid: (Boolean) -> Unit = {},
+    /** The four digits the customer said. */
+    val code: (String) -> Unit = {},
+    /** Why the last one wasn't taken. */
+    val codeProblem: String? = null,
 )
 
 /** One order as the counter works it: its code and first name, how it is paid, what to make, and the next step. */
@@ -123,8 +132,9 @@ internal fun BusinessOrderTicket(
         order.externalSync?.let { sync ->
             val where = providerName(sync.provider)
             when {
-                sync.error != null ->
-                    CommercePill("Not sent to $where", CommerceTone.Wait, icon = PantopusIcon.AlertTriangle)
+                sync.todo != null -> CommerceBanner(sync.todo.orEmpty(), CommerceTone.Wait)
+                // The register may have it all the same: the server says whether to look there first.
+                sync.error != null -> CommerceBanner(sync.error.orEmpty(), CommerceTone.Wait)
                 sync.externalOrderId != null -> CommercePill("Sent to $where", CommerceTone.Plain, icon = PantopusIcon.Check)
             }
         }
@@ -197,7 +207,8 @@ private fun ticketPills(
     now: Long,
 ): List<Pair<String, CommerceTone>> =
     buildList {
-        when (order.status) {
+        when (if (order.isUnconfirmed) UNCONFIRMED else order.status) {
+            UNCONFIRMED -> add("Closed after a day" to CommerceTone.Plain)
             OrderStatus.PLACED -> acceptWithin(order.acceptDeadlineAt, now, order.pickupTimezone)?.let { add(it to CommerceTone.Bad) }
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> {
                 add((if (order.status == OrderStatus.PREPARING) "Preparing" else "Accepted") to CommerceTone.Business)
@@ -400,6 +411,11 @@ private fun TicketActions(
                 }
                 CancelButton(can, working, actions, Modifier.weight(1f))
             }
+        }
+        order.status == OrderStatus.READY && order.pickupCodeRequired == true -> {
+            HandOver(order, can, now, working, actions)
+            NobodyCame(order, now, can, working, actions)
+            CancelButton(can, working, actions, Modifier.fillMaxWidth())
         }
         order.status == OrderStatus.READY && "completed" in can -> {
             CommerceButton(

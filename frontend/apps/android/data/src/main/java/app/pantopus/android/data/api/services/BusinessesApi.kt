@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationHoursResponse
+import app.pantopus.android.data.api.models.businesses.BusinessLocationRemovedResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
@@ -358,7 +359,7 @@ interface BusinessLocationsApi {
     suspend fun deleteLocation(
         @Path("businessId") businessId: String,
         @Path("locationId") locationId: String,
-    ): BusinessMutationMessageResponse
+    ): BusinessLocationRemovedResponse
 
     /** `GET …/locations/:locationId/special-hours`: its holiday hours, past ones too. */
     @Headers("Cache-Control: no-cache, no-store")

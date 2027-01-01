@@ -103,6 +103,7 @@ function createSearchFile(file, stageFile) {
     CREATE TABLE business_numbers (num TEXT NOT NULL, rid INTEGER NOT NULL, PRIMARY KEY (num, rid)) WITHOUT ROWID;
     CREATE TABLE other_ids (source_key TEXT NOT NULL, rid INTEGER NOT NULL);
     CREATE TABLE aliases (old_id TEXT PRIMARY KEY, pantopus_id TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE known_names (name TEXT NOT NULL, company TEXT NOT NULL, weight INTEGER NOT NULL, rid INTEGER NOT NULL, PRIMARY KEY (name, company)) WITHOUT ROWID;
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;`);
   db.close();
   const stage = new DatabaseSync(stageFile);

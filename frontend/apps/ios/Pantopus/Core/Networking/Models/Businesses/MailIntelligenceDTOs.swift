@@ -118,6 +118,32 @@ public struct MailComposerHelpDTO: Decodable, Sendable, Hashable {
     public let goals: [Goal]
     public let notices: [Notice]
     public let links: [Link]
+    /// What the shop has left to sell; nil when nothing with a count can be ordered, and from an older server.
+    public let remaining: Remaining?
+
+    public struct Remaining: Decodable, Sendable, Hashable {
+        public let label: String
+        public let question: String
+        public let items: [Item]
+
+        public struct Item: Decodable, Sendable, Hashable, Identifiable {
+            public let id: String
+            public let name: String
+            public let priceText: String
+            /// "30 left · none sold in the last 28 days".
+            public let line: String
+            /// Said when the count is old.
+            public let note: String?
+            public let headline: String
+            /// Where a postcard's button leads.
+            public let url: String
+
+            private enum CodingKeys: String, CodingKey {
+                case id, name, line, note, headline, url
+                case priceText = "price_text"
+            }
+        }
+    }
 
     /// What the business wants from a mailing: it chooses the format and the homes offered first.
     public struct Goal: Decodable, Sendable, Hashable, Identifiable {

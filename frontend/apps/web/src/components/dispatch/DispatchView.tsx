@@ -63,7 +63,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
     void queryClient.invalidateQueries({ queryKey: ['dispatch', 'mine'] });
     void queryClient.invalidateQueries({ queryKey: ['today', 'needs-you'] });
   };
-  const value = read.data?.dispatch ?? null;
+  const value = read.isError ? null : read.data?.dispatch ?? null;
   const notFound = read.isError && apiError(read.error).status === 404;
   const business = value?.dispatch_kind !== 'item' && (businessId !== null || (value?.viewer_role && value.viewer_role !== 'requester'));
 
@@ -161,7 +161,7 @@ function Body({ value, answer, businessId }: {
       ) : (
         <>
           {value.crew_day?.text ? <p data-testid="dispatch.crewDayText" className="text-[15px] text-app-text">{value.crew_day.text}</p> : null}
-          <ReapproveChanged value={value} />
+          {value.actions?.approve ? <ReapproveChanged value={value} /> : null}
           <HoldOwed value={value} />
           {!fulfiller && status === 'routing' && PERSON_POOLS.has(value.route_mode ?? '') ? (
             <div data-testid="dispatch.asked" className={CARD}>
@@ -178,10 +178,10 @@ function Body({ value, answer, businessId }: {
             </div>
           ) : null}
 
-          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare value={value} /> : null}
+          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare key={`${value.id}:${value.home_id ?? ''}`} value={value} /> : null}
 
           {fulfiller ? <RunnerPickup value={value} /> : null}
-          <JobCard value={value} />
+          <JobCard key={`${value.id}:${value.home_id ?? ''}`} value={value} />
           <Proof value={value} />
           <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} distanceText={value.distance_text} licenseRequired={value.license_required} /></div>
 
@@ -324,7 +324,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
   const booked = BOOKED.has(value.status ?? '');
   // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
-  const canEditNote = !fulfiller && booked;
+  const canEditNote = value.viewer_role === 'requester' && booked && !!value.home_id && !!access;
   // An open window is what lets the business read the address, whatever the access kind (a quote accepted in the chat
   // opens one with no kind and no note).
   const windowOpen = booked && accessWindowOpen(access);
@@ -365,7 +365,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
           </button>
         ) : null}
       </div>
-      {editing ? <AccessSheet value={value} name={name} onClose={() => setEditing(false)} onSaved={(next) => putDispatch(queryClient, next)} /> : null}
+      {editing && canEditNote ? <AccessSheet value={value} name={name} onClose={() => setEditing(false)} onSaved={(next) => putDispatch(queryClient, next)} /> : null}
     </section>
   );
 }
@@ -387,6 +387,12 @@ function AccessSheet({ value, name, onClose, onSaved }: { value: dispatch.Dispat
     } catch (error) {
       putRefusalDispatch(queryClient, error);
       const e = apiError(error);
+      if (e.status === 403 || e.status === 404) {
+        onClose();
+        void queryClient.resetQueries({ queryKey: dispatchKeys.one(value.id), exact: true });
+        toast.error(e.message);
+        return;
+      }
       setProblem(dispatchErrorText(e.code, e.message));
       setBusy(false);
     }

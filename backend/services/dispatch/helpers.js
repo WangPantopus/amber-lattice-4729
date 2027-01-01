@@ -14,13 +14,17 @@
  *  - The month's counts are the database's (`claim_first_accept_invite`): never written here.
  */
 
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const flag = require('./flag');
 const trades = require('./trades');
 const homes = require('./homes');
-const { fail, unavailable, validation } = require('./errors');
+const { fail, unavailable, validation, isUuid, same } = require('./errors');
+const { checkHomePermission, isVerifiedResident } = require('../../utils/homePermissions');
+const { currentOccupancy, livesIn, resolveHomeRole } = require('../../utils/homeAccessPolicy');
+const { staleAffectsTrust } = require('../../utils/verificationAge');
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const LIMITS = {
@@ -80,6 +84,35 @@ async function standing(userId) {
   // database refuses such an invite too).
   const adult = grown && account.data?.account_type === 'individual';
   return { adult, verifiedHome: homeIds.length > 0, needs: [...(homeIds.length ? [] : ['verified_home']), ...(adult ? [] : ['adult'])] };
+}
+
+/**
+ * Server only. Bind a short urgent window to the named residence, never the
+ * first home on the account. Omit expectedVersion only when starting a window.
+ * A claim must also compare the stored version under lock. This check alone
+ * grants neither eligibility to work nor permission to send a notice.
+ */
+async function urgentMembershipVersion(input) {
+  const { userId, homeId, until } = input || {};
+  if (typeof userId !== 'string' || !isUuid(userId) || typeof homeId !== 'string' || !isUuid(homeId)) return null;
+  const checking = Object.hasOwn(input, 'expectedVersion');
+  if (checking && (typeof input.expectedVersion !== 'string' || !isUuid(input.expectedVersion))) return null;
+  if (typeof until !== 'string' || !/^\d{4}-\d\d-\d\dT.+(?:Z|[+-]\d\d:\d\d)$/.test(until)) return null;
+  const end = DateTime.fromISO(until, { setZone: true }).toMillis();
+  const remaining = end - Date.now();
+  if (!Number.isFinite(end) || remaining <= 0 || remaining > 120 * 60_000) return null;
+
+  const access = await checkHomePermission(homeId, userId, 'home.view');
+  const row = access?.occupancy;
+  if (!access?.hasAccess || !isVerifiedResident(access) || !livesIn(row)
+    || !same(row.user_id, userId) || !same(row.home_id, homeId) || row.age_band !== 'adult'
+    || resolveHomeRole(row) === 'restricted_member' || !isUuid(row.membership_version)) return null;
+  // Both the grant and the window are exclusive of their end instant.
+  if (end <= Date.now() || !currentOccupancy(row, end - 1) || staleAffectsTrust(row.verified_at, end - 1)) return null;
+  // The urgent window also has to fit the explicit verification deadline.
+  if (row.verification_expires_at != null && !(Date.parse(row.verification_expires_at) >= end)) return null;
+  if (checking && !same(row.membership_version, input.expectedVersion)) return null;
+  return row.membership_version;
 }
 
 /** What paid help still needs of this person: a verified phone, payouts ready. */
@@ -262,4 +295,4 @@ async function write(user, body) {
   return read(user);
 }
 
-module.exports = { read, write, standing, isAdult, ageKnown, paidNeeds, monthKey, countThisMonth, LIMITS, MIN_RATE_CENTS, MAX_RATE_CENTS };
+module.exports = { read, write, standing, urgentMembershipVersion, isAdult, ageKnown, paidNeeds, monthKey, countThisMonth, LIMITS, MIN_RATE_CENTS, MAX_RATE_CENTS };

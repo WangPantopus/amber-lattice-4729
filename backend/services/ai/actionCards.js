@@ -107,7 +107,7 @@ function draftPlanDefinition({ playdates = false, sports = false } = {}) {
         spots: { type: 'integer', minimum: 1, maximum: 30, description: `How many people can join, not counting the host${playdates ? ' (for a playdate, how many families besides theirs)' : ''}.` },
         place_name: nullable({ type: 'string', description: 'A public place near them (a park, court, library, café), or null when at_home.' }),
         at_home: nullable({ type: 'boolean', description: 'True to host at their own home (watch parties and walks only).' }),
-        who_gets_in: nullable({ type: 'string', enum: Object.keys(WHO_GETS_IN), description: 'Who gets in without the host approving. Null for the usual: verified neighbors in public, approval at home.' }),
+        who_gets_in: nullable({ type: 'string', enum: Object.keys(WHO_GETS_IN), description: 'Who gets in without the host approving. Null for the usual: people with a verified address in public, approval at home.' }),
         details: {
           type: ['object', 'null'],
           properties: {

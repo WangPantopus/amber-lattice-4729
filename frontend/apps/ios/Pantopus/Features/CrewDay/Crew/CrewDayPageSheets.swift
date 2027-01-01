@@ -22,7 +22,7 @@ struct CrewDayPageSheet: View {
         self.day = day
         self.model = model
         self.open = open
-        _text = State(initialValue: sheet == .message ? Self.hello : "")
+        _text = State(initialValue: sheet == .message ? Self.hello : sheet == .move ? CrewDayRainMove.usualNote : "")
         _picked = State(initialValue: Set(day.assignedUserIds))
     }
 
@@ -38,6 +38,7 @@ struct CrewDayPageSheet: View {
         case .message: message
         case .late: late
         case .team: team
+        case .past: CrewDayPastSheet(day: day, model: model)
         case .cancel: cancel
         }
     }
@@ -74,24 +75,42 @@ struct CrewDayPageSheet: View {
     private var move: some View {
         page(
             "Move for rain",
-            line: "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
-            holdsWork: true,
+            line: day.lacksRainDate ? nil : "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
+            holdsWork: !day.lacksRainDate && (day.onlyRainDate == nil || text != CrewDayRainMove.usualNote),
             isLarge: true
-        ) {
+        ) { moving }
+    }
+
+    @ViewBuilder private var moving: some View {
+        if let rain = day.onlyRainDate {
+            CrewDayRainMove(
+                rain: rain,
+                check: day.rainCheck,
+                note: $text,
+                isSending: model.busy == "move",
+                problem: model.problem,
+                onSend: sendMove
+            )
+        } else if day.lacksRainDate {
+            CrewDayNoRainDate(canCancel: day.can.cancel) { model.open(.cancel) }
+        } else {
+            // A day from before the first paid days still moves to other dates, whether or not it named a rain date.
             CrewDayDatesForm(
                 least: 2,
                 windowStart: day.form.windowStart,
                 windowEnd: day.form.windowEnd,
-                note: "Rain is in the forecast.",
+                note: CrewDayRainMove.usualNote,
                 button: "Send new dates",
                 isSending: model.busy == "move",
                 problem: model.problem
             ) { body in
-                Task {
-                    await model.run("move", CrewDayCrewEndpoints.move(day: day.id, body)) { _ in "Sent. Each home answers for itself." }
-                }
+                Task { await sendMove(body) }
             }
         }
+    }
+
+    private func sendMove(_ body: CrewDayDatesBody) async {
+        await model.run("move", CrewDayCrewEndpoints.move(day: day.id, body)) { _ in "Sent. Each home answers for itself." }
     }
 
     private var message: some View {
@@ -111,21 +130,12 @@ struct CrewDayPageSheet: View {
     }
 
     private var late: some View {
-        page("Running late", line: "Every home still waiting on this route hears the new time.") {
-            FittingColumns(minimum: 130, spacing: Spacing.s2) {
-                ForEach([15, 30, 60, 90], id: \.self) { minutes in
-                    GhostButton(title: "\(minutes) minutes", isLoading: model.busy == "late\(minutes)", isEnabled: model.busy == nil) {
-                        let date = model.route?.date ?? day.offer.serviceDate
-                        await model.run(
-                            "late\(minutes)",
-                            CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date)
-                        ) { result in "\(CrewDayCount.homes(result?.moved ?? 0)) told." }
-                    }
-                    .accessibilityIdentifier("crewDay.late.\(minutes)")
-                }
-            }
-            CrewDayProblemNote(text: model.problem)
-        }
+        page(
+            "Running late",
+            line: day.runningLate == nil
+                ? "Every home still waiting on this route hears the new time."
+                : "Within the hours it agreed to a home hears the new time. Outside them it is asked first."
+        ) { CrewDayLateForm(day: day, model: model) }
     }
 
     private var team: some View {

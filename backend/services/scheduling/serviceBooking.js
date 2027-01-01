@@ -17,6 +17,7 @@ const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
+const guestCheckout = require('../guestCheckout');
 
 const { MIN_CARD_CENTS } = payments;
 
@@ -114,17 +115,17 @@ const catalogPlace = (item) => listedAt(item)[0] || null;
 
 const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
-/** Of these people, those on the business's team today. */
+/** Active people who can take bookings. A viewer can read the calendar only. */
 async function onTeam(businessId, userIds) {
   if (!userIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).neq('role_base', 'viewer').in('user_id', userIds);
   if (error) throw error;
   const there = new Set(data.map((m) => m.user_id));
   return userIds.filter((id) => there.has(id));
 }
 
-/** Who does the service: the people picked for it, without anyone who has left the team. Nobody: anyone. */
-const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
+// Older event types use the business itself to mean the owner, not a staff selection.
+const selectedPeople = (businessId, link) => pickedFor(link).filter((id) => id !== businessId);
 
 /** True when one of these people set up a schedule of their own. */
 const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
@@ -186,7 +187,9 @@ function hoursText(hours, staff, ownerToo = false) {
 /** Everything the business's "Book online" sheet shows for one service, whether or not it was ever switched on. */
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
-  const staff = await staffOf(businessId, link);
+  const selected = selectedPeople(businessId, link);
+  const staff = await onTeam(businessId, selected);
+  const needsStaff = selected.length > 0 && !staff.length;
   // One never booked online is read at the place switching it on would use (setServiceBooking): the catalog's. So the
   // sheet says up front what the switch would refuse, and the address it shows is the one customers would read.
   const place = link ? link.location_id : catalogPlace(item);
@@ -205,6 +208,9 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     blocked: blocked && { code: blocked.code, text: blocked.text, fix: blocked.fix },
     pay,
     pay_choices: payChoices(item, Boolean(payouts)),
+    // Preview the catalog price and guest card option before saving a new payment choice.
+    fixed_price_text: price ? money(price) : null,
+    guest_payments_available: Boolean(price && payouts && guestCheckout.available()),
     deposit_cents: link ? depositOf(link) : null,
     deposit_text: link && depositOf(link) ? money(depositOf(link)) : null,
     pay_text: ownerPayText({ owner_type: 'business', ...shown }),
@@ -213,7 +219,8 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
-    hours_text: hoursText(hours, staff, ownerToo),
+    staff_required: needsStaff,
+    hours_text: needsStaff ? 'Choose who can do this service.' : hoursText(hours, staff, ownerToo),
     location_id: link?.location_id || null,
     // Null for one its owner made a phone or video call in Scheduling.
     where: link ? whereOf(link) : where.starts,
@@ -284,16 +291,19 @@ async function setStaff(eventTypeId, userIds) {
   if (error) throw error;
 }
 
-/**
- * The people asked for, who must be on the team. One who was picked before and has left since is dropped: they left
- * while the sheet was open.
- */
+// Refuse stale choices before touching the page, service or rotation. In particular,
+// losing the last person is not a request to switch the work to the business owner.
 async function staffAsked(businessId, link, userIds) {
-  const asked = [...new Set(userIds.map((id) => id.toLowerCase()))];
-  const there = await onTeam(businessId, asked);
-  const picked = pickedFor(link);
-  if (asked.some((id) => !there.includes(id) && !picked.includes(id))) throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
-  return there;
+  const selected = selectedPeople(businessId, link);
+  const asked = userIds && [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const staff = await onTeam(businessId, asked?.length ? asked : selected);
+  if (asked?.length && asked.length !== staff.length) {
+    throw fail(422, 'STAFF_INVALID', 'The team has changed. Reopen this service and choose who can take bookings.');
+  }
+  if (selected.length && !staff.length) {
+    throw fail(422, 'STAFF_REQUIRED', 'Choose a team member to take bookings for this service.');
+  }
+  return asked ?? staff;
 }
 
 async function checkLocation(businessId, locationId) {
@@ -344,7 +354,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     return { note: null };
   }
 
-  const staff = await (body.staff_user_ids ? staffAsked(businessId, link, body.staff_user_ids) : staffOf(businessId, link));
+  const staff = await staffAsked(businessId, link, body.staff_user_ids);
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);
@@ -471,14 +481,19 @@ async function syncServiceBookings(items) {
 
 // ── What others see ──────────────────────────────────────────
 
-async function linksByItem(items, columns) {
+async function linksByItem(items, columns, businessId = null) {
   const ids = (items || []).map((i) => i.id);
   if (!ids.length || !schedulingOn()) return new Map();
   // A hundred ids at a time: a long catalog's, all in one address, are refused, and no service could be booked.
   const rows = await readByIds(ids, (some) => supabaseAdmin.from('EventType')
-    .select(`${columns}, catalog_item_id, page:page_id(slug, is_live, is_paused)`).in('catalog_item_id', some));
+    .select(`${columns}, owner_id, catalog_item_id, page:page_id(slug, owner_type, owner_id, is_live, is_paused)`).in('catalog_item_id', some));
   const links = new Map();
-  for (const link of rows) if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
+  for (const link of rows) {
+    // A catalog item and a page are independent references. Neither proves who offers the service.
+    if (businessId && (link.owner_type !== 'business' || link.owner_id !== businessId
+      || link.page?.owner_type !== 'business' || link.page.owner_id !== businessId)) continue;
+    if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
+  }
   return links;
 }
 
@@ -488,9 +503,10 @@ async function linksByItem(items, columns) {
  * block between the business and whoever is looking (`viewerId`).
  */
 async function attachBooking(items, { businessId, viewerId = null }) {
+  if (!businessId) return items;
   try {
     const [links, blocked] = await Promise.all([
-      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when'),
+      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when', businessId),
       viewerId && schedulingOn() ? require('../blockService').isBlocked(viewerId, businessId) : false,
     ]);
     if (!links.size || blocked) return items;
@@ -532,7 +548,8 @@ async function bookingSummary(businessId, { viewerId = null } = {}) {
     ]);
     if (!page?.is_live || page.is_paused || !page.slug || blocked || insider) return null;
     const { data, error } = await supabaseAdmin.from('EventType').select('owner_type, price_cents, deposit_cents, pay_when')
-      .eq('page_id', page.id).eq('is_active', true).eq('visibility', 'public');
+      .eq('page_id', page.id).eq('owner_type', 'business').eq('owner_id', businessId)
+      .eq('is_active', true).eq('visibility', 'public');
     if (error) throw error;
     const listed = data || [];
     if (!listed.length) return null;
@@ -560,9 +577,10 @@ async function bookingSlugs(businessIds) {
     const first = new Map();
     for (const page of pages) if (!first.has(page.owner_id)) first.set(page.owner_id, page);
     const live = [...first.values()].filter((page) => page.is_live && !page.is_paused && page.slug);
-    const listed = await readByIds(live.map((page) => page.id), (ids) => supabaseAdmin.from('EventType').select('page_id')
-      .in('page_id', ids).eq('is_active', true).eq('visibility', 'public'));
-    const withServices = new Set(listed.map((eventType) => eventType.page_id));
+    const owners = new Map(live.map((page) => [page.id, page.owner_id]));
+    const listed = await readByIds([...owners.keys()], (ids) => supabaseAdmin.from('EventType').select('page_id, owner_id')
+      .in('page_id', ids).eq('owner_type', 'business').eq('is_active', true).eq('visibility', 'public'));
+    const withServices = new Set(listed.filter((et) => owners.get(et.page_id) === et.owner_id).map((et) => et.page_id));
     return new Map(live.filter((page) => withServices.has(page.id)).map((page) => [page.owner_id, page.slug]));
   } catch (err) {
     logger.warn('serviceBooking.summary_failed', { error: err.message });

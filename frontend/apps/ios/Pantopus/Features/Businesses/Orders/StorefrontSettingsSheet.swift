@@ -30,11 +30,14 @@ struct StorefrontSettingsSheet: View {
     @State private var schedule: ScheduledPickupSettings?
     @State private var takesTableRequests: Bool
     @State private var error: String?
+    /// Counted, so that the same refusal twice is shown twice.
+    @State private var refusals = 0
     @State private var isSaving = false
     /// The sheet's width, for the two forms side by side.
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         settings: CommerceSettingsDTO,
@@ -66,21 +69,8 @@ struct StorefrontSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if WideLayout.mayBeBigScreen {
-                    // On a wide sheet: whether orders are taken, how people pay and tax on the left; how fast, when and
-                    // the text beside them. Elsewhere one form, in this order, as on a phone. The left form keeps its
-                    // place either way, and everything typed is the sheet's own, so a turn or a narrower window loses
-                    // none of it.
-                    HStack(spacing: Spacing.s0) {
-                        mainForm
-                        if isWide { besideForm }
-                    }
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                } else {
-                    mainForm
-                }
+            ScrollViewReader { proxy in
+                forms.onChange(of: refusals) { _, _ in showProblem(with: proxy) }
             }
             .tint(Theme.Color.business)
             .navigationTitle("Storefront settings")
@@ -137,7 +127,7 @@ struct StorefrontSettingsSheet: View {
     }
 
     private func problem(_ words: String) -> some View {
-        Section { StorefrontNotice(icon: .alertCircle, text: words, tone: .error) }
+        Section { StorefrontNotice(icon: .alertCircle, text: words, tone: .error).id(Self.problemID) }
             .listRowInsets(EdgeInsets())
     }
 
@@ -282,9 +272,13 @@ struct StorefrontSettingsSheet: View {
     // MARK: - Saving
 
     private static let phoneMissing = "Enter the phone number for the texts."
+    private static let problemID = "storefrontSettings.problem"
 
     private func save() async {
-        guard let patch = changes() else { return }
+        guard let patch = changes() else {
+            refusals += 1
+            return
+        }
         guard patch != CommerceSettingsPatch() else {
             dismiss()
             return
@@ -293,7 +287,7 @@ struct StorefrontSettingsSheet: View {
         isSaving = true
         error = await onSave(patch)
         isSaving = false
-        if error == nil { dismiss() }
+        if error == nil { dismiss() } else { refusals += 1 }
     }
 
     /// Only what changed, so a member who may change some of it isn't refused for the rest. Nil when something typed
@@ -394,6 +388,38 @@ extension StorefrontSettingsSheet {
 }
 
 private extension StorefrontSettingsSheet {
+    /// One form, or two beside each other on a wide sheet.
+    var forms: some View {
+        Group {
+            if WideLayout.mayBeBigScreen {
+                // On a wide sheet: whether orders are taken, how people pay and tax on the left; how fast, when and
+                // the text beside them. Elsewhere one form, in this order, as on a phone. The left form keeps its
+                // place either way, and everything typed is the sheet's own, so a turn or a narrower window loses
+                // none of it.
+                HStack(spacing: Spacing.s0) {
+                    mainForm
+                    if isWide { besideForm }
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            } else {
+                mainForm
+            }
+        }
+    }
+
+    /// The reason stands at the end of a long form: brought into sight and read out, so a refused Save doesn't look like nothing
+    /// happened.
+    func showProblem(with proxy: ScrollViewProxy) {
+        guard let error else { return }
+        Task { @MainActor in
+            // Its row is laid out first.
+            try? await Task.sleep(for: .milliseconds(100))
+            withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.problemID, anchor: .bottom) }
+            AccessibilityNotification.Announcement(error).post()
+        }
+    }
+
     /// The switches, the times and the fields are as they were when it opened.
     var isUntouched: Bool {
         let words = cap == CatalogPrice.dollarsText(settings.payAtPickupCapCents) && tax == Self.percentText(settings.taxRateBps)

@@ -43,6 +43,7 @@ import app.pantopus.android.data.api.models.gigs.GigEndingDto
 import app.pantopus.android.data.api.models.gigs.GigNewTimeDto
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.wallet.components.PayoutSetupCard
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -108,6 +109,20 @@ internal fun GigNewTime(
     GigNewTimeCard(newTime, onSuggest) { answer, submit ->
         val id = newTime.id
         if (id != null && submit.begin()) viewModel.answerNewTime(id, answer, onFailure = submit::fail) { submit.end() }
+    }
+}
+
+/** Picked for a paid task, and no bank account yet: nobody but the helper gets this. */
+@Composable
+internal fun GigPayoutSetup(
+    viewModel: GigDetailViewModel,
+    showToast: (text: String, isError: Boolean) -> Unit,
+) {
+    val gig by viewModel.gig.collectAsStateWithLifecycle()
+    val setup = gig?.payoutSetup ?: return
+    PayoutSetupCard(setup, Modifier.padding(horizontal = Spacing.s5, vertical = Spacing.s2), gigId = gig?.id) { isReady ->
+        if (isReady) showToast("Your bank account is added.", false)
+        viewModel.silentRefetch()
     }
 }
 

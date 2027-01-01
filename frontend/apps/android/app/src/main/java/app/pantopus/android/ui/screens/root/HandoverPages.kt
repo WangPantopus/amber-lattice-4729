@@ -8,7 +8,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.screens.deals.handover.HandoverRoutes
 import app.pantopus.android.ui.screens.deals.handover.HandoverScreen
 import app.pantopus.android.ui.screens.deals.handover.HandoverViewModel
@@ -42,9 +41,8 @@ internal fun rememberHandoverRoutes(
         )
     }
 
-/** Without a switch of its own: what the server says is kept is there, and without `deal_reserve` it says nothing. */
+/** Without a switch of its own, and there while the Marketplace is hidden too: the server says what is kept, to its two people alone. */
 internal fun NavGraphBuilder.handoverPage(nav: NavHostController) {
-    if (!LaunchFeatures.marketplace) return
     composable(
         HandoverPages.HANDOVER,
         listOf(HandoverViewModel.LISTING_KEY, HandoverViewModel.OFFER_KEY).map { navArgument(it) { type = NavType.StringType } },

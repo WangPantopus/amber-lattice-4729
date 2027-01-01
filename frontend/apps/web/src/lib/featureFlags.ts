@@ -115,8 +115,8 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.personas, /^\/app\/identity(?:\/|$)/],
   // #2 + #4: Professional mode, a second public profile for open gig work.
   [launchFeatures.personas && launchFeatures.openGigs, /^\/app\/professional(?:\/|$)/],
-  // #3 Marketplace.
-  [launchFeatures.marketplace, /^\/app\/(?:marketplace|my-listings|saved-listings|listing-offers)(?:\/|$)/],
+  // #3 Marketplace. The page of an item whose buyer's card is held stays: it opens for its two people alone, who can still confirm or cancel it.
+  [launchFeatures.marketplace, /^\/app\/(?:marketplace(?!\/[0-9a-f-]{36}\/handover\/[0-9a-f-]{36}\/?$)|my-listings|saved-listings|listing-offers)(?:\/|$)/i],
   [launchFeatures.marketplace, /^\/(?:listing|listings|marketplace)(?:\/|$)/],
   // #4 Open Gigs: browse, composers, bookmarks and bids.
   [launchFeatures.openGigs, /^\/app\/gigs(?:\/new|\/saved)?\/?$/],
@@ -124,8 +124,11 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/edit\/?$/],
   [launchFeatures.openGigs, /^\/app\/gigs-v2(?:\/new)?\/?$/],
   [launchFeatures.openGigs, /^\/app\/(?:my-bids|offers)(?:\/|$)/],
-  // Compare bids, an offer for discussion, and the deal agent's own pages (each is behind its own switch too).
-  [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/(?:bids|talks)(?:\/|$)|^\/app\/deals(?:\/|$)/],
+  // Compare bids, an offer for discussion, and the deal agent's pages about tasks (each is behind its own switch too).
+  [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/(?:bids|talks)(?:\/|$)|^\/app\/deals\/(?:find-work|plan-weekend|repeat-tasks)(?:\/|$)/],
+  // Its page for something to buy, and its pages that are about a task or an item: they need the one or the other, as on the phones.
+  [launchFeatures.marketplace, /^\/app\/deals\/find-item(?:\/|$)/],
+  [launchFeatures.openGigs || launchFeatures.marketplace, /^\/app\/deals(?:\/|$)/],
   [launchFeatures.openGigs, /^\/gigs(?:\/new)?\/?$/],
   // #5 Public scheduling; its invoices, packages and payouts pages stay.
   [launchFeatures.publicScheduling, /^\/app\/scheduling(?:\/(?!(?:invoices|packages|my-packages)(?:\/|$)|payments\/?$)|$)/],
@@ -155,6 +158,9 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   // Postcard verification (/app/homes/<id>/verify-postcard) stays.
   [launchFeatures.mailbox, /^\/app\/mailbox(?:\/|$)/],
 ];
+
+/** One item's own address. While the Marketplace is hidden, nothing links to it; an old link leads its buyer and its seller to what is still held, and anybody else to Place (marketplace/[id]/page.tsx). */
+export const isItemPath = (pathname: string): boolean => /^\/app\/marketplace\/[0-9a-f-]{36}\/?$/i.test(pathname);
 
 /** True when `path` opens a page of a feature hidden for the first launch. */
 export function isLaunchCutPath(path: string): boolean {

@@ -130,13 +130,13 @@ router.post('/trades/:tradeId/complete', verifyToken, async (req, res) => {
     return res.json({ trade });
   } catch (err) {
     logger.error('Complete trade failed', { error: err.message, tradeId: req.params.tradeId });
-    return res.status(err.status || 500).json({ error: err.message || 'Failed to complete trade' });
+    return res.status(err.status || 500).json({ error: err.message || 'Failed to complete trade', ...(err.code && err.status ? { code: err.code } : {}) });
   }
 });
 
 /**
  * POST /api/trades/:tradeId/cancel
- * Cancel a proposed trade (proposer only).
+ * The proposer takes back a proposal; either side calls off an accepted trade, and what it held is on sale again.
  */
 router.post('/trades/:tradeId/cancel', verifyToken, async (req, res) => {
   try {
@@ -147,7 +147,7 @@ router.post('/trades/:tradeId/cancel', verifyToken, async (req, res) => {
     return res.json({ trade });
   } catch (err) {
     logger.error('Cancel trade failed', { error: err.message, tradeId: req.params.tradeId });
-    return res.status(err.status || 500).json({ error: err.message || 'Failed to cancel trade' });
+    return res.status(err.status || 500).json({ error: err.message || 'Failed to cancel trade', ...(err.code && err.status ? { code: err.code } : {}) });
   }
 });
 

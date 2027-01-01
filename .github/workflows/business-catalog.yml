@@ -175,6 +175,9 @@ jobs:
           echo "DUCKDB=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
       - name: Fetch the last good build's ids
         run: node scripts/business-catalog/publish.cjs previous --out "$RUNNER_TEMP/catalog"
+      # Illinois forbids programs on its site: a person puts its four files in the bucket's manual/il_sos/.
+      - name: Fetch the files a person downloaded
+        run: node scripts/business-catalog/publish.cjs manual --out "$RUNNER_TEMP/catalog"
       - name: Build
         id: build
         env:
@@ -209,6 +212,11 @@ jobs:
               ] : []),
               `Sources: Overture ${r.sources.overture.release}, AllThePlaces ${r.sources.alltheplaces ? r.sources.alltheplaces.run : "none"}, Foursquare ${r.sources.foursquare ? r.sources.foursquare.date : "none"}, Registries ${Object.keys(r.sources.registries || {}).join(", ") || "none"}.`,
               ...(Object.entries(r.sources.registries || {}).some(([, s]) => s.kept_because) ? [`Kept from an earlier build: ${Object.entries(r.sources.registries).filter(([, s]) => s.kept_because).map(([key, s]) => `${key} of ${s.date}`).join(", ")}.`] : []),
+              ...(Object.keys(r.sources.registries_left_out || {}).length ? [`**Left out, no answer and no earlier copy:** ${Object.entries(r.sources.registries_left_out).map(([key, why]) => `${key} (${why})`).join(", ")}.`] : []),
+              ...Object.entries(r.sources.registries || {}).filter(([, s]) => s.as_of).map(([key, s]) => {
+                const days = Math.round((Date.parse(s.date) - Date.parse(s.as_of)) / 86400000);
+                return `Downloaded by hand: ${key} of ${s.as_of}, ${days} days old.${days > 100 ? " **Time to download it again.**" : ""}`;
+              }),
               `Ids: ${r.ids.new_ids} new, ${r.ids.vanished} of ${r.ids.previous_live} gone, ${r.ids.folded_ids} folded.`,
               `Search files: catalog ${(r.search_file.bytes / 1e9).toFixed(2)} GB (${(r.search_file.gz_bytes / 1e9).toFixed(2)} GB gz)${r.search_file.registries ? `, registries ${(r.search_file.registries.bytes / 1e9).toFixed(2)} GB (${(r.search_file.registries.gz_bytes / 1e9).toFixed(2)} GB gz)` : ""}; built in ${r.seconds} s.`,
               ...(r.coverage && r.coverage.by_state ? ["", "| State | Live | Place listings | Census | Live / Census | Places / Census | Live / customer-serving |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",

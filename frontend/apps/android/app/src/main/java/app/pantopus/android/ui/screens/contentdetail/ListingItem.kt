@@ -110,6 +110,8 @@ private fun OwnOfferCard(
     val outdated = offer.view?.outdated
     val price = offer.price
     val asked = offer.reservation?.now?.time?.open?.takeUnless { it.mine }
+    // For two days the server says what became of it and of the hold on their card.
+    val over = offer.reservation?.now?.takeIf { !offer.stands && offer.status != "completed" }
     when {
         outdated != null && offer.stands ->
             DealCard(
@@ -139,6 +141,8 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.open"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        over != null ->
+            DealCard(over.title, over.line, Modifier.testTag("listingDetail.over"), onClick = onOpen) { DealBadge(offer.badge) }
         offer.isCanceled ->
             DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasPage }) {
                 DealBadge(offer.badge)

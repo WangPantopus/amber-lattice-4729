@@ -6,6 +6,7 @@
 
 import { API_BASE_URL } from '@pantopus/utils';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from './endpoints/profileParts';
+import { noteMarks } from './endpoints/shownMarks';
 import {
   HttpError,
   buildFullPath,
@@ -300,10 +301,13 @@ const isDev = process.env.NODE_ENV !== 'production';
 // Home requests can contain private addresses, access records and postal codes,
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
-function isPrivateHomeRequest(url?: string): boolean {
+function isPrivateRequest(url?: string): boolean {
+  // Regular and one-off bookings include private appointment details. The
+  // management link itself is private, even when there is no request body.
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  // Mail: what is written in it, and whom and where it is for.
   // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
-  try { return /^\/api\/(?:(?:homes|ideas|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -687,7 +691,7 @@ async function prepareRequest(config: SessionBoundRequest): Promise<SessionBound
     else if (/^\/api\/(reinvented|moments)(\/|\?|$)/.test(config.url || '')) setHeader(headers, 'X-Relic-Open', _relicOpen.token);
   }
 
-  if (isDev && !isPrivateHomeRequest(config.url)) {
+  if (isDev && !isPrivateRequest(config.url)) {
     console.info('[API request]', {
       method: config.method?.toUpperCase(),
       url: `${config.baseURL || ''}${config.url || ''}`,
@@ -842,7 +846,8 @@ export async function refreshAuthSession(options?: { trigger?: string }): Promis
 
 function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   if (requestSessionChanged(response.config)) throw sessionChangedError();
-  if (isDev && !isPrivateHomeRequest(response.config.url)) {
+  noteMarks(response.config.url || '', response.data, currentRequestSession());
+  if (isDev && !isPrivateRequest(response.config.url)) {
     console.info('[API response]', {
       status: response.status,
       url: `${response.config.baseURL || ''}${response.config.url || ''}`,
@@ -1031,7 +1036,7 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
         'An error occurred'
       );
 
-  if (isDev && !isPrivateHomeRequest(error.config?.url)) {
+  if (isDev && !isPrivateRequest(error.config?.url)) {
     let responseSafe: unknown;
     try {
       responseSafe = redactSensitive(error.response?.data);

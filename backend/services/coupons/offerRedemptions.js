@@ -29,7 +29,7 @@ const qr = require('./couponQr');
 const math = require('./couponMath');
 const deliveries = require('./offerDeliveries');
 
-const { fail, UUID } = deliveries;
+const { fail, UUID, held } = deliveries;
 const FALLBACK_TIME_ZONE = 'America/Los_Angeles';
 const HOLD_MINUTES = 10;
 const USABLE = new Set(['clipped', 'pending']);
@@ -47,7 +47,7 @@ async function readRedemption(id) {
   if (!UUID.test(String(id || ''))) return null;
   const { data, error } = await supabaseAdmin.from('OfferRedemption').select('*').eq('id', id).maybeSingle();
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
-  return data || null;
+  return withOrderHold(data || null);
 }
 
 /** The home's (or, for a customer note, the person's) coupon for this delivery; null until someone clips it. */
@@ -62,12 +62,31 @@ async function redemptionForDelivery({ delivery, campaign }, userId) {
     const { data: payment } = await supabaseAdmin.from('Payment').select('payer_id').eq('id', row.payment_id).maybeSingle();
     row.paid_by = payment?.payer_id || null;
   }
-  return row;
+  return withOrderHold(row);
 }
 
-/** True when the hold on a reserved coupon is still running. */
-function held(row) {
-  return row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
+/**
+ * A submitted pickup belongs to the order, even while its original checkout timer is still running.
+ * Use the linked order and its holding intent together. Don't promise a release time while the result is unknown.
+ * This is a read for Mail, preview and the counter. The reservation RPC must arbitrate concurrent writes.
+ */
+async function withOrderHold(row) {
+  if (row?.status !== 'reserved' || row.awaitingOrderPayment || !row.reserved_payment_intent_id) return row;
+  const { data: order, error } = await supabaseAdmin.from('BusinessOrder')
+    .select('status, payment:payment_id!inner(payment_status, dispute_id)')
+    .eq('coupon_redemption_id', row.id).eq('payment.stripe_payment_intent_id', row.reserved_payment_intent_id)
+    .eq('payment_mode', 'prepaid').maybeSingle();
+  if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  if (!order) return row;
+  const status = order.payment.payment_status;
+  // A delayed callback can leave a paid or disputed order in pending_payment.
+  // Only an unstarted card or a confirmed release can make the elapsed hold usable.
+  if (!order.payment.dispute_id) {
+    // After a decline the buyer can replace the card on this same intent.
+    if (['canceled', 'refunded_full'].includes(status)) return row;
+    if (order.status === 'pending_payment' && !held(row) && ['none', 'setup_pending', 'ready_to_authorize'].includes(status)) return row;
+  }
+  return { ...row, awaitingOrderPayment: true, reserved_until: null };
 }
 
 // ── Clipping, and the Vault ──────────────────────────────────
@@ -309,7 +328,7 @@ async function scanned({ businessId, qrPayload, code }) {
     const { data, error } = await supabaseAdmin.from('OfferRedemption').select('*')
       .eq('merchant_id', businessId).eq('code_hash', qr.manualCodeHash(businessId, body)).limit(1);
     if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
-    redemption = data?.[0] || null;
+    redemption = await withOrderHold(data?.[0] || null);
   }
   // Another business's coupon is answered as no coupon at all.
   if (!redemption || redemption.merchant_id !== businessId || !redemption.campaign_id) throw fail(404, 'COUPON_NOT_FOUND', "We couldn't find that coupon.");
@@ -466,7 +485,7 @@ const first = (data) => (Array.isArray(data) ? data[0] : data) || {};
 
 /**
  * Holds the coupon for a checkout's PaymentIntent (ten minutes). The same intent asking again keeps its hold.
- * Answers { ok, error?, reserved_until }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
+ * Answers { ok, error?, reserved_until, reservation_version? }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
  * 'not_valid', or 'unavailable' (the database couldn't be asked).
  */
 async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes = HOLD_MINUTES }) {
@@ -474,6 +493,9 @@ async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes
   // is decided before this (couponForSale), so the hold is always asked for in the clipper's name.
   const owner = await readRedemption(redemptionId).catch(() => null);
   if (!owner) return { ok: false, error: 'unavailable' };
+  if (owner.awaitingOrderPayment && owner.reserved_payment_intent_id !== paymentIntentId) {
+    return { ok: false, error: 'in_use', reserved_until: null };
+  }
   const { data, error } = await supabaseAdmin.rpc('reserve_offer_redemption', {
     p_redemption_id: redemptionId, p_user_id: owner.user_id, p_payment_intent_id: paymentIntentId, p_hold_minutes: holdMinutes,
   });
@@ -491,20 +513,31 @@ async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes
   if (Object.keys(links).length) {
     await supabaseAdmin.from('OfferRedemption').update(links).eq('id', redemptionId).eq('reserved_payment_intent_id', paymentIntentId);
   }
-  return { ok: true, reserved_until: row.redemption?.reserved_until || null };
+  // Bind cleanup to the reservation returned under the lock. Reading again here
+  // could give a delayed checkout the version of a newer payment.
+  return {
+    ok: true,
+    reserved_until: row.redemption?.reserved_until || null,
+    reservation_version: row.redemption ? deliveries.reservationVersion(row.redemption) : null,
+  };
 }
 
 /** Lets a checkout's hold go (only that checkout's: another intent's hold is untouched). Never throws. */
-async function release({ redemptionId, paymentIntentId }) {
-  if (!redemptionId || !paymentIntentId) return false;
+async function release(hold) {
+  return (await releaseResult(hold))?.success === true;
+}
+
+// Recovery needs the row the RPC saw under lock, including on a no-op.
+async function releaseResult({ redemptionId, paymentIntentId }) {
+  if (!redemptionId || !paymentIntentId) return null;
   const { data, error } = await supabaseAdmin.rpc('release_offer_redemption', {
     p_redemption_id: redemptionId, p_payment_intent_id: paymentIntentId,
   });
   if (error) {
     logger.warn('coupons.release_failed', { redemptionId, error: error.message });
-    return false;
+    return null;
   }
-  return first(data).success === true;
+  return first(data);
 }
 
 /** Uses the coupon up. Answers { ok, error?, redeemed_at }. */
@@ -641,34 +674,108 @@ async function previewSale({ redemptionId, buyerId, businessUserId, subtotalCent
 }
 
 /**
+ * Retry only the coupon work of a closed pickup. Read the order and its own payment together so that an old
+ * cancellation cannot undo a replacement checkout. The release RPC checks the holding intent under the coupon lock.
+ * This never calls the card provider or changes the order. A pending decision stays with order recovery.
+ */
+async function recoverOrderCoupon({ orderId, paymentId, redemptionId }) {
+  if (![orderId, paymentId, redemptionId].every((id) => typeof id === 'string' && UUID.test(id))) return false;
+  const { data: order, error } = await supabaseAdmin.from('BusinessOrder')
+    .select(`business_user_id, customer_user_id, payment:payment_id(
+      id, payer_id, payee_id, sold_type, sold_id, payment_status, stripe_payment_intent_id, metadata, dispute_id
+    )`)
+    .eq('id', orderId).eq('payment_id', paymentId).eq('coupon_redemption_id', redemptionId)
+    .eq('payment_mode', 'prepaid').in('status', ['declined', 'cancelled', 'expired']).maybeSingle();
+  if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  const payment = order?.payment;
+  const meta = payment?.metadata;
+  if (!payment?.stripe_payment_intent_id || payment.dispute_id || !payment.payer_id || payment.payer_id !== order.customer_user_id
+      || payment.payee_id !== order.business_user_id || payment.sold_type !== 'catalog_order' || payment.sold_id !== orderId
+      || payment.id !== paymentId || meta?.type !== 'catalog_order' || meta.order_id !== orderId
+      || meta.business_user_id !== order.business_user_id || meta.offer_redemption_id !== redemptionId) return false;
+  if (payment.payment_status === 'refunded_full') return giveBackFor(payment);
+  if (payment.payment_status !== 'canceled') return false;
+  const result = await releaseResult({ redemptionId, paymentIntentId: payment.stripe_payment_intent_id });
+  return result?.success === true && result.changed === true;
+}
+
+/**
  * The resident calls off the checkout that holds their coupon (they backed out, or took the coupon off): that
  * checkout's unfinished payment is let go at Stripe and the coupon is theirs to use again. A payment already being
  * taken is not undone here. Answers { released, redemption }.
  */
-async function releaseForResident({ deliveryId, user }) {
+async function releaseForResident({ deliveryId, user, expectedReservationVersion }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true });
   let redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw COUPON_GONE();
+  const changed = () => fail(409, 'COUPON_HOLD_CHANGED', 'This checkout changed. Check your coupon again.');
+  // Compare before touching any booking or payment. Older checkout cleanup calls
+  // have no version. A stale tap must never be retried against the next checkout.
+  if (expectedReservationVersion !== undefined && expectedReservationVersion !== deliveries.reservationVersion(redemption)) {
+    throw changed();
+  }
   if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption, user) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
-    ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata, booking_id').eq('stripe_payment_intent_id', intentId).maybeSingle()
+    ? await supabaseAdmin.from('Payment')
+      .select('id, payer_id, payee_id, payment_type, payment_status, dispute_id, metadata, gig_id, booking_id, sold_type, sold_id')
+      .eq('stripe_payment_intent_id', intentId).maybeSingle()
     : { data: null, error: null };
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  // An incomplete write is not proof that the checkout was abandoned or that this resident paid.
+  if (!payment) throw changed();
   // Someone else in the household is paying with it: only they call their checkout off.
-  if (payment && payment.payer_id !== user.id) {
+  if (payment.payer_id !== user.id) {
     throw fail(409, 'COUPON_IN_USE', 'Someone in your household is using this coupon in a checkout right now.', { reserved_until: redemption.reserved_until });
   }
-  if (payment?.booking_id) {
-    // A booking's checkout: the booking they haven't paid for gives its time back, and the coupon comes back with it.
-    await require('../scheduling/bookingService').letGoCouponCheckout(payment.booking_id);
-  } else if (payment) {
-    // Lets the card hold go and, with it, the coupon's hold (invoicePayments.undoPayment). A captured payment stays.
-    await require('../businessMoney/invoicePayments').undoPayment(payment.id, 'coupon_released');
+  const meta = payment.metadata;
+  if (meta?.type === 'catalog_order' || payment.sold_type === 'catalog_order') {
+    // An order already sent to the shop must be cancelled from that order, not by removing a coupon in Mail.
+    await recoverOrderCoupon({ orderId: payment.metadata?.order_id, paymentId: payment.id, redemptionId: redemption.id });
+  } else if (payment.booking_id || payment.payment_type === 'booking_payment' || meta?.kind === 'booking') {
+    // A delayed cleanup from an older picker names only the delivery. It
+    // cannot tell this booking from a later one using the same coupon.
+    if (!expectedReservationVersion) throw changed();
+    // A partially linked booking must never fall through to invoice cancellation.
+    // Pass the original hold through to the locked decision, not just the booking ID.
+    const bookingId = payment.booking_id;
+    const reservedUntil = redemption.reserved_until;
+    if (typeof reservedUntil !== 'string' || !Number.isFinite(Date.parse(reservedUntil))
+        || !bookingId || bookingId !== redemption.booking_id || payment.payment_type !== 'booking_payment' || payment.gig_id
+        || payment.sold_type !== 'booking' || payment.sold_id !== bookingId || meta?.kind !== 'booking'
+        || meta.booking_id !== bookingId || meta.offer_redemption_id !== redemption.id
+        || !redemption.merchant_id || meta.business_user_id !== redemption.merchant_id || payment.payee_id !== redemption.merchant_id) {
+      throw changed();
+    }
+    await require('../scheduling/bookingService').letGoCouponCheckout(bookingId, {
+      paymentId: payment.id, paymentIntentId: intentId, redemptionId: redemption.id, payerId: user.id, reservedUntil,
+    });
   } else {
-    await release({ redemptionId: redemption.id, paymentIntentId: intentId });
+    // An invoice for the rest of a booking can use booking pricing. Its sale ID
+    // is still the invoice, and its payment must never cancel the appointment.
+    if (!redemption.business_invoice_id || meta?.type !== 'invoice_payment' || payment.gig_id
+        || payment.payment_type !== 'gig_payment' || !['invoice', 'pay_link', 'booking'].includes(payment.sold_type)
+        || meta.invoice_id !== redemption.business_invoice_id || meta.invoice_id !== payment.sold_id
+        || !redemption.merchant_id || meta.business_user_id !== redemption.merchant_id
+        || meta.offer_redemption_id !== redemption.id) throw changed();
+    const invoices = require('../businessMoney/invoicePayments');
+    const invoice = await invoices.readInvoice(meta.invoice_id);
+    if (!invoice || invoice.business_user_id !== redemption.merchant_id
+        || invoice.payment_id !== payment.id || invoice.stripe_payment_intent_id !== intentId
+        || (invoice.recipient_user_id && invoice.recipient_user_id !== user.id)
+        || (invoice.checkout_payer_id && invoice.checkout_payer_id !== user.id)) throw changed();
+    // A named invoice issued before business payouts may still use the primary
+    // owner's wallet. Resolve that exception from the invoice, never the client.
+    if (payment.payee_id !== redemption.merchant_id
+        && (invoice.way_in || invoice.pay_link_token || invoice.recipient_user_id !== user.id
+          || !payment.payee_id || await invoices.payeeFor(invoice) !== payment.payee_id)) throw changed();
+    if (!payment.dispute_id && ['authorize_pending', 'authorization_failed', 'authorized'].includes(payment.payment_status)) {
+      await invoices.undoPayment(payment.id, 'coupon_released');
+    }
   }
   redemption = await readRedemption(redemption.id);
+  if (!redemption || redemption.status === 'redeemed'
+      || (redemption.status === 'reserved' && redemption.reserved_payment_intent_id !== intentId)) throw changed();
   if (held(redemption)) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
   return { released: true, redemption: deliveries.redemptionView(redemption, user) };
 }
@@ -708,9 +815,17 @@ async function giveBackFor(payment) {
   // Money the bank took back in a dispute is no refund of the business's: the coupon stays used.
   if (!redemptionId || payment.payment_status !== 'refunded_full' || payment.dispute_id) return false;
   try {
-    const row = await readRedemption(redemptionId);
+    let row = await readRedemption(redemptionId);
     if (!row) return false;
-    if (row.status === 'reserved') return await release({ redemptionId, paymentIntentId: payment.stripe_payment_intent_id });
+    if (row.status === 'reserved') {
+      const result = await releaseResult({ redemptionId, paymentIntentId: payment.stripe_payment_intent_id });
+      if (!result?.success) return false;
+      if (result.changed) return true;
+      // Capture can redeem the coupon while release waits for the row lock.
+      // Finish this payment's refund on this pass, even if no retry follows.
+      row = result.redemption;
+      if (row?.id !== redemptionId) return false;
+    }
     if (row.status !== 'redeemed' || row.payment_id !== payment.id) return false;
     if (await onlyADepositBack(payment)) return false;
     const loaded = row.delivery_id ? await deliveries.loadDelivery(row.delivery_id) : null;
@@ -791,7 +906,7 @@ async function tellGivenBack(payment, redemption, loaded) {
 }
 
 module.exports = {
-  HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, saleChanged, uuidFrom,
+  HOLD_MINUTES, readRedemption, redemptionForDelivery, withOrderHold, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
+  reserve, release, releaseForResident, recoverOrderCoupon, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, onlyADepositBack, saleChanged, uuidFrom,
   dayOf, previewSale, COUPON_GONE, counterRefusal,
 };

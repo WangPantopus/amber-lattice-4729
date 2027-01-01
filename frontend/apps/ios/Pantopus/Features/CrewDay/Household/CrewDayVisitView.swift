@@ -3,14 +3,37 @@
 //  Pantopus
 //
 //  One household's visit: the agreement as it stands, what happens next, whose move it is and by when, and the private
-//  conversation. Everything it says and offers is the server's; an action this app doesn't know is left out.
+//  conversation. Once the work is reported it is the finished work to look at, and once paid it is the receipt. Everything
+//  it says and offers is the server's; an action this app doesn't know is left out.
 //
 
 import SwiftUI
 
 struct CrewDayVisitView: View {
+    /// What the page is for now.
+    private enum Stage {
+        case visit, finished, receipt
+
+        init(_ visit: CrewDayVisitDTO) {
+            switch visit.status {
+            case "done", "payment_failed": self = .finished
+            case "paid", "refunded": self = .receipt
+            default: self = .visit
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .visit: "Your visit"
+            case .finished: "Finished work"
+            case .receipt: "Receipt"
+            }
+        }
+    }
+
     @State private var model: CrewDayVisitModel
     @State private var photos: CrewDayPhotoTray?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
     private static let top = "crewDay.top"
@@ -23,18 +46,29 @@ struct CrewDayVisitView: View {
     }
 
     var body: some View {
+        let docked = docked
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Your visit", onBack: onBack, action: nil, scalesType: true)
+            ContentDetailTopBar(
+                title: model.visit.map(Self.title) ?? "Your visit",
+                onBack: onBack,
+                action: nil,
+                scalesType: true
+            )
             if let visit = model.visit {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
-                        .onChange(of: model.stepped) { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                        .onChange(of: model.stepped) { showTop(proxy) }
+                        // The crew's report, or the payment, made it another page while it was open.
+                        .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
+                if !docked.isEmpty { dock(docked) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This visit isn't available") { await model.load() }
             }
         }
-        .readsAgain { await model.load() }
+        .hidesTabBar(!docked.isEmpty)
+        // While the bank is asked for a visit today, what became of it is looked at sooner.
+        .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }
@@ -45,39 +79,215 @@ struct CrewDayVisitView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
+        .opensCrewDayAsk()
+    }
+
+    /// Work that stopped is never called finished, also once there is a price for the part that was done.
+    private static func title(_ visit: CrewDayVisitDTO) -> String {
+        let stage = Stage(visit)
+        return visit.stop != nil && stage == .finished ? "Work stopped" : stage.title
+    }
+
+    private func showTop(_ proxy: ScrollViewProxy) {
+        withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) }
     }
 
     private static func takesPhotos(_ visit: CrewDayVisitDTO?) -> Bool {
         ["price_pending", "waitlisted"].contains(visit?.status ?? "")
     }
 
+    // MARK: Paying or reporting, together at the foot
+
+    /// Yes and no stay in reach together: Pay and "Something's wrong" while the work is looked at, and the two answers to
+    /// extra work. At the accessibility text sizes they stand in the page, which they would half cover.
+    private var docked: [CrewDayActionDTO] {
+        guard let visit = model.visit, !typeSize.isAccessibilitySize else { return [] }
+        for pair in [["looks_good", "report"], ["approve_extra", "decline_extra"]]
+            where visit.actions.contains(where: { $0.key == pair[0] }) {
+            // One that can't be pressed now leaves no empty bar behind.
+            return visit.actions.filter { pair.contains($0.key) && model.step(for: $0.key) != nil }
+        }
+        return []
+    }
+
+    private func dock(_ actions: [CrewDayActionDTO]) -> some View {
+        CrewDayDock {
+            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            CrewDayExtraCardButton(model: model)
+            if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
+                CrewDayPayWords(pay: pay)
+            }
+            // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
+            let layout = WideLayout.isBigScreen
+                ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
+            layout {
+                ForEach(WideLayout.isBigScreen ? actions.reversed() : actions) { action in
+                    if let perform = model.step(for: action.key) { docked(action, perform) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func docked(_ action: CrewDayActionDTO, _ perform: @escaping @MainActor () -> Void) -> some View {
+        if action.key == "report" {
+            CrewDayIconButton(title: action.label, icon: .alertCircle, perform: perform)
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.action.report")
+        } else {
+            CrewDayActionButton(action: action, busy: model.busy, perform: perform)
+        }
+    }
+
     // MARK: The sections
 
     @ViewBuilder
     private func sections(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
+        switch Stage(visit) {
+        case .visit: before(visit, proxy: proxy)
+        case .finished: finished(visit, proxy: proxy)
+        case .receipt: receipt(visit, proxy: proxy)
+        }
+    }
+
+    @ViewBuilder
+    private func before(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
-        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let progress = day.card?.progress { CrewDayProgress(committed: progress.committed, needed: progress.needed) }
+        CrewDayUnsurePanel(model: model).crewDaySection(.leading, 0)
+        // What waits for an answer comes first; what the household asked itself, after where the visit stands.
+        asks(visit, waiting: true).crewDaySection(.leading, 0)
+        // For apps that show no questions the server says the crew's as the visit's own state: once is enough.
+        if visit.state.key != "late_asked" || !visit.asks.contains(where: { $0.isLive && $0.wantsAnswer }) {
+            standing(visit).crewDaySection(.leading, 1)
         }
-        .crewDaySection(.leading, 1)
-        if let work = visit.work { finished(work).crewDaySection(.leading, 2) }
-        if let problem = visit.problem { report(problem).crewDaySection(.leading, 3) }
-        steps(visit, proxy: proxy).crewDaySection(.leading, 4)
-        if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.leading, 5) }
+        asks(visit, waiting: false).crewDaySection(.leading, 1)
+        if let extra = visit.extra {
+            CrewDayExtraPanel(visit: visit, extra: extra, onEnd: model.load).crewDaySection(.leading, 2)
+        } else if let last = visit.extraLast, visit.agreement != nil {
+            CrewDayExtraLast(last: last).crewDaySection(.leading, 2)
+        }
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 2) }
+        CrewDayDamageNoted(damage: visit.existingDamage).crewDaySection(.leading, 2)
+        // Work that was finished and costs nothing in the end: what the crew sent stays.
+        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
+        asked(visit)
+        if !visit.steps.isEmpty, !visit.isAskingCard {
+            CrewDayPanel(title: "Step by step", identifier: "crewDay.steps") { CrewDayStepList(steps: visit.steps) }
+                .crewDaySection(.leading, 4)
+        }
+        if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.trailing, 5) }
         included(visit).crewDaySection(.leading, 6)
-        if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 7) }
         if let crew = day.crew {
-            CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 8)
+            CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
-        CrewDayPanel(title: "Messages with \(crewName(visit))", identifier: Self.thread) {
-            CrewDayThread(items: visit.thread, side: .household, other: crewName(visit), canWrite: visit.canMessage) { await model.send($0)
+        messages(visit).crewDaySection(.trailing, 8)
+        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(
+            .trailing,
+            8
+        ) }
+        if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 10)
+        if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
+    }
+
+    private func asks(_ visit: CrewDayVisitDTO, waiting: Bool) -> some View {
+        ForEach(visit.asks.filter { ($0.isLive && $0.wantsAnswer) == waiting }) { ask in
+            if ask.isLive { CrewDayVisitAsk(ask: ask, model: model, photos: photos) } else { CrewDayAskEnded(ask: ask) }
+        }
+    }
+
+    @ViewBuilder
+    private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: Spacing.s4) {
+            CrewDayUnsurePanel(model: model)
+            // The server's card still asks for the very payment that nobody knows of.
+            if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+            if model.sheet == nil, saysProblemAtTop(visit) { CrewDayProblemNote(text: model.problem) }
+        }
+        .id(Self.top).crewDaySection(.leading, 0)
+        if model.unsure == nil, let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
+        if let another = anotherCardFirst(visit) {
+            VStack(spacing: Spacing.s3) {
+                if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+                CrewDayActionButton(action: another, busy: model.busy) { model.open(.card) }
+            }
+            .crewDaySection(.leading, 0)
+        }
+        // What waits for an answer comes before what they have seen already.
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 1) }
+        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
+        CrewDayDamageNoted(damage: visit.existingDamage).crewDaySection(.leading, 2)
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
+        CrewDayAgreedPanel(visit: visit).crewDaySection(.trailing, 4)
+        CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
+            .crewDaySection(.trailing, 5)
+        messages(visit).crewDaySection(.trailing, 6)
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 7)
+        if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 7) }
+    }
+
+    @ViewBuilder
+    private func receipt(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
+        CrewDayPaidPanel(visit: visit) {
+            // The first agreement's receipt and each extra's own.
+            let receipts = visit.receipts.filter { $0.path != nil && !$0.invoiceId.isEmpty }
+            if receipts.count > 1 {
+                ForEach(receipts, id: \.invoiceId) { receipt in
+                    CrewDayIconButton(title: "Receipt: \(receipt.label), \(CrewDayMoney.text(receipt.amountCents))", icon: .fileText) {
+                        open(.invoice(id: receipt.invoiceId))
+                    }
+                    .accessibilityIdentifier("crewDay.receipt")
+                }
+            }
+            ForEach(visit.actions.filter { $0.key == "receipt" && receipts.count <= 1 }) { action in
+                if let perform = perform(action.key, visit: visit, proxy: proxy) {
+                    CrewDayIconButton(title: action.label, icon: .fileText, perform: perform)
+                        .accessibilityIdentifier("crewDay.action.receipt")
+                }
             }
         }
-        .id(Self.thread)
-        .crewDaySection(.trailing, 9)
-        if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 10) }
-        if visit.status == "paid" { remind(visit).crewDaySection(.trailing, 11) }
+        .id(Self.top)
+        .crewDaySection(.leading, 0)
+        CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
+        if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 4) }
+        if visit.status == "paid" {
+            CrewDayHomeSave(visitId: visit.id).placeColumn(.leading, order: 5)
+        }
+        if visit.offersReminder { CrewDayRemind(visit: visit, model: model).crewDaySection(.leading, 5) }
+        if let hear = visit.hearAgain { CrewDayHearAgain(hear: hear, model: model).crewDaySection(.leading, 5) }
+        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.trailing, 6) }
+        if let report = visit.actions.first(where: { $0.key == "report" }), let perform = model.step(for: report.key) {
+            CrewDayPanel(title: "Something wrong?") {
+                CrewDayWords(text: "Tell us and Pantopus support looks into this visit.")
+                CrewDayIconButton(title: report.label, icon: .alertCircle, perform: perform)
+                    .accessibilityIdentifier("crewDay.action.report")
+            }
+            .crewDaySection(.trailing, 7)
+        }
+        messages(visit).crewDaySection(.trailing, 8)
+    }
+
+    /// A report, what the crew offers about it, the household's answer and what happened so far.
+    @ViewBuilder
+    private func theCase(_ problem: CrewDayProblemDTO, visit: CrewDayVisitDTO, order: Int) -> some View {
+        if let offer = problem.offer, offer.status != "replaced" {
+            let isPaid = ["paid", "refunded"].contains(visit.status)
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: true, isPaid: isPaid).crewDaySection(.leading, order)
+        }
+        if problem.can != nil { CrewDayCaseAnswer(problem: problem, model: model).crewDaySection(.leading, order) }
+        // Without a word from the household only a charge that still waits is its doing: not a report that came late, where
+        // paying is still open, and not a case that went on since or was opened again after the payment.
+        // Nor where the crew stopped: nobody paused anything then.
+        let isWaiting = visit.status == "done" && visit.stop == nil && !visit.actions.contains { $0.key == "looks_good" }
+        let isPaused = isWaiting && problem.history.count < 2
+        if problem.status != "open" || !problem.saysNothing || isPaused {
+            CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
+        }
+        CrewDayCaseHistory(problem: problem).crewDaySection(.leading, order)
     }
 
     private func crewName(_ visit: CrewDayVisitDTO) -> String {
@@ -104,41 +314,112 @@ struct CrewDayVisitView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func finished(_ work: CrewDayVisitDTO.Work) -> some View {
-        CrewDayPanel(title: "The finished work", identifier: "crewDay.work") {
-            CrewDayPhotoGrid(photos: work.photos, label: "Photo of the finished work", leads: true)
-            if let summary = work.summary { CrewDayWords(text: summary) }
+    @ViewBuilder
+    private func standing(_ visit: CrewDayVisitDTO) -> some View {
+        if let walk = visit.joining { CrewDayWalkUpCard(walk: walk, visit: visit) } else { state(visit) }
+    }
+
+    private func state(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
+            if let standing = visit.day.standing, !standing.label.isEmpty {
+                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
+            }
+            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
         }
     }
 
-    private func report(_ problem: CrewDayVisitDTO.Problem) -> some View {
-        CrewDayPanel(title: "Your report", identifier: "crewDay.report") {
-            Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-            if let note = problem.note { CrewDayWords(text: note) }
-            CrewDayPhotoGrid(photos: problem.photos, label: "Photo from your report")
-            if let outcome = problem.outcomeText, !outcome.isEmpty {
-                CrewDayWords(text: outcome)
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .accessibilityIdentifier("crewDay.report.outcome")
+    private func messages(_ visit: CrewDayVisitDTO) -> some View {
+        let takesAccess = visit.actions.contains { $0.key == "access" }
+        return CrewDayPanel(title: "Messages with \(crewName(visit))", identifier: Self.thread) {
+            CrewDayThread(
+                items: visit.thread,
+                side: .household,
+                other: crewName(visit),
+                canWrite: visit.canMessage,
+                hint: takesAccess ? "Keep gate codes out of messages. Save them with your access instructions." : nil
+            ) { await model.send($0) }
+        }
+        .id(Self.thread)
+    }
+}
+
+// MARK: - What the household can do
+
+extension CrewDayVisitView {
+    /// Once reserved, leaving and "Something's wrong" wait quietly at the end of the page, never among the main steps.
+    private static func foot(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
+        guard visit.agreement != nil else { return [] }
+        return ["report", "leave"].compactMap { key in visit.actions.first { $0.key == key && $0.style == "quiet" } }
+    }
+
+    private func foot(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayBeside(spacing: Spacing.s3) {
+            if visit.canAskDate != nil, !visit.isAskingCard {
+                CrewDayQuietButton(title: "Ask for another day") { model.askForAnotherDay() }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.askDate")
+            }
+            ForEach(Self.foot(visit)) { action in
+                if let perform = model.step(for: action.key) {
+                    CrewDayQuietButton(title: action.label, isBusy: model.busy == action.key, perform: perform)
+                        .disabled(model.busy != nil)
+                        .accessibilityIdentifier("crewDay.action.\(action.key)")
+                }
             }
         }
+    }
+
+    /// The actions that stand among the page's steps: the others are at its foot, or in a section of their own.
+    private func offered(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
+        var elsewhere: [String] = (docked + Self.foot(visit)).map(\.key)
+        if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
+        // A payment that waits has both its buttons in a panel of its own.
+        if visit.payBeside("pay") != nil || visit.status == "payment_failed" { elsewhere.append("fix_card") }
+        if model.unsure != nil { elsewhere += CrewDayUnsure.buttons }
+        let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
+        // What leads stands first, wherever the server lists it.
+        return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
+    }
+
+    /// With nothing to do or say the section goes, its gap with it.
+    private func hasSteps(_ visit: CrewDayVisitDTO) -> Bool {
+        !offered(visit).isEmpty || visit.day.card != nil || (model.problem != nil && saysProblemInSteps(visit))
+    }
+
+    /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
+    private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
+        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil && !saysProblemAtTop(visit)
+            && !visit.asks.contains { $0.id == model.failedAsk && $0.isLive }
+    }
+
+    /// Finished work whose payment is being looked at has no button to stand beside.
+    private func saysProblemAtTop(_ visit: CrewDayVisitDTO) -> Bool {
+        visit.status == "payment_failed" && (model.unsure != nil || (visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil))
+    }
+
+    /// The card was refused: another one is the only thing left to do, so it stands right under those words.
+    private func anotherCardFirst(_ visit: CrewDayVisitDTO) -> CrewDayActionDTO? {
+        guard visit.status == "payment_failed", model.unsure == nil, visit.payBeside("pay") == nil, visit.mayChangeCard else { return nil }
+        return visit.actions.first { $0.key == "fix_card" }
     }
 
     /// What the household can do now, the most useful first. While the day still needs homes, sharing it comes first.
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil, saysProblemInSteps(visit) {
+                CrewDayProblemNote(text: model.problem, isNews: model.isNews)
+                CrewDayExtraCardButton(model: model)
+            }
             if visit.day.card != nil, visit.day.canShare {
                 VStack(spacing: 6) {
                     CrewDayShareButton(offer: visit.day, isMain: true)
                     note("Only the public invitation is shared.").multilineTextAlignment(.center)
                 }
             }
-            ForEach(visit.actions) { action in
+            ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
-                    CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-                    if action.key == "approve_extra", let hold = visit.extra?.holdText { note(hold) }
+                    if action.key == "looks_good", let pay = visit.payBeside("looks_good") { CrewDayPayWords(pay: pay) }
+                    CrewDayActionButton(action: action, busy: model.busy, mayBeMain: !visit.asksFirst, perform: perform)
                 }
             }
         }
@@ -162,94 +443,56 @@ struct CrewDayVisitView: View {
             return model.step(for: key)
         }
     }
+}
+
+// MARK: - The parts of a visit to come
+
+private extension CrewDayVisitView {
+    /// While the price is worked out, or waits for a yes.
+    @ViewBuilder
+    func asked(_ visit: CrewDayVisitDTO) -> some View {
+        if visit.canGoByItself { CrewDayVisitByItself(visit: visit).crewDaySection(.leading, 3) }
+        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
+            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        }
+        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
+        // While one more is asked for, they stand with that question.
+        if let photos, Self.takesPhotos(visit),
+           !visit.asks.contains(where: { $0.offers("send_photo") }) {
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(.leading, 4)
+        }
+    }
 
     /// Before reserving, the price; after it, the agreement and its card.
-    private func price(_ visit: CrewDayVisitDTO) -> some View {
-        let items = visit.quote?.items ?? visit.agreement?.items ?? []
-        let total = visit.quote?.totalCents ?? visit.agreement?.totalCents ?? 0
-        let tax = visit.quote?.taxCents ?? visit.agreement?.taxCents ?? 0
-        var rows: [CrewDayRows.Row] = []
-        if let address = visit.address { rows.append(.init(label: "Your home", value: address.short)) }
-        rows += CrewDayPriceRows.rows(items: items, total: total, tax: tax)
-        if let agreement = visit.agreement { rows.append(.init(label: agreement.cardText, value: agreement.cardStatus)) }
-        return CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
-            CrewDayRows(rows: rows)
+    func price(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
+            CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }
     }
 
-    private func included(_ visit: CrewDayVisitDTO) -> some View {
+    func included(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: "What's included") {
             CrewDayChecks(items: visit.day.included)
             if !visit.day.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".") }
-            if visit.work == nil, let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-        }
-    }
-
-    private func pricePhotos(_ tray: CrewDayPhotoTray) -> some View {
-        CrewDayPanel(title: "Photos for your price", identifier: "crewDay.pricePhotos") {
-            CrewDayWords(text: "Optional. They help the crew price your home. Only the crew and Pantopus see them.", isQuiet: true)
-            CrewDayPhotoPicker(tray: tray) {
-                Task { await model.run("photos", CrewDayEndpoints.photos(visit: model.id, paths: tray.paths)) }
-            }
+            if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+            if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
         }
     }
 
     /// The calendar and the invitation.
-    private func keeping(_ visit: CrewDayVisitDTO) -> some View {
-        FittingColumns(minimum: 200, spacing: Spacing.s2) {
-            if visit.calendar != nil {
-                CrewDayIconButton(title: "Add to calendar", icon: .calendarPlus) { model.open(.calendar) }
-                    .accessibilityIdentifier("crewDay.calendar")
+    func keeping(_ visit: CrewDayVisitDTO) -> some View {
+        let shares = visit.day.canShare && visit.day.card == nil
+        return VStack(spacing: Spacing.s2) {
+            CrewDayBeside(alignment: .center) {
+                if visit.calendar != nil {
+                    CrewDayIconButton(title: "Calendar", icon: .calendarPlus) { model.open(.calendar) }
+                        .accessibilityLabel("Add to calendar")
+                        .accessibilityIdentifier("crewDay.calendar")
+                }
+                if shares { CrewDayShareButton(offer: visit.day, title: "Share invitation") }
             }
-            if visit.day.canShare, visit.day.card == nil { CrewDayShareButton(offer: visit.day) }
+            if shares { note("Sharing shows the public offer, never your visit.").multilineTextAlignment(.center) }
         }
-    }
-
-    private func remind(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayChoice(
-            title: "Remind me next season",
-            detail: "We ask first. Nothing is ever booked for you.",
-            isBox: true,
-            isOn: visit.remindNextSeason
-        ) {
-            Task { await model.run("remind", CrewDayEndpoints.remind(visit: visit.id, isOn: !visit.remindNextSeason)) }
-        }
-        .disabled(model.busy != nil)
-        .accessibilityIdentifier("crewDay.remind")
-    }
-}
-
-/// A price as it is shown everywhere: its lines, then the total with the tax inside it.
-enum CrewDayPriceRows {
-    static func rows(items: [CrewDayLineDTO], total: Int, tax: Int) -> [CrewDayRows.Row] {
-        let under = tax > 0 ? "Includes \(CrewDayMoney.text(tax)) sales tax" : nil
-        return items.map { .init(label: $0.label, value: $0.priceCents.map(CrewDayMoney.text) ?? "") }
-            + [.init(label: "Total", value: CrewDayMoney.text(total), isStrong: true, under: under)]
-    }
-}
-
-/// Only the public invitation is ever shared: never a private price, an address or who has booked.
-struct CrewDayShareButton: View {
-    let offer: CrewDayOfferDTO
-    var isMain = false
-    var title = "Share with a neighbor"
-    @State private var isSharing = false
-
-    var body: some View {
-        Group {
-            if isMain {
-                PrimaryButton(title: title) { isSharing = true }
-            } else {
-                CrewDayIconButton(title: title, icon: .share) { isSharing = true }
-            }
-        }
-        .systemShareSheet(isPresented: $isSharing) { Self.items(offer) }
-        .accessibilityIdentifier("crewDay.share")
-    }
-
-    static func items(_ offer: CrewDayOfferDTO) -> [Any] {
-        let words = "\(offer.title), \(offer.dateText), \(offer.windowText). See what's included and check a price for your home."
-        return URL(string: offer.shareUrl).map { [words, $0] } ?? [words]
     }
 }

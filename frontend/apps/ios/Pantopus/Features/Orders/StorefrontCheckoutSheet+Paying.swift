@@ -118,15 +118,21 @@ extension StorefrontCheckoutSheet {
                     .disabled(model.isPlacing)
                     .accessibilityIdentifier("checkout.mode")
                 }
-                Text(paymentWords(modes))
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let words = paymentWords(modes) {
+                    Text(words)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
 
-    func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
+    func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String? {
+        // What happens with the money stands beside the button.
+        if model.preview?.beforeYouPay != nil {
+            return model.mode == .payAtPickup ? modes.capText.map { "Up to \($0)." } : nil
+        }
         guard model.mode == .payAtPickup else {
             if let preview = model.preview, !preview.needsCard {
                 return preview.giftCard?.applied == true
@@ -215,6 +221,9 @@ extension StorefrontCheckoutSheet {
 // MARK: - What stands in the way, the total, the button
 
 extension StorefrontCheckoutSheet {
+    static let noticeId = "checkout.notice"
+    static let problemId = "checkout.problem"
+
     @ViewBuilder var messages: some View {
         if let good = model.goodNews {
             StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
@@ -222,14 +231,16 @@ extension StorefrontCheckoutSheet {
         }
         if let notice = model.notice ?? model.unknownOrder {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
-                .accessibilityIdentifier("checkout.notice")
+                .accessibilityIdentifier(Self.noticeId)
+                .id(Self.noticeId)
         }
         if let problem = model.problem {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 StorefrontNotice(icon: .alertCircle, text: problem.text(for: model.proof), tone: .error)
-                    .accessibilityIdentifier("checkout.problem")
+                    .accessibilityIdentifier(Self.problemId)
                 if let fix = problem.fix { fixButton(fix) }
             }
+            .id(Self.problemId)
         }
         if let failed = model.pricingFailed {
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -269,7 +280,7 @@ extension StorefrontCheckoutSheet {
             GhostButton(title: "Schedule for later") { model.schedule(true) }
                 .accessibilityIdentifier("checkout.fix.schedule")
         case .takeOutSoldOut:
-            GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
+            GhostButton(title: model.problem?.over.isEmpty == false ? "Take it out" : "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
         case .verify:
             // Until it is known which of them this person can verify, only the card is offered.
@@ -357,6 +368,20 @@ extension StorefrontCheckoutSheet {
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .accessibilityIdentifier("checkout.cancelLine")
             }
+            if model.asksForNewTotal, let total = model.preview.map({ $0.amountDueText ?? $0.totalText }) {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    StorefrontNotice(
+                        icon: .info,
+                        text: model.bag?.setAside != nil
+                            ? "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved."
+                            : "Your coupon doesn\u{2019}t come off this order. You\u{2019}d pay \(total).",
+                        tone: .warning
+                    )
+                    .accessibilityIdentifier("checkout.newTotal")
+                    GhostButton(title: "Agree to \(total)") { model.agreeToNewTotal() }
+                        .accessibilityIdentifier("checkout.newTotal.agree")
+                }
+            }
             Button {
                 Keyboard.close()
                 if asksTime { picksTime = true } else { Task { await model.place() } }
@@ -368,18 +393,33 @@ extension StorefrontCheckoutSheet {
                         .opacity(model.isPlacing ? 0 : 1)
                     if model.isPlacing { ProgressView().tint(Theme.Color.appTextInverse) }
                 }
-                .foregroundStyle(Theme.Color.appTextInverse)
+                // While it waits it says what to do first, so its words stay readable.
+                .foregroundStyle(isWaiting ? Theme.Color.appText : Theme.Color.appTextInverse)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .opacity(model.canPlace || model.isPlacing || asksTime ? 1 : 0.5)
+                .background(
+                    Theme.Color.businessSolid.opacity(isWaiting ? 0.25 : 1),
+                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                )
                 .pointerLift()
             }
-            .buttonStyle(.plain)
+            // The plain style would pale the words once more while it waits.
+            .buttonStyle(WordsStayReadable())
             .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
+            // Until a pickup time is chosen it isn't known until when the shop would answer.
+            if !model.needsTime, !model.isApart, let words = model.preview?.beforeYouPay?.bag {
+                Text(words)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // As above: it never takes the bag's room.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityIdentifier("checkout.beforeYouPay")
+            }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
@@ -389,17 +429,25 @@ extension StorefrontCheckoutSheet {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
 
+    private var isWaiting: Bool {
+        !model.canPlace && !model.isPlacing && !asksTime
+    }
+
     /// Choosing a time is the next step.
     private var asksTime: Bool {
-        model.needsTime && model.linesNotHere.isEmpty
+        model.needsTime && model.linesNotHere.isEmpty && !model.hasMarkedLine
     }
 
     var placeTitle: String {
-        if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
+        if model.asksForNewTotal { return "Review the new total to go on" }
+        if !model.linesNotHere.isEmpty || model.hasMarkedLine { return "Fix what\u{2019}s marked above to go on" }
+        if model.isApart || model.noneFits { return "Take one out to go on" }
+        if model.timeGone { return "Look at your pickup time to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
-        if model.mode == .prepaid, !preview.needsCard { return "Place order" }
-        let total = model.mode == .prepaid ? preview.amountDueText ?? preview.totalText : preview.totalText
-        return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
+        guard model.mode == .prepaid else { return "Place order \u{00B7} Pay \(preview.totalText) at pickup" }
+        let due = preview.amountDueText ?? preview.totalText
+        // With a card to pay by, the order is placed on the next sheet.
+        return preview.needsCard ? "Continue to payment \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
     }
 }

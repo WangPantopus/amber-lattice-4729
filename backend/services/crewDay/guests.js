@@ -6,6 +6,8 @@
  *
  *  - The link's token is made from the booking, its link number and the server's key, so every email can carry the same
  *    one and nothing secret is stored. Raising `link_version` closes every link sent before.
+ *  - A link asked for again is made from the next number. Opening it raises the number, so the old link ends then and not when
+ *    somebody who only knows the address asks. Whatever else raises the number passes over a link that is still on its way.
  *  - The code is six digits and lasts ten minutes. A request takes six tries in all, however many codes it was sent, and
  *    an email address is sent a dozen codes a day at most. Only a keyed hash of a code is kept.
  *  - No answer says whether an address or an email already has something on the day until the code has been typed.
@@ -35,10 +37,17 @@ function keys() {
   return all;
 }
 const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+/** A link in an email that does one thing, `purpose`, and opens no visit. */
+const purposeText = (purpose, id) => `pantopus:crew-day-${purpose}:v1:${id}`;
+const STOPS = ['hear', 'season'];
 const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+/** The marks by which a crew's ratings tell the same guest again (./guestRating.js), the one for new ones first. Nobody without the key can try addresses against one. */
+const guestMarks = (businessId, who) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-guest:v1:${businessId}:${String(who).toLowerCase()}`).digest('hex').slice(0, 24));
+/** The signs by which a photo's name tells its sender again (./photos.js), the one for new photos first. */
+const photoSigns = (id, sender) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-photo:v1:${id}:${sender}`).digest('hex').slice(0, 24));
 const linkText = (booking) => `pantopus:crew-day-link:v1:${booking.id}:${booking.link_version}`;
 
 /** The private link's token: the booking's id, then its signature. */
@@ -50,6 +59,9 @@ function tokenFor(booking) {
 function pagePath(booking) {
   return booking.household_user_id ? `/app/crew-days/bookings/${booking.id}` : `/crew-day/visit/${tokenFor(booking)}`;
 }
+const withNext = (booking) => ({ ...booking, link_version: booking.link_version + 1 });
+/** Past every link that exists, one still on its way included. */
+const pastEveryLink = (booking) => booking.link_version + 2;
 
 /** The booking id a token names (not yet proven), or null. */
 function idIn(token) {
@@ -57,18 +69,56 @@ function idIn(token) {
   return m ? m[1].replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') : null;
 }
 
+const tokenOf = (purpose, booking) => `${String(booking.id).replace(/-/g, '')}${sign(keys()[0], purposeText(purpose, booking.id))}`;
+/** The booking such a token is for, proven, or null. */
+function idFor(purpose, token) {
+  const id = idIn(token);
+  return id && keys().some((key) => same(String(token).slice(32), sign(key, purposeText(purpose, id)))) ? id : null;
+}
+
+/** The booking whose emails a token stops, whichever they are, or null. */
+const stopsFor = (token) => STOPS.map((purpose) => idFor(purpose, token)).find(Boolean) || null;
+
 /** Whether a token opens this booking now. */
 function opens(booking, token) {
   const m = TOKEN.exec(String(token || ''));
   return Boolean(m && booking && idIn(token) === booking.id && keys().some((key) => same(m[2], sign(key, linkText(booking)))));
 }
 
+/** The link asked for again, opened for the first time: from now on it is the only one. Answers the booking as it is then, or null. */
+async function startNext(booking, token) {
+  if (!booking || booking.household_user_id || !opens(withNext(booking), token)) return null;
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ link_version: booking.link_version + 1 }).eq('id', booking.id).eq('link_version', booking.link_version).is('household_user_id', null).select('*').maybeSingle();
+  if (error) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open your visit. Please try again in a moment.");
+  if (data) return data;
+  // Opened twice at once: the other one was first.
+  const { data: now } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('id', booking.id).maybeSingle();
+  return opens(now, token) && !now.household_user_id ? now : null;
+}
+
+/** What a link that no longer opens its visit says to whoever really had it, or null: then nothing is said at all. */
+function closed(booking, token) {
+  const m = TOKEN.exec(String(token || ''));
+  if (!m || !booking || idIn(token) !== booking.id) return null;
+  for (let version = booking.link_version; version >= 1; version -= 1) {
+    const was = { ...booking, link_version: version };
+    if (keys().some((key) => same(m[2], sign(key, linkText(was))))) {
+      return booking.household_user_id ? new CrewDayError(410, 'LINK_IN_ACCOUNT', 'This visit is in an account now. Sign in to open it.', { title: 'This visit is in an account now' })
+        : new CrewDayError(410, 'LINK_OFF', 'This link no longer works. Ask for a new one.', { title: 'This link no longer works' });
+    }
+  }
+  return null;
+}
+
+function emailFrom(body = {}, words = 'Enter an email address, like you@example.com.') {
+  const email = String(body.email || '').trim().toLowerCase();
+  if (email.length > 320 || !EMAIL.test(email)) throw new CrewDayError(422, 'VALIDATION', words, { field: 'email' });
+  return email;
+}
+
 /** A new name and email address as a guest typed them. */
 function contactFrom(body = {}) {
-  const email = String(body.email || '').trim().toLowerCase();
-  if (email.length > 320 || !EMAIL.test(email)) {
-    throw new CrewDayError(422, 'VALIDATION', 'Enter the email address the crew can answer you at.', { field: 'email' });
-  }
+  const email = emailFrom(body, 'Enter the email address the crew can answer you at.');
   // eslint-disable-next-line no-control-regex
   const name = String(body.name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) throw new CrewDayError(422, 'VALIDATION', 'Enter your name.', { field: 'name' });
@@ -85,7 +135,8 @@ async function checkStarts(email) {
   }
 }
 
-const hashCode = (booking, code) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-code:v1:${booking.id}:${code}`).digest('hex');
+/** `email`: a code that proves another address is worth nothing for any other. */
+const hashCode = (booking, code, email = null) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-code:v1:${booking.id}:${code}${email ? `:${email}` : ''}`).digest('hex');
 
 /** Emails a fresh code for a request that hasn't been proven. Throws when it can't go out. */
 async function sendCode(booking, day) {
@@ -155,9 +206,9 @@ async function claim(booking, user) {
     throw new CrewDayError(409, 'OTHER_EMAIL', `Sign in with ${booking.contact_email} to keep this visit in your account.`);
   }
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ household_user_id: user.id,
-    link_version: booking.link_version + 1, updated_at: new Date().toISOString() })
+    link_version: pastEveryLink(booking), updated_at: new Date().toISOString() })
     .eq('id', booking.id).is('household_user_id', null).select('*').maybeSingle();
-  if (error?.code === '23505') throw new CrewDayError(409, 'ALREADY_BOOKED', 'Your account already has a home on this Crew Day.');
+  if (error?.code === '23505') throw new CrewDayError(409, 'ALREADY_BOOKED', 'Your account already has a question open on this Crew Day.');
   if (error || !data) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save this visit to your account. Please try again.");
   return data;
 }
@@ -172,4 +223,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES };
+module.exports = { guestMarks, photoSigns, tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };

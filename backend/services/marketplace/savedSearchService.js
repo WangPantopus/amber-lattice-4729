@@ -3,6 +3,10 @@
  *
  * A saved search is words and filters, looked for within `radius_miles` of the point it was saved around. Only the owner
  * sees it, in Saved (services/saved/savedList.js).
+ *
+ * A shop watch ("Watch for this", where an item search found little) is one with `filters.shops`: it tells of what a
+ * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most. One on one exact
+ * item of a shop (`filters.exact`, exactWatches.js) takes one of the same ten places and has nothing to do with what people list.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -12,14 +16,15 @@ const { haversineMiles } = require('../../utils/geo');
 const { createBulkNotifications } = require('../notificationService');
 const { applyLocationPrivacyWithSearchPoints } = require('./locationPrivacy');
 const { applyMuteAndBlockFilters } = require('./marketplaceService');
-const { searchWords } = require('./savedSearchWords');
+const { searchWords, watchIsOver } = require('./savedSearchWords');
+const { MAX_Q } = require('../storefrontItems');
+const { MOST: MAX_SHOP_WATCHES, isWatch, start } = require('./watchPlaces');
 
 const MAX_SAVED_SEARCHES = 20;
 const MAX_RADIUS_MILES = 100;
 // One search tells of a new item at most this often, as a saved task search does.
 const QUIET_MINUTES = 30;
 const READ_SIZE = 1000;
-const MOST_READ = 10000;
 const AT_ONCE = 10;
 
 /**
@@ -40,22 +45,24 @@ async function searchesAround({ latitude, longitude }) {
   const latitudes = MAX_RADIUS_MILES / 68;
   const longitudes = latitudes / Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
   const around = [];
-  for (let from = 0; from < MOST_READ; from += READ_SIZE) {
-    const { data, error } = await supabaseAdmin
+  // Page after page from the last one read, however many there are: a limit would leave the same people out every time.
+  for (let after = null; ;) {
+    let query = supabaseAdmin
       .from('SavedSearch')
       .select('*')
       .eq('notify_new_matches', true)
       .gte('latitude', latitude - latitudes)
       .lte('latitude', latitude + latitudes)
       .gte('longitude', longitude - longitudes)
-      .lte('longitude', longitude + longitudes)
-      .order('id')
-      .range(from, from + READ_SIZE - 1);
+      .lte('longitude', longitude + longitudes);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query.order('id').limit(READ_SIZE);
     if (error) throw new Error(`Failed to read the saved searches: ${error.message}`);
     around.push(...(data || []));
     if ((data || []).length < READ_SIZE) break;
+    after = data[data.length - 1].id;
   }
-  return around.filter((search) => haversineMiles(latitude, longitude, search.latitude, search.longitude) <= Number(search.radius_miles));
+  return around.filter((search) => !watchIsOver(search) && haversineMiles(latitude, longitude, search.latitude, search.longitude) <= Number(search.radius_miles));
 }
 
 /**
@@ -103,27 +110,62 @@ async function matchNewListing(listing) {
       const shown = await Promise.all(some.map((userId) => isShownTo(listing, userId)));
       told.push(...some.filter((_, at) => shown[at]));
     }
-    if (!told.length) return { matchedCount: 0 };
-
-    await createBulkNotifications(told.map((userId) => {
-      const [search] = byPerson.get(userId);
-      return {
+    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about. While its owner has
+    // paused everything it tells of nothing, and not later either. If that can't be read, no watch tells of this listing.
+    const { NOTICE, claim, settle, isQuietFor } = require('./shopWatches');
+    const watchers = told.filter((userId) => byPerson.get(userId).some(isWatch));
+    const paused = await require('../ai/pauses').pausedAmong(watchers).catch((err) => {
+      logger.warn('savedSearch.match.pauses_unread', { error: err.message });
+      return new Set(watchers.map(String));
+    });
+    const loud = [];
+    const silent = [];
+    const matchedBy = new Map();
+    const claimedBy = new Map();
+    const now = Date.now();
+    const tell = async (userId) => {
+      const searches = byPerson.get(userId).filter((search) => !isWatch(search));
+      const watches = [];
+      for (const watch of paused.has(String(userId)) ? [] : byPerson.get(userId).filter(isWatch)) {
+        const claimed = await claim(watch, now).catch(() => null);
+        if (claimed) watches.push(claimed);
+      }
+      claimedBy.set(userId, watches);
+      const [search = watches[0]] = searches;
+      if (!search) return;
+      matchedBy.set(userId, searches.map((one) => one.id));
+      const notice = {
         userId,
         type: 'saved_search_match',
-        title: `New match: ${listing.title}`,
-        body: `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
+        ...(isWatch(search) ? NOTICE : {
+          title: `New match: ${listing.title}`,
+          body: `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
+        }),
         link: `/listing/${listing.id}`,
         metadata: { listingId: listing.id, searchId: search.id },
       };
-    }));
+      // In quiet hours a watch's notice waits in the app, without a push: nothing looks at this listing again later.
+      (isWatch(search) && await isQuietFor(search, now) ? silent : loud).push(notice);
+    };
+    for (let i = 0; i < told.length; i += AT_ONCE) await Promise.all(told.slice(i, i + AT_ONCE).map(tell));
+    const sent = [
+      ...(loud.length ? await createBulkNotifications(loud) : []),
+      ...(silent.length ? await createBulkNotifications(silent, { sendPush: false }) : []),
+    ];
+    // Only who was told counts as told: for the others the next one may come at once.
+    const reached = new Set(sent.map((notice) => String(notice.user_id)));
+    await Promise.all([...claimedBy].flatMap(([userId, watches]) => watches.map((watch) => settle(watch, reached.has(String(userId)))
+      .catch((err) => logger.warn('savedSearch.match.settle_error', { error: err.message })))));
+    const matched = [...matchedBy].filter(([userId]) => reached.has(String(userId))).flatMap(([, ids]) => ids);
+    if (!matched.length) return { matchedCount: reached.size };
 
     const { error } = await supabaseAdmin
       .from('SavedSearch')
       .update({ last_matched_at: new Date().toISOString() })
-      .in('id', told.flatMap((userId) => byPerson.get(userId).map((search) => search.id)));
+      .in('id', matched);
     if (error) logger.warn('savedSearch.match.update_error', { error: error.message });
 
-    return { matchedCount: told.length };
+    return { matchedCount: reached.size };
   } catch (err) {
     logger.error('savedSearch.matchNewListing.error', { error: err.message });
     return { matchedCount: 0 };
@@ -144,6 +186,9 @@ function isMatch(listing, search) {
   if (filters.layer && listing.layer !== filters.layer) return false;
   if (filters.is_free === true && !listing.is_free) return false;
   if (filters.is_wanted === true && !listing.is_wanted) return false;
+  if (filters.exact) return false;
+  // Somebody else looking for the thing is no answer to a person who wants one.
+  if (filters.shops === true && listing.is_wanted) return false;
   // As browse: a listing without a price is in no price range.
   const price = listing.price == null ? null : Number(listing.price);
   if (filters.min_price != null && (price == null || price < filters.min_price)) return false;
@@ -152,10 +197,10 @@ function isMatch(listing, search) {
   return true;
 }
 
-const refused = (message) => Object.assign(new Error(message), { status: 400 });
+const refused = (message, code) => Object.assign(new Error(message), { status: 400, code });
 
 /** Only what is set, always in one order, so the same filters are the same search. */
-const FILTER_KEYS = ['category', 'layer', 'is_free', 'is_wanted', 'min_price', 'max_price'];
+const FILTER_KEYS = ['category', 'layer', 'is_free', 'is_wanted', 'min_price', 'max_price', 'shops'];
 const plainFilters = (filters) => Object.fromEntries(FILTER_KEYS
   .filter((key) => filters?.[key] != null && filters[key] !== false && filters[key] !== '')
   .map((key) => [key, filters[key]]));
@@ -165,14 +210,25 @@ const sameSearch = (row, query, filters) => (row.query || '').toLowerCase() === 
 
 /**
  * Saves a search. The same words and filters again change that search's distance and alerts (`updated`), so a search is
- * in Saved once.
+ * in Saved once. A shop watch saved again looks for another 30 days.
  */
-async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true }) {
+async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true, days }) {
   const words = String(query || '').trim().replace(/\s+/g, ' ') || null;
   const filters = plainFilters(asked);
   if (!words && !Object.keys(filters).length) throw refused('Search for something first, or pick a filter.');
 
   const place = { latitude, longitude, radius_miles: radiusMiles, notify_new_matches: notify };
+  if (filters.shops) {
+    if (!words) throw refused('Search for something first.');
+    // What a shop sells isn't looked at by price, category or "Free" here, so a watch with one would tell of the wrong things.
+    if (Object.keys(filters).length > 1) throw refused('A watch looks for words only. Take the price and the other filters off first.', 'WATCH_FILTERS');
+    // As long as item search takes.
+    if (words.length > MAX_Q) throw refused(`Watch for something in ${MAX_Q} letters or fewer.`);
+    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters: { ...filters, days }, label }, place);
+    if (full) throw refused(`You can watch for up to ${MAX_SHOP_WATCHES} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
+    if (gone) throw refused('This watch was taken off in the meantime.', 'WATCH_GONE');
+    return { search: await require('./shopWatches').begin(watch), updated };
+  }
   const update = async (row) => {
     const { data, error } = await supabaseAdmin.from('SavedSearch')
       .update({ ...place, ...(label ? { label } : {}) }).eq('id', row.id).eq('user_id', userId).select().single();
@@ -180,7 +236,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
     return { search: data, updated: true };
   };
 
-  const { searches } = await getSavedSearches(userId);
+  const searches = (await getSavedSearches(userId)).searches.filter((row) => !isWatch(row));
   const same = searches.find((row) => sameSearch(row, words, filters));
   if (same) return update(same);
   if (searches.length >= MAX_SAVED_SEARCHES) {

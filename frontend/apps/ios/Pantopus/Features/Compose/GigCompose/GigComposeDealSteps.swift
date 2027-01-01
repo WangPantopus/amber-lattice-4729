@@ -224,8 +224,8 @@ struct GigInstructionsNote: View {
                     DecisionButton(act: Decision.Act(id: "book", title: "Book for me too", style: .outlined)) {
                         booking = BookingAsk(id: id)
                     }
-                        .accessibilityLabel("Book for me too. \(line)")
-                        .accessibilityIdentifier("gigCompose.success.book")
+                    .accessibilityLabel("Book for me too. \(line)")
+                    .accessibilityIdentifier("gigCompose.success.book")
                 }
             }
             .asksToBook(

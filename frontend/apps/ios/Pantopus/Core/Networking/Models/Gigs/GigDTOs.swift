@@ -67,6 +67,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Pre-start acknowledgement from the worker — `starting_now` or
     /// `running_late`. Drives the "I'm on it" affordance (hidden once set).
     public let workerAckStatus: String?
+    /// The exact database timestamp is part of the next acknowledgement.
+    public let workerAckUpdatedAt: String?
     /// ETA in minutes riding a `running_late` worker-ack (1–480). Feeds
     /// the "Running ~X min late" badge on the active-task strip.
     public let workerAckEtaMinutes: Int?
@@ -145,6 +147,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         case attachments
         case startedAt = "started_at"
         case workerAckStatus = "worker_ack_status"
+        case workerAckUpdatedAt = "worker_ack_updated_at"
         case workerAckEtaMinutes = "worker_ack_eta_minutes"
         case lastWorkerReminderAt = "last_worker_reminder_at"
         case cancellationPolicy = "cancellation_policy"
@@ -204,6 +207,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         attachments = try? c.decode([String].self, forKey: .attachments)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
         workerAckStatus = try c.decodeIfPresent(String.self, forKey: .workerAckStatus)
+        workerAckUpdatedAt = try c.decodeIfPresent(String.self, forKey: .workerAckUpdatedAt)
         workerAckEtaMinutes = try c.decodeIfPresent(Int.self, forKey: .workerAckEtaMinutes)
         lastWorkerReminderAt = try c.decodeIfPresent(String.self, forKey: .lastWorkerReminderAt)
         cancellationPolicy = try c.decodeIfPresent(String.self, forKey: .cancellationPolicy)
@@ -266,6 +270,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         attachments: [String]? = nil,
         startedAt: String? = nil,
         workerAckStatus: String? = nil,
+        workerAckUpdatedAt: String? = nil,
         workerAckEtaMinutes: Int? = nil,
         lastWorkerReminderAt: String? = nil,
         cancellationPolicy: String? = nil,
@@ -321,6 +326,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.attachments = attachments
         self.startedAt = startedAt
         self.workerAckStatus = workerAckStatus
+        self.workerAckUpdatedAt = workerAckUpdatedAt
         self.workerAckEtaMinutes = workerAckEtaMinutes
         self.lastWorkerReminderAt = lastWorkerReminderAt
         self.cancellationPolicy = cancellationPolicy

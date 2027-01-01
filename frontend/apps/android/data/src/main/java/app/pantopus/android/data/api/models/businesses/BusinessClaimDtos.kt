@@ -74,6 +74,11 @@ data class BusinessFindRef(
     @Json(name = "reason") val reason: String? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class BusinessFromWebsiteRequest(
+    @Json(name = "url") val url: String,
+)
+
 /** `POST /api/businesses/enrich-preview`. */
 @JsonClass(generateAdapter = true)
 data class BusinessEnrichPreviewRequest(

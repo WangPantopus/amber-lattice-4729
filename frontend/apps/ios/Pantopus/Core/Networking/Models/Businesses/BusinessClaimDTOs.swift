@@ -200,6 +200,10 @@ public struct BusinessFindMaybeAlso: Decodable, Sendable, Hashable {
 // MARK: - POST /api/businesses/enrich-preview
 
 /// `POST /api/businesses/enrich-preview` body.
+public struct BusinessFromWebsiteRequest: Encodable, Sendable {
+    public let url: String
+}
+
 public struct BusinessEnrichPreviewRequest: Encodable, Sendable {
     public let candidateId: String
     public let source: String

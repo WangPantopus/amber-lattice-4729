@@ -65,7 +65,7 @@ struct ListingComposeDraftPreview: View {
     }
 
     private var caption: String {
-        if isPrivate { return "A private match: only verified neighbors it fits see it, never the Marketplace." }
+        if isPrivate { return "A private match: only people it fits, with a verified home nearby, see it, never the Marketplace." }
         return isListed
             ? "The card people see in the Marketplace."
             : "The card people see in the Marketplace. It updates as you fill it in."

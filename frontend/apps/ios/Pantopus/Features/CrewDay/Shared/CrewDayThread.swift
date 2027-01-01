@@ -16,6 +16,8 @@ struct CrewDayThread: View {
     /// Who is on the other end: the crew's name, or "the household".
     let other: String
     let canWrite: Bool
+    /// What doesn't belong in a message, and where it goes.
+    var hint: String?
     /// Answers what went wrong, or nil once it is sent.
     let onSend: @MainActor (String) async -> String?
     @State private var text = ""
@@ -61,6 +63,7 @@ struct CrewDayThread: View {
                     .frame(maxWidth: 110)
                     .accessibilityIdentifier("crewDay.thread.send")
             }
+            if let hint { CrewDayQuietLine(icon: .keyRound, text: hint) }
         }
         .sendsOnCommandReturn(enabled: isTyping && !words.isEmpty, isSending: isSending) { Task { await send() } }
     }
