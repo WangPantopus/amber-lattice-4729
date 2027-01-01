@@ -401,7 +401,9 @@ class SlotPickerViewModel
                     val date = visibleMonth.atDay(day)
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
-            val canWaitlist = waitlistAvailable && args.wantedStart == null && args.oneOffToken == null && !slotsLoading
+            // A notice that named a provider belongs to somebody on that list already. A plain link with a time doesn't.
+            val named = args.opening?.openingRevision != null
+            val canWaitlist = waitlistAvailable && !named && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
                     eventTypeName = args.eventTypeName,
