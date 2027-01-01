@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -50,12 +51,26 @@ data class StorefrontShop(
     val places: StorefrontPlaces,
 )
 
+/** A result's location lives only inside the sheet opened by that result. */
+internal val LocalSearchPickup = staticCompositionLocalOf<String?> { null }
+
 /** The shop whose page this is, from the page's own state; null until it is there. */
 @Composable
 internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
     val state by page.state.collectAsStateWithLifecycle()
     val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
-    return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
+    val shop = content.storefront ?: return null
+    val pickup = LocalSearchPickup.current
+    val found = shop.places.places.firstOrNull { it.id == pickup }
+    val places = if (found == null) shop.places else shop.places.copy(places = listOf(found) + (shop.places.places - found))
+    val commerce = shop.commerce
+    val open = found?.openNow?.let { it && commerce.pausedUntil == null && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) }
+    return StorefrontShop(
+        content.businessId,
+        content.header.displayName,
+        if (open == null) commerce else commerce.copy(openForOrdersNow = open),
+        places,
+    )
 }
 
 /** Its name, on its own page; null over a Moment, where there is no page to ask. */

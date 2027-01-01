@@ -173,6 +173,8 @@ data class StorefrontItem(
 /** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
 data class StorefrontOpening(
     val itemId: String? = null,
+    /** The public pickup location named by the search result. */
+    val searchPlaceId: String? = null,
     /** Saved opened it at [itemId]: that is marked in its place, and nothing opens over the page. */
     val marksItem: Boolean = false,
     /** Straight to the bag; to the menu while there is nothing in it. */

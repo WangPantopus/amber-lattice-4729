@@ -12,6 +12,7 @@ import SwiftUI
 @MainActor
 final class StorefrontPresenter {
     var item: StorefrontItem?
+    private(set) var searchPlace: String?
     var checkout: StorefrontCheckoutTarget?
     /// A service a search or a link named: its times open over the page.
     var booking: BusinessServiceBooking?
@@ -51,7 +52,9 @@ final class StorefrontPresenter {
         )
     }
 
-    func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+    func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel,
+             at searchPlace: String? = nil) {
+        if let searchPlace, !canPickUp(line.itemId, at: searchPlace, on: page, viewModel: viewModel) { return }
         let bags = StorefrontBags.shared
         let isFirst = bags.bag(page.businessId) == nil
         // A batch has one place of its own: a time chosen before it went in was another place's, where that isn't the bag's. At the same
@@ -66,7 +69,7 @@ final class StorefrontPresenter {
             businessName: page.header.displayName,
             wayIn: isSuggested ? StorefrontWayIn.suggested : isElsewhere ? StorefrontLink.elsewhere : viewModel.storefrontWayIn
         )
-        if isFirst, let place = suggestedPlace, let menu = menu ?? page.storefront,
+        if isFirst, let place = searchPlace ?? suggestedPlace, let menu = menu ?? page.storefront,
            menu.item(line.itemId)?.soldAt?.contains(place) ?? true {
             bags.setLocation(place, businessId: page.businessId)
         }
@@ -94,6 +97,7 @@ final class StorefrontPresenter {
     }
 
     func itemClosed() {
+        searchPlace = nil
         checkout = opensBagNext ?? checkout
         opensBagNext = nil
     }
@@ -112,7 +116,7 @@ final class StorefrontPresenter {
         }
         switch wanted {
         case .bag: openBagIfAny(page)
-        case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
+        case let .item(id, place): open(itemId: id, at: place, on: page, viewModel: viewModel)
         case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
             // Also for a link to one thing, which `openHanded` never sees.
@@ -129,8 +133,30 @@ final class StorefrontPresenter {
         if StorefrontBags.shared.bag(page.businessId) != nil { openBag(page) }
     }
 
-    private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+    /// A result can name a different location from the main one. Check the current menu and
+    /// the buyer's bag when the item opens and again when they add it.
+    private func canPickUp(_ id: String, at place: String, on page: BusinessProfileContent,
+                           viewModel: BusinessProfileViewModel) -> Bool {
+        guard !page.viewerOnTeam, let shop = page.storefront, !shop.isUnread,
+              let entry = shop.item(id), entry.canOrder, entry.whyNot == nil,
+              shop.places.contains(where: { $0.id == place }), entry.soldAt?.contains(place) ?? true,
+              !shop.isPaused(), shop.openNow[place] != false || shop.takesSchedule || entry.batch != nil else {
+            viewModel.toastSeconds = 6
+            viewModel.toastMessage = "Pickup is unavailable there. Choose another location or item."
+            return false
+        }
+        if let bag = StorefrontBags.shared.bag(page.businessId), Self.place(of: bag, in: shop) != place {
+            viewModel.toastSeconds = 6
+            viewModel.toastMessage = "Your bag is for a different pickup location. Review it before adding this item."
+            return false
+        }
+        return true
+    }
+
+    private func open(itemId: String, at place: String? = nil, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         if let found = page.storefront?.item(itemId), found.canOrder {
+            if let place, !canPickUp(itemId, at: place, on: page, viewModel: viewModel) { return }
+            searchPlace = place
             item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
@@ -181,8 +207,9 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
-                    if let page { presenter.add(line, to: page, viewModel: viewModel) }
+                let pickup = presenter.searchPlace
+                StorefrontItemSheet(item: item, shop: page.flatMap { StorefrontShop($0, pickup: pickup) }) { line in
+                    if let page { presenter.add(line, to: page, viewModel: viewModel, at: pickup) }
                 }
             })
             .sheet(item: $presenter.checkout, onDismiss: { Task { await viewModel.refresh() } }, content: {
