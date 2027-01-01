@@ -11,12 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The bank's page closed with a yes, and the word about it, which took no number, hasn't ended it. [about]: the server's code for the card,
- * [cents] the sum it was asked for. [answered]: the server did answer, and the visit still waits for that card.
+ * [cents] the sum it was asked for. [answered]: the server did answer, and the visit still waits for that card. [text]: its own sentence, where it
+ * refused; only in memory.
  */
 internal data class CrewDayApproved(
     val about: String,
     val cents: Int,
     val answered: Boolean = false,
+    val text: String? = null,
 )
 
 /**
@@ -56,9 +58,12 @@ internal class CrewDayBankPage(
     }
 
     /** The bank said yes, and its word goes out or went out. Without a code or a sum nobody could tell later what it was for. */
-    fun said(answered: Boolean) {
+    fun said(
+        answered: Boolean,
+        text: String? = null,
+    ) {
         kept[ANSWERED] = answered
-        _approved.value = restored()
+        _approved.value = restored()?.copy(text = text)
     }
 
     /** Its word has ended, or the visit doesn't wait for that card any more. */

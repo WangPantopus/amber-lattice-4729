@@ -128,6 +128,18 @@ internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null &&
 internal fun CrewDayVisitDto.waitsOn(approved: CrewDayApproved): Boolean =
     offersPaying && asksFor(approved.about) && cardTerms?.totalCents == approved.cents
 
+/** The card is held for a visit still ahead. Else the work is done, and it is paid now. */
+internal val CrewDayVisitDto.holdsAhead: Boolean get() = status != "payment_failed"
+
+/**
+ * What finishing may hold or take now. A hold is what the bank was asked for. A payment after the work can have an extra in it that the
+ * bank's own page didn't show, so there it is the server's sum for the payment. Null: nobody can name it, and nothing offers it.
+ */
+internal fun CrewDayVisitDto.sumToFinish(approved: CrewDayApproved): Int? = if (holdsAhead) approved.cents else pay?.totalCents
+
+/** A hold whose word got no answer may stand already: then no other card is offered beside it. */
+internal fun CrewDayVisitDto.finishesAlone(approved: CrewDayApproved): Boolean = holdsAhead && !approved.answered
+
 /** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
 internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
     val card = cardTerms?.takeUnless { isPaid } ?: return null

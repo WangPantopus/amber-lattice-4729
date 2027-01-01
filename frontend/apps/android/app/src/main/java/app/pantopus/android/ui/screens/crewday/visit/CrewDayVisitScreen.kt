@@ -135,12 +135,13 @@ fun CrewDayVisitScreen(
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val payNote by viewModel.payNote.collectAsStateWithLifecycle()
-    val unknown = payNote != null
+    val approved by viewModel.approved.collectAsStateWithLifecycle()
+    val finishing = approved?.takeIf { payNote == null && state.loaded?.waitsOn(it) == true }
+    val unknown = payNote != null || finishing?.let { state.loaded?.finishesAlone(it) } == true
     val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
     val strictCard = payNote?.strictCard == true
-    val approved by viewModel.approved.collectAsStateWithLifecycle()
     val cardStatus = statusOnly || (strictCard && payNote?.known == false)
 
     fun open(next: CrewDayVisitSheet?) {
@@ -194,7 +195,8 @@ fun CrewDayVisitScreen(
         tag = "crewDay.visit",
         toast = toast,
     ) { read ->
-        val page = read.householdPage(unknown)
+        // Beside an approved hold, another card has its button there, and nowhere else on the page.
+        val page = read.householdPage(unknown || (finishing != null && read.holdsAhead))
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
         val doubt = !read.bankWaiting && payNote?.known == false && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
@@ -233,10 +235,7 @@ fun CrewDayVisitScreen(
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
                     PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, strictCard)
                 }
-                approved?.takeIf { !unknown && read.waitsOn(it) }?.let {
-                    val asking = busy == CrewDayVisitViewModel.CHECK
-                    ApprovedByBank(it, read.status == "payment_failed", asking, enabled = busy == null, viewModel::finishApproved)
-                }
+                finishing?.let { ApprovedByBank(read, it, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) } }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
