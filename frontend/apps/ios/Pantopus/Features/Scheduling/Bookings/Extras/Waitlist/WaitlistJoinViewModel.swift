@@ -238,7 +238,13 @@ final class WaitlistJoinViewModel: Identifiable {
         guard LaunchFeatures.publicScheduling, canJoin, case let .valid(bounds) = window.check(at: Date()) else { return }
         let chosenDay = day
         isJoining = true
-        defer { isJoining = false }
+        defer {
+            isJoining = false
+            // A booking link can open above Waiting. The request may have been saved even if its reply was lost.
+            if usesAccount, currentSession {
+                NotificationCenter.default.post(name: .bookingsChanged, object: nil)
+            }
+        }
         errorMessage = nil
         let attempt = requestID ?? UUID()
         requestID = attempt
