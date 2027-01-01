@@ -21,7 +21,7 @@ extension CrewDayFormModel {
         fields.windowEnd = CrewDayClock.hour(draft.until)
         fields.capacity = draft.capacity
         fields.commitment = draft.isConditional ? "conditional" : "guaranteed"
-        fields.minHomes = draft.isConditional ? min(draft.minHomes, draft.capacity) : nil
+        if draft.isConditional { fields.minHomes = .some(min(draft.minHomes, draft.capacity)) }
         fields.decideBy = draft.isConditional ? decideBy : nil
         // Homes read a status, no number. A server from before it hides the number with this.
         fields.showCount = false

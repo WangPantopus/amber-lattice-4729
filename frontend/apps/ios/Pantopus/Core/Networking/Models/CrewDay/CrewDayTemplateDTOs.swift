@@ -9,6 +9,9 @@
 import Foundation
 
 struct CrewDayTemplateDTO: Decodable, Hashable {
+    @KeptPart var worth: CrewDayTripTerms?
+    @KeptPart var worthText: [String]?
+    @KeptPart var updatedAt: String?
     @Kept var service: String
     @KeptList var priceOptions: [CrewDayOptionDTO]
     @KeptList var addOns: [CrewDayOptionDTO]
@@ -22,7 +25,9 @@ struct CrewDayTemplateDTO: Decodable, Hashable {
     @KeptPart var minutesPerHome: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case service, included, excluded, capacity
+        case service, included, excluded, capacity, worth
+        case worthText = "worth_text"
+        case updatedAt = "updated_at"
         case priceOptions = "price_options"
         case addOns = "add_ons"
         case outsideOnly = "outside_only"

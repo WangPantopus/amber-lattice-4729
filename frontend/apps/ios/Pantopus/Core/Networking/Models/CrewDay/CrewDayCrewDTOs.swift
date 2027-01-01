@@ -1,7 +1,4 @@
-//
-//  CrewDayCrewDTOs.swift
-//  Pantopus
-//
+//  CrewDayCrewDTOs.swift · Pantopus
 //  A crew's side of Crew Day (`backend/services/crewDay/reads.js`): its list, one day with its homes, route and money,
 //  and one home. An address and an access note come only while the server opens them.
 //
@@ -132,7 +129,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @Kept var canEdit: Bool
     @KeptPart private var controls: CrewDayTripControls?
     var worthControls: CrewDayTripControls? {
-        canEdit ? controls : nil
+        guard canEdit, let controls, controls.leastProceeds || controls.acceptsItself else { return nil }
+        return controls
     }
 
     let readiness: Readiness
