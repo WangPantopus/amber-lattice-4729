@@ -19,8 +19,19 @@ struct CrewDayRouteSections: View {
     }
 
     var body: some View {
-        header.crewDaySection(.leading, 0)
-        if CrewDayKeptReports.any(dayId: day.id) { CrewDayKeptReports(dayId: day.id).crewDaySection(.leading, 1) }
+        header.id(CrewDayPageView.top).crewDaySection(.leading, 0)
+        if CrewDayKeptReports.any(dayId: day.id, homes: stops) {
+            CrewDayKeptReports(dayId: day.id, homes: stops).crewDaySection(.leading, 1)
+        }
+        if day.onRoute != false {
+            if !model.needAnotherDay.isEmpty {
+                CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { onOpen($0, $1) }.crewDaySection(.leading, 1)
+            }
+            ForEach(model.stopped) { home in
+                CrewDayStoppedStop(home: home, model: model) { onOpen(home, $0) }.crewDaySection(.leading, 1)
+            }
+            if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
+        }
         if day.onRoute == false {
             CrewDayStateCard(
                 tone: "neutral",
@@ -47,6 +58,7 @@ struct CrewDayRouteSections: View {
             CrewDayStateCard(tone: day.card.state.tone, title: day.card.state.title, words: day.card.state.body).crewDaySection(.leading, 2)
         }
         if model.isOnDay, day.onRoute != false { others }
+        if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note).crewDaySection(.trailing, 10) }
     }
 
     // MARK: Its parts
@@ -108,7 +120,8 @@ struct CrewDayRouteSections: View {
     /// The stops after this one, then those behind.
     @ViewBuilder private var others: some View {
         let next = model.nextStop?.id
-        let numbered = Array(stops.enumerated()).filter { $0.element.id != next }
+        // Stopped ones stand above, with what they wait for.
+        let numbered = Array(stops.enumerated()).filter { $0.element.id != next && !$0.element.isStopped }
         let done = numbered.filter { $0.element.state.group == "reported" }
         let open = numbered.filter { $0.element.state.group != "reported" }
         // Finished, with the report still on this phone: behind the worker, and not yet with the household.
@@ -119,6 +132,10 @@ struct CrewDayRouteSections: View {
         if !done.isEmpty { list("Done", done).crewDaySection(.trailing, 7) }
         if let off = model.route?.offRoute, !off.isEmpty {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
+        }
+        if let time = model.route?.timeLeft {
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+                .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
             CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
@@ -151,8 +168,13 @@ struct CrewDayCantNow: View {
     let model: CrewDayPageModel
     let onOpen: @MainActor (CrewDayHomeOpening) -> Void
 
-    private func action(_ key: String) -> CrewDayActionDTO? {
-        home.actions.first { $0.key == key }
+    private func action(_ keys: String...) -> CrewDayActionDTO? {
+        home.actions.first { keys.contains($0.key) }
+    }
+
+    /// While the work goes on "Stop work" is only for stopping, so extra work is asked for here.
+    private var extra: CrewDayActionDTO? {
+        home.isStarted ? action("extra", "extra_note") : nil
     }
 
     private var title: String {
@@ -169,7 +191,7 @@ struct CrewDayCantNow: View {
             // The next home is often next door: nobody has to say first that they are on the way.
             if let start = action("start"), start.style != "primary" {
                 CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
-                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id)) }
+                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id) }
                 }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.next.alreadyHere")
@@ -183,78 +205,48 @@ struct CrewDayCantNow: View {
             }
             CrewDayIconButton(title: "Message this home", icon: .messageCircle) { onOpen(.messages) }
                 .accessibilityIdentifier("crewDay.next.message")
+            CrewDayCallManager(dayId: model.dayId)
             if home.offers("stop") {
                 CrewDayIconButton(title: "Damage that was already here", icon: .alertCircle) { onOpen(.damage) }
                     .accessibilityIdentifier("crewDay.next.damage")
+            }
+            if let extra {
+                CrewDayIconButton(title: extra.label, icon: .pencil) { onOpen(.extra) }
+                    .accessibilityIdentifier("crewDay.next.extra")
             }
         }
     }
 }
 
-/// "What's the problem?": the way to each thing that can be done about it. Danger comes first, and never waits for the app.
-struct CrewDayProblemSheet: View {
+/// A home whose work stopped, on the day's page: what it waits for, and what is still to say about it.
+struct CrewDayStoppedStop: View {
     let home: CrewDayHomeDTO
-    let onClose: @MainActor () -> Void
-    let onPick: @MainActor (CrewDayHomeOpening) -> Void
-    @Environment(\.openURL) private var openURL
+    let model: CrewDayPageModel
+    let onOpen: @MainActor (CrewDayHomeOpening?) -> Void
 
-    private struct Way: Identifiable {
-        /// The server's action it stands for; messages need none.
-        let key: String
-        let opening: CrewDayHomeOpening
-        var title = ""
-        var line: String?
-        let icon: PantopusIcon
-
-        var id: String {
-            key
+    /// After an accident nothing asks for a form as if it were the next thing to do.
+    private func steps(_ stop: CrewDayStopDTO) -> [CrewDayActionDTO] {
+        home.actions.filter { ["stop_report", "resume"].contains($0.key) }.map { action in
+            var action = action
+            if stop.waits { action.style = "secondary" }
+            return action
         }
-    }
-
-    private static let known = [
-        Way(key: "cant_get_in", opening: .cantGetIn, line: "We ask the household. Only they see it.", icon: .lock),
-        Way(key: "new_time", opening: .newTime, line: "They pick it, or cancel free.", icon: .calendar),
-        Way(key: "extra", opening: .extra, line: "Wait for their yes before you start it.", icon: .plus),
-        Way(key: "extra_note", opening: .extra, line: "Your manager sends the price.", icon: .plus)
-    ]
-
-    /// What the server offers for this home now, in its own words.
-    private var ways: [Way] {
-        Self.known.compactMap { way in
-            guard let action = home.actions.first(where: { $0.key == way.key }) else { return nil }
-            var way = way
-            way.title = action.label
-            return way
-        } + [Way(key: "messages", opening: .messages, title: "Message this home", icon: .messageCircle)]
     }
 
     var body: some View {
-        CrewDaySheet(title: "What's the problem?", line: home.shownName, closes: "Close", detents: [.large], onClose: onClose) {
-            CrewDayPanel {
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    Icon(.siren, size: 20, color: Theme.Color.error).accessibilityHidden(true)
-                    CrewDayWords(text: "If anyone is hurt or in danger, stop and call 911 first. Then tell your manager.")
-                }
-                .accessibilityElement(children: .combine)
-                CrewDayIconButton(title: "Call 911", icon: .phone) {
-                    if let url = URL(string: "tel:911") { openURL(url) }
-                }
-                .accessibilityIdentifier("crewDay.problem.911")
-            }
-            VStack(spacing: Spacing.s2) {
-                ForEach(ways) { way in
-                    CrewDayRowButton(
-                        icon: way.icon,
-                        identifier: "crewDay.problem.\(way.opening.rawValue)",
-                        onOpen: { onPick(way.opening) },
-                        content: {
-                            Text(way.title).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-                            if let line = way.line { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+        if let stop = home.stop {
+            CrewDayStoppedWork(stop: stop, dayId: model.dayId, place: home.shownName) {
+                ForEach(steps(stop)) { action in
+                    CrewDayActionButton(action: action, busy: model.busy) {
+                        if action.key == "resume" {
+                            Task { await model.tap(action.key, home: home.id) }
+                        } else {
+                            onOpen(.stopReport)
                         }
-                    )
+                    }
                 }
+                CrewDayQuietButton(title: "Open this home") { onOpen(nil) }.accessibilityIdentifier("crewDay.stopped.open")
             }
         }
-        .environment(\.mainButtonKind, .business)
     }
 }

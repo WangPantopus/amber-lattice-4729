@@ -50,6 +50,7 @@ import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
 import app.pantopus.android.data.api.net.SafeHttpLoggingInterceptor
+import app.pantopus.android.data.api.net.ShownMarksInterceptor
 import app.pantopus.android.data.api.net.UtcTimestampInterceptor
 import app.pantopus.android.data.api.services.AccountDeletionApi
 import app.pantopus.android.data.api.services.AdminApi
@@ -385,6 +386,8 @@ object NetworkModule {
             .addInterceptor(ProfilePartsInterceptor(apiOrigin))
             // An order, bill, booking or letter changed on this phone: the lists that name it are read again.
             .addInterceptor(OwnChangesInterceptor(apiOrigin, screenStore))
+            // The server's word that it showed this person a shop, for an order there.
+            .addInterceptor(ShownMarksInterceptor(apiOrigin))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)

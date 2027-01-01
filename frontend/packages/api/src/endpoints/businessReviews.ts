@@ -31,6 +31,8 @@ export interface MyBusinessReview {
 export interface ReviewEligibility {
   business_id: string;
   eligible: ReviewOpening[];
+  /** May be reviewed too, but its person was asked before, as a guest, and answered in private: nothing may ask again. Only for whoever wants to write one by hand. Left out when there is none. */
+  answered?: ReviewOpening[];
   my_review: MyBusinessReview | null;
 }
 

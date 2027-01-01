@@ -66,7 +66,7 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
   // The thing itself, then the question once.
   const [one, ...more] = order.items;
   const thing = !one ? `Order ${order.order_number}` : `${one.name}${more.length ? ` and ${more.length} more` : ''}`;
-  const pickedUp = order.status === 'completed' ? clockTime(order.completed_at) : null;
+  const pickedUp = order.status === 'completed' && order.pickup_proof !== 'unconfirmed' ? clockTime(order.completed_at) : null;
   const about = letterTo?.about ?? `Order ${order.order_number}`;
   const close = () => { setStep(null); setProblem(null); };
   /** One tap on the order. A lost answer isn't a no: the order as it is now says whether it went through. */

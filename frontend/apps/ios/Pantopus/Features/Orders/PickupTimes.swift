@@ -28,6 +28,8 @@ final class PickupTimes {
     private var lost: [Date: (full: Bool, until: Date)] = [:]
     /// The location the days are of.
     private var place: String?
+    /// The bag the days are for, where a batch in it has a window of its own.
+    private var items: [String] = []
     /// The days as the server last sent them.
     private var days: [PickupDayDTO]?
     private static let lostFor: TimeInterval = 35
@@ -42,21 +44,23 @@ final class PickupTimes {
         self.api = api
     }
 
-    func read(at locationId: String?) async {
-        if locationId != place {
-            // Another location's times, and what was refused there, are its own.
-            place = locationId
-            lost = [:]
+    func read(at locationId: String?, for items: [String] = []) async {
+        if locationId != place || items != self.items {
+            // Another location's times, or another batch's, and what was refused there, are its own.
+            (place, self.items) = (locationId, items)
+            (lost, days, state) = ([:], nil, .loading)
         }
         do {
             let answer: PickupSlotsResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId), api: api
+                StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId, items: items), api: api
             )
+            // Another place or another bag was asked for meanwhile: that answer counts.
+            guard locationId == place, items == self.items else { return }
             otherTimeZone = StorefrontTime.otherZoneName(answer.timezone)
             days = answer.days
             state = .loaded(withoutLost(answer.days))
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, locationId == place, items == self.items else { return }
             state = .failed(message: failure.message(or: "Couldn't load the pickup times."))
         } catch {}
     }
@@ -101,6 +105,8 @@ struct PickupTimeSheet: View {
     let businessName: String
     let times: PickupTimes
     let picked: StorefrontBag.Pickup?
+    /// Why there is no time to choose, for a bag with a batch in it.
+    var noneWords: String?
     let onRead: @MainActor () async -> Void
     let onPick: @MainActor (StorefrontBag.Pickup) -> Void
     @State private var date: String?
@@ -148,7 +154,7 @@ struct PickupTimeSheet: View {
             EmptyState(
                 icon: .calendarClock,
                 headline: "No pickup times right now",
-                subcopy: "\(businessName) has no times to choose from. Try again later.",
+                subcopy: noneWords ?? "\(businessName) has no times to choose from. Try again later.",
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )

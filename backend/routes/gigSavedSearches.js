@@ -24,6 +24,7 @@ const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 
 const MAX_SAVED_SEARCHES = 20;
+const REVIEW_VERSION = /^[a-f0-9]{32}$/;
 
 function directoryMessage({ name, search, category }) {
   return clinicalDirectoryMessage(name, search, category)
@@ -49,6 +50,7 @@ const searchSettings = {
 const createSavedSearchSchema = Joi.object({
   previous: Joi.object({
     id: Joi.string().uuid().required(),
+    version: Joi.string().pattern(REVIEW_VERSION),
     name: Joi.string().max(120).allow('', null).required(),
     ...searchSettings,
   }),
@@ -87,7 +89,14 @@ async function savedSearchesOf(userId) {
  */
 router.get('/saved-searches', verifyToken, async (req, res) => {
   try {
-    res.json({ searches: await savedSearchesOf(req.user.id) });
+    const searches = await savedSearchesOf(req.user.id);
+    const reviewId = req.query.review_id;
+    if (reviewId === undefined) return res.json({ searches });
+    const saved = searches.find((one) => one.id === reviewId);
+    if (!saved) return changed(res);
+    const blocked = directoryMessage(saved);
+    if (blocked) return res.status(422).json({ code: 'DIRECTORY_ONLY', error: blocked });
+    return await reviewSearch(res, req.user.id, saved);
   } catch (err) {
     logger.error('List saved searches failed', { error: err.message, userId: req.user.id });
     res.status(500).json({ error: 'Failed to load saved searches' });
@@ -98,19 +107,65 @@ const plainWords = (words) => String(words || '').trim().replace(/\s+/g, ' ');
 
 /** The same words (in any capitals), kind, prices, schedule and pay: one search. */
 const sameSearch = (saved, row) =>
-  (canonicalGigCategory(saved.category) || '') === (row.category || '') &&
-  plainWords(saved.search).toLowerCase() === (row.search || '').toLowerCase() &&
+  (canonicalGigCategory(saved.category) || '') === (canonicalGigCategory(row.category) || '') &&
+  plainWords(saved.search).toLowerCase() === plainWords(row.search).toLowerCase() &&
   String(saved.min_price ?? '') === String(row.min_price ?? '') &&
   String(saved.max_price ?? '') === String(row.max_price ?? '') &&
   (saved.schedule_type || '') === (row.schedule_type || '') &&
   (saved.pay_type || '') === (row.pay_type || '');
+
+const sameSettings = (saved, row) =>
+  saved.latitude === row.latitude && saved.longitude === row.longitude &&
+  Number(saved.radius_miles) === Number(row.radius_miles) && saved.notify === row.notify;
+
+function changed(res) {
+  return res.status(409).json({
+    code: 'TASK_SEARCH_CHANGED',
+    error: 'Check your saved searches before changing this alert.',
+  });
+}
+
+// Only a review can obtain a version. A retry after a second pause must
+// carry the original version even if the settings look identical again.
+async function reviewSearch(res, userId, saved, row = saved, previous = null) {
+  const { search, min_price, max_price, schedule_type, pay_type, latitude, longitude, radius_miles, notify } = row;
+  const choice = { category: canonicalGigCategory(row.category) || null };
+  if (previous) {
+    const { name, ...settings } = previous;
+    if (name !== saved.name || !sameSettings(saved, previous)) return changed(res);
+    choice.previous = settings;
+    choice.resume = !previous.notify && notify;
+  }
+  const { data, error } = await supabaseAdmin.rpc('save_gig_searches', {
+    p_user_id: userId,
+    p_filters: { search, min_price, max_price, schedule_type, pay_type, latitude, longitude, radius_miles, notify },
+    p_choices: [choice],
+    p_apply: Boolean(previous),
+  });
+  // Before the migration only the read can use the old snapshot. Never
+  // follow an attempted write with a second write, even if its reply was lost.
+  if (!previous && error?.code === 'PGRST202' && error.message?.includes('save_gig_searches')) {
+    return res.json({ searches: [saved] });
+  }
+  if (error?.code === 'PT409' || error?.code === 'PT404' || error?.code === '23505') return changed(res);
+  if (error?.code === 'PT400') return res.status(400).json({ error: 'Check your search settings.' });
+  const result = Array.isArray(data) && data.length === 1 ? data[0] : null;
+  if (error || !result) return res.status(503).json({ error: 'Could not confirm this search.' });
+  if (result.id !== saved.id || result.user_id !== userId || result.name !== saved.name
+    || !sameSearch(result, row) || !sameSettings(result, row)) return changed(res);
+  if (previous) return res.json({ search: result, deduped: true });
+  if (typeof result.version !== 'string' || !REVIEW_VERSION.test(result.version)) return changed(res);
+  return res.json({ searches: [result] });
+}
 
 /**
  * POST /api/gigs/saved-searches
  * Saving again must not resume or move a search. An edit includes the
  * settings the person reviewed when opening the dialog.
  */
-router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
+router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema, {
+  hide: ['previous', 'name', 'search', 'latitude', 'longitude'],
+}), async (req, res) => {
   const userId = req.user.id;
   try {
     const body = req.body;
@@ -131,10 +186,6 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
       notify: body.notify ?? true,
     };
 
-    const changed = () => res.status(409).json({
-      code: 'TASK_SEARCH_CHANGED',
-      error: 'Check your saved searches before changing this alert.',
-    });
     const existing = async (same) => {
       // A legacy name can carry a restriction even when the filters match.
       const blocked = directoryMessage(same);
@@ -142,11 +193,11 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
 
       const previous = body.previous;
       if (!previous) {
-        if (same.latitude !== row.latitude || same.longitude !== row.longitude
-          || Number(same.radius_miles) !== row.radius_miles || same.notify !== row.notify) return changed();
+        if (!sameSettings(same, row)) return changed(res);
         return res.json({ search: same, deduped: true });
       }
-      if (same.id !== previous.id) return changed();
+      if (same.id !== previous.id) return changed(res);
+      if (previous.version) return reviewSearch(res, userId, same, row, previous);
       // Match at write time too. A concurrent edit, pause or removal wins.
       const edit = supabaseAdmin.from('GigSavedSearch')
         .update({
@@ -163,15 +214,16 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
         .eq('notify', previous.notify);
       const named = previous.name === null ? edit.is('name', null) : edit.eq('name', previous.name);
       const { data, error } = await named.select().maybeSingle();
+      if (error?.code === 'PT409') return changed(res);
       if (error) throw error;
-      if (!data) return changed();
+      if (!data) return changed(res);
       return res.json({ search: data, deduped: true });
     };
 
     const kept = await savedSearchesOf(userId);
     const same = kept.find((saved) => sameSearch(saved, row));
     if (same) return await existing(same);
-    if (body.previous) return changed();
+    if (body.previous) return changed(res);
     if (kept.length >= MAX_SAVED_SEARCHES) {
       return res.status(400).json({ error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches` });
     }
@@ -182,6 +234,13 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
       .select()
       .single();
 
+    if (error?.code === 'PT409') {
+      if (error.message !== 'TASK_SEARCH_LIMIT') return changed(res);
+      return res.status(409).json({
+        code: 'TASK_SEARCH_LIMIT',
+        error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches`,
+      });
+    }
     if (String(error?.code) === '23505') {
       // Saved by another tap in the meantime.
       const other = (await savedSearchesOf(userId)).find((saved) => sameSearch(saved, row));

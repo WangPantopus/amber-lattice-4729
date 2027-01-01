@@ -22,6 +22,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
+import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
 import { reorder } from './bag';
 import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
@@ -169,7 +170,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const nothingLeft = order ? became(order) === 'over' : false;
   useEffect(() => { if (nothingLeft && orderId && businessId) letGoOf(businessId, orderId, false); }, [nothingLeft, orderId, businessId]);
 
-  const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
+  const [busy, setBusy] = useState<'cancel' | 'message' | 'code' | null>(null);
   const [stars, setStars] = useState(0);
 
   if (!looked || (read.isPending && read.fetchStatus !== 'idle')) {
@@ -193,11 +194,12 @@ export default function OrderTracker({ id }: { id: string }) {
       <div className="py-16 text-center" role="alert" data-testid="order-missing">
         <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
-          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your receipt email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
+          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
         </p>
         {!missing ? <button type="button" onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Try again</button>
           : getAuthToken() === null ? <Link href={authPageHref('/login', isToken(id) ? '/app/orders' : `/order/${id}`)} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
             : <Link href={activityHref('orders')} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Orders, bookings &amp; rewards</Link>}
+        {missing && getAuthToken() === null && <div className="mx-auto mt-8 max-w-md"><FindMyOrder /></div>}
       </div>
     );
   }
@@ -227,6 +229,18 @@ export default function OrderTracker({ id }: { id: string }) {
       // Calling it off gives back the reward or the gift card's money it used.
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
+      await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+      setBusy(null);
+    }
+  };
+  const renewCode = async () => {
+    setBusy('code');
+    try {
+      await asMyself(() => storefrontOrders.newPickupCode(order.id, guest?.token, guest?.proof));
+      toast.success('Your new code is ready. The one before no longer works.');
+    } catch (error) {
+      toast.error(orderProblem(error).text);
+    } finally {
       await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
       setBusy(null);
     }
@@ -279,7 +293,7 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
               <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>
             </div>
             <div className="text-right">
@@ -287,7 +301,7 @@ export default function OrderTracker({ id }: { id: string }) {
               <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
             </div>
           </div>
-          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
           {order.receipt_line && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
           {order.scheduled_pickup_text && !over && order.status !== 'completed' && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
@@ -309,11 +323,23 @@ export default function OrderTracker({ id }: { id: string }) {
               })}
             </ol>
           )}
+          {order.pickup_code_required && ['accepted', 'preparing'].includes(order.status) && <p className="mt-3 text-sm text-app-text-secondary">Your pickup code shows here once it’s ready.</p>}
           {deadline && (
             <p className="mt-3 text-sm text-app-text-secondary">
               {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? `If it can’t, ${holdText(order).replace(/^Your/, 'your')}` : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
             </p>
           )}
+        </section>
+      )}
+
+      {order.pickup_code && (
+        <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
+          <div className="min-w-0 flex-1 basis-40">
+            <h2 className="text-base font-semibold text-app-text">Your pickup code</h2>
+            <p className="mt-0.5 text-sm text-app-text-secondary">Say it when you collect. The shop types it in.</p>
+          </div>
+          <p className="text-4xl font-extrabold tracking-[0.2em] tabular-nums text-app-text" aria-label={`Pickup code ${order.pickup_code.split('').join(' ')}`}>{order.pickup_code}</p>
+          <button type="button" onClick={() => void renewCode()} disabled={busy !== null} className="min-h-11 w-full text-left text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">{busy === 'code' ? 'Getting a new code…' : 'Did someone else see it? Get a new code'}</button>
         </section>
       )}
 

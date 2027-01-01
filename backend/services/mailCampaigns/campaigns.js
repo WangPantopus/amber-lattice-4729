@@ -136,6 +136,14 @@ async function checkOrderTarget(businessUserId, offer) {
   return { type: found.type, id: found.id };
 }
 
+/** The item this mail is there to sell: one a customer can order from the storefront. */
+async function checkSellItem(businessUserId, input) {
+  if (!input.sell_item_id || input.format === 'customer_note') return null;
+  const found = await orderTargets.resolve({ id: businessUserId }, { type: 'catalog_item', id: input.sell_item_id });
+  if (!found?.storefront) throw invalid("Choose an item from this business's storefront that can be ordered now.", 'sell_item_id');
+  return found.id;
+}
+
 // ---- dates ----
 
 function deliveryMorning(deliverOn, timeZone, now) {
@@ -240,6 +248,7 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     };
     offer.pill = offerPill(offer);
   }
+  const sellItemId = await checkSellItem(businessUserId, input);
   fields.creative_payload = {
     v: 1,
     headline: creativeIn.headline,
@@ -252,6 +261,9 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     offer,
     // What the business wants from it; it only chooses what the composer offers first.
     goal: input.goal || null,
+    sell_item_id: sellItemId,
+    pause_when_sold_out: Boolean(sellItemId) && input.pause_when_sold_out === true,
+    item_headline: (sellItemId && input.item_headline) || null,
     // What the composer chose, kept so a later change starts from the same answers.
     deliver_on: input.deliver_on || null,
     expires_in_days: input.expires_on ? null : (input.expires_in_days || 14),
@@ -410,6 +422,9 @@ function composerOf(row) {
   return {
     name: row.name || null,
     goal: creative.goal || null,
+    sell_item_id: creative.sell_item_id || null,
+    item_headline: creative.item_headline || null,
+    pause_when_sold_out: creative.pause_when_sold_out === true,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment || 'all',
@@ -453,6 +468,9 @@ function inputOf(row) {
   return {
     name: row.name,
     goal: creative.goal || undefined,
+    sell_item_id: creative.sell_item_id || undefined,
+    item_headline: creative.item_headline || undefined,
+    pause_when_sold_out: creative.pause_when_sold_out === true,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment,
@@ -568,6 +586,8 @@ async function draftAgain(business, actorUserId, campaignId, change) {
   const { step, change: apply, said } = AGAIN[change];
   // The same answers, delivered on the next round, ending the usual number of days after it.
   const input = { ...inputOf(from), deliver_on: undefined, expires_on: undefined };
+  // An item that can't be ordered any more isn't carried into a new one.
+  if (input.sell_item_id && !(await orderTargets.resolve({ id: business.id }, { type: 'catalog_item', id: input.sell_item_id }))?.storefront) input.sell_item_id = undefined;
   const tag = `${from.id}:${change}`;
   const { data: there, error } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS)
     .eq('business_user_id', business.id).eq('status', 'draft').eq('creative_payload->>again_of', tag).limit(1);

@@ -58,6 +58,10 @@ router.post('/undo', validate(Joi.object({ undo: Joi.string().max(20000).require
   const rows = undo.readToken(req.body.undo, req.user.id);
   if (!rows) throw Object.assign(new Error('It has been a while. Save it again from its own page.'), { statusCode: 410, code: 'UNDO_ENDED' });
   const back = await undo.putBack(rows, req.user.id);
+  // Existing clients restore the cached Task on any successful response.
+  if (!back && rows.some((row) => row.table === 'GigSave')) {
+    throw Object.assign(new Error("This task isn't available any more."), { statusCode: 410, code: 'UNDO_ENDED' });
+  }
   if (rows.some((row) => row.table === 'SavedPlace')) saved.placesChanged(req.user.id);
   return { restored: back > 0 };
 }));

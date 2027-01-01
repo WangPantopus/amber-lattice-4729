@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, type KeyboardEvent, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Wrench, ChevronLeft, CheckCircle, XCircle, Calendar, ClipboardList, Building, Snowflake, CloudRain, Sprout, Thermometer, Palette, Home, Flame, DoorOpen, Paintbrush, ThermometerSnowflake, HousePlus, Flashlight } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { HomeVendor } from '@pantopus/types';
@@ -100,7 +100,12 @@ export default function MaintenanceCard({
   canViewVendors?: boolean;
 }) {
   const router = useRouter();
-  const [subTab, setSubTab] = useState<SubTab>('active');
+  // A link to work that was saved here opens the history.
+  const [subTab, setSubTab] = useState<SubTab>(useSearchParams().get('view') === 'history' ? 'history' : 'active');
+  // Finished work that was written down: null while it isn't read.
+  const [done, setDone] = useState<api.homeProfile.HomeMaintenanceEntry[] | null>(null);
+  const [doneError, setDoneError] = useState<string | null>(null);
+  const [doneRetry, setDoneRetry] = useState(0);
   const [vendors, setVendors] = useState<HomeVendor[]>([]);
   const [loadingVendors, setLoadingVendors] = useState(false);
   const [vendorsError, setVendorsError] = useState<string | null>(null);
@@ -122,6 +127,16 @@ export default function MaintenanceCard({
     return () => { active = false; };
   }, [subTab, homeId, vendorsRetry, canViewVendors]);
 
+  useEffect(() => {
+    let active = true;
+    setDone(null);
+    setDoneError(null);
+    api.homeProfile.getHomeMaintenance(homeId, { status: 'completed' })
+      .then((res) => { if (active) setDone(res.tasks || []); })
+      .catch((error) => { if (active) setDoneError(failureMessage(error, 'Finished work could not be loaded. Please try again.')); });
+    return () => { active = false; };
+  }, [homeId, doneRetry]);
+
   // An issue row opens the issue; keyboard users reach and open it the way DashboardCard works.
   const issueRow = (issue: (typeof issues)[number]) => ({
     role: 'button' as const,
@@ -137,12 +152,13 @@ export default function MaintenanceCard({
   const scheduled = issues.filter((i) => i.status === 'scheduled');
   const active = issues.filter((i) => ['open', 'in_progress', 'scheduled'].includes(i.status));
   const history = issues.filter((i) => i.status === 'resolved' || i.status === 'canceled');
+  const past = [...history.map((issue) => ({ at: Date.parse(issue.updated_at ?? '') || 0, issue, work: null })), ...(done ?? []).map((work) => ({ at: Date.parse(work.performed_at ?? '') || 0, issue: null, work }))].sort((a, b) => b.at - a.at);
 
   const SUB_TABS: { key: SubTab; label: string; count?: number }[] = [
     { key: 'active', label: 'Active', count: active.length },
     { key: 'suggested', label: 'Suggested', count: suggestions.length },
     { key: 'scheduled', label: 'Scheduled', count: scheduled.length },
-    { key: 'history', label: 'History', count: history.length },
+    { key: 'history', label: 'History', count: past.length },
     // The household's vendor contacts follow vendors.view, as on the Vendors tab.
     ...(canViewVendors ? [{ key: 'providers' as const, label: 'Providers' }] : []),
   ];
@@ -236,13 +252,26 @@ export default function MaintenanceCard({
       {/* History */}
       {subTab === 'history' && (
         <div className="bg-app-surface rounded-xl border border-app-border shadow-sm divide-y divide-app-border-subtle">
-          {history.length === 0 ? (
+          {doneError && <ErrorState message={doneError} onRetry={() => setDoneRetry((value) => value + 1)} />}
+          {past.length === 0 ? (doneError ? null : done === null ? <div className="px-5 py-8 text-center text-sm text-app-text-muted">Loading history…</div> : (
             <div className="px-5 py-8 text-center">
               <div className="mb-2"><ClipboardList className="w-8 h-8 mx-auto text-app-text-muted" /></div>
               <p className="text-sm text-app-text-secondary">No maintenance history</p>
             </div>
-          ) : (
-            history.map((issue) => (
+          )) : (
+            past.map(({ issue, work }) => (work ? (
+              <div key={work.id} className="px-4 py-3 flex items-center gap-3">
+                <CheckCircle className="w-5 h-5 flex-shrink-0 text-green-500" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-app-text-strong break-words">{work.task || 'Finished work'}</div>
+                  <div className="flex flex-wrap items-center gap-x-2 mt-0.5 text-xs text-app-text-secondary">
+                    {work.performed_at && <span>{new Date(work.performed_at).toLocaleDateString()}</span>}
+                    {work.vendor && <span className="break-words">{work.vendor}</span>}
+                    {work.cost != null && <span>${Number(work.cost).toFixed(2)}</span>}
+                  </div>
+                </div>
+              </div>
+            ) : issue && (
               <div
                 key={issue.id}
                 {...issueRow(issue)}
@@ -257,7 +286,7 @@ export default function MaintenanceCard({
                   </div>
                 </div>
               </div>
-            ))
+            )))
           )}
         </div>
       )}

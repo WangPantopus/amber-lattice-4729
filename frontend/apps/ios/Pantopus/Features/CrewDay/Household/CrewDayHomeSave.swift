@@ -13,6 +13,12 @@ struct CrewDayHomeSave: View {
     let visitId: String
     @State private var record: CrewDayHomeSaveDTO?
     @State private var isOpen = false
+    @State private var editsProfile = false
+
+    /// The one reason a person can do something about here.
+    private var needsAge: String? {
+        record?.whyKey == "age" ? record?.why : nil
+    }
 
     var body: some View {
         // Always there, so what it reads can arrive later; the page's gap under it only comes with something to show.
@@ -27,20 +33,34 @@ struct CrewDayHomeSave: View {
                     CrewDayIconButton(title: "See what is saved", icon: .home) { isOpen = true }
                         .accessibilityIdentifier("crewDay.homeSave.open")
                 }
+            } else if let needsAge {
+                CrewDayPanel(title: "Save to my home?", identifier: "crewDay.homeSave.age") {
+                    CrewDayWords(text: needsAge)
+                    CrewDayWords(text: "In the form it stands under “Only you see this.”", isQuiet: true)
+                    CrewDayIconButton(title: "Add my date of birth", icon: .user) { editsProfile = true }
+                        .accessibilityIdentifier("crewDay.homeSave.addAge")
+                }
             }
         }
-        .padding(.bottom, record?.saved == true || record?.canSave == true ? Spacing.s4 : Spacing.s0)
-        .task(id: visitId) { record = try? await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId)) }
+        .padding(.bottom, record?.saved == true || record?.canSave == true || needsAge != nil ? Spacing.s4 : Spacing.s0)
+        .task(id: visitId) { await read() }
+        .sheet(isPresented: $editsProfile, onDismiss: { Task { await read() } }, content: {
+            EditProfileView().presentationSizingPageOnIPad()
+        })
         .sheet(isPresented: $isOpen) {
-            if let record { CrewDayHomeSaveSheet(visitId: visitId, record: $record, shown: record) { isOpen = false } }
+            if record != nil { CrewDayHomeSaveSheet(visitId: visitId, record: $record) { isOpen = false } }
         }
+    }
+
+    private func read() async {
+        guard let now: CrewDayHomeSaveDTO = try? await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId)) else { return }
+        record = now
     }
 }
 
 private struct CrewDayHomeSaveSheet: View {
     let visitId: String
     @Binding var record: CrewDayHomeSaveDTO?
-    let shown: CrewDayHomeSaveDTO
     let onClose: @MainActor () -> Void
     @State private var showsPrice = false
     @State private var isSaving = false
@@ -49,7 +69,7 @@ private struct CrewDayHomeSaveSheet: View {
     var body: some View {
         CrewDaySheet(title: "Save to my home", isBusy: isSaving, detents: [.large], onClose: onClose) {
             CrewDayPanel(title: "What is saved") { CrewDayRows(rows: rows) }
-            if let price = shown.priceCents {
+            if let price = record?.priceCents {
                 CrewDayChoice(
                     title: "Also save the price, \(CrewDayMoney.text(price))",
                     detail: "Left out unless you tick this.",
@@ -59,7 +79,7 @@ private struct CrewDayHomeSaveSheet: View {
                     .accessibilityIdentifier("crewDay.homeSave.price")
             }
             CrewDayPanel(title: "Who can read it", identifier: "crewDay.homeSave.readers") {
-                CrewDayWords(text: shown.readersText)
+                CrewDayWords(text: record?.readersText ?? "")
                 CrewDayQuietLine(icon: .lock, text: "Never your photos, notes or a report.")
             }
         } dock: {
@@ -70,7 +90,7 @@ private struct CrewDayHomeSaveSheet: View {
     }
 
     private var rows: [CrewDayRows.Row] {
-        guard let entry = shown.entry else { return [] }
+        guard let entry = record?.entry else { return [] }
         return [("Work", entry.title), ("Date", entry.dateText), ("What was agreed", entry.scope), ("Crew", entry.crew ?? "")]
             .filter { !$0.1.isEmpty }
             .map { .init(label: $0.0, value: $0.1) }
@@ -81,10 +101,21 @@ private struct CrewDayHomeSaveSheet: View {
         problem = nil
         defer { isSaving = false }
         do {
-            record = try await APIClient.shared.request(CrewDayEndpoints.saveToHome(visit: visitId, showsPrice: showsPrice))
+            record = try await APIClient.shared.request(
+                CrewDayEndpoints.saveToHome(visit: visitId, showsPrice: showsPrice, shown: record?.shown)
+            )
             onClose()
         } catch {
             problem = CrewDayErrors.message(error)
+            if ["CHANGED", "OPEN_AGAIN", "NOT_ALLOWED"].contains(CrewDayErrors.code(error) ?? "") { await lookAgain() }
         }
+    }
+
+    /// Somebody else can read it now, or the price isn't the same: both stand here anew, and the price is ticked anew. A person
+    /// who may not save it any more reads why on the page.
+    private func lookAgain() async {
+        guard let now: CrewDayHomeSaveDTO = try? await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId)) else { return }
+        (record, showsPrice) = (now, false)
+        if !now.canSave { onClose() }
     }
 }

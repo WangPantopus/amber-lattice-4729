@@ -224,12 +224,18 @@ const guestTokenLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again shortly.', code: 'TOO_MANY_REQUESTS' },
 });
 
+/** An email address somebody typed, as every guest's purchase keeps it. Throws when it can't be one. */
+function emailFrom(typed, field = 'email', message = 'Enter the email address you ordered with.') {
+  const email = String(typed || '').trim().toLowerCase();
+  if (email.length > 320 || !EMAIL.test(email)) throw fail(422, 'VALIDATION', message, { field });
+  return email;
+}
+
 /** The guest as they sent themselves: { email, name, requestId }. Throws what they are told when something is missing. */
 function guestFrom(body = {}, { nameRequired = false } = {}) {
   if (!available()) throw fail(403, 'GUEST_CHECKOUT_OFF', 'Sign in to pay right now.');
   if (body.offer_redemption_id || body.offer_code) throw fail(403, 'SIGNIN_FOR_COUPON', 'Sign in to use a coupon.');
-  const email = String(body.guest_email || '').trim().toLowerCase();
-  if (email.length > 320 || !EMAIL.test(email)) throw fail(422, 'VALIDATION', 'Enter an email address for your receipt.', { field: 'guest_email' });
+  const email = emailFrom(body.guest_email, 'guest_email', 'Enter an email address for your receipt.');
   // eslint-disable-next-line no-control-regex
   const name = String(body.guest_name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (nameRequired && !name) throw fail(422, 'VALIDATION', 'Enter your name.', { field: 'guest_name' });
@@ -578,6 +584,6 @@ async function purchaseOf(payment) {
 
 module.exports = {
   escapeText, isClaimed, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
-  KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
+  KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, emailFrom, checkLimits, correctPayment,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256, keys, sign, same,
 };

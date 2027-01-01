@@ -30,6 +30,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const store = require('./store');
+const homes = require('./homes');
 const notices = require('./notices');
 const { fail, unavailable, same, isUuid } = require('./errors');
 
@@ -648,6 +649,14 @@ async function beforeAccept(quote, { precheck } = {}) {
     }
     return;
   }
+  // A customer can still read an old quote after losing access to the
+  // named home. Accepting it here makes the same commitment as in Dispatch.
+  const checkHome = async (job) => {
+    if (!same(job.origin_user_id, quote.customer_user_id)) {
+      throw fail(404, 'QUOTE_NOT_FOUND', "That quote isn't here any more.");
+    }
+    await homes.requireResident(job.home_id, quote.customer_user_id);
+  };
   // Wave C's own pre-accept checks (stale total, expired, deposit visit taken) run here — only once a live dispatch
   // invite is confirmed — so ordinary Wave C accepts are unchanged and a dispatch is never approved for a failing accept.
   if (precheck) await precheck({ alreadyApproved: invite.status === 'accepted' && same(invite.quote_id, quote.id) });
@@ -657,6 +666,7 @@ async function beforeAccept(quote, { precheck } = {}) {
     // the quote is not accepted as a job outside its dispatch.
     const closed = () => fail(409, 'INVITE_CLOSED', "This quote isn't open for your request any more. Look at the request to see what is.", { quoteId: quote.id });
     if (!link.via) throw closed();
+    await checkHome(dispatch);
     await follow(dispatch, invite, quote).catch((err) => {
       logger.warn('dispatch.newer_quote_not_followed', { dispatchId: dispatch.id, quoteId: quote.id, error: err.message, code: err.code });
       throw closed();
@@ -665,6 +675,8 @@ async function beforeAccept(quote, { precheck } = {}) {
     if (!link?.live || !same(link.invite.quote_id, quote.id)) throw closed();
     ({ invite, dispatch } = link);
   }
+  // Use the re-read link when a replacement just moved the invite.
+  await checkHome(dispatch);
   if (!invite.terms_digest) return;
   // Asked before the choice is bound: a business that can't take a card can't be paid its deposit.
   if (quote.deposit_cents > 0 && invite.status !== 'accepted' && !(await require('../businessMoney/shared').payoutAccountReady(quote.business_user_id))) {
@@ -803,7 +815,86 @@ async function payoutsPaused(quoteId) {
   return (await pauseState(quoteId)) !== 'clear';
 }
 
+// A confirmed dispatch is one outcome, even after it moves to recorded. Match its own winning
+// invite and agreement, never a visit, a payment or another request from the same customer.
+function confirmedWinner(row, business) {
+  const { quote, winners } = row;
+  const invite = winners?.length === 1 ? winners[0] : null;
+  if (!invite || !quote || !isUuid(row.id) || !isUuid(invite.id) || !isUuid(quote.id)
+    || !isUuid(row.origin_user_id) || row.origin_user_id === business
+    || row.accepted_fulfiller_id !== business || invite.candidate_type !== 'business' || invite.candidate_id !== business
+    || quote.business_user_id !== business || quote.customer_user_id !== row.origin_user_id
+    || invite.dispatch_id !== row.id || invite.status !== 'accepted' || invite.quote_id !== row.linked_quote_id
+    || quote.id !== row.linked_quote_id || !['accepted', 'done'].includes(quote.status) || quote.replaced_by_quote_id !== null
+    || !/^[a-f0-9]{64}$/.test(row.terms_digest) || invite.terms_digest !== row.terms_digest
+    || invite.quote_cents !== quote.total_cents || row.price_cents !== quote.total_cents
+    || invite.deposit_cents !== quote.deposit_cents || row.deposit_cents !== quote.deposit_cents) return false;
+  // PostgreSQL keeps microseconds. An acceptance after confirmation in the same millisecond is still too late.
+  const micros = at => typeof at === 'string'
+    ? Date.parse(at) * 1000 + Number((at.match(/\.(\d+)/)?.[1] || '').padEnd(6, '0').slice(3, 6)) : NaN;
+  const accepted = micros(quote.accepted_at);
+  return micros(invite.sent_at) <= accepted && accepted <= micros(row.confirmed_at);
+}
+
+/**
+ * Private input to the combined closed-month comparison only. Its caller protects intersections,
+ * complements and repeat reads across products. Never return, store or log the individual facts.
+ * Confirmation is a status here. The transition actor isn't stored on Dispatch, so no confirmation
+ * is attributed to a customer, an automatic action or a support decision.
+ */
+async function readDispatchMonth({ businessUserId, actorUserId, range }) {
+  const business = String(businessUserId || '').toLowerCase();
+  if (!isUuid(business) || !isUuid(actorUserId) || typeof range?.month !== 'string' || !/^\d{4}-\d{2}$/.test(range.month)) return null;
+  const allowed = async () => {
+    const access = await require('../businessActing').actingForBusiness({ businessUserId: business, actorUserId, permission: 'finance.view' });
+    if (!access.ok) throw fail(access.status, access.code, access.error);
+  };
+  await allowed();
+  const zone = await require('../businessInsights').timezoneOf(business, { fresh: true });
+  const own = require('../businessStatement').monthRange(range.month, zone);
+  if (!own || own.time_zone !== range.time_zone || own.from !== range.from || own.to !== range.to || !(Date.parse(own.to) <= Date.now())) return null;
+
+  // Left joins keep a missing or ambiguous winner visible. Withhold the input rather than silently
+  // reducing the cohort. No competing business, customer text or proof attachments are read.
+  let count;
+  const rows = await require('../businessMoney/shared').readAllRows(async (from, to) => {
+    const page = await supabaseAdmin.from('Dispatch')
+      .select('id, route_mode, status, confirmed_at, origin_user_id, accepted_fulfiller_id, linked_quote_id, terms_digest, price_cents, deposit_cents, '
+        + 'winners:DispatchInvite(id, dispatch_id, candidate_type, candidate_id, status, sent_at, quote_id, terms_digest, quote_cents, deposit_cents), '
+        + 'quote:BusinessQuote!linked_quote_id(id, business_user_id, customer_user_id, status, accepted_at, replaced_by_quote_id, total_cents, deposit_cents)',
+      { count: 'exact' })
+      .eq('dispatch_kind', 'service').eq('origin_type', 'user').in('route_mode', ['business_quote', 'direct_rebook'])
+      .eq('accepted_fulfiller_type', 'business').eq('accepted_fulfiller_id', business).eq('winners.status', 'accepted')
+      .in('status', ['confirmed', 'recorded']).gte('confirmed_at', own.from).lt('confirmed_at', own.to)
+      .order('id').range(from, to);
+    if (page.error || !Array.isArray(page.data) || !Number.isSafeInteger(page.count) || (count !== undefined && count !== page.count)) {
+      throw unavailable('Could not verify the dispatch month.');
+    }
+    count = page.count;
+    return page;
+  });
+  if (count !== rows.length || rows.some(row => !confirmedWinner(row, business))
+    || new Set(rows.map(row => row.id)).size !== count || new Set(rows.map(row => row.linked_quote_id)).size !== count) return null;
+  const minimum = Math.max(10, require('../place/densityReader').K_ANON_MIN);
+  const enough = new Set(rows.map(row => row.origin_user_id)).size >= minimum;
+  const facts = rows.map(row => ({
+    businessUserId: business, id: `dispatch:${row.id}`, customerId: row.origin_user_id, at: row.confirmed_at,
+    cells: ['dispatch:confirmed_service_quotes'],
+    revision: crypto.createHash('sha256').update(JSON.stringify([
+      row.status, row.route_mode, row.winners[0].id, row.winners[0].sent_at, row.terms_digest,
+      row.linked_quote_id, row.quote.status, row.quote.accepted_at, row.price_cents, row.deposit_cents,
+    ])).digest('hex'),
+  }));
+  await allowed();
+  return { facts, count, value: {
+    ...own, month_closed: true, currency: 'USD', min_distinct_customers: minimum, threshold_basis: 'linked_customer_accounts',
+    counted: 'confirmed_service_dispatches', time_basis: 'confirmed_at', dispatches: enough ? count : null,
+    not_measured: ['all_requests', 'conversion_rate', 'confirmation_actor', 'attribution', 'first_use', 'payments', 'incremental_sales'],
+  } };
+}
+
 module.exports = {
+  readDispatchMonth,
   payoutsPaused,
   pauseState,
   beingEnded,
