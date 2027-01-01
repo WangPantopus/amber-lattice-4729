@@ -159,8 +159,9 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card-setup`: what Stripe's card sheet opens with. Route `backend/routes/crewDays.js:91`.
-    static func cardSetup(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card-setup", body: [String: String]())
+    static func cardSetup(visit id: String, applePayNow: Bool) -> Endpoint {
+        let body = applePayNow ? ["device": ["apple_pay": "now"]] : [:]
+        return Endpoint(method: .post, path: "\(visit(id))/card-setup", body: body, retries: false)
     }
 
     /// `POST /visits/:id/reserve`: accepts one quote, for the total it showed. Route `backend/routes/crewDays.js:92`.

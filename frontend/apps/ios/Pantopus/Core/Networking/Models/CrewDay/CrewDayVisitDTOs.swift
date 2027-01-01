@@ -244,6 +244,13 @@ struct CrewDayApproveDTO: Decodable, Hashable {
 }
 
 struct CrewDayCardSetupDTO: Decodable, Hashable {
+    struct Offer: Decodable, Hashable {
+        let use: String
+        let wallets: [String]
+        let text: String?
+    }
+
+    @KeptPart var payWith: Offer?
     let setupIntentId: String
     let clientSecret: String
     @KeptPart var customerId: String?
@@ -253,6 +260,7 @@ struct CrewDayCardSetupDTO: Decodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case setupIntentId = "setup_intent_id"
         case clientSecret = "client_secret"
+        case payWith = "pay_with"
         case customerId = "customer_id"
         case ephemeralKey = "ephemeral_key"
         case publishableKey = "publishable_key"

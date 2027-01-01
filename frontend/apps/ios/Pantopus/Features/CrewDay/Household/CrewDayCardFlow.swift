@@ -9,6 +9,7 @@
 
 import Foundation
 import Observation
+import StripePaymentSheet
 import UIKit
 
 /// How often Pantopus has gone to the background since a tap first asked. A tap notes it as it goes out, and an answer that
@@ -46,6 +47,15 @@ final class CrewDayCardFlow {
     typealias Bank = @MainActor (_ visit: CrewDayVisitDTO, _ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
+    private var cardOnly = false
+    private(set) var walletNote: String?
+    private let session = AuthManager.shared.requestSessionGeneration
+
+    private var stillHere: Bool {
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return session == AuthManager.shared.requestSessionGeneration && !Task.isCancelled
+    }
+
     private let sheet = StripePaymentSheetPresenter()
 
     /// A new card was typed and is saved. What it may be used for is another yes.
@@ -89,6 +99,9 @@ final class CrewDayCardFlow {
             problem = words.isEmpty ? nil : words
             (refusal, lastError) = (CrewDayErrors.code(error), error)
             // Another card is needed: the sheet is for a new one again.
+            if refusal == "WALLET_NOT_HERE" {
+                (saved, cardOnly, walletNote) = (nil, true, nil)
+            }
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
         }
@@ -109,7 +122,7 @@ final class CrewDayCardFlow {
     }
 
     func forget() {
-        (saved, refusal, lastError) = (nil, nil, nil)
+        (saved, refusal, lastError, walletNote) = (nil, nil, nil, nil)
     }
 
     private func card(
@@ -117,18 +130,25 @@ final class CrewDayCardFlow {
         button: String = "Use this card",
         isWanted: @MainActor () -> Bool
     ) async throws -> String? {
+        guard stillHere, isWanted() else { return nil }
         if let saved { return saved }
-        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
-        // Closed meanwhile: a form over another page would save a card for nothing.
-        guard isWanted() else { return nil }
+        // This form does not obtain a mandate for a later Apple Pay charge.
+        let applePay = !cardOnly && StripeAPI.deviceSupportsApplePay()
+        let away = CrewDayAway.count()
+        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(
+            CrewDayEndpoints.cardSetup(visit: visitId, applePayNow: applePay),
+            expectedSessionGeneration: session
+        )
+        guard stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
+        walletNote = setup.payWith?.text
+        let offered = setup.payWith?.use == "now" && setup.payWith?.wallets.contains("apple_pay") == true
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
-            // "For this visit only": a card kept for another visit, or the one just declined, is never offered here.
-            customer: "",
-            ephemeralKey: "",
             publishableKey: setup.publishableKey,
-            buttonLabel: button
+            buttonLabel: button,
+            useApplePay: applePay && offered && StripeAPI.deviceSupportsApplePay()
         )
+        guard stillHere, isWanted() else { return nil }
         switch outcome {
         case .completed:
             saved = setup.setupIntentId
