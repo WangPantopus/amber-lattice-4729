@@ -1,5 +1,6 @@
 'use client';
 
+import { useCalendarCheck } from './CalendarCheck';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -27,9 +28,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
   const team = useRouteTeam(businessId, { team_id: now?.offer.team_id ?? undefined }, true);
-  const confirm = () => team.assignment.team_id
-    ? crewDays.confirmOfferWithTeam(offerId, found, team.assignment.team_id)
-    : crewDays.confirmOffer(offerId, found);
+  const calendar = useCalendarCheck(businessId + ':' + offerId);
+  const confirm = () => calendar.check((checked) => crewDays.confirmOfferWithTeam(offerId, found, team.assignment.team_id, checked));
   const [note, setNote] = useState('');
   const [heard, setHeard] = useState('');
   // Why it couldn't be read goes with the next reading that is answered; what a step here was refused for stays.
@@ -110,6 +110,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('back', async () => { await crewDays.withdrawOffer(offerId); setSheet(null); load(); })}><Busy on={busy === 'back'}>Take it back</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>Keep it</button></div>
       </BottomSheet>
+      {calendar.prompt}
     </div>
   );
 }
