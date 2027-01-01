@@ -12,11 +12,13 @@ import XCTest
 final class WaitlistJoinViewModelTests: XCTestCase {
     override func setUp() {
         super.setUp()
+        LaunchFeatures.overrideForTesting = [.publicScheduling]
         SequencedURLProtocol.reset()
     }
 
     override func tearDown() {
         SequencedURLProtocol.reset()
+        LaunchFeatures.overrideForTesting = nil
         super.tearDown()
     }
 
@@ -24,18 +26,24 @@ final class WaitlistJoinViewModelTests: XCTestCase {
         WaitlistJoinViewModel(
             slug: "acme-studio",
             eventTypeSlug: "group-class",
-            windowLabel: "Sat, Jun 14 · 10:00 AM",
-            timeZoneLabel: "Pacific Time",
-            client: SchedulingClient(client: APIClient(session: SequencedURLProtocol.makeSession(), retryPolicy: .none))
+            service: "Group class",
+            business: "Studio",
+            price: "$35",
+            window: WaitlistWindow(date: Date().addingTimeInterval(172_800), zone: .gmt, minimumMinutes: 45),
+            client: SchedulingClient(client: APIClient(session: SequencedURLProtocol.makeSession(), retryPolicy: .none)),
+            auth: .previewSignedOut
         )
     }
 
-    func testCanJoinRequiresPhone() {
+    func testCanJoinRequiresEmailAndConsent() {
         let viewModel = makeVM()
         XCTAssertFalse(viewModel.canJoin)
-        viewModel.phone = "  "
+        viewModel.email = "555-0100"
+        viewModel.acceptsNotice = true
         XCTAssertFalse(viewModel.canJoin)
-        viewModel.phone = "555-0100"
+        viewModel.email = "user@example.com"
+        XCTAssertFalse(viewModel.canJoin)
+        viewModel.acceptsNotice = true
         XCTAssertTrue(viewModel.canJoin)
     }
 
@@ -43,7 +51,8 @@ final class WaitlistJoinViewModelTests: XCTestCase {
         SequencedURLProtocol.sequence = [.status(201, body: #"{"waitlist":{"id":"w1","status":"waiting"}}"#)]
         let viewModel = makeVM()
         viewModel.name = "Rosa"
-        viewModel.phone = "555-0100"
+        viewModel.email = "user@example.com"
+        viewModel.acceptsNotice = true
         await viewModel.join()
         XCTAssertTrue(viewModel.didJoin)
         XCTAssertNil(viewModel.errorMessage)
@@ -52,7 +61,8 @@ final class WaitlistJoinViewModelTests: XCTestCase {
     func testJoinErrorSurfacesMessage() async {
         SequencedURLProtocol.sequence = [.status(404, body: #"{"error":"NOT_FOUND","message":"No such page"}"#)]
         let viewModel = makeVM()
-        viewModel.phone = "555-0100"
+        viewModel.email = "user@example.com"
+        viewModel.acceptsNotice = true
         await viewModel.join()
         XCTAssertFalse(viewModel.didJoin)
         XCTAssertNotNil(viewModel.errorMessage)
