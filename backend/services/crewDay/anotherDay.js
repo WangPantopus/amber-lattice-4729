@@ -40,6 +40,8 @@ const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', '
 const m = (cents) => rules.formatReceipt(cents);
 const isOn = () => switches.on('another_day');
 const CHANGED = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+// The other day, not this visit: NOT_FOUND means that the visit itself is gone, and an app closes its page then.
+const NO_SUCH_DAY = () => new CrewDayError(404, 'OTHER_DAY_GONE', 'We couldn\'t find that day.');
 const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t move to another day now. You can still cancel free, or write to the crew.');
 const GONE = (code, message) => new CrewDayError(409, code, message);
 const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved and nothing was charged. Please try again in a few minutes.');
@@ -184,7 +186,7 @@ async function offered({ booking, day }) {
 /** "Not this one": it hides that day from this home's page. It books nothing, ends nothing and answers nothing else. */
 async function hide({ booking, day, code, who }) {
   const there = await store.getDayByCode(String(code || ''));
-  if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that day.');
+  if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw NO_SUCH_DAY();
   if ((await hiddenFrom([booking.id])).has(`${booking.id} ${there.id}`)) return { hidden: true };
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: day.id, booking_id: booking.id, actor_user_id: who.userId || null, actor_role: 'household', kind: KINDS.hidden, visible_to: 'operator', data: { day_id: there.id } });
   if (error) throw store.unavailable(KINDS.hidden, error);
@@ -260,7 +262,7 @@ async function afterwards(moved, there, agreed) {
 async function move({ booking, day, to, yes, who }) {
   if (!isOn()) throw NOT_NOW();
   let there = await store.getDayByCode(String(to || ''));
-  if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that day.');
+  if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw NO_SUCH_DAY();
   if (String(booking.crew_day_id) === String(there.id)) return { booking, day: there, hold: booking.hold_state === 'placed' ? 'placed' : 'later', approve: null, moved: false };
   if (!mayMove(booking, day)) throw NOT_NOW();
   await paidRoutes().mustNotBeStopped('household');
