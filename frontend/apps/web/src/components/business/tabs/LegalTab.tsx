@@ -15,7 +15,7 @@ export default function LegalTab({ businessId, businessType }: Props) {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ legal_name: '', tax_id_last4: '', support_email: '' });
   const [hasData, setHasData] = useState(false);
-  // Only the owner may read these; anyone else gets a 403 and no form.
+  // Reading the private legal record requires sensitive.view.
   const [forbidden, setForbidden] = useState(false);
   // Save sends every field, cleared ones as empty, so it must never save over details it couldn't read.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -135,7 +135,7 @@ export default function LegalTab({ businessId, businessType }: Props) {
         <h2 className="text-lg font-semibold text-app-text mb-4">Legal &amp; Finance</h2>
         <div className="flex items-center gap-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl">
           <Lock className="w-4 h-4 text-amber-600 flex-shrink-0" />
-          <p className="text-xs text-amber-800">Only the business owner can see the legal and finance details.</p>
+          <p className="text-xs text-amber-800">You don’t have permission to see these details.</p>
         </div>
       </div>
     );
@@ -151,7 +151,7 @@ export default function LegalTab({ businessId, businessType }: Props) {
       {/* Privacy banner */}
       <div className="flex items-center gap-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl mb-4">
         <Lock className="w-4 h-4 text-amber-600 flex-shrink-0" />
-        <p className="text-xs text-amber-800">This information is private and only visible to the business owner.</p>
+        <p className="text-xs text-amber-800">The business owner and team members with permission can see these details.</p>
       </div>
 
       {/* Nonprofit verification */}

@@ -175,10 +175,8 @@ final class InviteeConfirmedViewModel {
     }
 
     var summary: BookingSummary {
-        let duration = eventType?.bookingDuration ?? 30
-        let endAtISO = booking?.endAt ?? booking?.startAt.flatMap { start in
-            SchedulingTime.parseUTC(start).map { endISO(for: $0, durationMin: duration) }
-        }
+        // The invitation's confirmed end can differ from today's service default.
+        let endAtISO = booking?.endAt
         let tz = bookingTz
         let place = BookingPlace.line(
             whereText: response?.whereText,
@@ -195,7 +193,7 @@ final class InviteeConfirmedViewModel {
             hostName: page?.title,
             pillarTitle: nil,
             dateLine: booking?.startAt.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: endAtISO, tz: tz) },
-            tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
+            tzLabel: ConfirmFormat.tzChipLabel(tz: tz, at: booking?.startAt.flatMap(SchedulingTime.parseUTC) ?? Date()),
             locationTitle: place.title,
             locationSub: isPending && place.sub != nil ? "Join link is sent once the host confirms." : place.sub,
             locationIcon: place.icon
@@ -338,13 +336,6 @@ final class InviteeConfirmedViewModel {
 
     func openManage() {
         push(.inviteeManageBooking(token: manageToken))
-    }
-
-    private func endISO(for start: Date, durationMin: Int) -> String {
-        let end = start.addingTimeInterval(TimeInterval(durationMin * 60))
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: end)
     }
 }
 

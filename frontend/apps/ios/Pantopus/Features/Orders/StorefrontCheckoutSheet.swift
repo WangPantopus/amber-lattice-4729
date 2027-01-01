@@ -14,10 +14,13 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     let businessId: String
     let businessName: String
     var places: [Storefront.Place] = []
+    var openNow: [String: Bool] = [:]
     /// The locations of each item that isn't sold at all of them.
     var soldAt: [String: [String]] = [:]
     var takesCards = true
     var takesSchedule = false
+    /// The items that are offered as a batch.
+    var batches: [String: ItemBatchDTO] = [:]
     /// The pickup time a link asked for.
     var pickupAt: Date?
     /// What of a suggestion couldn't go in the bag.
@@ -37,9 +40,11 @@ extension StorefrontCheckoutTarget {
             businessId: page.businessId,
             businessName: page.header.displayName,
             places: storefront.places,
+            openNow: storefront.openNow,
             soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
+            batches: Dictionary(storefront.items.compactMap { item in item.batch.map { (item.id, $0) } }) { first, _ in first },
             pickupAt: pickupAt
         )
     }
@@ -58,11 +63,16 @@ struct StorefrontCheckoutSheet: View {
     /// The pickup times, over the bag.
     @State var picksTime = false
     @State var typesGiftCode = false
+    /// A line whose options are chosen again, over the bag; its item is read first.
+    @State private var choosing: ChoosingAgain?
+    @State private var isReadingItem = false
+    @State private var cantChoose: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the bag in two columns on a wide sheet.
     @State private var width: CGFloat = 0
     let missing: String?
+    private let openNow: [String: Bool]
     private let onClose: (@MainActor () -> Void)?
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
@@ -73,9 +83,11 @@ struct StorefrontCheckoutSheet: View {
             soldAt: target.soldAt,
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
+            batches: target.batches,
             pickupAt: target.pickupAt
         ))
         missing = target.missing
+        openNow = target.openNow
         self.onClose = onClose
     }
 
@@ -99,6 +111,13 @@ struct StorefrontCheckoutSheet: View {
         .dismissesKeyboardOnTapOutside()
         // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
         .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+        .onReceive(NotificationCenter.default.publisher(for: .storefrontOpens)) { _ in if !model.isPlacing { close() } }
+        // The last moment to order passes while the bag is open: it says so by itself.
+        .task(id: model.lastMoment) {
+            guard let end = model.lastMoment, end > Date() else { return }
+            try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.5))
+            if !Task.isCancelled, !model.isPlacing, model.placed == nil { await model.price() }
+        }
     }
 
     private var isTyping: Bool {
@@ -118,37 +137,45 @@ struct StorefrontCheckoutSheet: View {
         NavigationStack {
             Group {
                 if let bag = model.bag {
-                    ScrollView {
-                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
-                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
-                        WideColumns {
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                pickup()
-                                if model.takesSchedule { pickupTime(bag) }
-                                priceChanged
-                                lines(bag)
-                                reward(bag)
-                                coupon(bag)
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                            // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                            WideColumns {
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    pickup()
+                                    if model.timeGone { timeGone }
+                                    if model.showsTime { pickupTime(bag) }
+                                    priceChanged
+                                    lines(bag)
+                                    reward(bag)
+                                    coupon(bag)
+                                }
+                                .placeColumn(.leading, order: 0)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    payment
+                                    giftCard(bag)
+                                    if model.mode == .prepaid { tips }
+                                    messages
+                                    summary
+                                    punchCardLine
+                                }
+                                // In one column the gap is the stack's own; beside the other column it is left out.
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                             }
-                            .placeColumn(.leading, order: 0)
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                payment
-                                giftCard(bag)
-                                if model.mode == .prepaid { tips }
-                                messages
-                                summary
-                                punchCardLine
-                            }
-                            // In one column the gap is the stack's own; beside the other column it is left out.
-                            .padding(.top, Spacing.s4)
-                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                            .padding(Spacing.s4)
+                            .frame(maxWidth: isWide ? .infinity : 640)
+                            .frame(maxWidth: .infinity)
                         }
-                        .padding(Spacing.s4)
-                        .frame(maxWidth: isWide ? .infinity : 640)
-                        .frame(maxWidth: .infinity)
+                        .scrollDismissesKeyboard(.interactively)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                        // Nothing was ordered: why is said below the fold on a phone, under the button.
+                        .onChange(of: model.isPlacing) { was, isPlacing in
+                            guard was, !isPlacing, model.placed == nil else { return }
+                            withAnimation { reader.scrollTo(model.problem == nil ? Self.noticeId : Self.problemId, anchor: .center) }
+                        }
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
                 } else {
                     EmptyState(
                         icon: .shoppingBag,
@@ -183,6 +210,7 @@ struct StorefrontCheckoutSheet: View {
                 businessName: model.businessName,
                 times: model.times,
                 picked: model.bag?.pickup,
+                noneWords: model.noTimesWords,
                 onRead: { await model.readTimes() },
                 onPick: { model.pick($0) }
             )
@@ -193,7 +221,26 @@ struct StorefrontCheckoutSheet: View {
                 reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
             )
         }
+        .sheet(item: $choosing) { choosing in
+            StorefrontItemSheet(item: choosing.item, before: choosing.line) { model.change(choosing.line, to: $0) }
+        }
         .accessibilityIdentifier("checkout")
+    }
+
+    private func chooseAgain(_ line: StorefrontBagLine) {
+        guard !isReadingItem else { return }
+        isReadingItem = true
+        cantChoose = nil
+        Task {
+            do throws(StorefrontCheckoutModel.CantChoose) {
+                let gone = model.problem?.soldOutOptionId
+                choosing = try await ChoosingAgain(line: line, item: model.readItem(of: line).soldOut(gone))
+            } catch {
+                cantChoose = error.words
+                AccessibilityNotification.Announcement(error.words).post()
+            }
+            isReadingItem = false
+        }
     }
 }
 
@@ -237,11 +284,18 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    if let preview = model.preview, !model.isScheduling {
-                        let ready = preview.estimatedPrepMinutes.map { "Ready in about \($0) min" }
-                        Text([preview.storeOpenNow ? "Open now" : nil, ready].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.Color.success)
+                    if let preview = model.preview, preview.storeOpenNow, !model.isScheduling {
+                        if let place = model.pickupPlace, openNow[place.id] == nil {
+                            Text("Pickup hours are unavailable. Check with the shop before you go.")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if model.pickupPlace.flatMap({ openNow[$0.id] }) == true {
+                            let ready = preview.estimatedPrepMinutes.map { " · Ready in about \($0) min" } ?? ""
+                            Text("Open now\(ready)")
+                                .scaledFont(13, weight: .semibold)
+                                .foregroundStyle(Theme.Color.success)
+                        }
                     }
                     if let words = model.preview?.pickupInstructions, !words.isEmpty {
                         Text(words)
@@ -272,21 +326,36 @@ extension StorefrontCheckoutSheet {
         }
     }
 
+    /// The time they chose was a batch's, and isn't offered any more.
+    var timeGone: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            StorefrontNotice(icon: .info, text: "The pickup time you chose isn't offered any more.", tone: .warning)
+                .accessibilityIdentifier("checkout.when.gone")
+            GhostButton(title: "Pick it up as soon as it's ready") { model.takeItNow() }
+                .accessibilityIdentifier("checkout.when.now")
+        }
+    }
+
     /// As soon as possible, or a time they choose (Phase C1).
     func pickupTime(_ bag: StorefrontBag) -> some View {
         card {
             title("Pickup time")
-            Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
-                Text("As soon as possible").tag(false)
-                Text("Schedule").tag(true)
+            // Before a batch's window begins there is nothing to have as soon as possible.
+            if !model.mustSchedule {
+                Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
+                    Text("As soon as possible").tag(false)
+                    Text("Schedule").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("checkout.when")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("checkout.when")
             if model.isScheduling {
                 Button { picksTime = true } label: {
                     HStack(spacing: Spacing.s2) {
                         Icon(.calendarClock, size: 16, color: Theme.Color.business)
-                        Text(bag.pickup?.words ?? "Choose a day and time")
+                        Text(bag.pickup.map { pick in
+                            "\(pick.words)\(model.pickupZone.map { " (\($0))" } ?? "")"
+                        } ?? "Choose a day and time")
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(bag.pickup == nil ? Theme.Color.business : Theme.Color.appText)
                             .multilineTextAlignment(.leading)
@@ -309,8 +378,8 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.warningStrong)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.when.lost")
-                } else if model.preview?.storeOpenNow == false {
-                    Text("\(model.pickupPlaceName) is closed right now. They see your order and answer when they open.")
+                } else if model.preview?.storeOpenNow == false, !model.mustSchedule {
+                    Text("\(model.pickupPlaceName) is closed right now.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -359,31 +428,63 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.error)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.line.notHere")
-                } else if let left {
-                    Text(left > 0 ? "Only \(left) left" : "Sold out")
+                } else if model.problem?.asksAgain(line) == true {
+                    Text(model.problem?.optionSoldOut.map { "\($0) is sold out" } ?? "Its options changed")
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
-                } else if let price = priced(line) {
-                    Text(price)
-                        .scaledFont(13, weight: .semibold)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    Button { chooseAgain(line) } label: {
+                        Text(isReadingItem ? "One moment\u{2026}" : "Choose again")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReadingItem || model.isPlacing)
+                    .accessibilityLabel("Choose the options for \(line.name) again")
+                    .accessibilityIdentifier("checkout.line.chooseAgain")
+                    if let cantChoose {
+                        Text(cantChoose)
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.line.cantChoose")
+                    }
+                } else if let left {
+                    Text(left > 0 ? "Only \(left) left" : model.overWords(line))
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                } else {
+                    if let words = model.batchWords(line) {
+                        Text(words)
+                            .scaledFont(12.5, weight: model.isApart ? .semibold : .regular)
+                            .foregroundStyle(model.isApart ? Theme.Color.error : Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.line.batch")
+                    }
+                    if let price = priced(line) {
+                        Text(price)
+                            .scaledFont(13, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
             }
             Spacer(minLength: Spacing.s2)
-            StorefrontQuantity(quantity: line.quantity, name: line.name) { model.setQuantity($0, of: line) }
-                .disabled(model.isPlacing)
+            howMany(line)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("checkout.line")
     }
+}
 
-    /// The server's price for this line; nothing while it hasn't priced it.
-    func priced(_ line: StorefrontBagLine) -> String? {
-        let made = Set(line.options.map(\.id))
-        return model.preview?.items.first {
-            $0.catalogItemId == line.itemId && $0.quantity == line.quantity && Set($0.modifiers.map(\.optionId)) == made
-        }?.lineTotalText
+/// A line of the bag with its item as it is sold now.
+private struct ChoosingAgain: Identifiable {
+    let line: StorefrontBagLine
+    let item: StorefrontItem
+
+    var id: String {
+        line.id
     }
 }
 

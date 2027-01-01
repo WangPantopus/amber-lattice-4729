@@ -2,8 +2,6 @@ package app.pantopus.android.ui.screens.crewday.mine
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,9 +19,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.crewday.CrewDayAskBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.homes.HomesRepository
@@ -36,7 +34,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayOwnHome
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
-import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -53,9 +50,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.YearMonth
-import java.time.format.TextStyle
-import java.util.Locale
 import javax.inject.Inject
 
 data class AskForCrewDayUi(
@@ -124,13 +118,23 @@ class AskForCrewDayViewModel
         fun send(
             service: String,
             homeId: String,
-            months: List<String>,
+            answers: CrewDayAnswers,
+            neighbors: Boolean,
             note: String,
         ) {
             if (_ui.value.sending) return
             _ui.value = AskForCrewDayUi(sending = true)
             viewModelScope.launch {
-                val body = CrewDayAskBody(service, crewId, homeId, months.ifEmpty { listOf("any") }, note.trim().ifEmpty { null })
+                val body =
+                    CrewDayAskBody(
+                        service,
+                        crewId,
+                        homeId,
+                        answers.monthsAsked(),
+                        note.trim().ifEmpty { null },
+                        neighbors,
+                        answers.fit(),
+                    )
                 when (val result = repository.askForDay(body)) {
                     is NetworkResult.Success -> _sent.emit(Unit)
                     is NetworkResult.Failure -> _ui.update { it.copy(problem = result.error.crewDayMessage) }
@@ -153,11 +157,21 @@ private val SERVICES =
         "window_washing" to "Window washing",
         "pressure_washing" to "Pressure washing",
         "holiday_lights" to "Holiday lights",
-        "other" to "Something else",
+        OTHER to "Something else",
     )
 
-private const val MONTHS = 6L
-private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street, and the first to open a day answers you."
+private const val OTHER = "other"
+
+private val MORE = mapOf("add_ons" to "Extras were booked too", "extra_work" to "Extra work was approved")
+private const val MORE_UNKNOWN = "More agreed. Open this stop with a signal to read it."
+
+/** What was agreed beyond the kind of work, in the app's words; one sentence for whatever it doesn't know. */
+internal fun crewDayMore(keys: List<String>): List<String> = keys.map { MORE[it] ?: MORE_UNKNOWN }.distinct()
+
+/** The app's own words for a kind of work, by Pantopus's key; null for "something else" and for one this app doesn't know. */
+internal fun crewDayWork(service: String?): String? = SERVICES.firstOrNull { it.first == service && service != OTHER }?.second
+
+private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street and can send you offers to compare."
 
 @Composable
 fun AskForCrewDayScreen(
@@ -207,7 +221,6 @@ fun AskForCrewDayScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AskForm(
     homes: List<CrewDayOwnHome>,
@@ -216,35 +229,32 @@ private fun AskForm(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var service by rememberSaveable { mutableStateOf(SERVICES.first().first) }
     var homeId by rememberSaveable { mutableStateOf(homes.first().id) }
-    var months by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var answers by rememberSaveable(stateSaver = CrewDayAnswers.SAVER) { mutableStateOf(CrewDayAnswers()) }
+    var neighbors by rememberSaveable { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf("") }
     Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading("What kind of work?", style = smallBold)
-        SERVICES.forEach { (key, label) -> CrewDayChoice(service == key, { service = key }, label, enabled = !ui.sending) }
+        SERVICES.forEach { (key, label) ->
+            val pick = {
+                if (key != service) answers = answers.askedAnew()
+                service = key
+            }
+            CrewDayChoice(service == key, pick, label, enabled = !ui.sending)
+        }
     }
     if (homes.size > 1) {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             CrewDayHeading("Which street?", style = smallBold)
-            homes.forEach { home -> CrewDayChoice(homeId == home.id, { homeId = home.id }, home.line, enabled = !ui.sending) }
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        CrewDayHeading("When?", style = smallBold)
-        CrewDayQuiet("Leave empty for any time.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            val first = remember { YearMonth.now() }
-            for (month in (0 until MONTHS).map(first::plusMonths)) {
-                val key = month.toString()
-                val on = key in months
-                CrewDayPill(
-                    month.month.getDisplayName(TextStyle.FULL, Locale.US),
-                    on,
-                    { months = if (on) months - key else months + key },
-                    multiple = true,
-                )
+            homes.forEach { home ->
+                val pick = {
+                    if (home.id != homeId) answers = answers.askedAnew()
+                    homeId = home.id
+                }
+                CrewDayChoice(homeId == home.id, pick, home.line, enabled = !ui.sending)
             }
         }
     }
+    CrewDayFitQuestions(service, answers, { answers = it }, enabled = !ui.sending)
     CrewDayField(
         // "Something else" says nothing by itself: the right crews hear by these words.
         label = if (service == "other") "What work do you need?" else "Anything they should know? (optional)",
@@ -255,10 +265,20 @@ private fun AskForm(
         enabled = !ui.sending,
         testTag = "crewDays.ask.note",
     )
+    CrewDayChoice(
+        neighbors,
+        { neighbors = !neighbors },
+        "Let neighbors see that a home nearby is interested",
+        Modifier.testTag("crewDays.ask.neighbors"),
+        detail = "Never your name, address or number.",
+        multiple = true,
+        enabled = !ui.sending,
+    )
     CrewDayProblem(ui.problem)
+    CrewDayQuiet("No card, no booking, no fee.")
     CrewDayButton(
         "Ask for a day",
-        { viewModel.send(service, homeId, months.sorted(), note) },
+        { viewModel.send(service, homeId, answers, neighbors, note) },
         Modifier.testTag("crewDays.ask.send"),
         busy = ui.sending,
     )

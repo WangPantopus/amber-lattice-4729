@@ -207,7 +207,9 @@ class QuoteSheetViewModel
 
         fun setTax(value: String) = edit { it.copy(tax = value) }
 
-        fun setNote(value: String) = edit { it.copy(note = value.take(MAX_NOTE)) }
+        fun setNote(value: String) = edit { it.copy(note = value) }
+
+        fun setVisits(terms: QuoteVisitTerms?) = edit { it.copy(visits = terms) }
 
         fun setStart(value: LocalDateTime) = edit { it.copy(startAt = value, shown = it.shown + QuoteExtra.When) }
 
@@ -386,7 +388,7 @@ class QuoteSheetViewModel
                 depositCents = cents(draft.deposit),
                 startAt = draft.startAt?.atZone(zoneOf(_ui.value.timeZone))?.toInstant()?.toString(),
                 durationMin = draft.durationMin.takeIf { draft.startAt != null },
-                note = draft.note.trim().ifEmpty { null },
+                note = draft.customerNote.ifEmpty { null },
                 expiresAt = draft.goodUntil?.toString(),
                 catalogItemId = draft.catalogItemId,
                 replacesQuoteId = replaces?.id,
@@ -403,7 +405,7 @@ class QuoteSheetViewModel
                 draft.tax.isNotBlank() && MoneyText.centsFromDollars(draft.tax.trim()) == null ->
                     "Enter the sales tax in dollars, like 4.30, or remove it."
                 draft.startAt?.isBefore(LocalDateTime.now(zoneOf(_ui.value.timeZone))) == true -> "Pick a time that hasn't passed."
-                else -> _ui.value.depositError
+                else -> draft.noteProblem(MAX_NOTE) ?: _ui.value.depositError
             }
         }
 

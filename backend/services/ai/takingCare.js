@@ -18,6 +18,7 @@ const planSeries = require('../plans/planSeries');
 const planRules = require('../plans/planRules');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const { isUuid, clip, homesOf, firstNameOf } = require('./assistantKit');
+const { findAction, FEWER_ACTION } = require('./cardState');
 const { linkFor } = require('./appGuide');
 const pauses = require('./pauses');
 const rules = require('./rules');
@@ -30,9 +31,9 @@ const tables = require('../tables');
 const dealRows = require('../deals/rows');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
-const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
-const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
+const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('plan alerts and shop watches', 'plan alerts, forecast checks for your plans and shop watches');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.
 const withDeals = (line, deals) => (deals.coming.some((one) => one.state === 'paused')
   ? `${line.replace('Weekly and repeating plans', `Searches, comparisons,${deals.coming.some((one) => one.level === 'negotiate') ? ' negotiations,' : ''} weekly and repeating plans`)} Review each ${deals.coming.some((one) => one.level === 'negotiate') ? 'search, comparison or negotiation' : 'search or comparison'} before it starts again.` : line);
@@ -376,10 +377,61 @@ const CARD_WORDS = {
   post_reply: { said: 'Replied to a post' }, post_solve: { said: 'Marked your question solved' },
   home_task: { said: 'Added a task', of: true }, home_task_update: { said: 'Updated a task', of: true }, home_year: { said: 'Added a year of upkeep' },
   home_system: { said: 'Saved to your home', of: true }, home_asset: { said: 'Saved to your home', of: true },
-  dispatch_draft: { said: 'Sent a request', of: true }, dispatch_route: { said: 'Sent a request', of: true }, dispatch_rebook: { said: 'Asked again', of: true, drop: /^Rebook / },
-  dispatch_crew_day: { said: 'Joined a visit', of: true, drop: /^Join (.*)'s visit$/ }, dispatch_item_offers: { said: 'Answered an offer', of: true },
+  dispatch_draft: { dispatch: true }, dispatch_route: { dispatch: true }, dispatch_rebook: { dispatch: true },
+  dispatch_crew_day: { dispatch: true }, dispatch_item_offers: { said: 'Answered an offer', of: true },
 };
 const DONE_RULES = ['plan_repeat', 'pickup_reminder'];
+
+// A "done" report closes a card, not a booking. Resolve the chosen action from the
+// stored proposal. Never take a request id or a destination from the client's link.
+async function dispatchReceipts(userId, page) {
+  const actions = new Map();
+  const drafts = new Set();
+  const routes = new Set();
+  for (const { card } of page) {
+    if (!CARD_WORDS[card?.name]?.dispatch || !Array.isArray(card.result?.done)) continue;
+    const done = card.result.done.find((entry) => entry?.item_id == null && entry?.action_id && entry.action_id !== FEWER_ACTION);
+    if (!done) continue;
+    const action = findAction(card, null, done.action_id);
+    const request = action?.request;
+    if (request?.method !== 'POST') continue;
+    if (request.path === '/api/dispatch/draft') {
+      const id = request.body?.client_request_id;
+      if (!isUuid(id)) continue;
+      drafts.add(id.toLowerCase());
+      actions.set(card.id, { draft: id.toLowerCase() });
+    } else {
+      const id = /^\/api\/dispatch\/([^/]+)\/route$/.exec(request.path)?.[1];
+      if (!isUuid(id)) continue;
+      routes.add(id.toLowerCase());
+      actions.set(card.id, { id: id.toLowerCase() });
+    }
+  }
+  const receipts = new Map();
+  if (!actions.size || !await require('../dispatch').v1.enabledFor(userId)) return receipts;
+  const filters = [];
+  if (drafts.size) filters.push(`client_request_id.in.(${[...drafts].join(',')})`);
+  if (routes.size) filters.push(`id.in.(${[...routes].join(',')})`);
+  const { data, error } = await supabaseAdmin.from('Dispatch')
+    .select('id, client_request_id')
+    .eq('origin_user_id', userId).eq('origin_type', 'user').eq('dispatch_kind', 'service').or(filters.join(','));
+  if (error) {
+    // An unavailable request must not hide unrelated receipts on the same page.
+    logger.warn('taking_care.dispatch_unread');
+    return receipts;
+  }
+  for (const { card } of page) {
+    const action = actions.get(card?.id);
+    if (!action) continue;
+    const dispatch = data.find((row) => action.draft ? row.client_request_id === action.draft : row.id === action.id);
+    if (!dispatch) continue;
+    // The draft's request ID ties that step to this card. A route has no such receipt.
+    // An offline completion report can arrive after a manual send to the very same business.
+    const title = action.draft ? 'Prepared a request' : 'Request status unconfirmed';
+    receipts.set(card.id, { title, link: linkFor('dispatch', dispatch.id) });
+  }
+  return receipts;
+}
 
 /** What a card was about: the words in its title's quotes, else the title. */
 function aboutOf(title, { drop }) {
@@ -434,7 +486,7 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule_id, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
       .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
-    between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
+    between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, actions:payload->actions, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
   if (runs.error || cards.error) throw new Error(`What was done couldn't be read: ${(runs.error || cards.error).message}`);
@@ -443,17 +495,18 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
     ...(cards.data || []).map((card) => ({ table: 'card', id: card.id, exact: exactOf(card.done_at), at: iso(card.done_at), card })),
   ].sort(newestFirst);
   const page = all.slice(0, limit);
-  return { items: await worded(page, now), more: all.length > limit, last: page[page.length - 1] || null };
+  return { items: await worded(page, now, userId), more: all.length > limit, last: page[page.length - 1] || null };
 }
 
-async function worded(page, now) {
+async function worded(page, now, userId) {
   const ran = page.map((item) => item.run).filter(Boolean);
   const planIds = [...new Set(ran.flatMap((run) => (run.origin === 'rule' && run.kind === 'plan_repeat' ? [run.outcome?.plan_id || run.rule?.config?.latest_plan_id] : [])).filter(isUuid))];
   const noticeIds = ran.filter((run) => run.origin === 'nudge').map((run) => run.outcome?.notification_id).filter(isUuid);
-  const [plans, notices, nameFor] = await Promise.all([
+  const [plans, notices, nameFor, dispatch] = await Promise.all([
     planIds.length ? planService.loadPlanRows(planIds) : [],
     noticeIds.length ? supabaseAdmin.from('Notification').select('id, title').in('id', noticeIds) : { data: [] },
     memberNames(ran.map((run) => run.rule).filter(Boolean)),
+    dispatchReceipts(userId, page),
   ]);
   if (notices.error) throw new Error(`Notices read failed: ${notices.error.message}`);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
@@ -464,6 +517,10 @@ async function worded(page, now) {
     const out = (kind, title, line, link = null) => ({ id: `${item.table}:${item.id}`, kind, title, line, at: item.at, day: pastDay(at, now), link });
     if (item.card) {
       const words = CARD_WORDS[item.card.name];
+      if (words.dispatch) {
+        const receipt = dispatch.get(item.card.id);
+        return out('card', receipt?.title || 'Request status unconfirmed', time, receipt?.link ?? null);
+      }
       const about = words.of ? aboutOf(item.card.title, words) : null;
       const link = (Array.isArray(item.card.result?.done) ? item.card.result.done : []).map((done) => done?.link).find((one) => typeof one === 'string') || null;
       return out('card', about ? `${words.said}: ${about}` : words.said, time, link);
@@ -572,7 +629,8 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     time_zone: zone,
     paused: found.paused ? { since: iso(found.paused), line: withDeals(found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE, found.deals) } : null,
     count: countOf(found),
-    empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
+    // Never while everything is paused: the button that resumes it stands on this page alone, also for what isn't on it (shop watches).
+    empty: Boolean(done) && !found.paused && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
     coming_up: comingUp,
     done_today: doneToday,
     done_problem: done ? null : DONE_UNREAD,

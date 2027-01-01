@@ -574,6 +574,8 @@ const togglePermission = async (req, res) => {
       if (error.code === '22P02') return res.status(400).json({ error: `Unknown permission: ${permission}` });
       return teamUnavailable(res, "Couldn't update this permission right now. Please try again.");
     }
+    // Without its orders they stop hearing them live, too.
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
 
     await writeAuditLog(businessId, actorId, 'toggle_permission', req.seatTarget ? 'BusinessSeat' : 'BusinessPermissionOverride', req.seatTarget || targetUserId, {
       permission,
@@ -803,8 +805,8 @@ router.get('/:businessId/audit-log', verifyToken, async (req, res) => {
       .eq('business_user_id', businessId)
       // What the team did, not who looked: a person opening a conversation or asking for a quote leaves a line here
       // only so the business's Insights and the quote's way in can be counted (routes/businesses.js recordQuoteAsk).
-      // It is never listed: they may not have sent a word.
-      .not('action', 'in', '("quote.asked","inbox.started")')
+      // Confirmed Task requests are also private to the chat, outside the team activity log.
+      .not('action', 'in', '("quote.asked","inbox.started","quote.request_sent")')
       .order('created_at', { ascending: false })
       .range(Number(offset), Number(offset) + Number(limit) - 1);
 

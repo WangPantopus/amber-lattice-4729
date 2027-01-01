@@ -1004,6 +1004,7 @@ class NotificationsViewModel
                 DeepLinkRouter.assistantNotificationPath(dto.type, dto.id, dto.link, conversationId)
                     ?: HomeTaskNotificationRoute.metadataPath(dto.type, dto.metadata)
                     ?: DeepLinkRouter.whosComingPath(dto.metadata)
+                    ?: DeepLinkRouter.heldItemPath(dto.type, dto.link, dto.metadata)
                     ?: DeepLinkRouter.notificationPath(dto.type, dto.link)
             if (!link.isNullOrEmpty()) {
                 val gigId = DeepLinkRouter.gigIdForLink(link)

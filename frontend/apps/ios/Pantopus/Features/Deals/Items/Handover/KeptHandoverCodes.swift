@@ -26,8 +26,12 @@ enum KeptHandoverCodes {
     private static let week: TimeInterval = 9 * 24 * 60 * 60
 
     private static var all: [Kept] {
-        let kept = store.getData(name).flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
-        return kept.filter { Date().timeIntervalSince($0.savedAt) < week }
+        lying.filter { Date().timeIntervalSince($0.savedAt) < week }
+    }
+
+    /// All that lies in the keychain, what has run out too.
+    private static var lying: [Kept] {
+        store.getData(name).flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
     }
 
     /// `offerId` nil: whichever there is for this item.
@@ -80,9 +84,9 @@ enum KeptHandoverCodes {
 
     /// Whoever signs out, or isn't the next one to sign in, takes theirs along.
     static func keepOnly(_ stays: (String) -> Bool) {
-        let kept = all
-        let left = kept.filter { stays($0.owner) }
-        if left.count < kept.count { write(left) }
+        let left = all.filter { stays($0.owner) }
+        // One that has run out goes as well: it would stay in the keychain for good otherwise.
+        if left.count < lying.count { write(left) }
     }
 
     private static func write(_ kept: [Kept]) {

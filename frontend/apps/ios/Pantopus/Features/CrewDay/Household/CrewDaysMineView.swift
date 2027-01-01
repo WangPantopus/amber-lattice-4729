@@ -42,6 +42,10 @@ struct CrewDaysMineView: View {
     @State private var model = CrewDaysMineModel()
     /// Being taken back or removed: asked first, since it can't be undone.
     @State private var leaving: CrewDayRequestDTO?
+    /// A crew's report, written where its route can't be read.
+    @State private var writing: CrewDayWork?
+    /// Stop, where a crew's route can't be read.
+    @State private var isStopping = false
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
 
@@ -58,11 +62,20 @@ struct CrewDaysMineView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                CrewDayPhaseNote(phase: model.phase, gone: "Nothing here") { await model.load() }
+                // Also the way in for somebody who works a route: it is in the menu when a business can't be opened.
+                CrewDayUnreadPage(phase: model.phase, gone: "Nothing here") {
+                    writing = $0
+                } onStop: {
+                    isStopping = true
+                } retry: { await model.load() }
             }
         }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .crewDayToast($model.toast)
+        .sheet(item: $writing) { work in
+            CrewDayFinishSheet(work: work) { writing = nil }
+        }
+        .crewDayStopping($isStopping)
         .alert(
             leaving?.status == "requested" ? "Take back this request?" : "Remove this from your list?",
             isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
@@ -83,22 +96,42 @@ struct CrewDaysMineView: View {
         .accessibilityIdentifier("crewDay.mine")
     }
 
+    private func openRequest(_ id: String) {
+        open(.crewDay(.request(id: id)))
+    }
+
     private func ask() {
         open(.crewDay(.ask(businessId: nil, crewName: nil)))
     }
 
     @ViewBuilder
     private func sections(_ list: CrewDaysMineDTO) -> some View {
-        let isNew = list.upcoming.isEmpty && list.requests.isEmpty && list.past.isEmpty
+        let isNew = list.upcoming.isEmpty && list.requests.isEmpty && list.joinedRequests.isEmpty && list.past.isEmpty
         if isNew { firstTime.crewDaySection(.leading, 0) }
         if !list.upcoming.isEmpty { visits("Coming up", list.upcoming).crewDaySection(.leading, 1) }
         if !list.requests.isEmpty {
             group("Days you asked for") { ForEach(list.requests) { requestCard($0) } }.crewDaySection(.leading, 2)
         }
+        if !list.joinedRequests.isEmpty {
+            group("Days you joined") { ForEach(list.joinedRequests) { requestCard($0) } }.crewDaySection(.leading, 2)
+        }
+        if !list.nearbyRequests.isEmpty {
+            group("Interested nearby") {
+                ForEach(list.nearbyRequests) { near in
+                    CrewDayRowButton(icon: .home, identifier: "crewDay.nearbyRequest", onOpen: { openRequest(near.id) }, content: {
+                        Text(near.title).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                        Text(near.joined ? "You're in. Nothing is booked." : near.line)
+                            .scaledFont(13.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    })
+                }
+            }
+            .crewDaySection(.trailing, 3)
+        }
         if !list.nearby.isEmpty {
             group("Coming near your home") {
                 ForEach(list.nearby) { day in
-                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code))) }
+                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code, via: .nearby))) }
                 }
             }
             .crewDaySection(.trailing, 3)
@@ -134,8 +167,21 @@ struct CrewDaysMineView: View {
             CrewDayWords(text: request.crew?.name ?? "Any local crew", isQuiet: true)
             CrewDayChip(text: request.statusText, tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info")
             if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
-            if let offer = request.offer {
-                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code))) }
+            if let word = request.nextWord, !word.text.isEmpty { CrewDayWords(text: word.text, isQuiet: true) }
+            // A server that has a page for it keeps every step there.
+            if request.can != nil, request.offer == nil, request.status != "no_crew" {
+                let live = request.offers.filter { $0.status == "pending" }.count
+                if let opened = request.openDaysTitle {
+                    PrimaryButton(title: opened) { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else if live > 0 {
+                    PrimaryButton(title: live == 1 ? "See the offer" : "Compare \(live) offers") { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else {
+                    GhostButton(title: "Open this request") { openRequest(request.id) }.accessibilityIdentifier("crewDay.request.open")
+                }
+            } else if let offer = request.offer {
+                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code, via: .request))) }
             } else {
                 if request.status == "no_crew" { GhostButton(title: "Ask again") { ask() } }
                 CrewDayQuietButton(

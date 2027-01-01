@@ -9,6 +9,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// How many columns the board has, and what is in each.
 enum BusinessOrdersBoardLayout {
@@ -42,6 +43,132 @@ enum BusinessOrdersBoardLayout {
             groups[index - 1] += moved
         }
         return groups
+    }
+}
+
+/// Like ScrollPlace, follow the actual scroll view as the visible rows take their measured heights.
+/// An animated scroll to an estimated lazy row can land several screens past a customer.
+private struct BusinessOrderPosition: View {
+    let focused: Bool
+    @State private var position = Position()
+
+    var body: some View {
+        Probe(position: position)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { _ in
+                position.adjust()
+            }
+            .task(id: focused) {
+                // A lazy column can revise its estimates again as the highlight goes away.
+                guard focused else { return position.adjust() }
+                guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
+                position.start()
+            }
+            .onDisappear { position.stop() }
+    }
+
+    private struct Probe: UIViewRepresentable {
+        let position: Position
+
+        func makeUIView(context _: Context) -> UIView {
+            let marker = UIView()
+            marker.isUserInteractionEnabled = false
+            position.marker = marker
+            return marker
+        }
+
+        func updateUIView(_: UIView, context _: Context) {}
+    }
+
+    @MainActor
+    private final class Position {
+        weak var marker: UIView?
+        private var until: ContinuousClock.Instant?
+        private var lastTop: CGFloat?
+
+        func start() {
+            lastTop = nil
+            until = .now + .seconds(12)
+            adjust()
+        }
+
+        func stop() {
+            until = nil
+        }
+
+        func adjust() {
+            guard let until, until > .now else { return }
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.align()
+            }
+        }
+
+        private func align() {
+            guard let until, until > .now, let marker, marker.window != nil else { return }
+            var parent = marker.superview
+            while let view = parent, !(view is UIScrollView) {
+                parent = view.superview
+            }
+            guard let page = parent as? UIScrollView else { return }
+            let inset = page.adjustedContentInset
+            let top = marker.convert(marker.bounds, to: page).minY - inset.top
+            let bottom = page.contentSize.height + inset.bottom - page.bounds.height
+            let y = max(-inset.top, min(top, bottom))
+            // SwiftUI can move the viewport and then revise the row heights in separate passes.
+            // Only a real scroll should disarm the link between those passes.
+            if page.isTracking || page.isDragging || page.isDecelerating {
+                stop()
+                return
+            }
+            if #available(iOS 17.4, *), page.isScrollAnimating {
+                stop()
+                return
+            }
+            guard abs(page.contentOffset.y - y) > 1 else {
+                lastTop = y
+                return
+            }
+            if UIAccessibility.isVoiceOverRunning, let lastTop, abs(lastTop - y) <= 1 {
+                stop()
+                return
+            }
+            lastTop = y
+            page.setContentOffset(CGPoint(x: page.contentOffset.x, y: y), animated: false)
+        }
+    }
+}
+
+/// A link can point past hundreds of variable-height tickets in an earlier status in this column.
+/// Give the named ticket its own measured position, keeping the lists on either side lazy and in order.
+/// Keep that position when the four-second highlight ends so the board doesn't jump again.
+struct BusinessOrderColumnTickets<Rows: View>: View {
+    let orders: [BusinessOrderDTO]
+    let focused: String?
+    @ViewBuilder let rows: ([BusinessOrderDTO]) -> Rows
+    @State private var linkedID: String?
+
+    var body: some View {
+        VStack(spacing: Spacing.s3) {
+            if let linkedID = focused ?? linkedID, let index = orders.firstIndex(where: { $0.id == linkedID }) {
+                if index > 0 { list(Array(orders.prefix(index))) }
+                VStack { rows([orders[index]]) }
+                    .background {
+                        BusinessOrderPosition(focused: focused == linkedID)
+                            .id(linkedID)
+                            .accessibilityHidden(true)
+                    }
+                if index + 1 < orders.count { list(Array(orders.dropFirst(index + 1))) }
+            } else {
+                list(orders)
+            }
+        }
+        .onChange(of: focused, initial: true) { _, id in
+            if let id { linkedID = id }
+        }
+    }
+
+    private func list(_ tickets: [BusinessOrderDTO]) -> some View {
+        LazyVStack(spacing: Spacing.s3) { rows(tickets) }
     }
 }
 
@@ -177,6 +304,20 @@ extension BusinessOrdersTab {
             EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
         case .refundAsks:
             EmptyBlock(icon: .receiptText, title: "No refunds asked for", message: "When a customer asks for one, their order waits here.")
+        }
+    }
+}
+
+extension BusinessOrdersView {
+    /// A status's name, on its chip and over its column.
+    static func title(_ tab: BusinessOrdersTab) -> String {
+        switch tab {
+        case .placed: "New"
+        case .scheduled: "Scheduled"
+        case .inProgress: "In progress"
+        case .ready: "Ready"
+        case .completed: "Completed"
+        case .refundAsks: "Refunds asked for"
         }
     }
 }

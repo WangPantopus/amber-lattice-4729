@@ -18,6 +18,7 @@ struct SchedulingHubScreen: View {
     @State private var model: SchedulingHubModel
     @State private var didLoad = false
     @State private var showCopyToast = false
+    @State private var choosingRepeatService = false
 
     init(owner: SchedulingOwner, push: @escaping @MainActor (SchedulingRoute) -> Void) {
         _model = State(wrappedValue: SchedulingHubModel(owner: owner, push: push))
@@ -49,6 +50,12 @@ struct SchedulingHubScreen: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { copyToast }
+        .confirmationDialog("Choose an event type", isPresented: $choosingRepeatService, titleVisibility: .visible) {
+            ForEach(model.repeatServices) { service in
+                Button("\(service.name) · \(service.defaultDuration ?? 0) min") { model.openRepeatVisits(for: service) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .onAppear {
             if didLoad {
                 Task { await model.refresh() }
@@ -102,25 +109,32 @@ struct SchedulingHubScreen: View {
                                 .padding(.top, 14)
                                 .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
                         }
-                        HubLinkCard(
-                            owner: model.owner,
-                            handle: model.bookingHandle,
-                            name: model.displayName,
-                            role: model.displayRole,
-                            paused: model.isPaused,
-                            readOnly: !model.canEdit,
-                            previewTimes: model.previewTimes,
-                            onCopy: copyLink,
-                            shareURL: shareURL
-                        )
-                        .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
-                        statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
+                        if model.isLive {
+                            HubLinkCard(
+                                owner: model.owner,
+                                handle: model.bookingHandle,
+                                name: model.displayName,
+                                role: model.displayRole,
+                                paused: model.isPaused,
+                                readOnly: !model.canEdit,
+                                previewTimes: model.previewTimes,
+                                onCopy: copyLink,
+                                shareURL: shareURL
+                            )
+                            .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                            statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
+                        } else {
+                            HubDraftPage(canEdit: model.canEdit) {
+                                model.push(.bookingPageManagement(owner: model.owner))
+                            }
+                            .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                        }
                         // A Group, so each of the agenda's headers and days is a card of its own.
                         Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
                         manageSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
                     }
                     .wideColumnsMargins()
-                    Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
+                    Color.clear.frame(height: (model.canEdit && model.isLive ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
                 }
             }
             .background(Theme.Color.appBg)
@@ -141,7 +155,7 @@ struct SchedulingHubScreen: View {
             shareURL: shareURL,
             onRetry: { Task { await model.retrySummary() } },
             onInsights: { model.openInsights() },
-            readOnly: !model.canEdit
+            readOnly: !model.canEdit || (!model.isLive && model.summary?.isEmpty == true)
         )
     }
 
@@ -205,7 +219,7 @@ struct SchedulingHubScreen: View {
             // FramePaused puts the "existing bookings stay" explainer inside the
             // agenda section, directly under its header (design info strip at
             // `4px 16px 0`; mirrors Android SchedulingHubScreen.kt).
-            if model.isPaused {
+            if model.isLive, model.isPaused {
                 pausedInfoLine
             }
             ForEach(sections) { section in
@@ -266,6 +280,15 @@ struct SchedulingHubScreen: View {
         }
         items += businessItems
         if model.canEdit {
+            if !model.repeatServices.isEmpty {
+                items.append(HubManageItem(id: "recurringSetup", icon: .arrowsRepeat, label: "Plan repeat visits") {
+                    if model.repeatServices.count == 1, let service = model.repeatServices.first {
+                        model.openRepeatVisits(for: service)
+                    } else {
+                        choosingRepeatService = true
+                    }
+                })
+            }
             items.append(HubManageItem(id: "oneOffLink", icon: .link, label: "One-off link", value: "For one person") {
                 model.openOneOffLink()
             })
@@ -324,8 +347,8 @@ struct SchedulingHubScreen: View {
     }
 
     private func copyLink() {
-        let value = model.bookingShareURL.isEmpty ? model.bookingHandle : model.bookingShareURL
-        UIPasteboard.general.string = value
+        guard model.canEdit, !model.bookingShareURL.isEmpty else { return }
+        UIPasteboard.general.string = model.bookingShareURL
         showCopyToast = true
         Task {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
@@ -336,7 +359,8 @@ struct SchedulingHubScreen: View {
     /// What the Share buttons share; they open the share sheet from themselves (on an iPad a popover pointing at the
     /// button) and do nothing without it.
     private var shareURL: URL? {
-        URL(string: model.bookingShareURL.isEmpty ? "https://\(model.bookingHandle)" : model.bookingShareURL)
+        guard model.canEdit, !model.bookingShareURL.isEmpty else { return nil }
+        return URL(string: model.bookingShareURL)
     }
 }
 
@@ -458,7 +482,7 @@ private extension SchedulingHubScreen {
                     .padding(.bottom, Spacing.s2)
                     .accessibilityIdentifier("schedulingPauseError")
             }
-            if model.canEdit {
+            if model.canEdit, model.isLive {
                 HubFooterCTA(owner: model.owner, isPaused: model.isPaused, shareURL: shareURL) {
                     Task { await model.setPaused(false) }
                 }

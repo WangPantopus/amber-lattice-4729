@@ -167,6 +167,7 @@ function fromCatalog(p, exact) {
     claimed_by: null,
     home_like: Boolean(p.home_like || p.is_individual),
     has_place_listing: hasListing,
+    headquarters: p.headquarters === true,
     reg_source: reg?.source || null,
     reg_source_id: reg?.source_id || null,
     reg_identifiers: reg?.identifiers || null,
@@ -282,14 +283,23 @@ function tieOf(a, b) {
 
 // ─── Ranking: exact numbers first, then nearby → city → state → US ─────────
 
-function rankOf(entry, { query, city, state }) {
+/** Does the name hold every typed word, as a word of its own? */
+function holdsWords(entry, query) {
+  const name = ` ${foldName(entry.name)} `;
+  return foldName(query.text).split(' ').every((word) => name.includes(` ${word} `));
+}
+
+/** `known`: what is around here only begins like what was typed ("Metal Coat Tile" for "meta"), so the company itself leads. */
+function rankOf(entry, { query, city, state, known = false }) {
   let place = 3;
-  if (entry.distance_m != null && entry.distance_m <= 25000) place = 0;
+  if (known && entry.headquarters) place = -1;
+  else if (entry.distance_m != null && entry.distance_m <= 25000) place = 0;
   else if (city && entry.city && entry.city.toLowerCase() === String(city).toLowerCase()) place = 1;
   else if (state && entry.state && entry.state.toUpperCase() === String(state).toUpperCase()) place = 2;
   const folded = foldName(query.text);
   const name = foldName(entry.name);
-  const nameScore = !query.isName ? 1 : name === folded ? 0 : name.startsWith(folded) ? 1 : 2;
+  // A known company's headquarters, then the very name, one that starts with it as a word, one that only begins that way.
+  const nameScore = !query.isName ? 1 : entry.headquarters ? -1 : name === folded ? 0 : name.startsWith(`${folded} `) ? 1 : name.startsWith(folded) ? 2 : 3;
   return [entry.exact ? 0 : 1, place, nameScore, entry.distance_m ?? Infinity];
 }
 
@@ -615,7 +625,9 @@ async function find(params) {
   }
   await markPrivate(entries);
 
-  const ranks = new Map(entries.map((e) => [e, rankOf(e, { query, city, state })]));
+  const known = entries.some((e) => e.headquarters)
+    && !entries.some((e) => !e.headquarters && rankOf(e, { query, city, state })[1] < 3 && holdsWords(e, query));
+  const ranks = new Map(entries.map((e) => [e, rankOf(e, { query, city, state, known })]));
   entries.sort((a, b) => compareRanks(ranks.get(a), ranks.get(b)));
   const groups = groupEntries(entries).slice(0, MAX_RESULTS);
   const chainDomains = await chainDomainsOf(groups.flatMap((g) => g.members.map((m) => m.website_domain)));

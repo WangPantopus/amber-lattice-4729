@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -9,7 +9,7 @@ import type { serviceBooking } from '@pantopus/api';
 import { copyToClipboard } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
-import { apiError, parseDollars } from '@/components/money/money';
+import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { decodeError } from '@/components/scheduling/decodeError';
 
@@ -91,27 +91,36 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
     queryFn: async () => (await api.serviceBooking.getServiceBooking(businessId, item.id)).booking,
     staleTime: 0,
   });
-  const booking = query.data;
-  const [draft, setDraft] = useState<Draft | null>(null);
-  useEffect(() => { if (booking) setDraft((now) => now ?? draftOf(booking)); }, [booking]);
+  const booking = query.isError ? undefined : query.data;
+  const [edited, setDraft] = useState<Draft | null>(null);
+  const draft = edited ?? (booking ? draftOf(booking) : null);
   const [more, setMore] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; fix?: string | null } | null>(null);
-  const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...change } : now)); };
+  const patch = (change: Partial<Draft>) => {
+    if (!draft) return;
+    setProblem(null);
+    setDraft((now) => ({ ...(now ?? draft), ...change }));
+  };
 
   const team = useQuery({
     queryKey: ['business-members', businessId],
     queryFn: async () => (await api.businessIam.getTeamMembers(businessId)).members,
-    enabled: more,
-    staleTime: 60_000,
+    enabled: more || Boolean(booking?.staff_required),
+    staleTime: 0,
     retry: false,
   });
-  const members = team.data;
+  const members = team.isError ? undefined : team.data?.filter((member) => member.role_base !== 'viewer' && member.user?.id);
+  const needsStaff = Boolean(draft?.on && booking?.staff_required && !draft.staff.length);
 
   const choices = booking?.pay_choices || [];
   const choice = choices.find((c) => c.key === draft?.pay);
   const cancelChoices = (choice?.asks_cancel && booking?.cancel_choices) || [];
-  const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !STILL_ON.has(booking.blocked.code));
+  // Staff with their own schedules can work without posted business hours.
+  // Let the owner pick them before saving. The server checks the actual schedules.
+  const needsSchedule = booking?.blocked?.code === 'HOURS_NEEDED' || booking?.blocked?.code === 'ADDRESS_NEEDED';
+  const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !needsSchedule && !STILL_ON.has(booking.blocked.code));
   const readOnly = booking ? !booking.can_change : true;
   // With the page off, saving it "on" again is itself the change: that opens the page.
   const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && booking.blocked?.code === 'PAGE_OFF')));
@@ -120,6 +129,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
     if (!draft) return;
     // Switched on for the first time: something customers can do.
     const usable = choice?.available ? draft.pay : choices.find((c) => c.available)?.key || draft.pay;
+    if (!draft.on && needsSchedule) setMore(true);
     patch({ on: !draft.on, ...(draft.on ? {} : { pay: usable }) });
   };
 
@@ -140,7 +150,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         ...(draft.where ? { where: draft.where } : {}),
       } : { on: false });
       queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
-      setDraft(draftOf(result.booking));
+      setDraft(null);
       onChanged?.();
       toast.success(result.booking.on ? (booking.on ? 'Saved.' : 'Online booking is on.') : 'Online booking is off.');
       const note = result.note ?? result.booking.note;
@@ -177,6 +187,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const fix = fixHref(businessId, item.id, booking?.blocked?.fix);
   const problemFix = fixHref(businessId, item.id, problem?.fix);
 
+  if (preview && draft && booking && !readOnly && !query.isError) {
+    return <CustomerPreview name={item.name} booking={booking} draft={draft} onClose={() => setPreview(false)} />;
+  }
+
   return (
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Online booking" subhead={item.name}
       footer={booking && draft && !readOnly ? (
@@ -186,7 +200,11 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               {problem.message} {problemFix && <Link href={problemFix.href} className="font-semibold underline">{problemFix.label}</Link>}
             </p>
           )}
-          <button type="button" onClick={() => void save()} disabled={busy || !changed} data-testid="service-booking-save"
+          <button type="button" onClick={() => setPreview(true)} disabled={busy || needsStaff || query.isError || query.isFetching}
+            className="min-h-11 w-full rounded-lg border border-app-border text-sm font-semibold text-app-link hover:bg-app-hover disabled:opacity-50">
+            See it as a customer
+          </button>
+          <button type="button" onClick={() => void save()} disabled={busy || !changed || needsStaff} data-testid="service-booking-save"
             className="h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       ) : undefined}>
@@ -203,7 +221,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p id="service-booking-switch" className="text-sm font-semibold text-app-text">Allow online booking</p>
-              <p className="text-xs text-app-text-secondary">Customers pick a time and book it themselves.</p>
+              <p className="text-xs text-app-text-secondary">{draft.approve ? 'Customers request a time. You confirm it.' : 'Customers can book an available time themselves.'}</p>
             </div>
             <button type="button" role="switch" aria-checked={draft.on} aria-labelledby="service-booking-switch" onClick={toggle} disabled={cantSwitchOn} data-testid="service-booking-switch"
               className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50 ${draft.on ? 'bg-violet-600' : 'bg-app-border-strong'}`}>
@@ -214,8 +232,9 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           {readOnly && <p className="text-sm text-app-text-secondary">Your role can see this but not change it.</p>}
           {booking.blocked && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="service-booking-blocked">
-              {booking.blocked.text} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
-              {booking.on && !readOnly && STILL_ON.has(booking.blocked.code) && (
+              {needsSchedule ? 'Add business hours with a time zone, or choose someone with a work schedule.' : booking.blocked.text}{' '}
+              {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
+              {booking.on && !booking.staff_required && !readOnly && STILL_ON.has(booking.blocked.code) && (
                 <button type="button" onClick={() => void reopen()} data-testid="service-booking-reopen" className="font-semibold underline disabled:opacity-50">
                   {booking.blocked.code === 'PAGE_PAUSED' ? 'Take bookings again' : 'Open bookings'}
                 </button>
@@ -248,7 +267,12 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               </div>
               {booking.hours_text && <p className="text-xs text-app-text-secondary">{booking.hours_text}</p>}
 
-              {!more ? (
+              {needsStaff && (
+                <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">
+                  The people you picked can no longer take bookings. Choose who will do this service or turn off online booking.
+                </p>
+              )}
+              {!more && !booking.staff_required ? (
                 <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-violet-700 hover:underline">More</button>
               ) : (
                 <div className="space-y-4">
@@ -256,7 +280,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                     <input type="checkbox" checked={draft.approve} onChange={(e) => patch({ approve: e.target.checked })} className="mt-0.5 h-4 w-4 accent-violet-600" />
                     <span><span className="block text-sm font-medium text-app-text">Approve each booking</span><span className="block text-xs text-app-text-secondary">You say yes or no before it&apos;s confirmed.</span></span>
                   </label>
-                  {members && members.length > 1 && (
+                  {members && members.length > (needsSchedule || booking.staff_required ? 0 : 1) && (
                     <fieldset>
                       <legend className="mb-1.5 text-xs text-app-text-secondary">Who does it</legend>
                       <div className="space-y-1.5">
@@ -272,7 +296,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                           );
                         })}
                       </div>
-                      <p className="mt-1.5 text-xs text-app-text-secondary">{draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
+                      <p className="mt-1.5 text-xs text-app-text-secondary">{needsStaff ? 'Pick at least one person.' : draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
                     </fieldset>
                   )}
                   {/* The team couldn't be read, or isn't this person's to read: what is saved keeps the people already picked. */}
@@ -295,7 +319,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
 
         </fieldset>
         {/* Outside the fieldset: someone who can read this and not change it can still copy the link. */}
-        {booking.on && booking.book_url && (
+        {booking.on && !booking.staff_required && booking.book_url && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm text-app-text-secondary">{booking.book_url.replace(/^https?:\/\//, '')}</span>
             <button type="button" onClick={() => void copyToClipboard(booking.book_url!).then((ok) => (ok ? toast.success('Link copied') : toast.error('Could not copy the link')))}
@@ -305,5 +329,112 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         </>
       )}
     </BottomSheet>
+  );
+}
+
+/** Only the editor's choices. Opening a live booking link would show the saved settings and miss new services. */
+function CustomerPreview({ name, booking, draft, onClose }: {
+  name: string;
+  booking: serviceBooking.ServiceBooking;
+  draft: Draft;
+  onClose: () => void;
+}) {
+  const pay = booking.pay_choices.find((c) => c.key === draft.pay);
+  const where = booking.where_choices?.find((c) => c.key === draft.where);
+  const cancel = pay?.asks_cancel && booking.cancel_choices?.find((c) => c.key === draft.cancel);
+  const online = draft.pay === 'full' || draft.pay === 'deposit';
+  const deposit = draft.pay === 'deposit' ? parseDollars(draft.deposit) : null;
+  const invalidDeposit = draft.pay === 'deposit' && (!deposit || pay?.min_cents == null || pay.max_cents == null
+    || deposit < pay.min_cents || deposit > pay.max_cents);
+  const depositHint = pay?.min_cents != null && pay.max_cents != null
+    ? `Use a deposit from ${formatCents(pay.min_cents)} to ${formatCents(pay.max_cents)}.`
+    : 'Check the deposit before previewing payment.';
+  const sameSettings = JSON.stringify(draft) === JSON.stringify(draftOf(booking));
+  const issue = booking.blocked?.text
+    || (!pay?.available && (pay?.why_not || 'Check how customers pay.'))
+    || (draft.where && !where?.available && (where?.why_not || 'Check where the service takes place.'))
+    || (invalidDeposit && depositHint);
+  const guest = !online ? 'Enter a name and email. No account needed.'
+    : booking.guest_payments_available === true ? 'Use a name, email and card to continue without an account.'
+    : booking.guest_payments_available === false ? 'Sign in to pay for this appointment.'
+    : 'The booking page will show whether payment needs a sign-in.';
+
+  return (
+    <BottomSheet open onClose={onClose} title="Preview" subhead="Nothing is saved or booked here." className="md:max-w-2xl"
+      footer={<button type="button" className="min-h-11 w-full rounded-lg border border-app-border text-sm font-semibold text-app-link hover:bg-app-hover" onClick={onClose}>Go on editing</button>}>
+      <div className="grid gap-3 text-sm text-app-text md:grid-cols-2">
+        <div className="min-w-0 space-y-2 rounded-xl border border-app-border p-4">
+          <h4 className="break-words text-lg font-semibold">{name}</h4>
+          {!draft.on ? <p>Online booking would be off for this service.</p> : (
+            <>
+              <p className="text-app-text-secondary">{lengthText(draft.minutes)}{where?.available && ` · ${where.label}`}</p>
+              {booking.fixed_price_text && <p className="flex justify-between gap-3 border-t border-app-border pt-3">
+                <span className="text-app-text-secondary">Service price</span>
+                <strong>{booking.fixed_price_text}</strong>
+              </p>}
+              {issue ? <p role="status" className="text-app-warning">{issue}</p> : (
+                <>
+                  <p>{deposit ? `${formatCents(deposit)} deposit, the rest after the visit` : online ? pay?.detail : 'No payment when booking'}</p>
+                  {cancel && <p className="text-app-text-secondary">{cancel.label} · {cancel.detail}</p>}
+                </>
+              )}
+            </>
+          )}
+        </div>
+        {draft.on && !issue && (
+          <div className="min-w-0 space-y-2 rounded-xl border border-app-border p-4">
+            <h4 className="font-semibold">{draft.approve ? 'Request a time' : 'Book'}</h4>
+            <p>{draft.approve ? 'You must approve the request before the time is confirmed.'
+              : online ? 'An available time is confirmed once payment clears.' : 'Customers can confirm an available time themselves.'}</p>
+            {online && draft.approve && <p>A hold goes on the card when they send the request. They are charged only if you approve.</p>}
+            <div className="border-t border-app-border pt-2">
+              <p className="font-semibold">Guest</p>
+              <p className="text-app-text-secondary">{guest}</p>
+            </div>
+            <div>
+              <p className="font-semibold">Signed in</p>
+              <p className="text-app-text-secondary">{online ? 'The booking belongs to the paying account.' : 'Use the account email to see the booking in My bookings.'}</p>
+            </div>
+            {sameSettings && booking.book_url && booking.page_slug && booking.event_type_slug ? (
+              <PreviewOpening page={booking.page_slug} service={booking.event_type_slug} minutes={draft.minutes} />
+            ) : (
+              <p className="text-xs text-app-text-secondary">Available times are checked on the booking page after you save.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </BottomSheet>
+  );
+}
+
+/** Only read the published, unchanged service. Omit 'asked' so an owner preview never records customer demand. */
+function PreviewOpening({ page, service, minutes }: { page: string; service: string; minutes: number }) {
+  const openings = useQuery({
+    queryKey: ['service-preview', page, service, minutes],
+    queryFn: async () => {
+      const now = Date.now();
+      const result = await api.publicBooking.getPublicSlots(page, service, {
+        from: new Date(now).toISOString(),
+        to: new Date(now + 7 * 86400000).toISOString(),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      if (result.status === 'paused') return 'Your booking page is paused.';
+      if (result.status !== 'active' || result.eventType.default_duration !== minutes) return 'Check times on the booking page.';
+      const first = result.slots.find((slot) => Date.parse(slot.start) > Date.now()
+        && Date.parse(slot.end) - Date.parse(slot.start) === minutes * 60000);
+      if (!first) return 'No openings in the next seven days.';
+      const time = new Intl.DateTimeFormat(undefined, {
+        weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+      }).format(new Date(first.start));
+      return `First opening · ${time}`;
+    },
+    gcTime: 0,
+    retry: false,
+  });
+
+  return (
+    <p role="status" className="border-t border-app-border pt-2 text-sm font-medium">
+      {openings.isFetching ? 'Checking times…' : openings.isError ? 'Couldn’t check times. Reopen the preview to try again.' : openings.data}
+    </p>
   );
 }

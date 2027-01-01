@@ -18,6 +18,9 @@ import { Notice, PayShell, SignInToPay } from '../PayShell';
 
 type Preview = businessMoney.PayLinkPreview;
 
+// How long "Try again" waits for the server on a street's link.
+const CHECK_MS = 10_000;
+
 /**
  * A single-use pay-link (pantopus.com/pay/<token>): the server's lines and tip choices (none chosen; Pay waits for one),
  * Stripe's form, and the green paid screen. Signed out, it is paid with an email address where the server takes guests,
@@ -36,6 +39,10 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
+  // The street stopped taking payments while this page was open: the server's words, in place of the form.
+  const [closed, setClosed] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [unchecked, setUnchecked] = useState(false);
   const resumed = useRef(false);
   // Back from the bank's page, until the next try: what became of that payment is all that is shown.
   const fromBank = useRef(searchParams.get('paid') === '1');
@@ -56,11 +63,33 @@ export default function PayLinkClient({ token }: { token: string }) {
   const guest = !signedIn && preview?.guest_checkout?.available === true;
   const crewDay = Boolean(preview?.crew_day);
 
+  const read = async () => {
+    const view = await businessMoney.getPayLink(token);
+    // A sign-in that ran out while the page was away is renewed, so its owner isn't taken for a guest.
+    return view.sign_in_required && getAuthToken() !== null && await renewSignIn().catch(() => false) ? businessMoney.getPayLink(token) : view;
+  };
+
+  // "Try again" on a street that isn't taking payments: its box stays until the server has answered, and goes only when
+  // the answer is that the street is open. No answer, or none in time, changes nothing on the page.
+  // A paid screen in the answer is another house's: whoever presses this has one in hand that isn't paid.
+  const checkStreet = async () => {
+    if (checking) return;
+    setChecking(true);
+    setUnchecked(false);
+    let late: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const view = await Promise.race([read(), new Promise<never>((_, reject) => { late = setTimeout(() => reject(new Error('No answer in time')), CHECK_MS); })]);
+      setPreview(view);
+      setQuote(view.pay || null);
+      setClosed(view.crew_day?.closed_text ?? '');
+    } catch { setUnchecked(true); }
+    clearTimeout(late);
+    setChecking(false);
+  };
+
   const load = async () => {
     try {
-      let view = await businessMoney.getPayLink(token);
-      // A sign-in that ran out while the page was away is renewed, so its owner isn't taken for a guest.
-      if (view.sign_in_required && getAuthToken() !== null && await renewSignIn().catch(() => false)) view = await businessMoney.getPayLink(token);
+      const view = await read();
       setPreview(view);
       setQuote(view.pay || null);
       // On a Crew Day's link that may be another house's, paid before: never shown as the answer to this one.
@@ -105,11 +134,9 @@ export default function PayLinkClient({ token }: { token: string }) {
       // Paid before they signed in: it is still this receipt's, so the page never asks for the money again.
       setReceiptToken(kept.receiptToken);
     } else if (back) {
-      // Back from the bank's 3-D Secure page: the same confirm step finishes it.
+      // Confirm only. A delayed bank return may name an offer now held by another checkout.
       await businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
         setMessage(apiError(e).message);
-        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
-        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
       });
     }
     if (back) window.history.replaceState(window.history.state, '', `/pay/${token}`);
@@ -183,6 +210,7 @@ export default function PayLinkClient({ token }: { token: string }) {
         setMessage('That payment was open too long and was closed. Nothing was charged. Press Pay to start again.');
         return;
       }
+      if (crewDay && problem.code === 'PAID_ROUTES_PAUSED') { setClosed(problem.message); return; }
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
       // Guests stopped meanwhile: read again, it asks to sign in.
@@ -198,6 +226,8 @@ export default function PayLinkClient({ token }: { token: string }) {
     setPaid(null); setReceiptToken(null); setClaimToken(undefined); setSheet(null); setHouse(''); setMessage('');
   };
 
+  // Closed while the page was open, or already when it was opened by someone signed in, whose link stays payable later.
+  const shut = closed || (signedIn && preview.status === 'open' && preview.checkout?.state === 'held_by_someone_else' ? preview.crew_day?.closed_text ?? '' : '');
   const lines = preview.line_items.map((item, i) => ({ key: `item-${i}`, label: `${item.description}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
     cents: item.amount_cents * item.quantity, text: item.amount_text }));
 
@@ -222,7 +252,14 @@ export default function PayLinkClient({ token }: { token: string }) {
           {preview.status === 'paid' && <Notice>This has already been paid.</Notice>}
           {preview.status === 'void' && (preview.refunded ? <Notice>This was paid, and the business has refunded it.</Notice>
             : <Notice tone="warn">The business cancelled this payment request.</Notice>)}
-          {preview.status === 'unavailable' && <Notice tone="warn">{preview.crew_day?.closed_text ?? "This payment link isn't available."}</Notice>}
+          {shut && (
+            <div className="space-y-3">
+              <Notice>{shut}</Notice>
+              {unchecked && <p role="status" className="text-sm text-app-text-secondary">We couldn&apos;t check just now. Please try again in a moment.</p>}
+              <button type="button" aria-disabled={checking} onClick={() => void checkStreet()} className="h-11 w-full rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">{checking ? 'Checking…' : 'Try again'}</button>
+            </div>
+          )}
+          {!shut && preview.status === 'unavailable' && <Notice tone={crewDay ? 'neutral' : 'warn'}>{preview.crew_day?.closed_text ?? "This payment link isn't available."}</Notice>}
           {preview.status === 'open' && !signedIn && (!guest || couponId) && (
             <>
               <QuoteLines lines={[{ key: 'subtotal', label: 'Subtotal', cents: preview.subtotal_cents, text: preview.subtotal_text },
@@ -236,13 +273,13 @@ export default function PayLinkClient({ token }: { token: string }) {
             </>
           )}
           {preview.status === 'open' && signedIn && preview.checkout?.state === 'own_business' && <Notice tone="warn">{preview.checkout.text}</Notice>}
-          {preview.status === 'open' && signedIn && preview.checkout?.state === 'held_by_someone_else' && (
+          {!shut && preview.status === 'open' && signedIn && preview.checkout?.state === 'held_by_someone_else' && (
             <div className="space-y-3">
               <Notice tone="warn">{preview.checkout.text}</Notice>
               <button type="button" onClick={() => void load()} className="h-11 w-full rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">Try again</button>
             </div>
           )}
-          {preview.status === 'open' && (guest ? !couponId : signedIn && preview.checkout?.state === 'available') && quote && !sheet && (
+          {!shut && preview.status === 'open' && (guest ? !couponId : signedIn && preview.checkout?.state === 'available') && quote && !sheet && (
             <div className="space-y-4">
               <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                 onCustom={async (cents) => {

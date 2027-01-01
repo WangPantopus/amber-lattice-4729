@@ -35,7 +35,7 @@ function stateOf(row, loaded) {
 async function viewOf(row) {
   const loaded = row.delivery_id ? await deliveries.loadDelivery(row.delivery_id) : null;
   if (!loaded || !deliveries.LIVE_CAMPAIGN.has(loaded.campaign.status) || !deliveries.termsOf(loaded)) return null;
-  const [status, statusText] = stateOf(row, loaded);
+  const [status, statusText] = stateOf(await redemptions.withOrderHold(row), loaded);
   const creative = deliveries.creativeOf(loaded);
   const business = deliveries.businessCard(loaded);
   const [where, whereText] = WHERE[creative.redemption_mode];

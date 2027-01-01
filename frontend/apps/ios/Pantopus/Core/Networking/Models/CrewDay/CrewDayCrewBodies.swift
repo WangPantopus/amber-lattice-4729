@@ -17,6 +17,41 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
     var priceCents: Int?
     var needsLook = false
     var usualItemId: String?
+    /// Where the comparison of this very price stood on the saved day; nothing of it is sent.
+    var usual: CrewDayUsualDTO?
+    var sameWork = SameWork.unsaid
+    /// Minutes for one trip, the same for every price that is compared. Unsaid, what was kept stays.
+    var trip: CrewDayTrip??
+
+    /// The crew's word that its catalog service is the same work, at the price it saw.
+    enum SameWork: Hashable {
+        /// Left out: what was said before stays while it holds.
+        case unsaid
+        case takenBack
+        /// `inside`, `added` or `none`; nil isn't said yet.
+        case said(priceCents: Int, tax: String?)
+    }
+
+    /// What the crew's word is about: anything else here, and it is asked again.
+    struct Basis: Hashable {
+        let label: String
+        let priceCents: Int?
+        let usualItemId: String?
+    }
+
+    var basis: Basis {
+        Basis(label: label, priceCents: priceCents, usualItemId: usualItemId)
+    }
+
+    /// It has a catalog price beside it.
+    var isCompared: Bool {
+        usualItemId != nil && !needsLook
+    }
+
+    mutating func askAgain() {
+        usual = nil
+        sameWork = .unsaid
+    }
 
     private enum CodingKeys: String, CodingKey {
         case label
@@ -24,6 +59,24 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
         case priceCents = "price_cents"
         case needsLook = "needs_look"
         case usualItemId = "usual_item_id"
+        case sameWork = "same_work"
+        case trip
+    }
+
+    private struct Word: Encodable {
+        let priceCents: Int
+        let tax: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case tax
+            case priceCents = "price_cents"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(priceCents, forKey: .priceCents)
+            try container.encode(tax, forKey: .tax)
+        }
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -33,6 +86,12 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
         try container.encode(needsLook ? nil : priceCents, forKey: .priceCents)
         try container.encode(needsLook, forKey: .needsLook)
         try container.encodeIfPresent(usualItemId, forKey: .usualItemId)
+        switch sameWork {
+        case .unsaid: break
+        case .takenBack: try container.encodeNil(forKey: .sameWork)
+        case let .said(cents, tax): try container.encode(Word(priceCents: cents, tax: tax), forKey: .sameWork)
+        }
+        if let trip { try container.encode(trip, forKey: .trip) }
     }
 }
 
@@ -65,6 +124,8 @@ struct CrewDayFormBody: Encodable {
         var busy: [CrewDayBusy]?
         var replyHours: Int?
         var taxRateBp: Int?
+        /// The crew's own word that this work isn't taxed; a rate of 0 alone says nothing.
+        var notTaxed: Bool?
         var included: [String]?
         var excluded: [String]?
         var outsideOnly: Bool?
@@ -72,6 +133,11 @@ struct CrewDayFormBody: Encodable {
         var priceOptions: [CrewDayPriceInput]?
         var addOns: [CrewDayPriceInput]?
         var assignedUserIds: [String]?
+        /// Where the business has teams: which goes, and what it brings (left out: all the team has).
+        var teamId: String?
+        var equipmentIds: [String]?
+        /// The backup date; `.some(nil)` takes it away.
+        var rainDate: CrewDayDatesBody.Day??
 
         private enum CodingKeys: String, CodingKey, CaseIterable {
             case service, city, state, center, capacity, commitment, discoverable, busy, included, excluded
@@ -87,11 +153,15 @@ struct CrewDayFormBody: Encodable {
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
+            case notTaxed = "not_taxed"
             case outsideOnly = "outside_only"
             case prepNote = "prep_note"
             case priceOptions = "price_options"
             case addOns = "add_ons"
             case assignedUserIds = "assigned_user_ids"
+            case teamId = "team_id"
+            case equipmentIds = "equipment_ids"
+            case rainDate = "rain_date"
         }
 
         /// Only what an open day may still change (`editable_fields`).
@@ -120,13 +190,17 @@ struct CrewDayFormBody: Encodable {
             drop(.minutesPerHome) { $0.minutesPerHome = nil }
             drop(.busy) { $0.busy = nil }
             drop(.replyHours) { $0.replyHours = nil }
-            drop(.taxRateBp) { $0.taxRateBp = nil }
+            drop(.taxRateBp) {
+                $0.taxRateBp = nil
+                $0.notTaxed = nil
+            }
             drop(.included) { $0.included = nil }
             drop(.excluded) { $0.excluded = nil }
             drop(.outsideOnly) { $0.outsideOnly = nil }
             drop(.prepNote) { $0.prepNote = nil }
             drop(.priceOptions) { $0.priceOptions = nil }
             drop(.addOns) { $0.addOns = nil }
+            drop(.rainDate) { $0.rainDate = nil }
             return kept
         }
     }

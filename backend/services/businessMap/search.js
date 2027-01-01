@@ -432,6 +432,36 @@ async function listingsAnywhere({ q, groups = null, openNow = false, want = NEAR
   return { q, meant: q, listings: [...found.values()].slice(0, want) };
 }
 
+/**
+ * The headquarters of the well-known companies called what was typed (businessCatalog's `headquarters`), wherever they are, as
+ * listings: their kind says so and their town has its state, which is what every app prints under the name.
+ * @returns {Promise<{ listings: object[], isOwn: (name: string) => boolean }>}
+ */
+async function headquartersListings({ q, center = null, now = new Date(), ex: given = null }) {
+  const { places, isOwn } = catalog.headquarters(q);
+  if (!places.length) return { listings: [], isOwn };
+  const ex = given || await exclusions.current();
+  const listings = places
+    .filter((place) => place.on_map && place.open_status !== 'closed' && !exclusions.hides(ex, place.pantopus_id))
+    .map((place) => {
+      const asNow = exclusions.applyOverrideToPlace(place, ex.overrides?.get(place.pantopus_id));
+      const far = center && Number.isFinite(asNow.lat) ? metres(center.lat, center.lng, asNow.lat, asNow.lng) : null;
+      const listing = nearListingOf({ ...asNow, is_home_like: asNow.home_like ? 1 : 0 },
+        businessGroups.groupOf([asNow.category, ...(asNow.categories || [])]) || 'other', far, openNowOf(asNow, now));
+      return {
+        ...listing,
+        headquarters: true,
+        category: 'Headquarters',
+        city: [asNow.city, asNow.state].filter(Boolean).join(', ') || null,
+        // Without its point when its street is hidden, but "Serves Los Gatos" is not what a headquarters does.
+        serves_area: false,
+        // Far away, the town says more than the miles.
+        distance_m: listing.distance_m != null && listing.distance_m <= catalog.AROUND_M ? listing.distance_m : null,
+      };
+    });
+  return { listings, isOwn };
+}
+
 /** A listing as listingsNear has it. */
 function nearListingOf(row, group, distance, open) {
   return {
@@ -553,6 +583,6 @@ function closestWords(handle, q, center, { typing = false, found = 0, nearby = f
 }
 
 module.exports = {
-  listingsForSearch, listingsNear, listingsAnywhere, withExtra, searchRowsInCells, finishSearchFromEntries, wordsOf, closestWords, boxAround,
+  listingsForSearch, listingsNear, listingsAnywhere, headquartersListings, withExtra, searchRowsInCells, finishSearchFromEntries, wordsOf, closestWords, boxAround,
   metres,
 };

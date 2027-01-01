@@ -10,6 +10,7 @@ import type { dispatch } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { businessDispatchPath, dispatchErrorText, dispatchKeys, useDispatchOn, windowText } from '@/lib/dispatch';
+import { isRefusal } from '@/lib/optionalRead';
 import FulfillerActions from './FulfillerActions';
 import { CrewQuoteSheet } from './help/CrewDay';
 
@@ -25,12 +26,14 @@ const URGENCY: Record<string, string> = { emergency: 'Urgent', soon: 'Soon', fle
  * Nothing at all while dispatch is off for this member, or nothing is open.
  */
 export default function BusinessInvites({ businessId, canQuote }: { businessId: string; canQuote: boolean }) {
-  const on = useDispatchOn();
-  const enabled = on && canQuote;
+  const on = useDispatchOn(canQuote);
+  return on && canQuote ? <CurrentRequests key={businessId} businessId={businessId} /> : null;
+}
+
+function CurrentRequests({ businessId }: { businessId: string }) {
   const invites = useQuery({
     queryKey: dispatchKeys.invites(businessId),
     queryFn: () => api.dispatch.listMyInvites({ business_id: businessId }),
-    enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -38,14 +41,28 @@ export default function BusinessInvites({ businessId, canQuote }: { businessId: 
   const jobs = useQuery({
     queryKey: dispatchKeys.jobs(businessId),
     queryFn: () => api.dispatch.listMyJobs({ business_id: businessId, status: 'active' }),
-    enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
   });
+  // Both reads require quotes.manage. A failed refresh keeps the previous
+  // data in the query cache, including any request with an open quote form.
+  if (isRefusal(invites.error) || isRefusal(jobs.error)) return null;
+  if (invites.isError || jobs.isError || invites.isPaused || jobs.isPaused) {
+    return (
+      <p role="status" className="mb-6 text-sm text-app-text-secondary">
+        We couldn’t check your private requests and jobs.{' '}
+        <button type="button" className="font-medium text-violet-600 hover:underline"
+          onClick={() => { void invites.refetch(); void jobs.refetch(); }}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  if (!invites.isFetchedAfterMount || !jobs.isFetchedAfterMount) return null;
   const open = (invites.data?.invites ?? []).filter((invite) => invite?.id && invite.dispatch_id);
   const active = (jobs.data?.dispatches ?? []).filter((job) => job?.id);
-  if (!enabled || (open.length === 0 && active.length === 0)) return null;
+  if (open.length === 0 && active.length === 0) return null;
   return (
     <div className="mb-6 space-y-5">
       {active.length > 0 ? (
