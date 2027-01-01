@@ -230,11 +230,15 @@ class CrewDayStops
                 .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
         }
 
-        internal suspend fun remove(homeId: String) =
+        internal suspend fun remove(
+            homeId: String,
+            allowed: (CrewDayKeptStop) -> Boolean = { true },
+        ): Boolean =
             disk.withLock {
-                val stop = _kept.value[homeId] ?: return@withLock
+                val stop = _kept.value[homeId]?.takeIf(allowed) ?: return@withLock false
                 _kept.update { it - homeId }
                 withContext(Dispatchers.IO) { store.remove(stop) }
+                true
             }
 
         /** Sign-out: nothing stays on the screen; with [files] nothing on the disk either. */

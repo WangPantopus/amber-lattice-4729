@@ -43,6 +43,55 @@ private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way
 private const val NOT_TAKEN = "No report is taken for this home any more."
 private const val NOT_YET = "Something else has to happen at this home first. Your report goes by itself once it can."
 
+private fun CrewDayHomeDto.stopFor(
+    account: String,
+    businessId: String,
+    reason: String,
+    title: String,
+    note: String,
+    until: String?,
+): CrewDayKeptStop =
+    CrewDayKeptStop(
+        account,
+        id,
+        businessId,
+        label,
+        reason,
+        title,
+        note.trim(),
+        System.currentTimeMillis(),
+        manager = managerPhone,
+        until = until,
+    )
+
+/** Under the same home's delivery lock. Preserve the work, including any uncertain earlier attempt. */
+private suspend fun MutableStateFlow<Map<String, CrewDayReport>>.keepDraft(
+    stop: CrewDayKeptStop,
+    keep: suspend (String) -> Boolean,
+): Boolean {
+    val id = stop.homeId
+    update { reports ->
+        val report = reports[id] ?: return@update reports
+        if (report.accountId != stop.accountId || report.stage != CrewDayReport.WAITING) return@update reports
+        reports + (id to report.copy(stage = CrewDayReport.WRITING))
+    }
+    return keep(id)
+}
+
+/** A refusal must leave a durable draft before the stop goes, even across a restart between the writes. */
+private suspend fun CrewDayStops.dismiss(
+    stop: CrewDayKeptStop,
+    reports: MutableStateFlow<Map<String, CrewDayReport>>,
+    keep: suspend (String) -> Boolean,
+    current: () -> Boolean,
+): Boolean {
+    if (!current()) return false
+    if (stop.problem != null && !reports.keepDraft(stop, keep)) return false
+    return remove(stop.homeId) {
+        current() && (it.problem == null || reports.value[it.homeId]?.stage != CrewDayReport.WAITING)
+    }
+}
+
 /** The phone keeps that home as one of a day that is still going on; [opened]: and its worker opened it. */
 private fun List<CrewDayMorningHome>.stillOn(
     homeId: String,
@@ -384,21 +433,7 @@ class CrewDayReports
         ) = halts.pressing(home.id) {
             load()
             val me = account() ?: return@pressing
-            val until = endOf(home)
-            hold(
-                CrewDayKeptStop(
-                    me,
-                    home.id,
-                    businessId,
-                    home.label,
-                    reason,
-                    title,
-                    note.trim(),
-                    System.currentTimeMillis(),
-                    manager = home.managerPhone,
-                    until = until,
-                ),
-            )
+            hold(home.stopFor(me, businessId, reason, title, note, endOf(home)))
             CrewDayReportWorker.lookAfter(context)
             mine(home.id)?.let { CrewDayReportWorker.lookAfterAt(context, setOf(it.end())) }
             sendStop(home.id)
@@ -425,12 +460,16 @@ class CrewDayReports
 
         fun trySendingStop(homeId: String) = sendStop(homeId)
 
-        /** Not stopped after all, or a refusal that was read. A finished report of the same home that waited behind it goes on. */
-        fun takeBackStop(homeId: String) {
+        /** Only taking back a pending stop allows the report behind it to continue. */
+        fun dismissStop(stop: CrewDayKeptStop) {
+            val asked = beforeReading()
+            val id = stop.homeId
             scope.launch {
-                CrewDayReportWorker.cancelStop(context, homeId)
-                turn(homeId).withLock { halts.remove(homeId) }
-                resume()
+                val removed = turn(id).withLock { halts.dismiss(stop, all, ::keep) { isAskers(asked) && mine(id) == stop } }
+                if (removed && stop.problem == null) {
+                    CrewDayReportWorker.cancelStop(context, id)
+                    resume()
+                }
             }
         }
 
@@ -622,7 +661,11 @@ class CrewDayReports
             return turn(homeId).withLock {
                 // The stop goes first. Until it is through, or taken back, nothing says that this home's work was finished.
                 val stop = mine(homeId)
-                if (stop != null && !sent(stop)) return@withLock if (mine(homeId)?.problem == null) Delivery.LATER else Delivery.DONE
+                if (stop != null && !sent(stop)) {
+                    val refused = mine(homeId)?.takeIf { it.problem != null } ?: return@withLock Delivery.LATER
+                    all.keepDraft(refused, ::keep)
+                    return@withLock Delivery.DONE
+                }
                 val report = all.value[homeId]?.takeIf { it.stage == CrewDayReport.WAITING && it.accountId == account() }
                 if (report == null) {
                     Delivery.DONE
