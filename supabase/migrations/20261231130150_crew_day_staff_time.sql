@@ -2,7 +2,7 @@
 -- the existing signatures, callers, grants and lock order stand. No table or data changes.
 -- Roll back the reader first. With team scheduling paused, restore crew_day_busy from
 -- 20261229401020 and crew_day_team_held and crew_day_hold_resources from 20261231101900.
--- Then drop crew_day_staff_time and crew_day_apply_claims.
+-- Then drop crew_day_staff_snapshot, crew_day_staff_time and crew_day_apply_claims in that order.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -59,6 +59,26 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.crew_day_staff_time(uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crew_day_staff_time(uuid, timestamptz, timestamptz) TO service_role;
+
+-- A change between pages can hide a worker even if the total stays the same.
+-- Send one value so the count and every interval come from the same statement.
+CREATE FUNCTION public.crew_day_staff_snapshot(p_business_id uuid, p_from timestamptz, p_to timestamptz)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT jsonb_build_object(
+    'count', count(*),
+    'rows', coalesce(jsonb_agg(jsonb_build_object(
+      'starts_at', t.starts_at, 'ends_at', t.ends_at, 'user_ids', t.user_ids
+    ) ORDER BY t.starts_at, t.ends_at), '[]'::jsonb)
+  )
+  FROM public.crew_day_staff_time(p_business_id, p_from, p_to) t
+$$;
+REVOKE ALL ON FUNCTION public.crew_day_staff_snapshot(uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crew_day_staff_snapshot(uuid, timestamptz, timestamptz) TO service_role;
 
 -- The booking trigger asks in a fresh statement after the business lock.
 CREATE OR REPLACE FUNCTION public.crew_day_busy(p_business_id uuid, p_from timestamptz, p_to timestamptz, p_user_id uuid DEFAULT NULL)
