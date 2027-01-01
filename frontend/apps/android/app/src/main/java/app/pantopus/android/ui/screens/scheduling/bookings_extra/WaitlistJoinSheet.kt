@@ -111,7 +111,7 @@ internal fun WaitlistJoinSheet(
                 FullyBookedPill()
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                     Text(text = "Join the waitlist", style = ExtrasType.header, color = PantopusColors.appText)
-                    Text(text = args.serviceName, style = PantopusTextStyle.body, color = PantopusColors.appText)
+                    Text(text = args.serviceLabel, style = PantopusTextStyle.body, color = PantopusColors.appText)
                     val price = args.listedPrice?.let { "Full price $it" } ?: "Price not listed"
                     Text(text = "${args.hostName} · $price", style = ExtrasType.body13, color = PantopusColors.appTextSecondary)
                 }
@@ -122,29 +122,31 @@ internal fun WaitlistJoinSheet(
                     TimeChoice("Finish by", state.finish, LocalTime.of(INITIAL_FINISH_HOUR, 0), state.editable, viewModel::setFinish)
                     if (state.editable) state.windowError?.let { ExtrasInlineError(message = it) }
                 }
-                LabeledField("Your name (optional)") {
-                    ExtrasInputField(
-                        value = state.name,
-                        onValueChange = viewModel::setName,
-                        placeholder = "Full name",
-                        leadingIcon = PantopusIcon.User,
-                        accent = accent,
-                    )
-                }
-                LabeledField(if (state.signedIn) "Account email" else "Email") {
-                    if (state.signedIn) {
-                        Text(state.email, style = PantopusTextStyle.body, color = PantopusColors.appText)
-                    } else {
+                if (args.provider == null) {
+                    LabeledField("Your name (optional)") {
                         ExtrasInputField(
-                            value = state.email,
-                            onValueChange = viewModel::setEmail,
-                            placeholder = "For a notice if a time opens",
-                            leadingIcon = PantopusIcon.Mail,
+                            value = state.name,
+                            onValueChange = viewModel::setName,
+                            placeholder = "Full name",
+                            leadingIcon = PantopusIcon.User,
                             accent = accent,
-                            keyboardType = KeyboardType.Email,
                         )
                     }
-                    state.contactError?.let { ExtrasInlineError(message = it) }
+                    LabeledField(if (state.signedIn) "Account email" else "Email") {
+                        if (state.signedIn) {
+                            Text(state.email, style = PantopusTextStyle.body, color = PantopusColors.appText)
+                        } else {
+                            ExtrasInputField(
+                                value = state.email,
+                                onValueChange = viewModel::setEmail,
+                                placeholder = "For a notice if a time opens",
+                                leadingIcon = PantopusIcon.Mail,
+                                accent = accent,
+                                keyboardType = KeyboardType.Email,
+                            )
+                        }
+                        state.contactError?.let { ExtrasInlineError(message = it) }
+                    }
                 }
                 Text(
                     text = "Others may hear too. An opening isn't guaranteed. Nothing is held, booked or charged when you join.",
@@ -164,7 +166,7 @@ internal fun WaitlistJoinSheet(
                 ) {
                     Checkbox(checked = state.consent, onCheckedChange = null, enabled = state.editable)
                     Text(
-                        text = "Notify me if a full-price time opens with anyone available. I'll decide whether to book.",
+                        text = args.consent,
                         style = PantopusTextStyle.small,
                         color = PantopusColors.appText,
                     )
@@ -283,7 +285,7 @@ private fun JoinedConfirmation(
         )
         Text(
             text =
-                args.serviceName + " · " + args.hostName + "\n" +
+                args.serviceLabel + " · " + args.hostName + "\n" +
                     args.day.format(dateLabel) + " · " + args.timezone + "\n" +
                     state.start.format(timeLabel) + " – " + state.finish?.format(timeLabel),
             style = PantopusTextStyle.small,

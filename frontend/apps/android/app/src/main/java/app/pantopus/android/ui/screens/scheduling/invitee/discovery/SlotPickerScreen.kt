@@ -224,14 +224,15 @@ private fun SlotPickerLoaded(
             if (state.canWaitlist && state.daySlots.none { it.start != state.takenSlotStart }) {
                 if (state.waitlist != null) {
                     GhostButton(
-                        title = "Join the waitlist",
+                        title = state.waitlist.provider?.let { "Join the waitlist with ${it.name}" } ?: "Join the waitlist",
                         onClick = onWaitlist,
                         modifier = Modifier.fillMaxWidth().testTag("slotPicker.joinWaitlist"),
                     )
                 } else {
                     val message =
                         when {
-                            state.selectedHostId != null -> "To get notices for any worker, choose Anyone first."
+                            state.selectedHostId != null ->
+                                "A notice for this person isn't available here. Choose Anyone for other providers."
                             state.selectedDay == null -> "Choose a day on the calendar to join the waitlist."
                             else -> "The waitlist isn't available for this service."
                         }

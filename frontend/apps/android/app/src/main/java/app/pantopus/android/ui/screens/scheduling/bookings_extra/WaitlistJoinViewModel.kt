@@ -12,6 +12,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings_extra
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.ProviderWaitlistRequest
 import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -44,7 +45,14 @@ import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
-/** Only a public service can collect a waitlist request. There is no worker filter on this API. */
+data class WaitlistProvider(
+    val actorId: String,
+    val hostId: String,
+    val name: String,
+    val minutes: Int,
+)
+
+/** A choice of provider applies only to this service, account and duration. */
 data class WaitlistJoinArgs(
     val slug: String,
     val eventTypeSlug: String,
@@ -56,13 +64,42 @@ data class WaitlistJoinArgs(
     val minimumMinutes: Int,
     val expectedEventTypeId: String? = null,
     val termsRevision: String? = null,
+    val provider: WaitlistProvider? = null,
 ) {
+    val consent: String
+        get() =
+            if (provider == null) {
+                "Notify me if a full-price time opens with anyone available. I'll decide whether to book."
+            } else {
+                "Notify me in Pantopus only for a full-price ${provider.minutes}-minute visit with ${provider.name}. " +
+                    "I'll decide whether to book."
+            }
+
+    val serviceLabel: String
+        get() = if (provider == null) serviceName else "$serviceName · Only ${provider.name} · ${provider.minutes} min"
+
     // atZone silently shifts missing times and chooses one offset for repeated times.
     fun instant(time: LocalTime): Instant? {
         val zone = runCatching { ZoneId.of(timezone) }.getOrNull() ?: return null
         val local = day.atTime(time)
         return zone.rules.getValidOffsets(local).singleOrNull()?.let { local.toInstant(it) }
     }
+}
+
+private fun WaitlistProvider.request(body: PublicWaitlistJoinRequest): ProviderWaitlistRequest? {
+    val event = body.expectedEventTypeId ?: return null
+    val revision = body.termsRevision ?: return null
+    if (body.desiredFrom == null || body.desiredTo == null || body.clientRequestId == null) return null
+    return ProviderWaitlistRequest(
+        actorId = actorId,
+        eventId = event,
+        hostId = hostId,
+        durationMin = minutes,
+        termsRevision = revision,
+        from = body.desiredFrom.orEmpty(),
+        to = body.desiredTo.orEmpty(),
+        clientRequestId = body.clientRequestId.orEmpty(),
+    )
 }
 
 private val emailPattern = Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""")
@@ -192,6 +229,7 @@ class WaitlistJoinViewModel
 
         fun start(args: WaitlistJoinArgs) {
             if (opening == null || opening != account() || _state.value.stopped) return stop(args)
+            if (args.provider != null && args.provider.actorId != opening.userId) return stop(args)
             if (_state.value.args == args) return
             if (_state.value.joining) return stop(args)
             _state.value =
@@ -225,7 +263,9 @@ class WaitlistJoinViewModel
             val current = _state.value
             if (current.args != args || !current.editable) return
             val actor = opening?.takeIf { it.userId == null || it.email == current.email }
-            if (actor == null || actor != account()) return stop()
+            val provider = args.provider
+            val switched = provider != null && provider.actorId != actor?.userId
+            if (actor == null || actor != account() || switched) return stop()
             val body = current.request()
             if (body == null) {
                 _state.compareAndSet(current, current.copy(consent = false))
@@ -252,7 +292,12 @@ class WaitlistJoinViewModel
                                 check(live() && selected != null && selected.userId == actor.userId)
                                 check(selected.sessionId == identity?.second)
                             }
-                        repo.joinWaitlistSignedIn(args.slug, args.eventTypeSlug, body, guard, live)
+                        if (provider == null) {
+                            repo.joinWaitlistSignedIn(args.slug, args.eventTypeSlug, body, guard, live)
+                        } else {
+                            val named = provider.request(body) ?: return@launch stop(pending = false)
+                            repo.joinProviderWaitlist(args.slug, args.eventTypeSlug, named, guard, live)
+                        }
                     }
                 ensureActive()
                 if (!live()) return@launch stop()

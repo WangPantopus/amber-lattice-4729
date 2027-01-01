@@ -317,6 +317,7 @@ class BookerLandingViewModel
                 wantedStart = wantedStart.takeIf { row.slug == service },
                 termsRefresh = termsRefresh,
                 preferredDay = day,
+                waitlistActor = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.id,
             )
         }
 

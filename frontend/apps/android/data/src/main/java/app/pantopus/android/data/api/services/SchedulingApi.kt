@@ -488,6 +488,15 @@ interface SchedulingApi {
         @Body body: PublicCreateBookingRequest,
     ): PublicBookingCreatedResponse
 
+    /** Never retry a provider-specific request on the older, unrestricted endpoint. */
+    @POST("api/public/book/{slug}/{eventTypeSlug}/waitlist/with-provider")
+    suspend fun joinProviderWaitlist(
+        @Path("slug") slug: String,
+        @Path("eventTypeSlug") eventTypeSlug: String,
+        @Body body: RequestBody,
+        @Tag guard: AuthenticatedDispatchGuard,
+    ): PublicWaitlistJoinResponse
+
     /** POST /api/public/book/:slug/:eventTypeSlug/waitlist, backend/routes/schedulingPublic.js:961. */
     @POST("api/public/book/{slug}/{eventTypeSlug}/waitlist")
     suspend fun joinWaitlist(

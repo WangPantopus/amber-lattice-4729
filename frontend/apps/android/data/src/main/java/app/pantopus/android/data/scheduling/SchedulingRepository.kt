@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
+import app.pantopus.android.data.api.models.scheduling.ProviderWaitlistRequest
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
@@ -704,12 +705,23 @@ open class SchedulingRepository
                 api.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = true), current), guard)
             }
 
-        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
-        private fun waitlistBody(
-            request: PublicWaitlistJoinRequest,
+        suspend fun joinProviderWaitlist(
+            slug: String,
+            eventTypeSlug: String,
+            body: ProviderWaitlistRequest,
+            guard: AuthenticatedDispatchGuard,
             current: () -> Boolean,
+        ): NetworkResult<PublicWaitlistJoinResponse> =
+            safeApiCall {
+                api.joinProviderWaitlist(slug, eventTypeSlug, waitlistBody(body, current), guard)
+            }
+
+        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
+        private inline fun <reified T : Any> waitlistBody(
+            request: T,
+            noinline current: () -> Boolean,
         ): RequestBody {
-            val json = moshi.adapter(PublicWaitlistJoinRequest::class.java).toJson(request)
+            val json = moshi.adapter(T::class.java).toJson(request)
             val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
             return object : RequestBody() {
                 override fun contentType() = body.contentType()

@@ -15,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinArgs
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistProvider
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -364,7 +365,9 @@ class SlotPickerViewModel
                     ?: service.priceCents?.takeIf { it > 0 && !service.currency.isNullOrBlank() }?.let {
                         MoneyAndFlag.formatPrice(it, service.currency)
                     }
+            val provider = selectedHostId?.let { id -> providerChoice(args, id, hosts) ?: return null }
             return WaitlistJoinArgs(
+                provider = provider,
                 slug = page,
                 eventTypeSlug = slug,
                 serviceName = args.eventTypeName,
@@ -372,7 +375,7 @@ class SlotPickerViewModel
                 listedPrice = price,
                 day = day,
                 timezone = tzId,
-                minimumMinutes = minutes,
+                minimumMinutes = provider?.minutes ?: minutes,
                 expectedEventTypeId = service.id?.takeIf { it.isNotBlank() } ?: return null,
                 termsRevision = service.termsRevision,
             )
@@ -416,7 +419,7 @@ class SlotPickerViewModel
                     showsPlaceTimes = showsPlaceTimes(),
                     canWaitlist = canWaitlist,
                     waitlist =
-                        if (canWaitlist && selectedHostId == null && daySlots.none { it.start != takenSlotStart }) {
+                        if (canWaitlist && daySlots.none { it.start != takenSlotStart }) {
                             selectedDay?.let { waitlistFor(visibleMonth.atDay(it)) }
                         } else {
                             null
@@ -567,4 +570,20 @@ sealed interface SlotPickerUiState {
     data class Error(
         val message: String,
     ) : SlotPickerUiState
+}
+
+private fun providerChoice(
+    args: SlotPickerArgs,
+    id: String,
+    hosts: List<BookableHostDto>,
+): WaitlistProvider? {
+    val service = args.waitlistService ?: return null
+    val person = hosts.singleOrNull { it.id == id }?.takeIf { it.name.isNotBlank() }
+    val actor = args.waitlistActor
+    val minutes = args.durationMin
+    val offered = service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }
+    val reviewed = !service.priceText.isNullOrBlank() && !service.termsRevision.isNullOrBlank()
+    if (person == null || actor.isNullOrBlank() || id.isBlank()) return null
+    if (!reviewed || minutes == null || minutes !in offered) return null
+    return WaitlistProvider(actor, id, person.name, minutes)
 }
