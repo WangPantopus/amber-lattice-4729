@@ -281,10 +281,15 @@ async function ownCheckouts(bidIds) {
   const ours = new Set(own.map((one) => one.terms_snapshot.acceptance_id));
   return new Set(open.filter((one) => ours.has(one.id)).map((one) => one.bid_id));
 }
-/** The tasks where this helper can still take their offer back while Pantopus asks the poster's bank (wish(…, 'withdraw')): Set(task id). Never while a poster pays by hand. What can't be read shows no button. */
+const STILL_PAYING = 'The payment is being made right now. If it doesn’t go through, you can withdraw then.';
+/**
+ * The tasks where this helper is shown Withdraw while their offer is being paid (wish(…, 'withdraw')): Set(task id). Once Pantopus can book for anybody it is every one of them: otherwise the button would
+ * tell a helper whether Pantopus or the poster is paying (21-hiring-hold-contract.md, 7.1). A payment by hand then refuses the tap. While that is off, only one that Pantopus still asks the bank for.
+ */
 async function withdrawable(bids, userId) {
   const gigIds = bids.filter((one) => one.status === 'pending_payment').map((one) => one.gig_id);
   if (!gigIds.length) return new Set();
+  if (await asksWhatWasRead()) return new Set(gigIds);
   const { data, error } = await hold.attempts().in('terms_snapshot->>gig_id', gigIds).eq('reservation_state', 'reserved').eq('dispatch_state', 'claiming');
   if (error) { logger.warn('taskBooking.withdrawable_unread', { error: error.message }); return new Set(); }
   return new Set(data.filter((one) => String(one.terms_snapshot.helper_id) === String(userId)).map((one) => one.terms_snapshot.gig_id));
@@ -382,4 +387,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, withdrawable, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, withdrawable, STILL_PAYING, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };

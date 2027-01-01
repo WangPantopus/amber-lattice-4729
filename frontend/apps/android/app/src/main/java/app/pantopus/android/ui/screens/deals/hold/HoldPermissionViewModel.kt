@@ -179,6 +179,7 @@ class HoldPermissionViewModel
             val now = _ui.value
             val asked = now.asked ?: return
             if (now.working) return
+            wasUsed = false
             _ui.update { it.copy(working = true, problem = null) }
             viewModelScope.launch {
                 val outcome =
@@ -190,21 +191,30 @@ class HoldPermissionViewModel
                     HoldProof.Outcome.Closed -> _ui.update { it.copy(working = false) }
                     is HoldProof.Outcome.NotProven -> _ui.update { it.copy(working = false, problem = outcome.message) }
                     is HoldProof.Outcome.Refused ->
-                        if (outcome.error.dealCode == TEXT_CHANGED) {
-                            askWords(asked.copy(textKey = null), outcome.error.message)
-                        } else {
-                            refused(outcome.error)
+                        when {
+                            outcome.error.dealCode == TEXT_CHANGED -> askWords(asked.copy(textKey = null), outcome.error.message)
+                            // The page says what stands.
+                            wasUsed -> _ui.update { it.copy(working = false, step = it.sheet.first, words = null, asked = null, problem = null) }
+                            else -> refused(outcome.error)
                         }
                 }
             }
         }
 
-        /** What stands now is what they said yes to, and it didn't before. */
-        private suspend fun nowStands(yes: HoldYes): Boolean {
+        /** The yes counted although its answer was lost, and it was used already: somebody is booked. */
+        private var wasUsed = false
+
+        /** What stands now is what they said yes to, and it didn't before. Null: it was used already, so there is nothing to ask for. */
+        private suspend fun nowStands(yes: HoldYes): Boolean? {
             val before = _ui.value.sheet?.given
             val wanted = if (yes.hold == null) HoldPermissionDto.RESERVE else HoldPermissionDto.HOLD
-            val given = (holds.sheet(dealId) as? NetworkResult.Success)?.data?.given
-            return given?.state == wanted && given != before
+            val fresh = (holds.sheet(dealId) as? NetworkResult.Success)?.data
+            if (fresh != null && fresh.isTask && fresh.given == null && fresh.blocked != null) {
+                wasUsed = true
+                _ui.update { it.with(fresh).copy(working = true) }
+                return null
+            }
+            return fresh?.given?.state == wanted && fresh.given != before
         }
 
         /** The server's own words; what it was about is read once more, since something there changed. */

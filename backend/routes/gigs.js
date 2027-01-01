@@ -5359,6 +5359,7 @@ router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
 
     // Pantopus is asking the poster's bank for them at this moment: kept, and nobody is booked.
     if (bid.status === 'pending_payment' && (await taskBooking.wish(gigId, 'withdraw', userId, { reason }))) return res.json({ message: 'You’ve withdrawn. Nobody was booked.', rebid_available_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() });
+    if (bid.status === 'pending_payment') return res.status(409).json({ error: taskBooking.STILL_PAYING, code: 'BID_BEING_PAID' });
     if (bid.status !== 'pending' && bid.status !== 'countered') {
       return res.status(400).json({ error: 'You can only withdraw pending or countered bids' });
     }
@@ -7956,6 +7957,7 @@ router.delete('/:id/my-bid', verifyToken, async (req, res) => {
 
     if (!existing) return res.status(404).json({ error: 'Bid not found' });
     if (existing.status === 'pending_payment' && (await taskBooking.wish(gigId, 'withdraw', userId))) return res.json({ ok: true, message: 'You’ve withdrawn. Nobody was booked.' });
+    if (existing.status === 'pending_payment') return res.status(409).json({ error: taskBooking.STILL_PAYING, code: 'BID_BEING_PAID' });
     if (existing.status !== 'pending')
       return res.status(400).json({ error: 'Only pending bids can be withdrawn' });
 

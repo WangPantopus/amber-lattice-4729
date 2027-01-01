@@ -1046,6 +1046,9 @@ class MyBidsViewModel
                 return when (tab) {
                     MyBidsTab.ACTIVE ->
                         when {
+                            // Being paid: nothing about it can be edited.
+                            dto.status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING ->
+                                if (dto.isWithdrawable) MyBidsFooter.Offer else MyBidsFooter.None
                             // On a set price there is no counter-offer and no other amount to type in.
                             dto.postedPrice != null -> MyBidsFooter.Offer
                             status is MyBidsStatus.Countered -> MyBidsFooter.CounterRespond
