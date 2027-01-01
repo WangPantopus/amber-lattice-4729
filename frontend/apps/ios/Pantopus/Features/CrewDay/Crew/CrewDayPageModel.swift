@@ -87,6 +87,7 @@ final class CrewDayPageModel {
             guard number == readNumber, busy == nil, !Task.isCancelled, session == CrewDayReports.shared.asked.session else { return }
             needsConfirmationRead = false
             phase = .loaded(day)
+            if day.hasTripConditions, case .confirm = sheet { sheet = nil }
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             let reader = CrewDayReports.shared.asked
             tripReader = busy == nil && day.canEdit && reader.account != nil ? reader : nil

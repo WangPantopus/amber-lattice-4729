@@ -264,7 +264,7 @@ struct CrewDayPageView: View {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
                 }
-                if CrewDayOfferPreview.Offer(day).feePct != nil {
+                if !day.hasTripConditions, CrewDayOfferPreview.Offer(day).feePct != nil {
                     CrewDayPanel(title: "Only you see this") { CrewDayKeeps(offer: .init(day)) }
                 }
                 CrewDayOpening(day: day, model: model)

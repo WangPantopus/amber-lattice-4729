@@ -52,9 +52,34 @@ struct CrewDayCalendarCheckDTO: Decodable, Hashable {
     @Kept var canConfirm: Bool
     @Kept var text: String
 
+    /// Only the crew's calendar response reads private fields. A group needs its own versioned review.
+    let hasTripConditions: Bool
+    let needsGroupReview: Bool
+    let terms: CrewDayTripTerms?
+    let termsText: [String]?
+
     private enum CodingKeys: String, CodingKey {
         case offer, jobs, clash, text
         case canConfirm = "can_confirm"
+    }
+
+    private enum OfferKeys: String, CodingKey {
+        case worth, group
+        case worthText = "worth_text"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        offer = try values.decode(CrewDayProposalDTO.self, forKey: .offer)
+        _jobs = try values.decode(KeptList<CrewDayJobsDTO.Job>.self, forKey: .jobs)
+        _clash = try values.decode(KeptPart<CrewDayJobsDTO.Job>.self, forKey: .clash)
+        _canConfirm = try values.decode(Kept<Bool>.self, forKey: .canConfirm)
+        _text = try values.decode(Kept<String>.self, forKey: .text)
+        let detail = try values.nestedContainer(keyedBy: OfferKeys.self, forKey: .offer)
+        hasTripConditions = detail.contains(.worth) || detail.contains(.worthText)
+        needsGroupReview = detail.contains(.group) && (try? detail.decodeNil(forKey: .group)) != true
+        terms = try? detail.decode(CrewDayTripTerms.self, forKey: .worth)
+        termsText = try? detail.decode([String].self, forKey: .worthText)
     }
 }
 

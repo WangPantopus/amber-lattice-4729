@@ -371,7 +371,7 @@ enum CrewDayCrewEndpoints {
     }
 
     static func calendar(offer id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
+        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
