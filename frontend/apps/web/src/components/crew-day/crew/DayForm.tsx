@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
@@ -156,7 +156,7 @@ interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours
 const readKept = (key: string): Kept | null => {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEPT + key) || 'null') as Kept | null;
-    return kept && Date.now() - kept.at < KEPT_MS ? kept : null;
+    return kept?.form && !privateTrip(kept.form) && !['team_id', 'equipment_ids', 'assigned_user_ids', 'accepts_itself', 'calendar_checked'].some((key) => Object.hasOwn(kept.form, key)) && Date.now() - kept.at < KEPT_MS ? kept : null;
   } catch { return null; }
 };
 export const dropKept = (key: string) => { try { window.sessionStorage.removeItem(KEPT + key); } catch { /* Nothing was kept. */ } };
@@ -167,13 +167,15 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, hideMinimum = false, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, hideMinimum = false, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onRefresh, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
+  onRefresh?: (message: string) => void;
+  onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
   hideMinimum?: boolean; initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
-  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
+  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }, verify: () => Promise<void>) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
 }) {
@@ -366,11 +368,25 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     if (missingIn('work')) setFolds((now) => ({ ...now, trip: true }));
     setTimeout(() => toFirstMissing(box.current), 0);
   };
-  const onSubmit: typeof save = async (data, open, note) => {
-    try { await save({ ...data, ...crew.assignment }, open, note); }
+  const snapshot = JSON.stringify([form, crew.version, tax, note, hours, days, step, useTime]);
+  const latest = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    latest.current = snapshot;
+    return () => { latest.current = null; };
+  }, [snapshot]);
+  const verify = async () => {
+    await crew.verify();
+    if (latest.current !== snapshot) throw new Error('Check your latest choices before saving.');
+  };
+  const refusedWrite = (error: unknown) => {
+    const { status, code, message } = apiError(error);
+    if (status === 401 || status === 403 || status === 404 || status === 410) onDenied?.();
+    else if (code === 'WORTH_UNAVAILABLE' || code === 'CHANGED' || code === 'NOT_EDITABLE') onRefresh?.(message);
+  };
+  const onSubmit = async (data: Form, open: boolean, note: Parameters<typeof save>[2]) => {
+    try { await save({ ...data, ...crew.assignment }, open, note, verify); }
     catch (error) {
-      const { status } = apiError(error);
-      if (status === 401 || status === 403) onDenied?.();
+      refusedWrite(error);
       crew.refused(error);
       if (concernsTeam(error)) {
         if (apiError(error).code === 'TEAM_NEEDED') setAskTeam(true);
@@ -381,7 +397,7 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
     }
   };
   const submit = async (open: boolean) => {
-    if (busy) return;
+    if (busy || templated === 'saving') return;
     if (crew.why) {
       if (steps && step !== 'work') goTo('work');
       stop(crew.why);
@@ -608,16 +624,17 @@ export default function DayForm({ businessId, hideMinimum = false, dayId = null,
   }
 
   const saveAsTemplate = async () => {
+    if (!onSaveTemplate || busy || templated === 'saving') return;
     const why = missingIn('prices');
     if (why) { stop(why); return; }
     setTemplated('saving');
     const { price_options, add_ons, included, excluded, outside_only, prep_note, capacity: homes, radius_m, minutes_per_home } = form;
     try {
-      await crewDays.saveTemplate(businessId, form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null });
+      await onSaveTemplate(form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null }, verify);
       setTemplated('saved');
-    } catch (error) { setProblem(apiError(error).message); setTemplated(''); }
+    } catch (error) { refusedWrite(error); setProblem(apiError(error).message); setTemplated(''); }
   };
-  const template = list.templates && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
+  const template = onSaveTemplate && list.templates && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
     : <button type="button" className={`${quietButton} -ml-3 !text-app-business`} disabled={templated === 'saving'} onClick={() => void saveAsTemplate()}><Busy on={templated === 'saving'}>{list.templates.some((one) => one.service === form.service) ? 'Update my template with this' : 'Keep this as my template'}</Busy></button>);
   const short = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const homesThatFit = Math.min(form.capacity, fits ?? form.capacity);
