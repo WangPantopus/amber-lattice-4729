@@ -44,14 +44,17 @@ internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check 
 
 internal val CrewDayPayNote.cardChange: Boolean get() = kind == CrewDayPayTap.Card.name
 
-internal val NetworkError.unconfirmedCard: Boolean
-    get() = crewDayCode == "CARD_STATUS_ONLY" || gotNoAnswer
+private const val REQUEST_TIMEOUT = 408
+private const val RATE_LIMITED = 429
+
+private val NetworkError.missingCardReply: Boolean
+    get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
 
 /** Closing a duplicate doesn't settle the original change. No later payment or hold identifies that change. */
 internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitResponse>): Boolean {
     if (!cardChange) return false
     val error = (answer as? NetworkResult.Failure)?.error
-    if (error?.unconfirmedCard == true) return true
+    if (error?.crewDayCode == "CARD_STATUS_ONLY" || error?.missingCardReply == true) return true
     if (tryId == null) return false
     val mine = ofMine(answer)
     return mine?.known != true || (mine.outcome == "refused" && !mine.again)
@@ -59,7 +62,12 @@ internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitRes
 
 /** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
-    if (tryId != null) ofMine(answer)?.known == true else answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+    when {
+        tryId != null -> ofMine(answer)?.known == true
+        answer !is NetworkResult.Failure -> true
+        cardChange -> !answer.error.missingCardReply
+        else -> !answer.error.gotNoAnswer
+    }
 
 internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
 
