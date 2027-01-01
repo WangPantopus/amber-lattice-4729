@@ -284,6 +284,9 @@ sealed interface ListingOffersEvent {
     data class ShowError(val message: String) : ListingOffersEvent
 }
 
+/** The server takes a yes to an offer of money only while the item is on sale. */
+internal val ListingDto.takesAYes: Boolean get() = status == null || status == "active"
+
 /**
  * T5.3.4 — Listing offers. Drives the screen against the shared
  * [ListOfRowsScreen]. See iOS counterpart for the mapping tables.
@@ -314,6 +317,10 @@ class ListingOffersViewModel
                 isLeading: Boolean,
                 now: Instant = Instant.now(),
                 callbacks: RowCallbacks = RowCallbacks(),
+                /** An item that is off sale takes no yes, so neither that nor a counter is offered. */
+                onSale: Boolean = true,
+                /** Who a trade keeps the item for. */
+                keptFor: String? = null,
             ): RowModel {
                 val status = ListingOfferStatus.fromRaw(offer.status)
                 val footer = footerFor(status)
@@ -329,6 +336,11 @@ class ListingOffersViewModel
                             tint = RowChip.Tint.Status(status.chipVariant),
                         ),
                     )
+                val kept = keptFor != null && (status == ListingOfferStatus.Pending || status == ListingOfferStatus.Countered)
+                if (kept) {
+                    val tint = RowChip.Tint.Status(StatusChipVariant.Info)
+                    chips.add(RowChip(text = "Kept for $keptFor", icon = PantopusIcon.Lock, tint = tint))
+                }
                 if (status == ListingOfferStatus.Countered && offer.counterAmount != null) {
                     chips.add(
                         RowChip(
@@ -358,10 +370,12 @@ class ListingOffersViewModel
                     trailing = RowTrailing.PriceStack(amount = amount, sublabel = asking),
                     onTap = callbacks.onTap,
                     chips = chips,
+                    // At large text the lock chip goes onto a line of its own instead of being cut off.
+                    wrapChips = kept,
                     metaTail = metaTail(offer, index, total, now),
                     note = offer.message?.takeIf { it.isNotEmpty() },
                     highlight = if (isLeading) RowHighlight.Leading else null,
-                    footer = footerActions(footer, callbacks),
+                    footer = footerActions(footer, callbacks, onSale),
                 )
             }
 
@@ -377,13 +391,14 @@ class ListingOffersViewModel
             private fun footerActions(
                 variant: ListingOfferFooter,
                 callbacks: RowCallbacks,
+                onSale: Boolean,
             ): RowFooter? =
                 when (variant) {
                     ListingOfferFooter.None -> null
                     ListingOfferFooter.RespondPending ->
                         RowFooter(
                             actions =
-                                listOf(
+                                listOfNotNull(
                                     RowFooterAction(
                                         title = "Decline",
                                         icon = PantopusIcon.X,
@@ -395,13 +410,13 @@ class ListingOffersViewModel
                                         icon = PantopusIcon.ArrowsRepeat,
                                         variant = CompactButtonVariant.Ghost,
                                         onClick = callbacks.onCounter,
-                                    ),
+                                    ).takeIf { onSale },
                                     RowFooterAction(
                                         title = "Accept",
                                         icon = PantopusIcon.Check,
                                         variant = CompactButtonVariant.Primary,
                                         onClick = callbacks.onAccept,
-                                    ),
+                                    ).takeIf { onSale },
                                 ),
                         )
                     ListingOfferFooter.UndoCounter ->
@@ -620,7 +635,7 @@ class ListingOffersViewModel
             }
         }
 
-        private val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
+        val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
         private val listingTitleHint: String? = savedStateHandle.get<String>(LISTING_TITLE_HINT_KEY)
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
@@ -659,6 +674,7 @@ class ListingOffersViewModel
         private var listing: ListingDto? = null
         private var offers: List<ListingOfferDto> = emptyList()
         private var loadedAtLeastOnce = false
+        private var keptFor: String? = null
         private var sort: ListingOffersSort = ListingOffersSort.HighestOffer
         private var pendingCheckoutOfferId: String? = null
         private var pendingCheckoutUserId: String? = null
@@ -705,6 +721,17 @@ class ListingOffersViewModel
         }
 
         fun refresh() = reload()
+
+        /**
+         * Who a trade keeps the item for, or null. The item is read again whenever that changes: a hold takes the
+         * offers' "Accept" and "Counter" away, and calling the trade off brings it back.
+         */
+        fun keptByTrade(firstName: String?) {
+            if (firstName == keptFor) return
+            keptFor = firstName
+            if (loadedAtLeastOnce) applyState()
+            reload()
+        }
 
         fun loadMoreIfNeeded() = Unit
 
@@ -771,9 +798,12 @@ class ListingOffersViewModel
                         index = index,
                         total = total,
                         askingPrice = listingSnapshot?.price,
-                        isLeading = dto.id == leadingId,
+                        // No offer leads while the item is somebody's already.
+                        isLeading = dto.id == leadingId && keptFor == null,
                         now = now,
                         callbacks = callbacksFor(dto),
+                        onSale = listingSnapshot?.takesAYes != false,
+                        keptFor = keptFor,
                     )
                 }
             _state.value =

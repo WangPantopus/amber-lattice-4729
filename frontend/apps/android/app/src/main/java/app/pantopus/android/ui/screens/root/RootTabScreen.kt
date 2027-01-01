@@ -8794,6 +8794,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.editListing(dto.id))
                         },
                         items = rememberListingItemRoutes(navController),
+                        trades = rememberTradeRoutes(navController),
                         onFindSimilar = {
                             // Back to the marketplace this listing was opened from, else open it.
                             if (!navController.popBackStack(ChildRoutes.MARKETPLACE, inclusive = false)) {
@@ -8817,8 +8818,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Listing offers", navController)
                     val listingId = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_ID_KEY).orEmpty()
                     val listingTitle = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_TITLE_KEY).orEmpty()
-                    OfferInboxOr(navController, listingId, listingTitle) {
+                    OfferInboxOr(navController, listingId, listingTitle) { tradeRoutes ->
                         ListingOffersScreen(
+                            tradeRoutes = tradeRoutes,
                             onBack = { navController.popBackStack() },
                             onShareListing = {
                                 appContext.shareText(
@@ -8877,6 +8879,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         ),
                 ) {
                     InvoiceDetailScreen(onBack = { navController.popBackStack() })
+                }
+                composable(
+                    route = TRADE_OFFER_PATTERN,
+                    arguments =
+                        listOf(
+                            navArgument("listingId") { type = NavType.StringType },
+                            navArgument("tradeId") { type = NavType.StringType },
+                        ),
+                ) { entry ->
+                    if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Trade offer", navController)
+                    TradeOfferPage(navController, entry)
                 }
                 composable(ChildRoutes.COMPOSE_LISTING) {
                     // Launch cut #3 (Marketplace): hidden for the first launch.
