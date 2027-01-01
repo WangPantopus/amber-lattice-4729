@@ -2,22 +2,12 @@
 //  BusinessInvoicesView.swift
 //  Pantopus
 //
-//  A10.7 owner surface — "Invoices & links". Status-filter chips over a
-//  paged list of invoice, pay-link and counter-payment cards (who · dates ·
-//  total · kind badge · status pill · line items · platform fee), the Send
-//  sheet (named invoice · pay-link · counter QR), a paid row's payment and
-//  refund sheet, and a destructive Void behind a confirm. Sending, voiding
-//  and refunding follow the server's `finance.manage`. On a big screen the
-//  picked one opens beside the list: its lines and actions, or its payment.
-//
-//  Mirrors RN `src/components/business/tabs/InvoicesTab.tsx` and Android
-//  `BusinessInvoicesScreen.kt`.
-//
-
 import SwiftUI
 
 /// Invoicing surface for a single business (finance.view).
 public struct BusinessInvoicesView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var hidden
     @State private var viewModel: BusinessInvoicesViewModel
     @State private var sendModel: BusinessSendViewModel?
     @State private var voidTarget: BusinessInvoiceRow?
@@ -93,20 +83,24 @@ public struct BusinessInvoicesView: View {
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessInvoices.screen")
-        .task { await viewModel.load() }
+        .task(id: isActive) {
+            if isActive { await viewModel.load() }
+        }
+        .onChange(of: hidden || scenePhase == .background, initial: true) { _, leave in
+            if leave { leaveInvoices() }
+        }
+        .onChange(of: viewModel.currentAccount) { _, current in if !current { leaveInvoices() } }
+        .onChange(of: viewModel.canManage) { _, allowed in if !allowed { voidTarget = nil } }
         .onChange(of: viewModel.state) { _, state in follow(state) }
         .onChange(of: rows.isEmpty, initial: true) { _, isEmpty in if !isEmpty { hasHadRows = true } }
-        .sheet(item: $sendModel) { model in
+        .sheet(item: $sendModel, onDismiss: refreshAfterSheet) { model in
             CreateBusinessInvoiceSheet(
                 viewModel: model,
                 onSent: { message in
                     sendModel = nil
-                    Task { await viewModel.didSend(message) }
+                    viewModel.didSend(message)
                 },
-                onDismiss: {
-                    sendModel = nil
-                    Task { await viewModel.refresh() }
-                },
+                onDismiss: { sendModel = nil },
                 onOpenPayouts: onOpenPayouts.map { open in
                     {
                         sendModel = nil
@@ -115,18 +109,40 @@ public struct BusinessInvoicesView: View {
                 }
             )
         }
-        .sheet(item: $paymentTarget) { target in
+        .sheet(item: $paymentTarget, onDismiss: refreshAfterSheet) { target in
             BusinessPaymentDetailSheet(
                 businessId: viewModel.businessId,
                 paymentId: target.id,
                 canRefund: viewModel.canRefund
-            ) { Task { await viewModel.refresh() } }
+            )
         }
         .overlay(alignment: .bottom) { actionToast }
     }
+}
+
+private extension BusinessInvoicesView {
+    var isActive: Bool {
+        !hidden && scenePhase == .active && viewModel.currentAccount
+    }
+
+    func leaveInvoices() {
+        viewModel.leave()
+        voidTarget = nil
+        if !viewModel.currentAccount {
+            sendModel = nil
+            paymentTarget = nil
+            isRefunding = false
+        }
+        if !isRefunding { opened = nil }
+    }
+
+    func refreshAfterSheet() {
+        guard isActive else { return }
+        Task { await viewModel.refresh() }
+    }
 
     /// What Void asks first, at the card's button.
-    private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
+    func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
         BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
             Task {
                 // Not in what was read again: it has left this filter, or is on a later page. Nothing left to do with it.
@@ -137,30 +153,31 @@ public struct BusinessInvoicesView: View {
 
     /// The list's cards ask only while none is open: in a window too narrow for both, the list waits behind the opened
     /// invoice, and that one's own card asks.
-    private var listVoidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)? {
+    var listVoidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)? {
         guard opened == nil else { return nil }
         return { place in voidQuestion(place) }
     }
 
     /// Void follows the server's `finance.manage`.
-    private var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
+    var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
         guard viewModel.canManage else { return nil }
         return { row in voidTarget = row }
     }
 
     /// A paid row opens its payment only while the server can show one.
-    private var openPaymentAction: (@MainActor (String) -> Void)? {
+    var openPaymentAction: (@MainActor (String) -> Void)? {
         guard viewModel.opensPayments else { return nil }
         return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
     }
 
-    private func openSend() {
+    func openSend() {
+        guard isActive, viewModel.canManage, !isRefunding else { return }
         sendModel = BusinessSendViewModel(businessId: viewModel.businessId, access: viewModel.access)
     }
 
     // MARK: - Filter chips
 
-    private var filterRail: some View {
+    var filterRail: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(BusinessInvoiceFilter.allCases) { option in
@@ -203,7 +220,7 @@ public struct BusinessInvoicesView: View {
     /// The chips and every state sit in one vertical scroll view, so the chips scroll with the list. Pinned above the
     /// list in a horizontal scroll view of their own they were the first scroll view under the navigation bar and
     /// were laid out (the accessibility tree lists them) but never painted on iOS 26.
-    private func list(beside: Bool) -> some View {
+    func list(beside: Bool) -> some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 filterRail
@@ -219,12 +236,12 @@ public struct BusinessInvoicesView: View {
         .offersKeys(create: createKey)
     }
 
-    private var createKey: AppCommandAction? {
+    var createKey: AppCommandAction? {
         viewModel.canManage && !isRefunding ? AppCommandAction(title: "New Invoice") { openSend() } : nil
     }
 
     /// Nothing sent or paid yet, or the first read failed: there is nothing to filter or pick.
-    private var isNew: Bool {
+    var isNew: Bool {
         guard !hasHadRows else { return false }
         return switch viewModel.state {
         case .loading, .loaded: false
@@ -234,7 +251,7 @@ public struct BusinessInvoicesView: View {
     }
 
     /// Until the first one a big screen has the note alone, in the middle of the page.
-    private var noteAlone: some View {
+    var noteAlone: some View {
         ScrollView {
             stateBody(beside: false)
                 .centeredClearOfFold(minHeight: pageHeight)
@@ -244,7 +261,7 @@ public struct BusinessInvoicesView: View {
         .offersKeys(create: createKey)
     }
 
-    @ViewBuilder private func stateBody(beside: Bool) -> some View {
+    @ViewBuilder func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingSkeleton
@@ -278,7 +295,7 @@ public struct BusinessInvoicesView: View {
     }
 
     /// Beside the list a tap opens it, with its lines and actions; elsewhere the card has them.
-    private func card(_ row: BusinessInvoiceRow, beside: Bool) -> BusinessInvoiceCard {
+    func card(_ row: BusinessInvoiceRow, beside: Bool) -> BusinessInvoiceCard {
         if beside {
             return BusinessInvoiceCard(
                 row: row,
@@ -297,7 +314,7 @@ public struct BusinessInvoicesView: View {
         ) { viewModel.didCopyLink() }
     }
 
-    private var nothingYet: some View {
+    var nothingYet: some View {
         EmptyState(
             icon: .receiptText,
             headline: viewModel.filter == .all
@@ -315,7 +332,7 @@ public struct BusinessInvoicesView: View {
         .accessibilityIdentifier("businessInvoices.empty")
     }
 
-    private var loadingSkeleton: some View {
+    var loadingSkeleton: some View {
         VStack(spacing: Spacing.s3) {
             ForEach(0..<4, id: \.self) { _ in
                 Shimmer(height: 132, cornerRadius: Radii.lg)
@@ -327,7 +344,7 @@ public struct BusinessInvoicesView: View {
 
     // MARK: - Action toast
 
-    @ViewBuilder private var actionToast: some View {
+    @ViewBuilder var actionToast: some View {
         switch viewModel.action {
         case let .succeeded(message):
             toast(message, background: Theme.Color.successSolid)
@@ -338,7 +355,7 @@ public struct BusinessInvoicesView: View {
         }
     }
 
-    private func toast(_ message: String, background: Color) -> some View {
+    func toast(_ message: String, background: Color) -> some View {
         Text(message)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Theme.Color.appTextInverse)
@@ -391,7 +408,10 @@ private extension BusinessInvoicesView {
         switch state {
         case let .loaded(rows): listed = rows
         case .empty: listed = []
-        case .loading, .error: return
+        case .loading: return
+        case .error:
+            opened = nil
+            return
         }
         if let now = listed.first(where: { $0.id == open.id }) {
             opened = now
@@ -403,7 +423,7 @@ private extension BusinessInvoicesView {
 
     /// A paid one's payment, with its refund; any other with its lines and what can be done with it.
     @ViewBuilder func detail(_ row: BusinessInvoiceRow) -> some View {
-        if let paymentId = row.paymentId, viewModel.opensPayments {
+        if let paymentId = row.paymentId, viewModel.opensPayments || isRefunding {
             BusinessPaymentDetailSheet(
                 businessId: viewModel.businessId,
                 paymentId: paymentId,
@@ -411,7 +431,12 @@ private extension BusinessInvoicesView {
                 isBesideList: true,
                 items: row.lineItems,
                 onChanged: { Task { await viewModel.refresh() } },
-                onRefunding: { isRefunding = $0 }
+                onRefunding: { working in
+                    isRefunding = working
+                    if !working {
+                        if isActive { follow(viewModel.state) } else { opened = nil }
+                    }
+                }
             )
         } else {
             ScrollView {
@@ -456,26 +481,20 @@ private extension BusinessInvoicesView {
 
 #Preview("Invoices") {
     NavigationStack {
-        BusinessInvoicesView(
-            viewModel: BusinessInvoicesViewModel(
-                businessId: "biz",
-                rows: [
-                    BusinessInvoiceRow(
-                        id: "1",
-                        recipientName: "Jamal T.",
-                        createdLabel: "Mar 4, 2026",
-                        dueLabel: "Due Mar 18, 2026",
-                        totalLabel: "$180.00",
-                        feeLabel: "$9.00",
-                        status: "sent",
-                        memo: "Deep clean, 2 bedrooms",
-                        lineItems: [
-                            BusinessInvoiceRow.LineItem(id: 0, title: "Deep clean ×2", amountLabel: "$180.00")
-                        ],
-                        canVoid: true
-                    )
-                ]
-            )
+        let row = BusinessInvoiceRow(
+            id: "1",
+            recipientName: "Jamal T.",
+            createdLabel: "Mar 4, 2026",
+            dueLabel: "Due Mar 18, 2026",
+            totalLabel: "$180.00",
+            feeLabel: "$9.00",
+            status: "sent",
+            memo: "Deep clean, 2 bedrooms",
+            lineItems: [
+                BusinessInvoiceRow.LineItem(id: 0, title: "Deep clean ×2", amountLabel: "$180.00")
+            ],
+            canVoid: true
         )
+        BusinessInvoicesView(viewModel: BusinessInvoicesViewModel(businessId: "biz", rows: [row]))
     }
 }
