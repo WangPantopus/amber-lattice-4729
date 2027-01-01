@@ -116,6 +116,7 @@ extension View {
 private struct CrewDayCalendarPresenter: ViewModifier {
     let review: CrewDayCalendarReview
     let enabled: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
@@ -129,6 +130,8 @@ private struct CrewDayCalendarPresenter: ViewModifier {
                 if now { review.appear(id) } else { review.leave(id) }
             }
             .onDisappear { review.leave(id) }
+            // The calendars can change while Pantopus is away. An old tick never stands for them: the step is asked anew.
+            .onChange(of: scenePhase) { _, phase in if phase == .background { review.answer(false) } }
             .sheet(item: pending) { question in
                 CrewDayCalendarQuestion(question: question, review: review).id(question.id)
             }
