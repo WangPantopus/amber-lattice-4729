@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
@@ -425,7 +426,7 @@ class InviteeConfirmViewModel
             val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
             offers?.awaitReleases()
             if (!checkReviewer(a) || !checkOpening(a) || !checkReviewer(a)) return false
-            unpaidCoupon.asked(offer)
+            unpaidCoupon.asked(offer, a.reviewerId)
             return true
         }
 
@@ -651,9 +652,11 @@ class InviteeConfirmViewModel
         /** The card form was closed: only the server's "not paid" lets leaving free the time and the coupon. */
         private fun checkNotPaid(review: InviteeConfirmArgs) {
             val token = _state.value.manageToken ?: return unpaidCoupon.stopPaying(notPaid = false)
+            unpaidCoupon.check()
             _state.update { it.copy(submitting = true, errorMessage = null) }
             viewModelScope.launch {
-                val result = repo.confirmBookingPayment(token)
+                // Back waits for this: a slow line ends in an error, not in a screen that never lets go.
+                val result = withTimeoutOrNull(CHECK_MS) { repo.confirmBookingPayment(token) }
                 if (!checkReviewer(review) || token != _state.value.manageToken) return@launch
                 val code = (result as? NetworkResult.Failure)?.let { (errors.decode(it.error) as? SchedulingError.Generic)?.code }
                 unpaidCoupon.stopPaying(notPaid = code == PAYMENT_NOT_COMPLETE)
@@ -779,6 +782,7 @@ class InviteeConfirmViewModel
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             const val PAYMENT_NOT_COMPLETE = "PAYMENT_NOT_COMPLETE"
             const val BOOKING_CHANGED = "BOOKING_CHANGED"
+            const val CHECK_MS = 20_000L
             val REVIEW_CHANGED = setOf("BOOKING_TERMS_CHANGED", "BOOKING_SESSION_CHANGED")
             const val CONFLICT = 409
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")

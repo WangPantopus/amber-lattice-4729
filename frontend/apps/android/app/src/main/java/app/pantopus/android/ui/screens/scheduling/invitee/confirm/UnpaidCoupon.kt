@@ -29,15 +29,21 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
     private var deliveryId: String? = null
     private var version: String? = null
     private var tried: String? = null
+    private var userId: String? = null
     private var paying = false
+    private var checking = false
 
     /** Whether the server's "not paid" would give the name back. */
     val mayComeBack: Boolean get() = paying && tried != null
 
-    /** A booking is asked for, with the coupon of the offer [deliveryId]; null without one. */
-    fun asked(deliveryId: String?) {
+    /** [userId] asks for a booking, with the coupon of the offer [deliveryId]; null without one. */
+    fun asked(
+        deliveryId: String?,
+        userId: String?,
+    ) {
         forget()
         this.deliveryId = deliveryId
+        this.userId = userId
     }
 
     /** The booking was made and waits to be paid for. [version]: the server's name for the hold, if it came. */
@@ -52,11 +58,17 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
         paying = true
     }
 
+    /** The card form was closed, and the server is asked whether anything was paid. */
+    fun check() {
+        checking = true
+    }
+
     /** The card form is gone. [notPaid]: they closed it, and the server says nothing was paid. */
     fun stopPaying(notPaid: Boolean) {
         version = tried.takeIf { notPaid }
         tried = null
         paying = false
+        checking = false
     }
 
     /** It is paid, closed by the server, or somebody else's: nothing here is left to let go of. */
@@ -64,16 +76,22 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
         deliveryId = null
         version = null
         tried = null
+        userId = null
         paying = false
+        checking = false
     }
 
-    /** They left it unpaid. Asked once; when that can't be, they are told where the booking is. */
+    /**
+     * They left it unpaid. Asked once; when that can't be, or the server's word about the closed card form is still missing,
+     * they are told where the booking is. Nothing is said over an open card form.
+     */
     fun letGo() {
-        val offer = deliveryId.takeUnless { paying }
+        val offer = deliveryId.takeIf { !paying || checking }
         val name = version
+        val whose = userId
         forget()
-        if (offer == null) return
-        if (name == null) offers?.noteBookingHeld() else offers?.releaseDetached(offer, name)
+        if (offer == null || whose == null) return
+        if (name == null) offers?.noteBookingHeld(whose) else offers?.releaseDetached(offer, name, whose)
     }
 }
 

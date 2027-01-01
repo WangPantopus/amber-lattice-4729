@@ -420,7 +420,12 @@ private fun ConfirmFooter(
                     ) {
                         Shimmer(width = 320.dp, height = 46.dp, cornerRadius = Radii.lg)
                         Text(
-                            text = if (state.step == ConfirmStep.Details) "Submitting your booking" else "Confirming your booking",
+                            text =
+                                when (state.step) {
+                                    ConfirmStep.Details -> "Submitting your booking"
+                                    ConfirmStep.Payment -> "Checking your payment"
+                                    else -> "Confirming your booking"
+                                },
                             style = PantopusTextStyle.caption,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.appTextMuted,

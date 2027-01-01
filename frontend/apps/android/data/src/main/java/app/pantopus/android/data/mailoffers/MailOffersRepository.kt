@@ -160,21 +160,19 @@ class MailOffersRepository
         ): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId, OfferReleaseRequest(version)) }
 
         /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
-        fun releaseDetached(deliveryId: String) = detach(deliveryId, version = null)
+        fun releaseDetached(deliveryId: String) = detach(deliveryId) { release(deliveryId) }
 
         /**
-         * Lets go of the unpaid booking whose hold [version] names (`reservation_version`), as its checkout got it when it took
-         * the coupon. When it is another by now nothing is let go, and it is never asked again without the name. Any refusal, or
-         * no answer, leaves the booking standing as far as anybody knows: [bookingHeld] says so.
+         * Lets go of [userId]'s unpaid booking whose hold [version] names (`reservation_version`), as its checkout got it when it
+         * took the coupon. When it is another by now nothing is let go, and it is never asked again without the name. Any refusal,
+         * or no answer, leaves the booking standing as far as anybody knows: [bookingHeld] says so. Never sent by another account.
          */
         fun releaseDetached(
             deliveryId: String,
             version: String,
-        ) {
-            val userId = account() ?: return
-            detach(deliveryId, version) { answer ->
-                if (answer is NetworkResult.Failure && userId == account()) noteBookingHeld()
-            }
+            userId: String,
+        ) = detach(deliveryId) {
+            if (account() == userId && release(deliveryId, version) is NetworkResult.Failure) noteBookingHeld(userId)
         }
 
         private val _bookingHeld = MutableStateFlow<String?>(null)
@@ -182,8 +180,8 @@ class MailOffersRepository
         /** Whose unpaid booking was left and may still hold its time and coupon: they are shown the way to My bookings. */
         val bookingHeld: StateFlow<String?> = _bookingHeld.asStateFlow()
 
-        fun noteBookingHeld() {
-            _bookingHeld.value = account()
+        fun noteBookingHeld(userId: String) {
+            _bookingHeld.value = userId
         }
 
         fun bookingHeldSeen() {
@@ -192,8 +190,7 @@ class MailOffersRepository
 
         private fun detach(
             deliveryId: String,
-            version: String?,
-            onAnswer: (NetworkResult<OfferReleaseDto>) -> Unit = {},
+            ask: suspend () -> Unit,
         ) {
             val previous = pendingReleases[deliveryId]
             var job: Job? = null
@@ -201,7 +198,7 @@ class MailOffersRepository
                 detached.launch(start = CoroutineStart.LAZY) {
                     previous?.join()
                     try {
-                        onAnswer(release(deliveryId, version))
+                        ask()
                     } finally {
                         job?.let { pendingReleases.remove(deliveryId, it) }
                     }
