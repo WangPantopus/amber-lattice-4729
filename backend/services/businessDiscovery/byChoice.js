@@ -14,12 +14,20 @@ const choicesOf = (item, left = () => true) => (Array.isArray(item.modifiers) ? 
   .flatMap((group) => { const options = (group.options || []).filter(left); return options.length ? [group.name, ...options.map((option) => option.name)] : []; });
 const mentions = (item, thing, choices) => mentionsAll([item.name, item.description, ...(item.tags || []), ...choices], thing);
 
+/** What to look for among things with choices, any of the words; null where one word is all there is. */
+function wordsFor(thing) {
+  const words = askedWords(thing);
+  return words.length < 2 ? null : words.join(' or ');
+}
+/** Whether a thing has every word, its choices read with it. */
+const answers = (item, thing) => mentions(item, thing, choicesOf(item));
+
 /** The things that have every word only together with their choices. `look` is the same search for other words. */
 async function found(look, thing, text) {
-  const words = askedWords(thing);
-  if (words.length < 2) return [];
+  const words = wordsFor(thing);
+  if (!words) return [];
   const said = askedOf(text);
-  return (await look(words.join(' or '), { withChoices: true })).filter((item) => mentions(item, thing, choicesOf(item)) && (!said.length || saysSo(item, said)));
+  return (await look(words, { withChoices: true })).filter((item) => answers(item, thing) && (!said.length || saysSo(item, said)));
 }
 
 /**
@@ -29,7 +37,7 @@ function inChoice(item, thing) {
   const chosen = [...choicesSaid(item, thing).values()];
   // "Size 10", and the one that is called "US 10" is sold out.
   const gone = chosen.some((option) => option.sold_out === true)
-    || (mentions(item, thing, choicesOf(item)) && !mentions(item, thing, choicesOf(item, (option) => option.sold_out !== true)));
+    || (answers(item, thing) && !mentions(item, thing, choicesOf(item, (option) => option.sold_out !== true)));
   if (!chosen.length && !gone) return item;
   const more = chosen.reduce((sum, option) => sum + (Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0), 0);
   return {
@@ -50,4 +58,4 @@ async function withChoices(matches, { look, text }) {
   return [...matches, ...more].map((item) => inChoice(item, thing)).filter((item) => mostCents == null || (item.price_cents != null && item.price_cents <= mostCents));
 }
 
-module.exports = { withChoices };
+module.exports = { wordsFor, answers, withChoices };
