@@ -113,8 +113,12 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
-   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
-   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
    Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
    all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
    missing is written then, or that yes is shut out for good. It never counts as done because it had begun.
