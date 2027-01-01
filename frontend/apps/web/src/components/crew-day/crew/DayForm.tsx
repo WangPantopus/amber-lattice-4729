@@ -602,7 +602,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
   const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
   const loadNew = async () => {
-    if (!onLoadNew || busy) return;
+    if (!onLoadNew || busy || templated === 'saving') return;
     setBusy('new');
     try { await onLoadNew(); }
     catch {
@@ -613,7 +613,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const trouble = <>
     <Problem>{problem}</Problem>
     {onLoadNew && <div className="space-y-1.5">
-      <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void loadNew()}><Busy on={busy === 'new'}>Load the new version</Busy></button>
+      <button type="button" className={secondaryButton} disabled={busy !== null || templated === 'saving'} onClick={() => void loadNew()}><Busy on={busy === 'new'}>Load the new version</Busy></button>
       {!keepAs && <p className="text-sm leading-5 text-app-text-secondary">It replaces what you typed here. Until then, changes can't be saved.</p>}
     </div>}
   </>;

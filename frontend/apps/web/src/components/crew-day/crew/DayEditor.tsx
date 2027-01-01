@@ -2,7 +2,7 @@
 
 import { useCalendarCheck } from './CalendarCheck';
 import { useCrewAccess } from './useCrewAccess';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -68,6 +68,13 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
   const [behind, setBehind] = useState(false);
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState('');
+  const told = useRef<HTMLParagraphElement>(null);
+  // A whole new form came: start at its top, with the words that say so.
+  useEffect(() => {
+    if (!version) return;
+    window.scrollTo({ top: 0 });
+    told.current?.focus({ preventScroll: true });
+  }, [version]);
   const { ask, revoke, current } = useCrewAccess(denied);
   const from = dayId ?? repeat;
   const read = useCallback(async () => {
@@ -87,6 +94,7 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
   const show = useCallback(({ found, saved }: Awaited<ReturnType<typeof read>>) => {
     if (request && !dayId && (!found.requests.some((r) => r.id === request) || (offerTo && request !== offerTo))) {
       setStart(null);
+      setNotice('');
       setProblem('This request has changed. Return to Crew Days and check the street again.');
       return false;
     }
@@ -127,6 +135,7 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
     if (listKey(found, service, request) !== listKey(list, service, request)) {
       // Only what stands around the form is new: the next press is measured against that.
       setList(found);
+      setNotice('');
       throw new Error(`${request && !dayId ? "Your usual prices, the terms or this street's request" : 'Your usual prices or the terms for Crew Days'} changed while you were typing. What you typed is still here. Check it, then press again.`);
     }
     await verify();
@@ -141,12 +150,12 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill a gap' : repeat ? 'Repeat this route' : offerTo ? 'Make an offer' : 'Create a Crew Day'}</h1>
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer homes nearby the time you have left that day. You come whoever books, and your other customers stay private.' : offerTo ? asked?.pool ? 'A day, its hours and your prices. Each home on the street says for itself whether it works.' : 'A day, its hours and your prices. Homes compare it with other offers, and each one decides alone.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
-      {notice && <p role="alert" className="mb-4 text-sm text-app-text">{notice}</p>}
+      {notice && <p ref={told} tabIndex={-1} role="alert" className="mb-4 text-sm text-app-text outline-none">{notice}</p>}
       {asked && <p className="mb-5 max-w-2xl rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{offerTo ? [asked.homes_text ? `${asked.homes_text} near ${asked.street_label} are interested` : `A home on ${asked.street_label} is interested`, asked.months_text ?? null, asked.fit_text ?? null, asked.note ? `They said: “${asked.note}”` : null].filter(Boolean).join('. ') : asked.setup_note}</p>}
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm key={version} onDenied={revoke} onBehind={() => setBehind(true)}
+        <DayForm key={version} onDenied={revoke} onBehind={() => { setBehind(true); setNotice(''); }}
           onLoadNew={behind ? loadNew : undefined}
           onSaveTemplate={async (service, values, verify) => {
             await before(service, verify);
