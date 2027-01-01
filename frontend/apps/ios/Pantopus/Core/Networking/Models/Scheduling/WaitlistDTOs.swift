@@ -10,6 +10,38 @@
 
 import Foundation
 
+/// Signed-in customers see only their own requests. Unpublished names stay absent.
+struct MyWaitlistResponse: Decodable {
+    let waitlist: [Entry]
+
+    struct Entry: Decodable, Identifiable, Hashable {
+        let id: String
+        let serviceName: String?
+        let businessName: String?
+        let desiredFrom: String?
+        let desiredTo: String?
+        let createdAt: String
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case serviceName = "service_name"
+            case businessName = "business_name"
+            case desiredFrom = "desired_from"
+            case desiredTo = "desired_to"
+            case createdAt = "created_at"
+        }
+    }
+}
+
+struct WaitlistLeaveResponse: Decodable {
+    let waitlist: Receipt
+
+    struct Receipt: Decodable {
+        let id: String
+        let status: String
+    }
+}
+
 /// A waitlist entry for an event type.
 public struct WaitlistEntryDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
