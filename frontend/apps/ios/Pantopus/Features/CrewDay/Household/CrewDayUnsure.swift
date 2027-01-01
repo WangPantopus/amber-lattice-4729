@@ -26,6 +26,8 @@ struct CrewDayUnsure: Codable, Equatable {
     var isOver = false
     /// The server can say where the visit stands but cannot confirm this card change.
     var statusOnly = false
+    /// Older numbered notes also set isOver on a neutral refusal. Only a matched terminal result can distinguish them.
+    var checkedCardResult: Bool?
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
     /// with the next visit that comes.
     var waitsForPage = false
@@ -101,6 +103,7 @@ struct CrewDayUnsure: Codable, Equatable {
         self.init(id: number, key: key, account: account, isNumbered: isNumbered, isApproval: read(.isApproval) ?? false)
         isOver = read(.isOver) ?? false
         statusOnly = read(.statusOnly) ?? false
+        checkedCardResult = read(.checkedCardResult)
         waitsForPage = read(.waitsForPage) ?? false
         card = read(.card)
     }
@@ -111,7 +114,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// A payment or an action elsewhere cannot answer an unresolved change of card.
     var needsCardStatus: Bool {
-        isCardChange && (statusOnly || !isOver)
+        isCardChange && (statusOnly || !isOver || (isNumbered && !waitsForPage && checkedCardResult != true))
     }
 
     static let cardStatus = "We can't confirm this card change. Check the visit before doing anything else."
