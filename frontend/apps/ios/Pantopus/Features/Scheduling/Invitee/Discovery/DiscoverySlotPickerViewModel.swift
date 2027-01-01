@@ -405,7 +405,8 @@ extension DiscoverySlotPickerViewModel {
     }
 
     func makeWaitlist(requests: WaitlistRequests) -> WaitlistJoinViewModel? {
-        guard waitlistAvailable, let eventType, let hostName, !hostName.isEmpty,
+        guard waitlistAvailable, let eventType, host == nil || eventType.waitlistWithProvider == true,
+              let hostName, !hostName.isEmpty,
               let zone = TimeZone(identifier: timezoneId), let price = waitlistPrice(eventType) else { return nil }
         guard let minutes = eventType.waitlistMinutes(provider: host, roster: hosts) else { return nil }
         return WaitlistJoinViewModel(

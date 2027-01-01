@@ -155,7 +155,7 @@ struct DiscoverySlotPickerView: View {
         guard viewModel.phase == .ready, let viewer = CustomerWaitlist.current,
               let asked = viewModel.linkedOpening, let minutes = asked.minutes,
               let provider = viewModel.host, provider.id == asked.hostID, viewModel.missingHost == nil,
-              let service = viewModel.eventType, let revision = service.termsRevision,
+              let service = viewModel.eventType, service.waitlistWithProvider == true, let revision = service.termsRevision,
               let zone = TimeZone(identifier: viewModel.timezoneId) else { return nil }
         let query = WaitlistOfferQuery(
             actorID: viewer.id,
@@ -170,7 +170,11 @@ struct DiscoverySlotPickerView: View {
     }
 
     @ViewBuilder private var waitlistChoice: some View {
-        if let model = viewModel.makeWaitlist(requests: requests) {
+        if viewModel.host != nil, viewModel.eventType?.waitlistWithProvider != true {
+            Text("To join the waitlist for any provider, choose Anyone. Your current choice keeps the search with this person.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        } else if let model = viewModel.makeWaitlist(requests: requests) {
             if model.provider != nil, !model.usesAccount {
                 Text("Sign in to request an opening with this person. Their times are still available to browse.")
                     .pantopusTextStyle(.caption)
