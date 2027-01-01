@@ -211,17 +211,24 @@ extension CrewDayVisitModel {
     }
 
     /// A duplicate setup isn't an answer from the bank. Only a fresh authorized visit and that tap's own status count.
-    func cardStatusOnly(visible: Bool) async {
+    /// `text`: what the server said of a tap that ended while something else of the visit is still being asked.
+    func cardStatusOnly(visible: Bool, isDuplicate: Bool, says text: String?) async {
         guard identity.isCurrent else {
             noted = nil
             return
         }
         guard var mark = noted, mark.isCardChange, mark.isMine else { return }
-        mark.statusOnly = true
+        (mark.statusOnly, mark.isDuplicate) = (true, isDuplicate)
         mark.update(for: id)
-        stands(mark, CrewDayUnsure.cardStatus)
+        stands(mark, text)
         guard visible, visit?.id == id else { return }
         await readCardStatus()
+    }
+
+    /// Beside the button that is back, where the server allows another tap by now: what became of this one.
+    func wordsOnceRead(_ mark: CrewDayUnsure?) -> String? {
+        guard pending == nil, let mark, let came, came.isOf(mark.id) else { return CrewDayUnsure.cardStatus }
+        return words(of: came, after: mark)
     }
 
     /// The answer to a tap that takes money got lost, or says that nobody knows: the visit is read, and nothing here pays.
@@ -286,17 +293,20 @@ extension CrewDayVisitModel {
         if isSaid, pending == nil, problem != nil { problem = words(of: attempt, after: mark) }
     }
 
-    /// A lost response can first surface here. The numbered read carries the server's words and no retry permission.
+    /// A lost response can first surface here. The numbered read carries the server's words. Unless the setup was a duplicate, its
+    /// note goes once the server allows another tap: nothing of this one is being asked any more.
     private func keepCardStatus(_ mark: CrewDayUnsure, _ answer: CrewDayVisitAnswer) -> Bool {
         guard mark.isCardChange else { return false }
         var current = mark
-        if mark.isNumbered, let attempt = answer.attempt, attempt.isOf(mark.id), attempt.endsCardChange {
+        let attempt = answer.attempt.flatMap { mark.isNumbered && $0.isOf(mark.id) ? $0 : nil }
+        if let attempt, attempt.endsCardChange {
+            if attempt.again, !mark.isDuplicate { return false }
             guard mark.statusOnly || (attempt.outcome == "refused" && !attempt.again) else { return false }
             current.statusOnly = true
             current.update(for: id)
         }
         // Incomplete answers and unnumbered reads can update the visit but cannot settle this setup.
-        stands(current, CrewDayUnsure.cardStatus)
+        stands(current, attempt?.text)
         show(answer.booking)
         return true
     }

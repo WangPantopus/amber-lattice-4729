@@ -138,7 +138,11 @@ extension CrewDayVisitModel {
         if let error = card.lastError, needsCardStatus(error) {
             if isWanted(), away == CrewDayAway.count(), let mark = directWalletRefusal(error),
                await reviewTypedEntry(from: presented, after: mark) { return }
-            return await cardStatusOnly(visible: isWanted())
+            return await cardStatusOnly(
+                visible: isWanted(),
+                isDuplicate: Self.duplicates.contains(card.refusal ?? ""),
+                says: CrewDayTryDTO.from(error)?.text
+            )
         }
         let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
         if isOpen {
@@ -251,9 +255,12 @@ extension CrewDayVisitModel {
         return true
     }
 
+    /// Refusals of the setup itself: nothing that is read later says what became of it.
+    private static let duplicates: Set = ["CARD_STATUS_ONLY", "WALLET_NOT_HERE"]
+
     private func needsCardStatus(_ error: any Error) -> Bool {
         guard let mark = noted, mark.isCardChange else { return false }
-        if ["CARD_STATUS_ONLY", "WALLET_NOT_HERE"].contains(card.refusal ?? "") { return true }
+        if Self.duplicates.contains(card.refusal ?? "") { return true }
         guard mark.isNumbered, let attempt = CrewDayTryDTO.from(error), attempt.isOf(mark.id) else { return false }
         return attempt.known && attempt.outcome == "refused" && !attempt.again
     }

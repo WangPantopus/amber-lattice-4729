@@ -26,6 +26,9 @@ struct CrewDayUnsure: Codable, Equatable {
     var isOver = false
     /// The server can say where the visit stands but cannot confirm this card change.
     var statusOnly = false
+    /// The server had this very setup before, or its refusal couldn't be reviewed: nothing that is read later ends it. Any other
+    /// one goes once the server allows another tap.
+    var isDuplicate = false
     /// Older numbered notes also set isOver on a neutral refusal. Only a matched terminal result can distinguish them.
     var checkedCardResult: Bool?
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
@@ -103,6 +106,7 @@ struct CrewDayUnsure: Codable, Equatable {
         self.init(id: number, key: key, account: account, isNumbered: isNumbered, isApproval: read(.isApproval) ?? false)
         isOver = read(.isOver) ?? false
         statusOnly = read(.statusOnly) ?? false
+        isDuplicate = read(.isDuplicate) ?? statusOnly
         checkedCardResult = read(.checkedCardResult)
         waitsForPage = read(.waitsForPage) ?? false
         card = read(.card)
@@ -149,7 +153,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// The server's sentence, where there is one. How a tap ended doesn't say why there is no button yet: that comes after it.
     func saying(_ text: String?) -> String {
-        if needsCardStatus { return Self.cardStatus }
+        if needsCardStatus { return isDuplicate ? Self.cardStatus : text ?? Self.cardStatus }
         if isCardChange, isOver, !waitsForPage, let text { return text }
         guard let text else { return words }
         return isOver ? "\(text) \(words)" : text
@@ -303,7 +307,8 @@ struct CrewDayUnsure: Codable, Equatable {
     /// What became of it, on its own note alone. A late answer never touches the note of another tap or another person.
     func update(for visit: String) {
         Self.change { notes in
-            guard isSame(notes[visit]), statusOnly || notes[visit]?.statusOnly != true else { return false }
+            guard isSame(notes[visit]), statusOnly || notes[visit]?.statusOnly != true,
+                  isDuplicate || notes[visit]?.isDuplicate != true else { return false }
             notes[visit] = self
             return true
         }
@@ -311,7 +316,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     func forget(for visit: String) {
         Self.change { notes in
-            guard isSame(notes[visit]), notes[visit]?.statusOnly != true else { return false }
+            guard isSame(notes[visit]), notes[visit]?.isDuplicate != true else { return false }
             notes[visit] = nil
             return true
         }

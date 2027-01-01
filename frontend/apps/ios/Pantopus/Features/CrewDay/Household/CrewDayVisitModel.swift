@@ -130,9 +130,10 @@ final class CrewDayVisitModel {
         phase = .loading
         guard await read(opening: true) else { return }
         let requested = turn
+        let mark = pending
         await settleQuietly()
         guard requested == turn, identity.isCurrent, visit?.id == id else { return }
-        if unsure == nil { problem = CrewDayUnsure.cardStatus }
+        if unsure == nil { problem = wordsOnceRead(mark) }
         stepped += 1
     }
 
