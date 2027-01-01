@@ -58,8 +58,6 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.OffsetDateTime
-import java.time.ZoneId
 
 private val REACH = listOf(200 to "Just this street", 400 to "A few blocks", 800 to "About half a mile")
 private val REPLY = listOf(4, 12, 24, 48, 72)
@@ -68,7 +66,6 @@ private const val MOST_HOMES = 6
 private const val MOST_EXTRAS = 4
 private const val MOST_INCLUDED = 6
 private const val MOST_EXCLUDED = 4
-private const val DECIDE_HOUR = 18
 private const val BUSY_HOURS = 2L
 
 /** The parts of a day's form, each while it may still change. */
@@ -155,7 +152,8 @@ private fun PricesAndScope(
 ) {
     Template(ui, viewModel)
     Prices(ui, viewModel)
-    WorthIt(ui, viewModel)
+    CrewDayTripFields(ui, viewModel)
+    if (ui.trip?.active != true) WorthIt(ui, viewModel)
     WhatToKnow(ui, viewModel)
     if (viewModel.offering) {
         OfferWords(viewModel, viewModel.offerDaysOf(ui))
@@ -276,6 +274,7 @@ private fun Template(
 ) {
     val templates = ui.list.templates?.takeIf { ui.editable == null } ?: return
     val mine = templates.firstOrNull { it.service == ui.form.service }
+    if (mine?.worth != null && ui.trip == null) return
     val saved by viewModel.templateSaved.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     CrewDayCard(title = "Your usual prices") {
@@ -368,7 +367,7 @@ private fun OtherWork(
         CrewDayIconLine(PantopusIcon.Users, "Other teams then: $each. That time stays open for this one.")
     }
     form.busy.forEachIndexed { at, job ->
-        Framed {
+        CrewDayFramed {
             CrewDayHeading("Other job ${at + 1}", style = smallBold)
             CrewDayHours(job.start, job.end) { start, end ->
                 viewModel.change { it.copy(busy = it.busy.mapIndexed { i, b -> if (i == at) CrewDayBusyDto(start, end) else b }) }
@@ -452,45 +451,13 @@ private fun HowManyHomes(
         Column(Modifier.bringIntoViewRequester(rememberPlace(refused))) { CrewDayProblem(refused?.text) }
         if (ui.asksMinutes) HomeMinutes(ui, viewModel)
         // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
-        if (ui.can("commitment") && !viewModel.fill) {
-            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                CrewDayHeading("When does it go ahead?", style = smallBold)
-                CrewDayChoice(
-                    !form.conditional,
-                    { viewModel.change { it.copy(conditional = false) } },
-                    "Guaranteed",
-                    detail = "You come whoever books. Best when you have a job nearby.",
-                )
-                CrewDayChoice(
-                    form.conditional,
-                    { viewModel.change { it.copy(conditional = true, minHomes = it.minHomes.coerceIn(2, it.capacity)) } },
-                    "Only with enough homes",
-                    detail =
-                        "It confirms by itself at your minimum. You can confirm sooner at the same prices. If it falls short, nobody pays.",
-                    enabled = form.capacity >= 2,
-                )
-            }
-        }
-        if (form.conditional && ui.can("min_homes")) {
-            CrewDaySelect("Homes you need", (2..form.capacity.coerceAtLeast(2)).map { it to "$it" }, form.minHomes, { homes ->
-                viewModel.change { it.copy(minHomes = homes) }
-            })
-            CrewDayDateField(
-                "Decide by",
-                form.decideBy?.let(::localDate).orEmpty(),
-                { date -> viewModel.change { it.copy(decideBy = sixPm(date)) } },
-                hint = "At least two days before. Empty: a week before.",
-            )
+        if (ui.protectedTerms) {
+            CrewDayCaution("Reload this day to check its private trip conditions.")
+        } else {
+            CrewDayCommitment(ui, viewModel)
         }
     }
 }
-
-private fun localDate(at: String): String =
-    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString() }.getOrDefault("")
-
-/** The end of the working day on [date], on this phone's clock. */
-private fun sixPm(date: String): String? =
-    runCatching { LocalDate.parse(date).atTime(DECIDE_HOUR, 0).atZone(ZoneId.systemDefault()).toInstant().toString() }.getOrNull()
 
 @Composable
 private fun Prices(
@@ -498,10 +465,15 @@ private fun Prices(
     viewModel: CrewDayEditorViewModel,
 ) {
     CrewDayCard(title = "Prices") {
+        val fee = ui.list.feePct?.takeIf { ui.list.canEdit }
         CrewDayQuiet(
-            "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(ui.list.feePct)} of the price " +
-                "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
-                "someone cancels.",
+            if (fee != null) {
+                "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(fee)} of the price " +
+                    "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
+                    "someone cancels."
+            } else {
+                "Totals homes pay, tax included. The price stays the same if someone cancels."
+            },
         )
         if (ui.can("tax_rate_bp")) {
             CrewDayField(
@@ -521,11 +493,23 @@ private fun Prices(
                 multiple = true,
             )
         }
-        CrewDayHeading("Kinds of homes", style = smallBold)
-        ui.homes.forEachIndexed { at, line ->
-            PriceRow(ui, line, "Home", at, viewModel::setHome, onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 })
+        val packs = ui.packs
+        if (packs != null) {
+            CrewDayPackageRows(packs, ui.packNames, viewModel::setPacks)
+        } else {
+            CrewDayHeading("Kinds of homes", style = smallBold)
+            ui.homes.forEachIndexed { at, line ->
+                PriceRow(
+                    ui,
+                    line,
+                    "Home",
+                    at,
+                    viewModel::setHome,
+                    onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 },
+                )
+            }
+            if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         }
-        if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
         CrewDayHeading("Extras", style = smallBold)
         ui.extras.forEachIndexed { at, line -> PriceRow(ui, line, "Extra", at, viewModel::setExtra) { viewModel.removeLine(line.key) } }
         if (ui.extras.size < MOST_EXTRAS) Add("Add an extra", viewModel::addExtra)
@@ -551,7 +535,7 @@ private fun PriceRow(
     onLine: (CrewDayPriceLine) -> Unit,
     onRemove: (() -> Unit)?,
 ) {
-    Framed {
+    CrewDayFramed {
         CrewDayField(
             label = "$kind ${at + 1}",
             value = line.label,
@@ -563,13 +547,14 @@ private fun PriceRow(
         val cents = line.cents
         if (!line.needsLook) {
             val rate = ui.taxRateBp
+            val fee = ui.list.feePct?.takeIf { ui.list.canEdit && ui.trip?.active != true }
             CrewDayMoneyField(
                 label = "Total, tax included",
                 typed = line.typed,
                 onTyped = { onLine(line.copy(typed = it)) },
                 hint =
-                    if (cents != null && rate != null) {
-                        "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))} from a customer new to you."
+                    if (cents != null && rate != null && fee != null) {
+                        "Estimated ${crewDollars(crewKeepsCents(cents, rate, fee))} after fees for a customer new to you."
                     } else {
                         null
                     },
@@ -678,7 +663,7 @@ private fun Lines(
 }
 
 @Composable
-private fun Framed(content: @Composable () -> Unit) {
+internal fun CrewDayFramed(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)).padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
