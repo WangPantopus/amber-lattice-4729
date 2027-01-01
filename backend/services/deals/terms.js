@@ -133,7 +133,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now, { negotiation = false, reserving = false, live = null } = {}) {
+function forPoster(gig, given, now, { negotiation = false, reserving = false, live = null, then = null } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -149,7 +149,7 @@ function forPoster(gig, given, now, { negotiation = false, reserving = false, li
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const choices = posterLevels(gig, negotiation, { ...given, reserving });
+  const choices = posterLevels(gig, negotiation, { ...given, reserving, then });
   const handle = Boolean(given.handle || given.auto);
   if (handle && !reserving) problems.push({ field: 'auto', line: levels.OFF_LINE });
   if (handle && !given.limit_cents) problems.push({ field: 'limit_cents', line: 'Say the most you’d pay. I never reserve anyone above it.' });
@@ -173,7 +173,7 @@ function forPoster(gig, given, now, { negotiation = false, reserving = false, li
 /** How much Pantopus does for a poster (levels.js). */
 function posterLevels(gig, negotiation, chosen) {
   const fixed = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
-  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: chosen.reserving ? null : levels.OFF_LINE,
+  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: chosen.reserving ? null : levels.OFF_LINE, then: chosen.reserving ? chosen.then : null,
     also: chosen.level === 'negotiate' && chosen.target_cents ? `I also negotiate, starting at ${words.dollars(chosen.target_cents)}.` : null });
 }
 

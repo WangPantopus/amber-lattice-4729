@@ -21,6 +21,7 @@ const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
 const dealStore = require('./store');
 const compare = require('./compare');
+const fixedWork = require('./fixedWork');
 const places = require('./places');
 const { providerBusyIntervals } = require('../scheduling/availabilityService');
 const scope = require('./scope');
@@ -49,12 +50,8 @@ const PAGE = 100;
 const RUN_MS = 25 * 1000;
 const KEEP_MS = 15 * 1000;
 const LIVE = ['pending', 'countered', 'pending_payment', 'accepted'];
-// Somebody looks after a child: that is read before it is promised.
-const NEVER = ['Child Care'];
 // What a description asks for beyond the task's own list. Words can't all be known, so a long one is read by the helper as well.
-const ASKS = /\b(?:must|have to|has to|need(?:s|ed)? to|you(?:['’]ll| will)? need|needed|requir\w*|please|bring|supply|also|plus|insur\w*|waivers?|sign(?:ed|ing)?|licen[cs]\w*|permits?|certif\w*|experienc\w*|references?|background|every|weekly|daily|monthly|each|recurring|ongoing|regular(?:ly)?|(?:two|three|four|five|[2-9]) (?:people|persons|helpers|men|women|guys|workers|movers|of you)|team|\d+[- ]?(?:year|yr|month)s?[- ]?olds?|sons?|daughters?|grand\w+|mother|father|mom|dad|elderly|disab\w*|wheelchair|pets?|dogs?|cats?|medic\w*|driv(?:e|ing)|ladders?|roofs?|gutters?|chemicals?|asbestos|mold|cash|tips?|deposit|unless|only if|if you)\b/i;
 const DESCRIPTION_MOST = 240;
-const CHILDREN = /\b(?:child(?:ren|care)?|kids?|toddlers?|bab(?:y|ies|ysit\w*)|infants?|newborns?)\b/i;
 // The same as a negotiation's own lead (talk/run.js): time to read of it, and to get there.
 const LEAD_MS = 3 * 60 * MINUTE;
 // The poster can pick such a yes until this long before it begins: nobody is booked with five minutes to get there.
@@ -63,33 +60,20 @@ const PICK_BY_MS = 2 * 60 * MINUTE;
 // ─── What may be said yes to ───────────────────────────────────────────────
 
 const MORE = 'id, created_at, updated_at, requires_insurance, deposit_required, required_tools, special_instructions, recurrence, schedule_pattern, scope_description, logistics_details, items, care_details, event_details, remote_details, urgent_details, pickup_address, dropoff_address';
-const said = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value && String(value).trim() && !['none', 'one_time', 'once'].includes(String(value).trim().toLowerCase())));
-
-// What an older or another composer asks beside the list. Empty, "no", and one person say nothing.
-const NOTHING = ['', 'no', 'none', 'n/a', 'na', 'not needed', '1', 'false'];
-function asks(value) {
-  if (value == null || value === false || value === 0 || value === 1) return false;
-  if (Array.isArray(value)) return value.some(asks);
-  if (typeof value === 'object') return Object.values(value).some(asks);
-  return typeof value !== 'string' || !NOTHING.includes(value.trim().toLowerCase());
-}
-const DETAILS = ['scope_description', 'logistics_details', 'items', 'care_details', 'event_details', 'remote_details', 'urgent_details', 'pickup_address', 'dropoff_address'];
-
 /** Why this job isn't known well enough to promise, or null: what it includes, its day and length, and nothing asked for in words alone. Pure. */
 function inDoubt(gig, more, covers) {
   const style = gigPriceRules.priceStyle(gig);
   const text = `${gig.title || ''} ${gig.description || ''}`;
   const description = String(gig.description || '');
-  if (CHILDREN.test(text)) return 'kind';
-  if (style === 'need_now' || NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
+  if (fixedWork.CHILDREN.test(text)) return 'kind';
+  if (style === 'need_now' || fixedWork.NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
   if (!Array.isArray(gig.requirements) || (!gig.requirements.length && scope.catalogue(gig.category).items.length)) return 'scope';
   // Something its words ask for and its list doesn't: which of the two counts is the poster's to say.
-  const listed = new Set(gig.requirements.map((item) => item.key));
-  if (scope.catalogue(gig.category, text).items.some((item) => item.picked && !listed.has(item.key))) return 'scope';
+  if (fixedWork.unsaid(gig, text).length) return 'scope';
   if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
   if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
-  if (description.length > DESCRIPTION_MOST || ASKS.test(description) || DETAILS.some((key) => asks(more[key]))) return 'words';
-  return more.requires_insurance || more.deposit_required || said(more.required_tools) || said(more.special_instructions) || said(more.recurrence) || said(more.schedule_pattern) ? 'words' : null;
+  if (description.length > DESCRIPTION_MOST || fixedWork.ASKS.test(description) || fixedWork.DETAILS.some((key) => fixedWork.asks(more[key]))) return 'words';
+  return more.requires_insurance || more.deposit_required || fixedWork.said(more.required_tools) || fixedWork.said(more.special_instructions) || fixedWork.said(more.recurrence) || fixedWork.said(more.schedule_pattern) ? 'words' : null;
 }
 
 /** The poster can be counted on as far as we can see: an adult with a home we verified. A failed read is no yes. */

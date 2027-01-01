@@ -23,7 +23,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
 const board = require('./items/board');
 
-const RUN_KINDS = ['deal_repeated', 'deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', 'deal_took_back', ...board.RUN_KINDS];
+const RUN_KINDS = ['deal_booked', 'deal_repeated', 'deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', 'deal_took_back', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -54,10 +54,12 @@ async function readFor(rows, known = null, { telling = false } = {}) {
   // What stands on a row about what was done so far: read only where a row is drawn.
   const far = telling ? await progress.posters(rows.filter((row) => row.config.role === 'poster'), gigOf) : new Map();
   const picking = new Set(rows.filter((row) => row.config.role === 'poster' && row.enabled).map((row) => row.config.gig_id));
-  const reserved = await require('./reserve').linesFor(seen.filter((gig) => picking.has(gig.id)));
+  const [reserved, booking] = await Promise.all([require('./reserve').linesFor(seen.filter((gig) => picking.has(gig.id))), require('./spend/taskBooking').linesFor(rows)]);
   return {
     // Whom Pantopus reserved for a poster who let it, in a sentence.
     reserved, gigOf, far,
+    // And whom it may book by itself, for a poster who allowed that: when, or what it waits for.
+    booking,
     waiting: (gigId) => live(gigId).length,
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
@@ -112,6 +114,7 @@ function view(row, read, { now: at, paused }) {
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (kept) line = kept;
+  else if (read.booking.has(row.id)) line = read.booking.get(row.id).line;
   else if (!helper && config.auto && until <= now) line = 'Choosing who to reserve. You pay to book.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : config.auto ? ' You pay to book.' : ' You pick and pay.'}`;
@@ -139,9 +142,9 @@ function view(row, read, { now: at, paused }) {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state, badge: decides && badges.badge(decides),
     next_at: state === 'on' && until > now ? until.toUTC().toISO() : null, progress: state !== 'on' || config.plan ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : kept ? null : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
-      sentence: said ? said.sentence : 'The task this was about is gone.',
+      sentence: said ? (!over && read.booking.get(row.id)?.sentence) || said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? read.booking.get(row.id)?.promise || 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
@@ -187,6 +190,7 @@ function receiptOf(run, time) {
   if (board.RUN_KINDS.includes(run.kind)) return board.receiptOf(run, time);
   const about = clip(run.outcome?.about, 80) || 'your search';
   const to = run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
+  if (run.kind === 'deal_booked') return { kind: 'deal', title: clip(run.summary, 80) || 'Booked a helper', line: `${about} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   if (run.kind === 'deal_repeated') return { kind: 'deal', title: `Started again: ${about}`, line: `As you set it up · ${time}`, link: to };
   if (run.kind === 'deal_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? '1 job that fits' : `${run.outcome?.count || 'some'} jobs that fit`}`, line: `${about} · ${time}`, link: to };
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
@@ -224,6 +228,8 @@ async function pausePreview(user, { others = 0, now }) {
     line: `No new ${words.listed(kinds, 'or')} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? (takes ? ' What was suggested in a discussion stays until it runs out.' : ' Offers already sent stay until they run out.') : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
   }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches stop.', link: null }];
   cards.push(...stay.map(({ takes: _takes, ...one }) => one));
+  // Whom Pantopus booked by itself stays booked.
+  for (const one of await require('./spend/taskBooking').bookedOf(user.id).catch((err) => { logger.warn('deals.bookings_not_read', { userId: user.id, error: err.message }); return []; })) cards.push({ tone: 'plain', title: `${one.name} stays booked for ${one.day}`, line: 'Pausing doesn’t cancel it. Open it to cancel it.', link: `pantopus://gigs/${one.gig_id}` });
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
 }
 
