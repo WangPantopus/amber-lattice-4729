@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -324,6 +323,7 @@ class CrewDayEditorViewModel
         val offerHours: StateFlow<Int> = kept.getStateFlow(OFFER_HOURS, DAY_HOURS)
 
         private fun reviewOffer() {
+            access.edited()
             _state.value.loaded?.trip?.takeIf { it.thisOffer }?.let { changeTrip(it.copy(thisOffer = false)) }
         }
 
@@ -577,7 +577,7 @@ class CrewDayEditorViewModel
                 )
             access.original = day
             val checked = fresh.withTrip(day, newDay = dayId == null, gap = fill)
-            _state.value = CrewDayUiState.Loaded(restore(checked))
+            _state.value = CrewDayUiState.Loaded(access.restore(checked) { nextKey++ })
             readPackages()
             readJobs()
             askWorth()
@@ -586,15 +586,6 @@ class CrewDayEditorViewModel
             lookedAt.clear()
             askLook(rain = false)
             askLook(rain = true)
-        }
-
-        private fun restore(fresh: CrewDayEditorUi): CrewDayEditorUi {
-            // Private choices need the current server prices, including their current ids.
-            if (fresh.protectedTerms || fresh.trip?.fromSaved == true) return fresh
-            val typed = kept.get<String>(TYPED_KEY)
-            if (typed == null) kept[OWNER_KEY] = access.account
-            if (kept.get<String>(OWNER_KEY) != access.account) return fresh
-            return typed?.let { fresh.typed(it) { nextKey++ } } ?: fresh
         }
 
         /** The rows of the crew's own prices; where packages are sent, the usual two stand ready behind them. */
@@ -652,7 +643,10 @@ class CrewDayEditorViewModel
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
             if (!currentReader()) return
-            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted().reviewedBy(it)) } ?: now }
+            val before = _state.value.loaded ?: return
+            val next = edit(before).fitted().reviewedBy(before)
+            if (!before.matchesInput(next)) access.edited()
+            _state.value = CrewDayUiState.Loaded(next)
             _state.value.loaded?.let {
                 kept[OWNER_KEY] = access.account
                 kept[TYPED_KEY] = it.keep()
@@ -858,19 +852,10 @@ class CrewDayEditorViewModel
                 }
         }
 
-        private fun CrewDayEditorUi.withDay(picked: CrewDayPickedDay): CrewDayEditorUi {
-            val untouched = form.windowStart to form.windowEnd in listOfNotNull(pilotDay?.hours, limits?.let { it.from to it.to })
-            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(pilotDay = picked)
-            return copy(pilotDay = picked, form = form.at(from, to))
-        }
-
-        private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
-            val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
-            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
-            return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
-        }
-
-        private suspend fun checkTerms(now: CrewDayEditorUi): Boolean {
+        private suspend fun checkTerms(
+            now: CrewDayEditorUi,
+            same: () -> Boolean,
+        ): Boolean {
             val reviewed = access.review(repository, now)
             if (!currentReader()) return false
             return when {
@@ -879,7 +864,13 @@ class CrewDayEditorViewModel
                     refused(reviewed.error)
                     false
                 }
-                reviewed is NetworkResult.Success && reviewed.data && now.matchesInput(_state.value.loaded) -> true
+                !same() -> {
+                    _busy.value = null
+                    reviewOffer()
+                    say("Check your changes before sending again.")
+                    false
+                }
+                reviewed is NetworkResult.Success && reviewed.data -> true
                 else -> {
                     reloadTerms()
                     false
@@ -897,18 +888,17 @@ class CrewDayEditorViewModel
             say(missing)
             if (missing != null) return
             val form = now.forSubmission().withoutUnchangedTeam(now)
+            val same = access.unchanged(now, state, calendarReview.thisVisit())
             _busy.value = if (preview) PREVIEW else SAVE
             viewModelScope.launch {
-                if (!checkTerms(now)) return@launch
+                if (!checkTerms(now, same)) return@launch
                 val id = dayId
                 val result =
                     if (id == null) {
                         repository.create(businessId, form, open = false, repeatOf = repeatOf, requestId = requestId)
                     } else {
-                        calendarReview.submit(
-                            stillCurrent = { access.current() && now.matchesInput(_state.value.loaded) },
-                        ) { checked ->
-                            access.updateDay(repository, id, form, now, checked) { now.matchesInput(_state.value.loaded) }
+                        calendarReview.submit(stillCurrent = same) { checked ->
+                            access.updateDay(repository, id, form, now, checked, same)
                         }
                     }
                 if (!currentReader()) return@launch
@@ -946,14 +936,16 @@ class CrewDayEditorViewModel
             if (!currentReader() || _busy.value != null || now.retryTeams) return
             say(missing(now, goesOut = true))
             if (_problem.value != null) return
-            _busy.value = OFFER
-            // Untouched, the server takes what is usual there.
+            val same = access.unchanged(now, state, calendarReview.thisVisit())
+            val form = now.forSubmission(offer = true)
+            val note = offerNote.value
+            val hours = offerHours.value
             val days = offerDays.value.takeIf { offerDaysOf(now) != null }
+            _busy.value = OFFER
             viewModelScope.launch {
-                if (!checkTerms(now)) return@launch
-                val form = now.forSubmission(offer = true)
+                if (!checkTerms(now, same)) return@launch
                 if (now.trip?.thisOffer == true) changeTrip(now.trip.copy(thisOffer = false))
-                val sent = repository.makeOffer(request, businessId, form, offerNote.value, offerHours.value, days)
+                val sent = repository.makeOffer(request, businessId, form, note, hours, days)
                 if (!currentReader()) return@launch
                 when (sent) {
                     is NetworkResult.Success -> _offered.emit(Unit)
@@ -994,10 +986,11 @@ class CrewDayEditorViewModel
             if (!currentReader() || _busy.value != null) return
             val invalid = now.tripIssue(template = true)
             if (invalid != null) return say(invalid)
+            val same = access.unchanged(now, state, calendarReview.thisVisit())
             _busy.value = TEMPLATE
             _problem.value = null
             viewModelScope.launch {
-                if (!checkTerms(now)) return@launch
+                if (!checkTerms(now, same)) return@launch
                 val saved = access.saveTemplate(repository, now)
                 if (!currentReader()) return@launch
                 when (saved) {
@@ -1038,7 +1031,6 @@ class CrewDayEditorViewModel
             const val LOOK = 3
             private const val STEP_KEY = "crewDay.editorStep"
             private const val SAVED_KEY = "crewDay.savedDay"
-            private const val TYPED_KEY = "crewDay.typedDay"
             private const val PERCENT = 100.0
             const val MINUTES_WANTED =
                 "Say how many minutes one home takes, your way there included: 10 to 600. A day never takes more homes than fit."
@@ -1053,6 +1045,7 @@ class CrewDayEditorViewModel
 
 private const val CONFLICT = 409
 private const val CHANGED_REVIEW = """{"code":"CHANGED","error":"Check the current trip conditions."}"""
+private const val TYPED_KEY = "crewDay.typedDay"
 private const val OWNER_KEY = "crewDay.formOwner"
 private val RECHECK_TERMS = setOf("WORTH_UNAVAILABLE", "NOT_EDITABLE", "CHANGED")
 
@@ -1073,12 +1066,39 @@ private class CrewDayEditorAccess(
     var closed = false
     var original: CrewDayDetailDto? = null
     private var requested = 0
+    private var revision = 0L
+
+    fun edited() {
+        revision++
+    }
+
+    /** Unticking and ticking a preference is a new answer, even if the text is identical. */
+    fun unchanged(
+        now: CrewDayEditorUi,
+        state: StateFlow<CrewDayUiState<CrewDayEditorUi>>,
+        here: () -> Boolean,
+    ): () -> Boolean {
+        val captured = revision
+        return { here() && current() && captured == revision && now.matchesInput(state.value.loaded) }
+    }
 
     fun current(): Boolean {
         val now = reports.beforeReading()
         val owner = kept.get<String>(OWNER_KEY)
         val signedIn = account != null && account == now.account && now.session == reader.session
         return !closed && signedIn && (owner == null || owner == now.account)
+    }
+
+    fun restore(
+        fresh: CrewDayEditorUi,
+        nextKey: () -> Int,
+    ): CrewDayEditorUi {
+        // Private choices need the current server prices, including their current ids.
+        if (fresh.protectedTerms || fresh.trip?.fromSaved == true) return fresh
+        val typed = kept.get<String>(TYPED_KEY)
+        if (typed == null) kept[OWNER_KEY] = account
+        if (kept.get<String>(OWNER_KEY) != account) return fresh
+        return typed?.let { fresh.typed(it, nextKey) } ?: fresh
     }
 
     fun permitsEdit(
@@ -1195,6 +1215,18 @@ private class CrewDayEditorAccess(
         val choices = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
         return NetworkResult.Success(CrewDayEditorRead(page, detail, choices))
     }
+}
+
+private fun CrewDayEditorUi.withDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+    val untouched = form.windowStart to form.windowEnd in listOfNotNull(pilotDay?.hours, limits?.let { it.from to it.to })
+    val (from, to) = picked.hours.takeIf { untouched } ?: return copy(pilotDay = picked)
+    return copy(pilotDay = picked, form = form.at(from, to))
+}
+
+private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+    val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
+    val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
+    return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
 }
 
 /** The form with its prices and tax as they were typed. */

@@ -262,8 +262,13 @@ internal fun CrewDayDetailDto.sameTrip(now: CrewDayDetailDto): Boolean {
     return terms && permission && CrewDayForm.of(now, repeat = false) == CrewDayForm.of(this, repeat = false)
 }
 
-internal fun CrewDayEditorUi.matchesInput(now: CrewDayEditorUi?): Boolean =
-    now != null && now.trip == trip && now.typedForm() == typedForm()
+internal fun CrewDayEditorUi.matchesInput(now: CrewDayEditorUi?): Boolean {
+    if (now == null || now.trip != trip || now.protectedTerms != protectedTerms) return false
+    val teamMatches = teams == now.teams && replacingTeam == now.replacingTeam
+    val fields = street == now.street && tax == now.tax && otherWork == now.otherWork
+    val prices = homes == now.homes && extras == now.extras && packs == now.packs
+    return teamMatches && fields && prices && now.typedForm() == typedForm()
+}
 
 internal fun CrewDayEditorUi.withMinimum(
     conditional: Boolean,
@@ -284,6 +289,6 @@ internal fun CrewDayEditorUi.withMinimum(
 /** Even an explicit preference lasts only for this exact offer. */
 internal fun CrewDayEditorUi.reviewedBy(before: CrewDayEditorUi): CrewDayEditorUi {
     val selected = trip?.takeIf { it.thisOffer && before.trip?.thisOffer == true } ?: return this
-    val changed = selected != before.trip || typedForm() != before.typedForm()
+    val changed = !before.matchesInput(this)
     return if (changed) copy(trip = selected.copy(thisOffer = false)) else this
 }
