@@ -19,7 +19,7 @@ const [SILENT_MS, TELLING_MS, LATE_MS] = [30 * MINUTE, 2 * MINUTE, 15 * MINUTE];
 function remembered(proposal) {
   const { letting_go: mark, late_holds: late = [] } = proposal || {};
   if (!mark) return [...late];
-  const { also = [], said = {}, ...own } = mark;
+  const { also = [], said = {}, release_key: _private, ...own } = mark;
   return [own, ...also.map((id) => ({ invoice_id: id, since: mark.since, ...said[id] })), ...late];
 }
 const wordOf = (proposal, id) => remembered(proposal).find((one) => one.invoice_id === id) || { since: proposal.letting_go.since };

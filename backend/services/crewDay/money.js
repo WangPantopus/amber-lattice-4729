@@ -648,7 +648,7 @@ const { SILENT_MS, TELLING_MS } = lostHolds;
  * Somebody at Pantopus hears of a hold whose bank has taken the money, at once, or hasn't answered for half an hour: once each, with the visit and the sum.
  * Nothing goes back by itself. The visit goes on waiting, and ends by itself once the bank says that nothing is left of it, also after all of it went back.
  */
-async function askAbout(booking, open) {
+async function askAbout(booking, open, privateRelease = false) {
   if (!booking.proposal?.letting_go) return booking;
   let { proposal } = booking;
   // Each hold by itself, for what its own bank has said of it: one that was taken never hides another that is silent, nor one of the same sum.
@@ -661,6 +661,11 @@ async function askAbout(booking, open) {
       // Staff heard of this very sum. That they heard of its silence before is another matter.
       if (taken ? known === taken && heard === taken : told || Date.now() - Date.parse(since) < SILENT_MS) continue; // eslint-disable-line no-continue
       // Staff first, then the page: it never says that somebody looks into it before somebody was told. What the bank has taken is kept either way.
+      if (privateRelease) {
+        // A different worker may already have completed this release.
+        const current = await readBooking(booking.id);
+        if (!current || !sameRelease(booking, current)) return current || booking;
+      }
       const reached = await tellStaff(booking, id, taken);
       if (reached || known !== taken) proposal = lostHolds.withWord(proposal, id, { ...(taken ? { taken_cents: taken } : {}), ...(reached ? { told_at: nowIso(), ...(taken ? { told_cents: taken } : {}) } : {}) });
     } catch (err) {
@@ -668,7 +673,8 @@ async function askAbout(booking, open) {
     }
     /* eslint-enable no-await-in-loop */
   }
-  return (proposal !== booking.proposal && await patch(booking.id, { proposal }, asRead(booking))) || booking;
+  const guard = privateRelease ? (q) => deadlineRelease(booking, q, true) : asRead(booking);
+  return (proposal !== booking.proposal && await patch(booking.id, { proposal }, guard)) || booking;
 }
 /** What the bank has said it took for this hold, by the record that staff are told from; null when it never said so. */
 async function saidTaken(booking, invoiceId) {
@@ -705,7 +711,8 @@ async function tellStaff(booking, invoiceId, taken) {
       // It finished after all, or another run was quicker: its record says whether staff were told.
       if (!mine.length) return await wasTold();
     }
-    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key, { first: !before }).catch(async (err) => {
+    const visit = { id: booking.id, service_date: booking.service_date, price_cents: booking.price_cents };
+    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), visit, taken, key, { first: !before }).catch(async (err) => {
       // Not a slow server but nobody there: the people's gate closes for that at once (./lostHolds.js).
       if (err.nobody) await events().update({ data: { ...data, nobody: true } }).eq('id', id).eq('data->>telling_at', data.telling_at).is('data->>told_at', null);
       throw err;
@@ -733,7 +740,7 @@ async function allEnded(booking, held = null) {
   for (const { invoice_id: id } of lostHolds.remembered(booking.proposal)) {
     // eslint-disable-next-line no-await-in-loop -- one, as a rule
     const gone = await (held ? cancelPrivateHold(id, held, booking.proposal.letting_go.since) : endedAtBank(id, booking)).catch((err) => {
-      logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, invoiceId: id, error: err.message });
+      logger.warn('crewDay.hold_letting_go', held ? { bookingId: booking.id } : { bookingId: booking.id, invoiceId: id, error: err.message });
       open.push({ invoice_id: id, taken_cents: err.taken_cents || null });
       return null;
     });
@@ -760,9 +767,12 @@ async function finishLost(booking, day = null) {
   // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   const { gone, ended, open } = await allEnded(booking, held);
-  if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
+  if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open, Boolean(day)), gone };
   const guard = day ? (q) => deadlineRelease(booking, q, true) : asRead(booking);
   const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, guard);
+  // A rejected guarded update leaves the instruction pending, even when
+  // the shared service confirmed its side of the transaction.
+  if (day && (!free || free.proposal?.letting_go)) return { booking: free || booking, gone: false };
   return free && { booking: free, gone };
 }
 /**
@@ -1586,21 +1596,35 @@ function deadlineRelease(b, q, releasing = false) {
 // A late callback or another operation can overtake the worker after the
 // cancellation write. Only the durable mark may finish this release.
 async function shortDay(b) {
-  if (b?.status !== 'cancelled' || b.cancelled_by !== 'system' || b.cancel_reason !== 'minimum_not_met') return null;
+  const keyed = Object.hasOwn(b?.proposal?.letting_go || {}, 'release_key');
+  if (b?.status !== 'cancelled' || b.cancelled_by !== 'system' || b.cancel_reason !== 'minimum_not_met') {
+    if (keyed) throw busyNow();
+    return null;
+  }
   const day = await store.getDay(b.crew_day_id);
-  if (!day) throw busyNow();
+  if (!day || (keyed && !worthwhile.byProceeds(day))) throw busyNow();
   return worthwhile.byProceeds(day) ? day : null;
+}
+
+// Only the database can create or authenticate this binding. It stays on
+// the visit. Never infer it from the payment a retry happens to find.
+function sameRelease(b, current) {
+  const mark = current.proposal?.letting_go;
+  return current.status === 'cancelled' && current.cancelled_by === 'system' && current.cancel_reason === 'minimum_not_met' &&
+    current.crew_day_id === b.crew_day_id && current.updated_at === b.updated_at && current.hold_attempts === b.hold_attempts &&
+    !deadlineBusy(current, true) && mark?.lost === true && Boolean(mark.invoice_id) &&
+    typeof mark.since === 'string' && Number.isFinite(Date.parse(mark.since)) &&
+    typeof mark.release_key === 'string' && /^[0-9a-f]{64}$/.test(mark.release_key) &&
+    Object.keys(mark).every(key => ['lost', 'invoice_id', 'since', 'release_key', 'told_at'].includes(key)) &&
+    require('node:util').isDeepStrictEqual(mark, b.proposal?.letting_go);
 }
 
 async function releasePayment(day, b) {
   const current = await readBooking(b.id);
-  const mark = current?.proposal?.letting_go;
-  if (!b.proposal?.letting_go || deadlineBusy(b, true) || Object.hasOwn(b.proposal.letting_go, 'also') ||
-      day.status !== 'cancelled' || day.confirmed_at || day.cancelled_by !== 'system' || day.cancel_reason !== 'minimum_not_met' ||
-      !current || current.status !== 'cancelled' || current.cancelled_by !== 'system' || current.cancel_reason !== 'minimum_not_met' ||
-      current.updated_at !== b.updated_at || current.hold_attempts !== b.hold_attempts || deadlineBusy(current, true) ||
-      mark?.lost !== true || !mark.invoice_id || typeof mark.since !== 'string' || !Number.isFinite(Date.parse(mark.since)) || Object.hasOwn(mark, 'also') ||
-      mark.invoice_id !== b.proposal?.letting_go?.invoice_id || mark.since !== b.proposal.letting_go.since) return null;
+  if (deadlineBusy(b, true) || day.status !== 'cancelled' || day.confirmed_at ||
+      day.cancelled_by !== 'system' || day.cancel_reason !== 'minimum_not_met' ||
+      !current || !sameRelease(b, current)) return null;
+  const mark = current.proposal.letting_go;
   const visit = { ...current, invoice_id: mark.invoice_id };
   const held = (await paymentsOf([visit], { decision: day })).get(String(b.id));
   if (held?.length !== 1 || !linkedHold(visit, held[0], true)) return null;
