@@ -179,7 +179,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false, pickupSearch = false,
   ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
@@ -210,7 +210,7 @@ function launchScopedChatInstructions({
     ideas,
     orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
+    buttons: links ? buttonRule({ pickupSearch, plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
       identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
@@ -673,6 +673,7 @@ async function streamChat({
     memory: shown.has('memory'),
     // Apps with the rules list (phase 3, standing rules) can open it from a link.
     rules: shown.has('rules'),
+    pickupSearch: shown.has('pickup_search') && shown.has('link'),
     // Cards for any occasion, each on its own page, for a client that opens them.
     cardSheet: shown.has('card_sheet'),
     // The app's identity check for Mail and the Wallet has passed (or, on the web, the sign-in is that check).
@@ -757,6 +758,7 @@ async function streamChat({
     newMenu: clientKind === 'web' || shown.has('new_menu'),
     // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
     askBar: shown.has('ask_bar'),
+    pickupSearch: toolContext.pickupSearch,
     cardSheet: toolContext.cardSheet,
     reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.
@@ -1939,7 +1941,7 @@ async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
+  const buttonContext = { pickupSearch: shown.has('pickup_search'), plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button
@@ -1958,6 +1960,8 @@ async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
   }
   const flushLinks = () => {
     if (turnAsked && asksIdentity) turnLinks.push({ ...VERIFY_LINK });
+    // Stored show_link replies may have been written by a newer client.
+    if (!buttonContext.pickupSearch) turnLinks = turnLinks.filter((link) => link.url !== 'pantopus://pickup');
     if (!turnLinks.length) return;
     const own = items.slice(turnStart).reverse().find((item) => item.role === 'assistant' && typeof item.text === 'string');
     if (own) own.links = [...(own.links || []), ...turnLinks];

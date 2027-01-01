@@ -69,6 +69,7 @@ type QuoteLine = LineDraft & { serviceId?: string };
 // The quote and its price cover one visit. Future terms travel as part of the same private
 // note on every client, never as another line item, booking, or authorization to charge.
 const FIRST_VISIT = 'The quoted total covers the first visit only.';
+const CADENCES = ['Weekly', 'Every two weeks', 'Every four weeks', 'Monthly'];
 interface VisitTerms {
   included: string;
   excluded: string;
@@ -97,6 +98,26 @@ function visitNote(terms: VisitTerms, scheduled: boolean) {
     'Team — ' + (terms.team.trim() || 'To be confirmed'),
     'Changes and cancellations — ' + terms.changes.trim(),
   ].join('\n');
+}
+
+/**
+ * The visit terms a sent note starts with, back in their fields, and the business's own words after them. Null for a
+ * note without them, or with words changed by hand: that one stays plain text, exactly as the customer read it.
+ */
+function readVisitNote(note: string): { terms: VisitTerms; rest: string } | null {
+  const [head, ...more] = note.split('\n\n');
+  const lines = head.split('\n');
+  const after = (start: string) => lines.find((line) => line.startsWith(start))?.slice(start.length) ?? '';
+  const repeats = after('Optional repeats — ');
+  const cadence = CADENCES.find((choice) => repeats.startsWith(`${choice}, `)) ?? '';
+  const team = after('Team — ');
+  const terms: VisitTerms = {
+    included: after('Work per visit — '), excluded: after('Excluded — '), setup: after('First visit only — '), cadence,
+    repeatTotal: /^\$([\d,.]+) total per visit/.exec(repeats.slice(cadence.length + 2))?.[1] ?? '',
+    team: team === 'To be confirmed' ? '' : team, changes: after('Changes and cancellations — '),
+  };
+  const same = [true, false].some((scheduled) => visitNote(terms, scheduled) === head);
+  return same ? { terms, rest: more.join('\n\n') } : null;
 }
 
 function VisitFields({ terms, change, remove, invalid }: {
@@ -129,10 +150,7 @@ function VisitFields({ terms, change, remove, invalid }: {
             ...terms, cadence: e.target.value, repeatTotal: e.target.value ? terms.repeatTotal : '',
           })}>
             <option value="">One visit only</option>
-            <option>Weekly</option>
-            <option>Every two weeks</option>
-            <option>Every four weeks</option>
-            <option>Monthly</option>
+            {CADENCES.map((choice) => <option key={choice}>{choice}</option>)}
           </select>
         </label>
         {terms.cadence && field('repeatTotal', 'Total per repeat visit, including tax', 'Leave blank for a separate quote')}
@@ -193,13 +211,16 @@ function draftFromDetail(data: businessQuotes.BusinessQuoteDetail): Draft {
     // nobody chose: it isn't carried over, or a job moved later would keep the old day as its quote's last.
     const endsWithItsTime = Boolean(data.card.start_at) && Date.parse(data.card.expires_at) >= Date.parse(data.card.start_at as string);
     const serviceId = data.change?.catalog_item_id || undefined;
+    // Visit terms go back into their fields, so a new price, time or repeat can't leave the old words standing.
+    const visits = readVisitNote(data.note || '');
     return {
       // The title is the first line's words (the server keeps the first 120 characters) unless someone gave it others.
       title: data.card.title && data.card.title !== data.lines[0]?.description.slice(0, 120) ? data.card.title : undefined,
       lines: data.lines.map((line) => ({ description: line.description, amount: dollarsText(line.amount_cents), quantity: String(line.quantity), serviceId })),
       deposit: data.card.deposit_cents > 0 ? dollarsText(data.card.deposit_cents) : null,
       when: start ? { ...start, minutes: data.card.duration_min ? String(data.card.duration_min) : '' } : null,
-      note: data.note || null,
+      visits: visits?.terms,
+      note: (visits ? visits.rest : data.note) || null,
       goodUntil: endsWithItsTime ? null : data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
     };

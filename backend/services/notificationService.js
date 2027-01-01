@@ -1521,11 +1521,13 @@ async function notifyMailDelivered({
  * services/cardNotice): the checks and the alert createNotification makes, from the stored row. The marks a held
  * push keeps on the row (push_deferred_until, push_sent_at, push_skipped) stay out of what the phone gets. Answers
  * whether a push was asked for. Throws when it can't be sent.
+ * A caller whose permission can change while these reads run can check it again just before either alert.
  */
-async function pushStoredNotification(row) {
+async function pushStoredNotification(row, { canSend } = {}) {
   const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type, row.context_type)]);
   if (!pushEnabled || !typeEnabled) return false;
   if (!(await readableNotifications([row])).length) return false;
+  if (canSend && !(await canSend())) return false;
   emitDesktopAlert(row);
   const { push_deferred_until: _until, push_sent_at: _sent, push_skipped: _skipped, ...metadata } = row.metadata || {};
   await pushService.sendToUser(row.user_id, {
