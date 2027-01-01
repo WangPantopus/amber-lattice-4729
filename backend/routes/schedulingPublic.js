@@ -1079,11 +1079,27 @@ const waitlistSchema = Joi.object({
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
   account_only: Joi.boolean().strict(),
+  requested_host_id: Joi.forbidden(),
+  expected_actor_id: Joi.forbidden(),
   client_request_id: Joi.string().uuid({ version: 'uuidv4' }),
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+// A separate action keeps an older server from dropping the provider choice
+// and silently accepting a request for anyone. Never retry it on the older URL.
+const withProvider = Joi.object({
+  expected_actor_id: Joi.string().uuid().lowercase().required(),
+  expected_event_type_id: Joi.string().uuid().required(),
+  terms_revision: Joi.string().hex().length(64).required(),
+  requested_host_id: Joi.string().uuid().lowercase().required(),
+  duration_min: Joi.number().integer().min(5).max(1440).required(),
+  client_request_id: Joi.string().uuid({ version: 'uuidv4' }).required(),
+  desired_from: Joi.string().isoDate().required(),
+  desired_to: Joi.string().isoDate().required(),
+  email: Joi.forbidden(),
+  name: Joi.forbidden(),
+});
+const joinWaitlist = named => asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
@@ -1091,8 +1107,11 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   }
   // Keep a signed-in request manageable from My bookings. An expired session
   // or a changed account must never silently turn it into an email invitation.
-  const email = normalizeEmail(req.body.email);
-  const inviteeUserId = req.user?.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
+  if (named && (req.authRejected || req.user?.id !== req.body.expected_actor_id)) {
+    return res.status(409).json({ error: 'WAITLIST_ACCOUNT_CHANGED', message: 'Check your sign-in before joining.' });
+  }
+  const email = named ? null : normalizeEmail(req.body.email);
+  const inviteeUserId = req.user?.id && (named || normalizeEmail(req.user.email) === email) ? req.user.id : null;
   const staleSession = !req.user && req.cookies?.pantopus_session === '1';
   if (req.authRejected || staleSession || (req.body.account_only && !inviteeUserId)) {
     return res.status(409).json({ error: 'WAITLIST_ACCOUNT_CHANGED', message: 'Check your sign-in and use the email on your account.' });
@@ -1123,9 +1142,23 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   }
   const { desired_from: from, desired_to: to } = req.body;
   const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
-  const [shortest] = waitlistLengths(eventType);
+  const lengths = waitlistLengths(eventType);
+  const shortest = named ? req.body.duration_min : lengths[0];
+  if (named && !lengths.includes(shortest)) {
+    return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Check the service length again.' });
+  }
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
+  }
+  if (named) {
+    try {
+      const provider = await chosenHost(eventType, req.body.requested_host_id);
+      await bookingService.assertMayBook(eventType, req.user, provider.userId);
+      await bookingService.assertWaitlistInvitee(eventType, { user_id: inviteeUserId });
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    }
   }
   // Use one primary key per consented attempt. Different requests can still have
   // the same service and time window, including two people sharing one inbox.
@@ -1140,6 +1173,11 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     invitee_email: email,
     desired_from: from || null,
     desired_to: to || null,
+    ...(named ? {
+      requested_public_host_id: req.body.requested_host_id,
+      requested_duration_min: req.body.duration_min,
+      reviewed_terms_revision: reviewed,
+    } : {}),
   };
   res.set('Cache-Control', 'private, no-store');
   const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
@@ -1149,7 +1187,9 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
 
   // Never turn a retry into a new opt-in, or return another account's receipt.
   const { data: prior, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
-    .select('id, status, notified_at, event_type_id, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, desired_from, desired_to')
+    .select(`id, status, notified_at, event_type_id, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, desired_from, desired_to${
+      named ? ', requested_public_host_id, requested_duration_min, reviewed_terms_revision' : ''
+    }`)
     .eq('id', id).maybeSingle();
   if (readError) throw readError;
   const same = prior && prior.status === 'waiting' && !prior.notified_at && Object.keys(entry).every((field) => {
@@ -1162,7 +1202,12 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     return res.status(409).json({ error: 'WAITLIST_REQUEST_CHANGED', message: 'Check your waitlist request before starting another one.' });
   }
   return res.json({ waitlist: { id: prior.id, status: prior.status } });
-}));
+});
+const waitlistPath = '/book/:slug/:eventTypeSlug/waitlist';
+router.post(waitlistPath, requireSchedulingOn, optionalAuth, bookingWriteLimiter,
+  validate(waitlistSchema, { hide: ['expected_actor_id'] }), joinWaitlist(false));
+router.post(waitlistPath + '/with-provider', requireSchedulingOn, optionalAuth, bookingWriteLimiter,
+  validate(withProvider, { hide: ['expected_actor_id'] }), joinWaitlist(true));
 
 // ---------- proposed-reschedule accept / decline (invitee, via manage token) ----------
 
