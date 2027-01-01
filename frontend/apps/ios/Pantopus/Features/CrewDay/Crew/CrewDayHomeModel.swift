@@ -30,13 +30,16 @@ final class CrewDayHomeModel {
         /// "What's the problem?"
         case problem
         /// Extra work, with its price for the household or without one for a manager.
-        case extra(prices: Bool)
+        case extra(prices: Bool, suggestion: CrewDayPackageFit? = nil)
+        case scope
         /// "What was done?", on stopped work.
         case stopReport
         /// Damage that was there before the crew came.
         case damage
         /// The crew's answer to a report.
         case answer(CrewDayCaseStep)
+        /// "Take this photo out?", of the work report or of a return visit's.
+        case takeOut(CrewDayPhotoDTO, ofReturn: Bool)
 
         var id: Self {
             self
@@ -46,6 +49,7 @@ final class CrewDayHomeModel {
     let homeId: String
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The code of the last refusal, where more than its words helps.
     private(set) var problemCode: String?
@@ -144,7 +148,7 @@ final class CrewDayHomeModel {
         problemCode = nil
         defer { busy = nil }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayHomeAnswer = try await calendarReview.request(endpoint)
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
@@ -161,7 +165,8 @@ final class CrewDayHomeModel {
             } else {
                 problem = CrewDayErrors.message(error)
             }
-            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE"].contains(problemCode) {
+            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE", "TIME_TAKEN", "PHOTO_NOT_IN_REPORT", "LAST_PHOTO"]
+                .contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
                 if let now { phase = .loaded(now.home) }
             }

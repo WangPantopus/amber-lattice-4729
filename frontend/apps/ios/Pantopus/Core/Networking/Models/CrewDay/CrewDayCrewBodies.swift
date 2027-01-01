@@ -22,6 +22,11 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
     var sameWork = SameWork.unsaid
     /// Minutes for one trip, the same for every price that is compared. Unsaid, what was kept stays.
     var trip: CrewDayTrip??
+    var package: String?
+    var workMinutes: Int?
+    var between: Int?
+    var can: [String: Bool]?
+    var covered: Bool?
 
     /// The crew's word that its catalog service is the same work, at the price it saw.
     enum SameWork: Hashable {
@@ -60,7 +65,8 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
         case needsLook = "needs_look"
         case usualItemId = "usual_item_id"
         case sameWork = "same_work"
-        case trip
+        case trip, package, between, can, covered
+        case workMinutes = "work_minutes"
     }
 
     private struct Word: Encodable {
@@ -82,6 +88,18 @@ struct CrewDayPriceInput: Encodable, Hashable, Identifiable {
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(savedId, forKey: .savedId)
+        if let package {
+            try container.encode(package, forKey: .package)
+            if package == "other" {
+                try container.encodeIfPresent(between, forKey: .between)
+                try container.encodeIfPresent(can, forKey: .can)
+                try container.encodeIfPresent(covered, forKey: .covered)
+            } else {
+                try container.encodeIfPresent(priceCents, forKey: .priceCents)
+                try container.encodeIfPresent(workMinutes, forKey: .workMinutes)
+            }
+            return
+        }
         try container.encode(label.trimmingCharacters(in: .whitespacesAndNewlines), forKey: .label)
         try container.encode(needsLook ? nil : priceCents, forKey: .priceCents)
         try container.encode(needsLook, forKey: .needsLook)

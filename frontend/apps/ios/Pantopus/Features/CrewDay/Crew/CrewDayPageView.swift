@@ -66,7 +66,7 @@ struct CrewDayPageView: View {
                     },
                     placeholder: {
                         BesideListNote(icon: .home, title: "Homes", line: "Pick a home to see it here.", counts: [
-                            .init(label: "Reserved", value: day.card.committed),
+                            .init(label: "Spots taken", value: day.card.committed),
                             .init(label: "Waiting for you", value: day.card.needsReply)
                         ])
                     }
@@ -82,9 +82,11 @@ struct CrewDayPageView: View {
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .calendarReview(model.calendarReview, enabled: model.sheet == nil)
         .sheet(item: $model.sheet) { sheet in
             if let day = model.day {
                 CrewDayPageSheet(sheet: sheet, day: day, model: model, open: open)
+                    .calendarReview(model.calendarReview)
                     .environment(\.mainButtonKind, .business)
             }
         }
@@ -259,9 +261,11 @@ struct CrewDayPageView: View {
                 }
                 CrewDayOpening(day: day, model: model)
             }
-            if day.can.confirmEarly {
-                PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
+            if let homes = day.confirmHomes, model.canAskToConfirm {
+                let title = "Confirm with \(CrewDayCount.homes(homes))"
+                PrimaryButton(title: day.confirmWith?.button ?? title) { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
+                if let fixing = day.confirmWith?.fixingText, !state.body.contains(fixing) { CrewDayWords(text: fixing, isQuiet: true) }
             }
             // Homes that moved again by themselves count for none of the three.
             if let rain = day.rain, rain.accepted + rain.waiting + rain.declined > 0 {
@@ -300,7 +304,9 @@ struct CrewDayPageView: View {
             PrimaryButton(title: "Share or print") { model.open(.share) }
         }
     }
+}
 
+extension CrewDayPageView {
     /// Only a day that waits for enough homes says how many; a guaranteed one goes ahead even before it opens.
     private func goesAhead(_ offer: CrewDayOfferDTO) -> String {
         guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
@@ -310,9 +316,13 @@ struct CrewDayPageView: View {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
+            if let mix = day.form.mix?.text { CrewDayWords(text: mix, isQuiet: true) }
             if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
+        }
+        .task(id: day.assignedUserIds) {
+            if day.canEdit, !day.assignedUserIds.isEmpty { await model.readTeam(quietly: true) }
         }
     }
 
@@ -332,6 +342,9 @@ struct CrewDayPageView: View {
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
         if let rain = day.offer.rainDate {
             rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))
+        }
+        if day.canEdit, day.status != "cancelled", let names = model.workers(of: day) {
+            rows.append(.init(label: "Works the route", value: names))
         }
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))

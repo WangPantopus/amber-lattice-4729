@@ -45,6 +45,14 @@ enum CrewDayCrewEndpoints {
         "\(base)/homes/\(id)"
     }
 
+    static func packages(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/packages/\(service)")
+    }
+
+    static func scope(home id: String, answers: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/scope", body: ["answers": answers])
+    }
+
     // MARK: Its days
 
     /// `GET /business/:businessId`. Route `backend/routes/crewDays.js:133`.
@@ -107,8 +115,8 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/open", body: notTaxed ? ["not_taxed": true] : [:])
     }
 
-    static func confirm(day id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: [String: String](), timeout: 45)
+    static func confirm(day id: String, homes: Int) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: ["homes": homes], timeout: 45)
     }
 
     /// `POST /:id/cancel`. Route `backend/routes/crewDays.js:145`.
@@ -216,8 +224,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/quote`. Route `backend/routes/crewDays.js:161`.
-    static func quote(home id: String, totalCents: Int, scope: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope))
+    static func quote(home id: String, totalCents: Int, scope: String, minutes: Int?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope, minutes: minutes))
     }
 
     /// `POST /homes/:id/decline` and `/release`. Routes `backend/routes/crewDays.js:162` and `:163`.
@@ -259,6 +267,22 @@ enum CrewDayCrewEndpoints {
 
         private enum CodingKeys: String, CodingKey {
             case note
+            case photoPaths = "photo_paths"
+        }
+    }
+
+    /// `POST /homes/:id/photos/take-out`: one photo of a report that was sent. `instead` takes its place where it was the
+    /// report's only one. Route `backend/routes/crewDays.js:333`.
+    static func takeOutPhoto(home id: String, path: String, instead: String?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/photos/take-out", body: TakenOut(path: path, photoPaths: instead.map { [$0] }))
+    }
+
+    private struct TakenOut: Encodable {
+        let path: String
+        let photoPaths: [String]?
+
+        private enum CodingKeys: String, CodingKey {
+            case path
             case photoPaths = "photo_paths"
         }
     }
@@ -307,20 +331,21 @@ enum CrewDayCrewEndpoints {
 
     /// `POST /homes/:id/done`: photos and a summary. Route `backend/routes/crewDays.js:170`.
     /// `capturedAt` is when the photos were taken, by the phone's own clock; it decides nothing.
-    static func done(home id: String, photoPaths: [String], summary: String, capturedAt: Date?) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/done", body: Done(
-            photoPaths: photoPaths,
-            summary: summary,
-            capturedAt: capturedAt?.formatted(.iso8601)
-        ))
+    static func done(
+        home id: String,
+        body: Done,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/done", body: body, dispatchGuard: dispatchGuard)
     }
 
     private struct Quote: Encodable {
         let totalCents: Int
         let scope: String
+        let minutes: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case scope
+            case scope, minutes
             case totalCents = "total_cents"
         }
     }
@@ -364,13 +389,16 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .delete, path: "\(base)/business/\(businessId)/templates/\(service)")
     }
 
-    private struct Done: Encodable {
+    struct Done: Encodable {
         let photoPaths: [String]
         let summary: String
         let capturedAt: String?
+        let proof: [String: [String]]?
+        let proofNote: String?
 
         private enum CodingKeys: String, CodingKey {
-            case summary
+            case summary, proof
+            case proofNote = "proof_note"
             case photoPaths = "photo_paths"
             case capturedAt = "captured_at"
         }

@@ -29,6 +29,9 @@ struct CrewDayFormSections: View {
                 CrewDayProblemNote(text: model.serviceOutside)
             }
         }
+        if model.can("price_options"), model.packageChoices != nil || model.usesPackages || model.packageReadFailed {
+            FormFieldGroup("Pricing") { CrewDayChoosePackages(model: model) }
+        }
         if model.asksTeam { CrewDayFormTeam(model: model) }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
         if model.can("capacity") { CrewDayFormHomes(model: model, list: list) }
@@ -226,22 +229,11 @@ private struct CrewDayFormPrices: View {
                     + "if someone cancels.",
                 isQuiet: true
             )
-            CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
-            ForEach(model.draft.prices) { price in
-                CrewDayPriceEditor(
-                    price: $model.draft.prices.row(price),
-                    placeholder: "One story",
-                    usual: list.usualPrices,
-                    isNotTaxed: model.draft.isNotTaxed,
-                    keeps: { model.keeps($0) },
-                    onRemove: model.draft.prices.count > 1 ? remover(of: price) : nil
-                )
+            if model.usesPackages {
+                CrewDayPackageRows(model: model).id("crewDay.form.prices")
+            } else {
+                ownPrices
             }
-            if model.draft.prices.count < 6 {
-                CrewDayIconButton(title: "Add a kind of home", icon: .plus) { model.draft.prices.append(CrewDayPriceInput()) }
-                    .accessibilityIdentifier("crewDay.form.addPrice")
-            }
-            CrewDayWorthIt(model: model)
             CrewDayHeading(text: "Extras")
             ForEach(model.draft.addOns) { price in
                 CrewDayPriceEditor(
@@ -281,6 +273,25 @@ private struct CrewDayFormPrices: View {
                 identifier: "crewDay.form.reply"
             ) }
         }
+    }
+
+    @ViewBuilder private var ownPrices: some View {
+        CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
+        ForEach(model.draft.prices) { price in
+            CrewDayPriceEditor(
+                price: $model.draft.prices.row(price),
+                placeholder: "One story",
+                usual: list.usualPrices,
+                isNotTaxed: model.draft.isNotTaxed,
+                keeps: { model.keeps($0) },
+                onRemove: model.draft.prices.count > 1 ? remover(of: price) : nil
+            )
+        }
+        if model.draft.prices.count < 6 {
+            CrewDayIconButton(title: "Add a kind of home", icon: .plus) { model.draft.prices.append(CrewDayPriceInput()) }
+                .accessibilityIdentifier("crewDay.form.addPrice")
+        }
+        CrewDayWorthIt(model: model)
     }
 
     private func remover(of price: CrewDayPriceInput) -> @MainActor () -> Void {

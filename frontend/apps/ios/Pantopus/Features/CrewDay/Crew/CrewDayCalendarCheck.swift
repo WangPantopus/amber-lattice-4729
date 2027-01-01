@@ -19,6 +19,7 @@ final class CrewDayCalendarCheckModel {
     private var askedForTeams = false
     private(set) var phase = CrewDayPhase<CrewDayCalendarCheckDTO>.loading
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// Not a fault: the crew's yes was heard, and Pantopus looks for somebody on duty that day.
     private(set) var heard: String?
@@ -70,7 +71,7 @@ final class CrewDayCalendarCheckModel {
         problem = nil
         heard = nil
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(
+            let answer: CrewDayDetailAnswer = try await calendarReview.request(
                 CrewDayCrewEndpoints.confirm(offer: offerId, discoverable: discoverable, teamId: otherTeam)
             )
             busy = nil
@@ -153,6 +154,7 @@ struct CrewDayCalendarCheckView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.calendarCheck")
+        .calendarReview(model.calendarReview)
     }
 
     /// Somebody chose it, and the crew has to say whether it is free.

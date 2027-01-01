@@ -66,6 +66,13 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
     @Kept var label: String
     @Kept var needsLook: Bool
+    let package: String?
+    let open: Bool?
+    let minutes: Int?
+    let workMinutes: Int?
+    let between: Int?
+    let can: [String: Bool]?
+    let covered: Bool?
     @KeptPart var priceCents: Int?
     /// Both ways' totals, while there is something to compare.
     @KeptPart var compare: CrewDayCompareDTO?
@@ -75,7 +82,8 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @KeptPart var trip: CrewDayTrip?
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, compare, usual, trip
+        case id, label, compare, usual, trip, package, open, minutes, between, can, covered
+        case workMinutes = "work_minutes"
         case needsLook = "needs_look"
         case priceCents = "price_cents"
         case usualItemId = "usual_item_id"
@@ -213,6 +221,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let offer: CrewDayOfferDTO
     /// `open`, `full`, `closed`, `cancelled`, `fell_through` or `done`.
     let availability: String
+    let packages: CrewDayPackageQuestions?
     /// "Reserve by …" or "Book by …"; none once it is closed.
     let bookByLine: String?
     let viewer: Viewer?
@@ -223,7 +232,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let byItself: CrewDayByItselfDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer, today
+        case availability, viewer, today, packages
         case byItself = "by_itself"
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
@@ -232,6 +241,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     init(from decoder: any Decoder) throws {
         offer = try CrewDayOfferDTO(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        packages = try container.decodeIfPresent(CrewDayPackageQuestions.self, forKey: .packages)
         availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
@@ -245,12 +255,13 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
 /// `POST /public/:code/quote`: the price for one home, and whether the day reaches it.
 struct CrewDayPriceDTO: Decodable, Hashable {
     @Kept var inArea: Bool
+    let fit: CrewDayPackageFit?
     @KeptPart var priceCents: Int?
     @Kept var taxCents: Int
     @KeptPart var message: String?
 
     private enum CodingKeys: String, CodingKey {
-        case message
+        case message, fit
         case inArea = "in_area"
         case priceCents = "price_cents"
         case taxCents = "tax_cents"
@@ -264,6 +275,13 @@ struct CrewDayPhotoDTO: Decodable, Hashable, Identifiable {
     var id: String {
         path
     }
+}
+
+/// The photos of a sent report that this person may take out. Those in `only` are some report's only photo, so another one
+/// has to take their place.
+struct CrewDayPhotoOutDTO: Decodable, Hashable {
+    @KeptList var paths: [String]
+    @KeptList var only: [String]
 }
 
 struct CrewDayAddressDTO: Decodable, Hashable {

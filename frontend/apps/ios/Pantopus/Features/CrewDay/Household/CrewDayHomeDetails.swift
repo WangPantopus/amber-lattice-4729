@@ -33,15 +33,24 @@ final class CrewDayHomeDetailsModel {
 
     let code: String
     let options: [CrewDayOptionDTO]
+    let dayId: String
+    let usesPackages: Bool
+    private(set) var packages: CrewDayPackageQuestions?
+    private(set) var answers = CrewDayFit()
+    private(set) var loadingQuestions = false
+    private(set) var questionProblem: String?
     let addOns: [CrewDayOptionDTO]
     private(set) var homes: [Home] = []
     /// One of the person's own homes; nil for an address they type.
     var homeId: String? {
-        didSet { if homeId != oldValue { ask() } }
+        didSet { if homeId != oldValue { changeHome() } }
     }
 
     var typed = ""
-    var unit = ""
+    var unit = "" {
+        didSet { if usesPackages, unit != oldValue { changeHome() } }
+    }
+
     private(set) var address: CrewDayAddressBody?
     /// The address the visit already has, left as it is: it isn't sent again.
     private(set) var isKept = false
@@ -64,11 +73,20 @@ final class CrewDayHomeDetailsModel {
     private var asking: Task<Void, Never>?
 
     /// `today`: only what can join right away. Nobody can come and look first.
-    init(offer: CrewDayOfferDTO, visit: CrewDayVisitDTO? = nil, today: CrewDayTodayDTO? = nil) {
+    init(
+        offer: CrewDayOfferDTO,
+        visit: CrewDayVisitDTO? = nil,
+        today: CrewDayTodayDTO? = nil,
+        packages: CrewDayPackageQuestions? = nil
+    ) {
+        dayId = offer.id
+        self.packages = packages
+        usesPackages = packages != nil || visit?.package != nil || offer.priceOptions.contains { $0.package != nil }
         code = offer.code
         options = today.map { now in offer.priceOptions.filter { now.optionIds.contains($0.id) } } ?? offer.priceOptions
         addOns = today == nil ? offer.addOns : offer.addOns.filter { !$0.needsLook }
         if let visit {
+            answers = visit.package?.fit ?? CrewDayFit()
             optionId = visit.request?.optionId ?? ""
             addOnIds = visit.request?.addOnIds ?? []
             note = visit.request?.note ?? ""
@@ -87,12 +105,50 @@ final class CrewDayHomeDetailsModel {
                 )
             }
         }
-        if options.count == 1, optionId.isEmpty { optionId = options[0].id }
+        if !usesPackages, options.count == 1, optionId.isEmpty { optionId = options[0].id }
     }
 
     /// The crew works out this price itself, so the house number could help it.
     var isPricedByCrew: Bool {
-        options.contains { $0.id == optionId && $0.needsLook } || addOns.contains { addOnIds.contains($0.id) && $0.needsLook }
+        selectedOption?.needsLook == true || addOns.contains { addOnIds.contains($0.id) && $0.needsLook }
+    }
+
+    var selectedOption: CrewDayOptionDTO? {
+        if !usesPackages { return options.first { $0.id == optionId } }
+        guard let fit = answer?.fit, ["standard", "extended", "estimate"].contains(fit.outcome),
+              let package = fit.package, let id = fit.optionId, !id.isEmpty else { return nil }
+        return options.first { $0.id == id && $0.package == package }
+    }
+
+    /// A different address starts with its own answers and sharing choice. A typed address has no saved answers.
+    private func changeHome() {
+        sharesAddress = false
+        answers = packages?.said.first { $0.homeId == homeId }?.answers ?? CrewDayFit()
+        ask()
+    }
+
+    func say(_ value: CrewDayAnswer?, to key: String) {
+        answers.say(value, to: key)
+        ask()
+    }
+
+    /// The private visit includes its replies. Its current questions come from the same day's invitation.
+    func readQuestions() async {
+        guard usesPackages, packages == nil, !loadingQuestions else { return }
+        loadingQuestions = true
+        questionProblem = nil
+        defer { loadingQuestions = false }
+        do {
+            let day: CrewDayInvitationDTO = try await APIClient.shared.request(CrewDayEndpoints.invitation(code: code))
+            guard day.offer.id == dayId, let questions = day.packages, !questions.questions.isEmpty else {
+                questionProblem = "The packages changed. Close this and refresh the visit."
+                return
+            }
+            packages = questions
+            if !isKept, answers.said.isEmpty { changeHome() } else { ask() }
+        } catch {
+            questionProblem = CrewDayErrors.message(error)
+        }
     }
 
     var isPicked: Bool {
@@ -101,6 +157,7 @@ final class CrewDayHomeDetailsModel {
 
     /// The person's own homes, the first one picked for them: most ask for the home they live in.
     func readHomes() async {
+        await readQuestions()
         guard homes.isEmpty, !isKept else { return ask() }
         homes = await (try? Home.mine()) ?? []
         if address == nil, typed.isEmpty, let first = homes.first { homeId = first.id }
@@ -118,14 +175,14 @@ final class CrewDayHomeDetailsModel {
             latitude: found.latitude,
             longitude: found.longitude
         )
-        ask()
+        changeHome()
     }
 
     func edited() {
         guard address != nil || isKept else { return }
         address = nil
         isKept = false
-        ask()
+        changeHome()
     }
 
     func toggle(_ addOn: CrewDayOptionDTO) {
@@ -144,14 +201,29 @@ final class CrewDayHomeDetailsModel {
     private var missing: String? {
         if homeId == nil, address == nil { return typed.isEmpty ? "Enter your address, then pick it from the list." : Self.pick }
         if let answer, !answer.inArea { return answer.message ?? "This address is outside the route." }
-        if optionId.isEmpty { return "Pick what fits your home." }
         if isAsking { return "One moment. We're checking your price." }
-        return problem
+        if let problem { return problem }
+        if usesPackages { return packageProblem }
+        return optionId.isEmpty ? "Pick what fits your home." : nil
+    }
+
+    private var packageProblem: String? {
+        if let questionProblem { return questionProblem }
+        if answer?.fit?.outcome == "no" { return answer?.fit?.text ?? "This crew can't do this work here." }
+        guard let questions = packages?.questions, !questions.isEmpty,
+              questions.allSatisfy({ answers.said.keys.contains($0.key) }) else {
+            return "Answer the questions about your home. “Not sure” is fine."
+        }
+        guard let fit = answer?.fit, fit.missing.isEmpty, let option = selectedOption,
+              option.needsLook || isPricedByCrew || answer?.priceCents != nil else {
+            return "Check your answers again. We couldn't verify this package for your home."
+        }
+        return nil
     }
 
     /// The price for what is picked, once it is known.
     var priced: CrewDayPriceDTO? {
-        guard let answer, answer.inArea, !optionId.isEmpty else { return nil }
+        guard let answer, answer.inArea, selectedOption != nil, !usesPackages || packageProblem == nil else { return nil }
         return answer
     }
 
@@ -161,11 +233,11 @@ final class CrewDayHomeDetailsModel {
     }
 
     var body: CrewDayDetailsBody {
-        var body = CrewDayDetailsBody(optionId: optionId, addOnIds: addOnIds)
+        var body = CrewDayDetailsBody(optionId: usesPackages ? nil : optionId, answers: usesPackages ? answers : nil, addOnIds: addOnIds)
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { body.note = words }
         // Said either way: left out, the server keeps what was chosen before.
-        if isPricedByCrew { body.shareAddress = sharesAddress }
+        if isPricedByCrew || usesPackages { body.shareAddress = isPricedByCrew && sharesAddress }
         if isKept { return body }
         if let homeId {
             body.homeId = homeId
@@ -189,9 +261,9 @@ final class CrewDayHomeDetailsModel {
     private func ask() {
         asking?.cancel()
         problem = nil
+        answer = nil
         let option = optionId.isEmpty ? options.first?.id ?? "" : optionId
-        guard !option.isEmpty, homeId != nil || address?.latitude != nil else {
-            answer = nil
+        guard usesPackages ? packages != nil : !option.isEmpty, homeId != nil || address?.latitude != nil else {
             isAsking = false
             return
         }
@@ -200,7 +272,8 @@ final class CrewDayHomeDetailsModel {
             latitude: homeId == nil ? address?.latitude : nil,
             longitude: homeId == nil ? address?.longitude : nil,
             addressLine: homeId == nil ? address?.line : nil,
-            optionId: option,
+            optionId: usesPackages ? nil : option,
+            answers: usesPackages ? answers : nil,
             addOnIds: addOnIds
         )
         isAsking = true
@@ -231,23 +304,8 @@ struct CrewDayHomeDetails: View {
                     .accessibilityIdentifier("crewDay.outside")
             }
             CrewDayProblemNote(text: model.problem)
-            CrewDayField(
-                label: "What fits your home?",
-                problem: model.pressed && model.optionId.isEmpty ? "Pick what fits your home." : nil,
-                isGroup: true
-            ) {
-                VStack(spacing: Spacing.s2) {
-                    ForEach(model.options) { option in
-                        CrewDayChoice(
-                            title: option.label,
-                            detail: option.needsLook ? "The crew sends you a private price" : nil,
-                            aside: option.priceCents.map(CrewDayMoney.text) ?? "Quote",
-                            isOn: model.optionId == option.id
-                        ) { model.optionId = option.id }
-                            .accessibilityIdentifier("crewDay.option.\(option.id)")
-                    }
-                }
-            }
+            if model.usesPackages { CrewDayHomeQuestions(model: model) } else { ownPrices }
+            if model.selectedOption?.open == false { CrewDayWords(text: "Full for now. You can join the waitlist.", isQuiet: true) }
             if !model.addOns.isEmpty { extras }
             if model.isPricedByCrew {
                 CrewDayChoice(
@@ -268,6 +326,26 @@ struct CrewDayHomeDetails: View {
             if let answer = model.priced { price(answer) }
         }
         .task { await model.readHomes() }
+    }
+
+    private var ownPrices: some View {
+        CrewDayField(
+            label: "What fits your home?",
+            problem: model.pressed && model.optionId.isEmpty ? "Pick what fits your home." : nil,
+            isGroup: true
+        ) {
+            VStack(spacing: Spacing.s2) {
+                ForEach(model.options) { option in
+                    CrewDayChoice(
+                        title: option.label,
+                        detail: option.needsLook ? "The crew sends you a private price" : nil,
+                        aside: option.priceCents.map(CrewDayMoney.text) ?? "Quote",
+                        isOn: model.optionId == option.id
+                    ) { model.optionId = option.id }
+                        .accessibilityIdentifier("crewDay.option.\(option.id)")
+                }
+            }
+        }
     }
 
     private var ownHomes: some View {
@@ -319,14 +397,15 @@ struct CrewDayHomeDetails: View {
     private func price(_ answer: CrewDayPriceDTO) -> some View {
         CrewDayPanel(title: "Your price", identifier: "crewDay.total") {
             if let total = answer.priceCents {
-                let picked = model.options.filter { $0.id == model.optionId } + model.addOns.filter { model.addOnIds.contains($0.id) }
+                let picked = [model.selectedOption].compactMap { $0 } + model.addOns.filter { model.addOnIds.contains($0.id) }
                 CrewDayRows(rows: CrewDayPriceRows.rows(
                     lines: picked.map { ($0.label, $0.priceCents) },
                     total: total,
                     tax: answer.taxCents
                 ))
             } else {
-                CrewDayWords(text: answer.message ?? "")
+                CrewDayWords(text: answer.message ?? answer.fit?.text ?? "")
+                ForEach(answer.fit?.reasons ?? [], id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             }
         }
     }

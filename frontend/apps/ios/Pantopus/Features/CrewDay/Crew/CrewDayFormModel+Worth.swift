@@ -26,7 +26,7 @@ extension CrewDayFormModel {
     /// The prices as they are sent: a tax that was said here goes for all of them, and so do the trip's minutes.
     var sentPrices: [CrewDayPriceInput] {
         let trip = draft.trip
-        return draft.prices.map { price in
+        return currentPrices.map { price in
             var price = price
             guard price.isCompared else { return price }
             if case let .said(cents, tax) = price.sameWork {

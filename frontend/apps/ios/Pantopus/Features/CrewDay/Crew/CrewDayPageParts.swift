@@ -40,6 +40,7 @@ struct CrewDayNextStop: View {
                 if let details = home.details { CrewDayWords(text: details, isQuiet: true) }
             }
             CrewDayDue(home: home)
+            CrewDayBeforePhoto(home: home)
             if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
             if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if next?.key == "on_the_way" {
@@ -171,7 +172,7 @@ struct CrewDayGroupSection: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
             ForEach(group.homes) { home in
-                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.isElsewhere(than: date) ? home.visitText : nil) {
+                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.dateLine(than: date)) {
                     onOpen(home)
                 }
             }
@@ -362,6 +363,7 @@ struct CrewDayMoneyCard: View {
             CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
             // Each rate in the server's words: who pays the card's fee goes with it.
             ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
+            if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
@@ -390,6 +392,13 @@ private enum CrewDayFees {
 }
 
 extension CrewDayDetailDTO {
+    /// Only a server from before `confirm_with` used the spots taken. A null or unreadable count is never consent.
+    var confirmHomes: Int? {
+        guard canEdit, can.confirmEarly, status == "open", !offer.confirmed else { return nil }
+        guard let count = usesLegacyCount ? card.committed : confirmWith?.homes, count > 0 else { return nil }
+        return count
+    }
+
     /// Homes that asked to hear again can be invited, while the day takes new ones and a spot is free.
     var takesPastCustomers: Bool {
         pastCustomers > 0 && status == "open" && card.committed < capacity && paidRoutes?.closedText == nil

@@ -263,7 +263,7 @@ private struct CrewDayPriceSheet: View {
         self.day = day
         self.model = model
         self.onDone = onDone
-        _details = State(initialValue: CrewDayHomeDetailsModel(offer: day.offer, today: day.today))
+        _details = State(initialValue: CrewDayHomeDetailsModel(offer: day.offer, today: day.today, packages: day.packages))
     }
 
     /// A price comes of it, not a place in line.
@@ -272,8 +272,8 @@ private struct CrewDayPriceSheet: View {
     }
 
     private var button: String {
-        if !isOpen { return "Join the waitlist" }
-        return details.answer?.priceCents == nil && details.answer?.inArea == true && !details.optionId.isEmpty
+        if !isOpen || details.selectedOption?.open == false { return "Join the waitlist" }
+        return details.priced != nil && details.priced?.priceCents == nil
             ? "Request my quote" : "Continue"
     }
 
@@ -281,7 +281,7 @@ private struct CrewDayPriceSheet: View {
         CrewDaySheet(
             title: isOpen ? "Check my price" : "Join the waitlist",
             line: "\(day.offer.title), \(day.offer.dateText)",
-            holdsWork: !details.optionId.isEmpty || !details.typed.isEmpty,
+            holdsWork: !details.optionId.isEmpty || !details.typed.isEmpty || !details.answers.said.isEmpty || !details.note.isEmpty,
             isBusy: model.isSending,
             detents: [.large],
             onClose: model.close

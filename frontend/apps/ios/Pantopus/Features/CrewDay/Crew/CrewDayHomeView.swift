@@ -67,7 +67,7 @@ struct CrewDayHomeView: View {
         .crewDayToast($model.toast)
         .crewDayStopping($isStopping, homeId: model.homeId)
         .sheet(item: $model.sheet) { sheet in
-            if let page = model.page { over(sheet, page) }
+            if let page = model.page { over(sheet, page).calendarReview(model.calendarReview) }
         }
         // The server has the report: back to the day, which shows the next stop.
         .onChange(of: reports.sent.contains(model.homeId)) { _, isSent in
@@ -82,10 +82,13 @@ struct CrewDayHomeView: View {
     private func over(_ sheet: CrewDayHomeModel.Sheet, _ page: CrewDayHomePageDTO) -> some View {
         switch sheet {
         case let .answer(step): CrewDayCaseSheet(step: step, page: page, model: model)
-        case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
+        case let .extra(prices, suggestion): CrewDayExtraSheet(page: page, prices: prices, model: model, suggestion: suggestion)
+        case .scope:
+            if let package = page.home.package { CrewDayScopeSheet(home: page.home, package: package, model: model) }
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
+        case let .takeOut(photo, ofReturn): CrewDayPhotoOutSheet(photo: photo, ofReturn: ofReturn, page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
                 work: .init(page.home, dayId: page.day.id, asked: page.included),
@@ -123,6 +126,7 @@ struct CrewDayHomeView: View {
             CrewDayReportCard(report: kept) { model.sheet = .finish }.crewDaySection(.leading, 1)
         }
         stopped(page)
+        packageCard(home)
         CrewDayHomeAsks(asks: page.asks, model: model).crewDaySection(.leading, 1)
         // Stopped on this phone and not sent yet: nothing here asks to go on.
         if !reports.stops.waits(home.id) {
@@ -139,9 +143,10 @@ struct CrewDayHomeView: View {
             .crewDaySection(.leading, 3)
         }
         if let problem = home.problem { theCase(problem, page) }
-        if !page.photos.isEmpty {
+        if !page.photos.isEmpty || home.proofNote != nil {
             CrewDayPanel(title: "Your report", identifier: "crewDay.home.report") {
-                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true)
+                CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true, takeOut: takeOut(page))
+                CrewDayShownProof(photos: page.photos, proof: home.proof, note: home.proofNote)
                 if let summary = page.summary { CrewDayWords(text: summary) }
             }
             .crewDaySection(.leading, 5)
@@ -193,10 +198,22 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 4)
         }
-        if let offer = problem.offer, offer.status != "replaced" {
-            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false).crewDaySection(.leading, 4)
-        }
+        offered(problem, page)
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
+    }
+}
+
+extension CrewDayHomeView {
+    @ViewBuilder private func packageCard(_ home: CrewDayHomeDTO) -> some View {
+        if let package = home.package {
+            CrewDayPackageCard(package: package, check: scopeCheck(home))
+                .crewDaySection(.leading, 1)
+        }
+    }
+
+    private func scopeCheck(_ home: CrewDayHomeDTO) -> (@MainActor () -> Void)? {
+        guard !reports.stops.waits(home.id) else { return nil }
+        return { model.open(CrewDayHomeModel.Sheet.scope) }
     }
 
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
@@ -227,6 +244,7 @@ struct CrewDayHomeView: View {
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
+            if let moved = home.movedText, moved != home.state.label { CrewDayWords(text: moved) }
             // A stopped home's card says it all, and what to do first.
             if home.stop == nil, let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
             CrewDayDue(home: home)
@@ -287,6 +305,7 @@ struct CrewDayHomeView: View {
                     model.perform($0)?()
                 }
             }
+            CrewDayBeforePhoto(home: home)
             ForEach(shown) { action in
                 if action.key == "on_the_way" {
                     CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
@@ -353,6 +372,23 @@ struct CrewDayHomeView: View {
 }
 
 private extension CrewDayHomeView {
+    /// The report's photos that the server says can be taken out, and the question that comes first.
+    func takeOut(_ page: CrewDayHomePageDTO, ofReturn: Bool = false) -> CrewDayPhotoTakeOut? {
+        page.photoOut.map { out in
+            CrewDayPhotoTakeOut(paths: Set(out.paths)) { model.open(.takeOut($0, ofReturn: ofReturn)) }
+        }
+    }
+
+    /// What the crew offered and, once it went back, what it reports of that visit.
+    @ViewBuilder
+    func offered(_ problem: CrewDayProblemDTO, _ page: CrewDayHomePageDTO) -> some View {
+        if let offer = problem.offer, offer.status != "replaced" {
+            let out = takeOut(page, ofReturn: true)
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false, takeOut: out)
+                .crewDaySection(.leading, 4)
+        }
+    }
+
     /// Work that stopped here: on this phone still, or with the server, and what was done until then.
     @ViewBuilder
     func stopped(_ page: CrewDayHomePageDTO) -> some View {

@@ -12,8 +12,15 @@ import Foundation
 extension CrewDayWork {
     /// From a page that is open, by the name it shows.
     init(_ home: CrewDayHomeDTO, dayId: String, asked: [String]) {
-        self.init(homeId: home.id, dayId: dayId, place: home.shownName, asked: asked, label: home.label)
+        self.init(homeId: home.id, dayId: dayId, place: home.shownName, asked: Self.lines(asked, with: home), label: home.label)
         onDay = OnDay(home.onDay)
+        proofNeeded = home.proofNeeded
+    }
+
+    /// What was agreed, then the extras the home took, each once: what a report is ticked by.
+    static func lines(_ agreed: [String], with home: CrewDayHomeDTO) -> [String] {
+        let all = agreed + home.extras.filter { $0.state != "released" }.map(\.label)
+        return all.enumerated().filter { index, line in !line.isEmpty && all.firstIndex(of: line) == index }.map(\.element)
     }
 
     /// Nothing but codes: "Stop 3", and what may be done there on its day.

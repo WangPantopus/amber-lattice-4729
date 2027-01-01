@@ -104,7 +104,7 @@ struct CrewDayTeamsView: View {
     private func loose(_ days: [CrewDayTeamsDTO.LooseDay]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "Days without a team")
-            CrewDayWords(text: "Each takes the whole business's time until somebody gives it a team.", isQuiet: true)
+            CrewDayWords(text: "A day without a team or anyone assigned blocks time for the whole business.", isQuiet: true)
             ForEach(days) { day in
                 CrewDayRowButton(identifier: "crewDay.teams.looseDay") {
                     open(.crewDay(.crewDay(businessId: model.businessId, dayId: day.id)))

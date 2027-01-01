@@ -28,7 +28,7 @@ extension CrewDayFormModel {
         fields.discoverable = draft.isDiscoverable
         fields.busy = draft.hasOtherWork
             ? draft.busy.map { CrewDayBusy(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) } : []
-        fields.minutesPerHome = .some(saysMinutes ? minutes : nil)
+        fields.minutesPerHome = usesPackages ? nil : .some(saysMinutes ? minutes : nil)
         fields.replyHours = draft.replyHours
         fields.taxRateBp = taxRateBp ?? 0
         // Left out where nothing was said and nothing is taken back.
@@ -52,7 +52,7 @@ extension CrewDayFormModel {
 
     /// The first kind of home or extra with a name, no price and no private quote: the server takes none like that.
     var unpriced: String? {
-        (draft.prices + draft.addOns).first {
+        (currentPrices + draft.addOns).first {
             !$0.needsLook && $0.priceCents == nil && !$0.label.trimmingCharacters(in: .whitespaces).isEmpty
         }?.label
     }

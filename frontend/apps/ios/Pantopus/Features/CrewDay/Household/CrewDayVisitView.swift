@@ -148,6 +148,7 @@ struct CrewDayVisitView: View {
         case .finished: finished(visit, proxy: proxy)
         case .receipt: receipt(visit, proxy: proxy)
         }
+        if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
     }
 
     @ViewBuilder
@@ -309,6 +310,7 @@ struct CrewDayVisitView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: visit.visit.text, isOff: visit.visit.off)
+            CrewDayProblemNote(text: visit.needsPackageReview ? "Refresh or check your details to verify this package and price." : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
