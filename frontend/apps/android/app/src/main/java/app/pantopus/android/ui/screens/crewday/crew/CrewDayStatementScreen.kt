@@ -176,6 +176,17 @@ private fun HomeAmounts(
     }
 }
 
+private const val SHARE_FOLDER = "share"
+private const val DAY_FILE = "crew-day-statement.csv"
+private const val MONTH_FILE = "crew-month-"
+
+/** At sign-out: the day's and the months' files shared from here. What else was shared from that folder stays. */
+internal fun removeStatementFiles(cacheDir: File) {
+    File(cacheDir, SHARE_FOLDER)
+        .listFiles { file -> file.name == DAY_FILE || (file.name.startsWith(MONTH_FILE) && file.extension == "csv") }
+        ?.forEach { it.delete() }
+}
+
 /** Written where the app shares files from; null when the phone can't keep it. */
 internal suspend fun Context.statementFile(
     text: String,
@@ -183,8 +194,8 @@ internal suspend fun Context.statementFile(
 ): Uri? =
     withContext(Dispatchers.IO) {
         runCatching {
-            val folder = File(cacheDir, "share").apply { mkdirs() }
-            val file = if (monthly) File.createTempFile("crew-month-", ".csv", folder) else File(folder, "crew-day-statement.csv")
+            val folder = File(cacheDir, SHARE_FOLDER).apply { mkdirs() }
+            val file = if (monthly) File.createTempFile(MONTH_FILE, ".csv", folder) else File(folder, DAY_FILE)
             file.writeText(text)
             FileProvider.getUriForFile(this@statementFile, "$packageName.fileprovider", file)
         }.getOrNull()
