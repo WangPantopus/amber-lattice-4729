@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, LockKeyhole, MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
-import TaskQuotes from '@/components/quotes/TaskQuotes';
+import { TaskQuotesButton, TaskQuotesSheet, type Asked } from '@/components/quotes/TaskQuotes';
 import { stopId } from './gigStopRecovery';
 import {
   draftQuestion, inquirySlot, requestFor, sameTask, sendQuestion,
@@ -28,10 +28,17 @@ type Editor = { business: Business; scopeVersion: number; saved?: Saved };
 
 export default function TaskInquiry({ job, refreshKey }: { job: Preview; refreshKey: number }) {
   const key = [job.actorId, job.gigId, job.scopeVersion, job.updatedAt, refreshKey].join(':');
-  return <Inquiry key={key} initial={job} />;
+  // Kept here: what is below starts over when the Task is read again, and the open comparison shouldn't close with it.
+  const [comparing, setComparing] = useState<Asked[] | null>(null);
+  return (
+    <>
+      <Inquiry key={key} initial={job} onCompare={setComparing} />
+      {comparing && <TaskQuotesSheet actorId={job.actorId} gigId={job.gigId} asked={comparing} onClose={() => setComparing(null)} />}
+    </>
+  );
 }
 
-function Inquiry({ initial }: { initial: Preview }) {
+function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: Asked[] | null) => void }) {
   const [preview] = useState(initial);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [view, setView] = useState<Choices | null>(null);
@@ -66,6 +73,7 @@ function Inquiry({ initial }: { initial: Preview }) {
       setEditor(null);
       setError('');
       setText('');
+      onCompare(null);
     }
     function storage(event: StorageEvent) {
       if (event.key === null || event.key === api.AUTH_SESSION_CHANGE_KEY) retire();
@@ -126,7 +134,7 @@ function Inquiry({ initial }: { initial: Preview }) {
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);
     };
-  }, [preview, cycle]);
+  }, [preview, cycle, onCompare]);
 
   useEffect(() => {
     if (editor && !loading) start.current?.focus();
@@ -263,6 +271,7 @@ function Inquiry({ initial }: { initial: Preview }) {
     </section>
   ) : null;
 
+  const asked = view.businesses.filter((b) => b.sentAt);
   const returnTo = encodeURIComponent(`/app/gigs/${preview.gigId}`);
   const business = editor?.business;
   const pending = !!editor?.saved?.value.attempt;
@@ -349,7 +358,7 @@ function Inquiry({ initial }: { initial: Preview }) {
               </li>
             ))}
           </ul>
-          <TaskQuotes actorId={preview.actorId} gigId={preview.gigId} asked={view.businesses.filter((b) => b.sentAt)} />
+          <TaskQuotesButton actorId={preview.actorId} gigId={preview.gigId} asked={asked} onOpen={() => onCompare(asked)} />
         </>
       )}
       {warning}
