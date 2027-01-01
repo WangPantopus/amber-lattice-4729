@@ -250,10 +250,12 @@ export const WhoSees = ({ lines, className = '', children }: { lines: crewDays.C
 );
 
 /** What a home gets back, beside the price. The words are the server's, and the price above stays the price. */
-export function CreditLine({ credit }: { credit: { text: string; note: string | null } }) {
+export function CreditLine({ credit }: { credit: { text: string; note: string | null; payer_name?: string | null; state?: string } }) {
   return (
     <div className="rounded-xl border border-app-border bg-app-surface p-3">
       <p className="text-sm font-semibold leading-5 text-app-text">{credit.text}</p>
+      {credit.state !== 'none' && credit.payer_name && !credit.text.includes(credit.payer_name) && !credit.note?.includes(credit.payer_name)
+        && <p className="mt-1 break-words text-sm text-app-text-strong">Sponsored by {credit.payer_name}</p>}
       {credit.note && <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">{credit.note}</p>}
     </div>
   );

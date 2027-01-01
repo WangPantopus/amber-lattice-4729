@@ -15,6 +15,7 @@ import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import { AlarmOfCase, AlarmsLink, AlarmsWaiting, useAlarms } from './AdminAlarms';
 import DutyList, { needsSomebody } from './AdminDuty';
 import AdminLine from './AdminLine';
+import AdminSponsors from './AdminSponsors';
 import { dayOf } from './adminWords';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
@@ -380,6 +381,7 @@ export default function AdminCrewDays() {
             {queue && <QueueList queue={queue} />}
             <SeasonsNotKnown seasons={list.seasons_not_known} />
             <UnusedPhotos found={list.photos_not_named} />
+            <AdminSponsors />
             <DutyList linked duty={(list?.duty ?? []).filter((one) => !needsSomebody(one))} staff={list?.staff} onDuty={() => load('queue')} />
           </div>
           <div className="space-y-4">
@@ -430,6 +432,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
       {day.status === 'pending_review' && <Card title="Open this day?"><div className="space-y-3"><Field label="Note to the crew" hint="Needed when you ask for changes.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><div className="flex gap-2.5"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('yes', () => crewDays.adminReview(day.id, true, note.trim()))}><Busy on={busy === 'yes'}>Approve and open</Busy></button><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => void run('no', () => crewDays.adminReview(day.id, false, note.trim()))}><Busy on={busy === 'no'}>Ask for changes</Busy></button></div></div></Card>}
       <Card title="Money"><Rows rows={([['Homes pay', money.customer_total_cents], ...(money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]] : [['Pantopus fee', money.commission_cents], ['Card fees the crew pays', money.card_fee_cents]]) as [string, number][], ['Projected to the crew', money.projected_net_cents], ['Collected', money.collected_cents], ['Awaiting payout', money.awaiting_payout_cents], ['Paid out', money.paid_out_cents], ['Refunded', money.refunded_cents]] as const).map(([label, cents]) => ({ label, value: formatCents(cents) }))} /></Card>
       <Link href={`/app/admin/crew-days/economics?day=${day.id}`} className={`${secondaryButton} !w-auto`}>What this day leaves Pantopus</Link>
+      <AdminSponsors key={day.id} day={day} />
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
