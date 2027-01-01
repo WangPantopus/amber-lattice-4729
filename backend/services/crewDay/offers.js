@@ -372,9 +372,12 @@ function approvalOf(offer, request, team) {
   ]);
 }
 
-// Only for the internal group worker. An earlier offer or assignment without
-// its own approval can still be confirmed by a current editor in person.
-async function advanceAllowed(offer, request, draft = null) {
+// Read-only eligibility for a server-checked group. A saved preference and
+// even a free calendar cannot substitute for agreed terms at each home.
+// Queued options currently prove fit only. Decline before calendar reads.
+async function advanceAllowed(offer, request, trip, draft = null) {
+  if (!Array.isArray(trip?.homes) || !trip.homes.length || !trip.homes.every(home => home && worthwhile.leaves(home) !== null) ||
+      !tripGroups().isGroup(offer) || !(Date.now() < Math.min(trip.protectedUntil, Date.parse(offer.confirm_by)))) return false;
   if (!switches.on('instant') || !switches.on('accepts_itself') || !tripGroups().isOn() || !calendars.on() ||
       !offer.worth?.approval || !offer.team_id || !pool.isPooled(request) || !pool.takesPart(offer.business_user_id) ||
       !(Date.now() < Date.parse(offer.expires_at)) || lacksDuty(offer, request)) return false;
@@ -396,10 +399,14 @@ async function advanceAllowed(offer, request, draft = null) {
   await days.editorOf(business, offer.created_by);
   const facts = (await store.crewFacts([business])).get(String(business));
   if (!facts?.published || !facts.payouts_enabled || !facts.verified) return false;
+  const documents = await require('./insured').covers(business, offer.service_date);
+  if (!documents) return false;
   await teams.mustFit(day);
   await require('./oneRoute').mustBeFree(day);
   const { clash, late, not } = await check(offer, request);
-  return !clash && !late && !not && calendars.dependable(day);
+  const free = !clash && !late && !not && await calendars.dependable(day);
+  return Date.now() < Math.min(trip.protectedUntil, Date.parse(offer.confirm_by), Date.parse(offer.expires_at)) &&
+    worthwhile.accepts({ worth: offer.worth, trip, crew: { payouts: facts.payouts_enabled, documents, free } }).ok;
 }
 
 /** POST /requests/:id/offers { business_id, service_date, window_start, window_end, price_options, … as a day, note?, rain_date?, hours? } */

@@ -146,7 +146,14 @@ async function checkedGroup(offer, members) {
   if (!members.length || !(members.length <= roomOf(offer)) || new Set(members.map((m) => m.reservation.address_key)).size !== members.length) return unknown;
   const each = await Promise.all(members.map((m) => proposalOf(offer, m).catch(() => null)));
   if (each.includes(null)) return unknown;
-  return { enough: !worthwhile.byProceeds(offer) && members.length >= needsOf(offer), cents: null };
+  // Only proposalOf can supply a home here. Never read pricing evidence
+  // from an option, a group total or the request body.
+  const trip = { homes: each, min_homes: needsOf(offer),
+    protectedUntil: Math.min(...members.map(({ reservation }) => Date.parse(reservation.protected_until))),
+    minutes: offer.minutes_per_home ? members.length * offer.minutes_per_home : null,
+    travel_minutes: members.length === 1 ? 0 : null };
+  const seen = worthwhile.reached({ worth: offer.worth, ...trip });
+  return { enough: seen.enough, cents: seen.cents, trip };
 }
 
 /** Looks at one street and asks the crews whose offers have what they need. Answers how many were asked. */
@@ -369,12 +376,16 @@ async function view(offer, request, { changed = false, known = null, draft = nul
   ]).slice(0, 16) : versionOf(members);
   // Somebody at Pantopus dropped out while the crew checked: its time doesn't run, and nothing can be said yes to.
   const waits = offers().lacksDuty(offer, request);
+  // This is an editor read, never a request to open the day. A preference
+  // without accepted per-visit terms still needs the crew's own answer.
+  const manual = !blocked && !waits && offer.worth?.accepts_itself === true &&
+    !await offers().advanceAllowed(offer, request, checked?.trip).catch(() => false);
   const day = rules.formatDay(offer.service_date, { long: true });
   return {
     state: blocked || short ? 'short' : 'checking', version,
     title: blocked ? 'This trip needs another check' : short ? `Homes left. ${count(homes, 'is', 'are')} still ready.` : `${count(homes, 'home is', 'homes are')} ready for ${day}`,
     waits_for_pantopus: waits,
-    text: blocked ? 'The group no longer meets the trip conditions or a price could not be checked. Nobody is charged.' : waits ? `Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. ${homes === 1 ? 'The home stays' : 'The homes stay'} ready.` : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : `Check your calendar, phone jobs too. Say yes and the day opens with ${homes === 1 ? 'this home' : 'these homes'} on it.`,
+    text: blocked ? 'The group no longer meets the trip conditions or a price could not be checked. Nobody is charged.' : waits ? `Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. ${homes === 1 ? 'The home stays' : 'The homes stay'} ready.` : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : `${manual ? 'This group needs your confirmation. ' : ''}Check your calendar, phone jobs too. Say yes and the day opens with ${homes === 1 ? 'this home' : 'these homes'} on it.`,
     stops: homes, minutes, minutes_text: minutes ? `About ${lastsText(minutes)} of work` : null,
     work: [...work].map(([label, n]) => ({ label, homes: n })), total_cents: sum(members, ({ option }) => option.price_cents), net_cents: net, net_text: net === null ? null : `${m(net)} is left for you after fees`,
     answer_by: waits ? null : offer.confirm_by, answer_by_text: waits ? null : `Answer by ${by}`, short: short ? { needs: needs - homes, until: waits ? null : offer.confirm_by, until_text: waits ? null : `Decide by ${by}` } : null,
