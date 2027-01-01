@@ -195,6 +195,7 @@ async function answerDate(bookingId, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('picking');
   await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
   if (!await lengths.hasRoom(day, booking, pick)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
+  await require('./packages').recheck(booking, day, { ...booking, service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end });
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });

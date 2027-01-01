@@ -319,6 +319,7 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
   // The one door to every new hold of a visit: never while an earlier one may still stand, whatever the reason. Extra work is held apart.
   if (!part && !(await noneStands(whole))) throw unsure();
   const booking = part ? whole : rules.basePart(whole);
+  await require('./packages').recheck(booking, day);
   const invoice = await makeInvoice(day, booking, { part });
   try {
     // Before its bank is asked: this bill is what the tap that is running did (./tries.js).
@@ -746,6 +747,7 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
  */
 async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
   const next = { ...booking, ...fields };
+  await require('./packages').recheck(booking, day, next);
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = !apart && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
   // Too few homes yet, or nobody there for that date: nothing is asked now, as for a date that is far ahead.

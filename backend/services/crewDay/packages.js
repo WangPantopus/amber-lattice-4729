@@ -15,6 +15,7 @@
  */
 
 const { createHash } = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
@@ -212,7 +213,7 @@ async function saidBefore(service, crew, userId) {
 // Include the unit and point even when the saved home or normalized street key did not change.
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
-const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis);
+const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.some(item => Object.hasOwn(item, 'tax_basis')));
 const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
 
 // The agreement survives our own writes (tax decision, claim and consent). The revision
@@ -226,13 +227,17 @@ function agreement(b, day) {
 const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
 const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
 
+function acceptedTermsKey(b, day, saved) {
+  return digest([agreement(b, day), saved.package_revision, saved.tax?.checked_at]);
+}
+
 function checkRevision(b, day, body) {
   if (!applies(b, day)) {
     if (body.package_revision != null) throw changed();
     return;
   }
   const accepted = b.status === 'booked' ? b.line_items?.[0]?.tax_basis : null;
-  if (b.status === 'booked' && accepted?.agreement !== agreement(b, day)) throw changed();
+  if (b.status === 'booked' && (!accepted || accepted.agreement !== acceptedTermsKey(b, day, accepted))) throw changed();
   if (body.package_revision !== (accepted?.package_revision || revision(b, day)) ||
       Number(body.quote_no) !== b.quote_no || Number(body.total_cents) !== b.price_cents) throw changed();
 }
@@ -257,16 +262,36 @@ async function current(b, day, { claimed = false } = {}) {
   return now;
 }
 
+function bindingFor(b, packageRevision) {
+  return { package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: packageRevision };
+}
+
+// A date-only yes cannot replace agreement to different package terms. A changed
+// visit needs a fresh price before any hold, including one made by the clock.
+async function recheck(b, day, next = b) {
+  if (!applies(b, day)) return null;
+  const saved = b.line_items?.[0]?.tax_basis;
+  if (!b.consent_at || !b.quote_accepted_at || !saved?.tax || typeof saved.package_revision !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(saved.package_revision) || saved.agreement !== acceptedTermsKey(b, day, saved) ||
+      saved.agreement !== acceptedTermsKey(next, day, saved)) throw changed();
+  if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
+  const binding = bindingFor(b, saved.package_revision);
+  if (!Object.entries(binding).every(([key, value]) => saved[key] === value)) throw changed();
+  const tax = await require('./workTax').mustKnowHome(day, b, binding);
+  if (!isDeepStrictEqual(saved.tax, { ...tax, checked_at: saved.tax.checked_at })) throw changed();
+  await current(b, day);
+  return { ...binding, tax };
+}
+
 /** Recheck the exact private offer and destination before the card is used. */
 async function mustStillStand(b, day, body) {
   if (!applies(b, day) && !(kindOf(day.service)?.isNew && on(day.service))) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
-  const tax = await require('./workTax').mustKnowHome(day, b, {
-    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: revision(b, day),
-  });
+  const binding = bindingFor(b, revision(b, day));
+  const tax = await require('./workTax').mustKnowHome(day, b, binding);
   await current(b, day);
-  const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
+  const taxBasis = { tax, ...binding, agreement: acceptedTermsKey(b, day, { tax, ...binding }) };
   const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
   const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
     q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
@@ -360,4 +385,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, quoteFields, checkRevision, current, recheck, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
