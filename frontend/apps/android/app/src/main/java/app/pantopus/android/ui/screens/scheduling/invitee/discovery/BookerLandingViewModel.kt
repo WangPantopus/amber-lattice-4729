@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -110,16 +111,31 @@ class BookerLandingViewModel
         /** Its page says what became of it; asking first has the payment counted if it went through. */
         private fun resume(manageToken: String) {
             viewModelScope.launch {
+                auth?.state?.first { it != AuthRepository.State.Unknown }
+                if (!canResume(manageToken)) return@launch
                 repo.confirmBookingPayment(manageToken)
-                _interrupted.value = manageToken
+                if (canResume(manageToken)) _interrupted.value = manageToken
             }
         }
 
         /** The booking opened; were this page ever seen again, it starts over. */
-        fun interruptedOpened() {
+        fun interruptedOpened(token: String): Boolean {
+            if (_interrupted.value != token || !canResume(token)) return false
             _interrupted.value = null
             paying(null)
             load()
+            return true
+        }
+
+        private fun canResume(token: String): Boolean {
+            val session = auth?.state?.value
+            val reviewer = (session as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
+            if (savedStateHandle.get<String>(PAYING) != token) return false
+            if (session != AuthRepository.State.Unknown && savedStateHandle.get<String>(PAYING_REVIEWER) == reviewer) return true
+            _interrupted.value = null
+            paying(null)
+            _state.value = BookerLandingUiState.Error("Check My bookings or the confirmation email for your original booking.")
+            return false
         }
 
         fun pick(args: SlotPickerArgs?) {
@@ -137,6 +153,7 @@ class BookerLandingViewModel
 
         /** The booking being paid for, remembered even if Android closes the app meanwhile; null once nobody is paying. */
         fun paying(manageToken: String?) {
+            savedStateHandle[PAYING_REVIEWER] = manageToken?.let { _confirming.value?.reviewerId.orEmpty() }
             savedStateHandle[PAYING] = manageToken
         }
 
@@ -229,19 +246,6 @@ class BookerLandingViewModel
                 ?: BookerLandingUiState.Error(decoded.landingMessage())
         }
 
-        /** "3 sessions · $150 · Haircut". */
-        private fun PackageDto.toRowUi(): PackageRowUi =
-            PackageRowUi(
-                id = id,
-                name = name,
-                detail =
-                    listOfNotNull(
-                        "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
-                        MoneyAndFlag.formatPrice(priceCents, currency),
-                        service?.name,
-                    ).joinToString(" · "),
-            )
-
         fun buyRoute(row: PackageRowUi): String = SchedulingRoutes.buyPackage(row.id, slug)
 
         /** Build the picker args once the invitee picks an event type (slug flow). */
@@ -325,6 +329,7 @@ class BookerLandingViewModel
             const val SECONDS_PER_MINUTE = 60L
             const val STATUS_PAUSED = "paused"
             const val PAYING = "payingForBooking"
+            const val PAYING_REVIEWER = "bookingPaymentReviewer"
             const val TERMS_REFRESH = "bookingTermsRefresh"
         }
     }
@@ -390,3 +395,16 @@ sealed interface BookerLandingUiState {
         val message: String,
     ) : BookerLandingUiState
 }
+
+/** "3 sessions · $150 · Haircut". */
+private fun PackageDto.toRowUi(): PackageRowUi =
+    PackageRowUi(
+        id = id,
+        name = name,
+        detail =
+            listOfNotNull(
+                "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
+                MoneyAndFlag.formatPrice(priceCents, currency),
+                service?.name,
+            ).joinToString(" · "),
+    )

@@ -73,8 +73,7 @@ fun BookerLandingScreen(
     val interrupted by viewModel.interrupted.collectAsStateWithLifecycle()
     LaunchedEffect(interrupted) {
         interrupted?.let {
-            viewModel.interruptedOpened()
-            onManage(it)
+            if (viewModel.interruptedOpened(it)) onManage(it)
         }
     }
     // A page opened for one service goes straight to its times, and Back from them leaves the page.

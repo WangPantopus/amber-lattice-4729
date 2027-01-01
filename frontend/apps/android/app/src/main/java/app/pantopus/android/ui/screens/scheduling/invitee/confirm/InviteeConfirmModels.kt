@@ -190,6 +190,8 @@ data class ConfirmFlowState(
     val existingAccount: Boolean = false,
     /** The old review cannot be submitted again. The customer must choose from the refreshed page. */
     val changedTerms: String? = null,
+    /** Close this review without releasing or repeating work that may have reached the server. */
+    val accountChanged: Boolean = false,
 )
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────
