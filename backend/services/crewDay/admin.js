@@ -94,7 +94,7 @@ async function whole(b, day, person, { userId, staff }) {
   const stops = require('./stops');
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
   require('./people').handedOver(day, b, { userId, role: 'staff', reason: 'staff' }, { address: Boolean(b.address_line) });
-  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null };
+  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await require('./debits').forStaff(b) };
 }
 
 /** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */

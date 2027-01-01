@@ -14,6 +14,7 @@ const claims = require('../services/crewDay/claims');
 const alarms = require('../services/crewDay/alarms');
 const checks = require('../services/crewDay/checks');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const calendars = require('../services/crewDay/calendars');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -27,7 +28,7 @@ const photosOf = async () => ({ ...await require('../services/crewDay/photoOut')
 module.exports = {
   // The alarms beside the rest: nothing that takes long or fails keeps somebody from being woken.
   crewDayExtras: logged('crewDayExtras', async () => {
-    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run() }))()]);
+    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run(), ...await calendars.run() }))()]);
     if (alarm.status === 'rejected') logger.error('crewDay.alarms_not_run', { error: alarm.reason?.message });
     if (rest.status === 'rejected') throw rest.reason;
     return { ...rest.value, ...alarm.value };
@@ -37,7 +38,14 @@ module.exports = {
     const moves = await require('../services/crewDay/askDate').finishMoves().catch((err) => { logger.error('crewDay.moves_not_run', { error: err.message }); return {}; });
     return { ...moves, ...await money.runHolds() };
   }),
-  crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
+  // The credits last, and by themselves: nothing that goes wrong with one keeps a charge or a payout waiting. They do nothing until their switches are on.
+  crewDayCharges: logged('crewDayCharges', async () => {
+    // What a home's bank account pays first, by itself as well: once it failed the card is charged, and once it is there nothing else is.
+    const debits = await require('../services/crewDay/debits').run().catch((err) => { logger.error('crewDay.debits_not_run', { error: err.message }); return {}; });
+    const result = { ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() };
+    const credits = await (async () => ({ ...await require('../services/crewDay/funds').run(), ...await require('../services/crewDay/seasonPlan').run() }))().catch((err) => { logger.error('crewDay.credits_not_run', { error: err.message }); return {}; });
+    return { ...debits, ...result, ...credits };
+  }),
   crewDayReminders: logged('crewDayReminders', async () => {
     const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
     return { ...ratings, ...await schedule.runReminders() };

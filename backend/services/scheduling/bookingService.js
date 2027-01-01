@@ -1834,6 +1834,16 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
   // every host move, leave the refund measured from the new time; a business's move never costs its customer more.
   const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
+  // A linked team's copies move with the primary in the same transaction.
+  // Check before writing. A second copy update could collide with a later
+  // move and try to undo it after the original transaction committed.
+  let linkedTeam = false;
+  if (booking.owner_type === 'business' && mode === 'collective') {
+    const { data: claim, error: claimError } = await supabaseAdmin.from('BusinessResourceClaim')
+      .select('booking_id').eq('booking_id', booking.id).is('released_at', null).limit(1).maybeSingle();
+    if (claimError) throw new BookingError('We couldn’t check this booking. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    linkedTeam = Boolean(claim);
+  }
   const copy = switchesHost ? await releaseCohostCopy(bookingId, nextHost) : [];
 
   const { data: updated, error } = await updateWithChoice(booking, {
@@ -1848,7 +1858,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
     ics_sequence: (booking.ics_sequence || 0) + 1,
     updated_at: new Date().toISOString(),
-  }, expectedVersion)
+  }, expectedVersion || (linkedTeam ? booking.updated_at : undefined))
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
     .maybeSingle();
@@ -1862,10 +1872,10 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
 
-  // Move collective co-host reservations with the primary (single statement — all-or-nothing).
+  // Only unlinked visits still need a separate update to move their cohosts.
   // If a co-host's new time was taken between the pre-check and now, the meeting cannot move:
   // revert the primary so the reservation never splits across two times, then 409.
-  const { error: sibMoveErr } = await supabaseAdmin
+  const { error: sibMoveErr } = linkedTeam ? {} : await supabaseAdmin
     .from('Booking')
     .update({ start_at: newStartIso, end_at: newEndIso, updated_at: new Date().toISOString() })
     .eq('cohost_of_booking_id', bookingId);
