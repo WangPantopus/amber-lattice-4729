@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
+import { useCrewTeams } from './RouteTeam';
 import { onlyPayouts } from './pilot';
 
 /** What the first action is for, the same on every client. */
@@ -21,7 +22,7 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
       <span className="flex items-start gap-3">
         {day.status === 'draft' ? <Pencil className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden /> : <Truck className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden />}
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span>{day.service_date === dayFromNow(0) && <Chip tone="info">Today</Chip>}<Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
-          <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}</span>
+          <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}{day.team_name && ` · ${day.team_name}`}</span>
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
       </span>
@@ -84,6 +85,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const [season, setSeason] = useState(false);
   const mayPlan = Boolean(list?.can_edit);
   useEffect(() => { if (mayPlan) crewDays.readSeasonPlan(businessId).then(() => setSeason(true)).catch(() => setSeason(false)); }, [mayPlan, businessId]);
+  const teams = useCrewTeams(list?.can_edit ? businessId : null);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
   const rows = (days: crewDays.CrewDayCard[]) => <div className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</div>;
   // Today, and what an earlier day still has open, stand apart from what is only coming.
@@ -125,6 +127,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           {filling && <Link href={`/app/businesses/${businessId}/crew-days/grow`} className={quietButton}><TrendingUp className="h-4 w-4" aria-hidden />Fill your coming days</Link>}
           {list.can_edit && <>
             <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
+            {teams.page && <Link href={`/app/businesses/${businessId}/crew-days/teams`} className={quietButton}><Truck className="h-4 w-4" aria-hidden />Teams and equipment</Link>}
             {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
             <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
             {season && <Link href={`/app/businesses/${businessId}/crew-days/season-plan`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Season plan</Link>}

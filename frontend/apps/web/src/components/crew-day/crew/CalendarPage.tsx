@@ -6,10 +6,11 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
-import { Fact, Field, Problem, TextInput, crewButton, quietButton, secondaryButton } from '../parts';
+import { Card, Fact, Field, Problem, TextInput, crewButton, quietButton, secondaryButton } from '../parts';
 import { dayFromNow } from './DayForm';
 import { clock } from './OfferPreview';
 import DayStrip from './DayStrip';
+import { useCrewTeams } from './RouteTeam';
 
 const move = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -23,8 +24,50 @@ const longest = (jobs: { start: string; end: string }[]) => {
   return best as [string, string] | null;
 };
 
+const scheduleLabels: Record<crewDays.CrewScheduleSpan['kind'], string> = {
+  crew_day: 'Crew Day', moved_visit: 'Moved visit', appointment: 'Appointment', request: 'Request', calendar: 'Busy',
+};
+
+function TeamWeek({ businessId, date }: { businessId: string; date: string }) {
+  const [schedule, setSchedule] = useState<crewDays.CrewSchedule | null>(null);
+  const [problem, setProblem] = useState('');
+  const [request, setRequest] = useState(0);
+  useEffect(() => {
+    let live = true;
+    crewDays.teamSchedule(businessId, date).then((result) => {
+      if (live) { setSchedule(result); setProblem(''); }
+    }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    return () => { live = false; };
+  }, [businessId, date, request]);
+  if (problem) return <div><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={() => setRequest((n) => n + 1)}>Try again</button></div>;
+  if (!schedule) return <p role="status" className="text-sm text-app-text-secondary">Checking the teams…</p>;
+  const spans = (list: crewDays.CrewScheduleSpan[]) => <ul className="divide-y divide-app-border-subtle">
+    {list.map((slot, i) => {
+      const route = slot.kind === 'crew_day' || slot.kind === 'moved_visit';
+      // An appointment and an imported busy period show only their hours.
+      const label = route && slot.title ? slot.title : scheduleLabels[slot.kind] ?? 'Busy';
+      return <li key={i} className="py-2 text-sm">
+        <span className="block text-app-text-secondary">{slot.date_text}, {slot.time_text}</span>
+        {route && slot.crew_day_id
+          ? <Link className="font-semibold text-app-business hover:underline" href={`/app/businesses/${businessId}/crew-days/d/${slot.crew_day_id}`}>{label}{slot.kind === 'moved_visit' && ' · Moved visit'}</Link>
+          : <span className="text-app-text">{label}</span>}
+        {route && slot.shares.map((share) => <p key={share} className="mt-1 text-app-text-secondary">{share}</p>)}
+      </li>;
+    })}
+  </ul>;
+  return <section className="space-y-3">
+    <h2 className="font-bold text-app-text">Seven days from the date above</h2>
+    {!!schedule.business.length && <Card title="Everyone">{spans(schedule.business)}</Card>}
+    {schedule.teams.map((team) => <Card key={team.id} title={team.name}>
+      {team.spans.length ? spans(team.spans) : <p className="text-sm text-app-text-secondary">No separate work listed for this team.</p>}
+    </Card>)}
+    {date >= dayFromNow(0) && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1&date=${date}`} className={crewButton}>Plan a day for a team</Link>}
+  </section>;
+}
+
 /** A day at a time: what a crew has on Pantopus, and the way to offer what is left. */
 export default function CalendarPage({ businessId }: { businessId: string }) {
+  const teams = useCrewTeams(businessId);
   const [date, setDate] = useState(() => dayFromNow(0));
   const [found, setFound] = useState<Awaited<ReturnType<typeof crewDays.crewJobs>> | null>(null);
   const [problem, setProblem] = useState('');
@@ -46,7 +89,8 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
       </div>
       <Problem>{problem}</Problem>
       {found?.date === date ? <DayStrip date={date} jobs={found.jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
-      {found?.date === date && !past && (free ? (
+      {teams.page?.teams.length ? <TeamWeek key={businessId + date} businessId={businessId} date={date} /> : null}
+      {!teams.loading && !teams.page?.teams.length && found?.date === date && !past && (free ? (
         <div className="space-y-2.5"><p className="text-sm leading-5 text-app-text-strong">Longest free stretch: {clock(free[0])} to {clock(free[1])}.</p>
           <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1&date=${date}&from=${free[0]}&to=${free[1]}`} className={crewButton}>Fill this gap</Link></div>
       ) : <p className="text-sm leading-5 text-app-text-strong">No free hour is left between 8 AM and 5 PM.</p>)}

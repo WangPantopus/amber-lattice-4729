@@ -13,6 +13,7 @@ import { OfferTerms } from '../Offers';
 import { useShown } from '../newest';
 import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, quietButton, secondaryButton } from '../parts';
 import { FEW_YET } from './CrewDaysTab';
+import { RouteTeam, useRouteTeam } from './RouteTeam';
 import DayStrip from './DayStrip';
 
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
@@ -44,6 +45,10 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [busy, setBusy] = useState('');
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
+  const team = useRouteTeam(businessId, { team_id: now?.offer.team_id ?? undefined }, true);
+  const confirm = () => team.assignment.team_id
+    ? crewDays.confirmOfferWithTeam(offerId, found, team.assignment.team_id)
+    : crewDays.confirmOffer(offerId, found);
   const [note, setNote] = useState('');
   // The group this crew has read. The page looks again by itself, and another group must not slip under its yes.
   const [seen, setSeen] = useState<crewDays.CrewDayGroup | null>(null);
@@ -74,6 +79,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
     setProblem('');
     setHeard('');
     try { await step(); } catch (error) {
+      team.refused(error);
       const next = (error as { data?: { group?: crewDays.CrewDayGroup } })?.data?.group;
       if (apiError(error).code === 'GROUP_CHANGED' && next) setNow((was) => (was ? { ...was, offer: { ...was.offer, group: next } } : was));
       // Not a fault: the crew's yes was heard, and Pantopus looks for somebody for that day.
@@ -98,7 +104,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const changed = Boolean(group && seen !== null && groupKey(seen) !== groupKey(group));
   // Chosen without a group: while Pantopus still looks for somebody the crew can look at its calendar, or say no.
   const deciding = !group && (offer.can.confirm || waits);
-  const opens = Boolean(pool?.can_open) && !now.clash;
+  const opens = Boolean(pool?.can_open) && now.can_confirm && !now.clash;
   // Homes can reserve before this yes, and are on the day the moment it opens. How many is only said from two on, so the words hold for one, too.
   const reservable = offer.reserved_text !== undefined;
   return (
@@ -114,6 +120,9 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
           {deciding && (!waits || now.clash) && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
+          {!group && (deciding || pool) && <RouteTeam route={team} change={() => setProblem('')} pressed />}
+          {!group && team.team && team.team.id !== offer.team_id && <p className="text-sm text-app-text-secondary">The calendar above shows the original offer. We’ll check this team when you confirm.</p>}
+          {!group && pool && !now.can_confirm && !now.clash && <p className="text-sm text-app-text-secondary">{now.text}</p>}
           {heard && (opens || ((deciding || group) && !waits)) && <div role="status"><StateCard tone="info" title="Pantopus looks for somebody on duty" body={heard} /></div>}
           {!deciding && !opens && !group && <Problem>{problem}</Problem>}
           {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
@@ -135,13 +144,13 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               <p className="text-sm leading-5 text-app-text-strong">{reservable ? 'Check your phone jobs too: we can\'t see those. Homes that reserved this day are on it at once.' : 'Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.'}</p>
               <Problem>{problem}</Problem>
-              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success(reservable ? 'The day is open.' : 'The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
+              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy || team.why)} onClick={() => void act('yes', async () => { const { crew_day: day } = await confirm(); toast.success(reservable ? 'The day is open.' : 'The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
             </div>
           )}
           {deciding && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               <Problem>{problem}</Problem>
-              {offer.can.confirm && now.can_confirm && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>We&apos;re free. Open the day</Busy></button>}
+              {offer.can.confirm && now.can_confirm && <button type="button" className={crewButton} disabled={Boolean(busy || team.why)} onClick={() => void act('yes', async () => { const { crew_day: day } = await confirm(); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>We&apos;re free. Open the day</Busy></button>}
               <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('no'); }}>We can&apos;t do it</button>
             </div>
           )}

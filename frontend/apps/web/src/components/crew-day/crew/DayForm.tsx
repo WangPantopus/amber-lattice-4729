@@ -8,6 +8,7 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import DateLook from './DateLook';
 import PackagePrices, { packageProblem, usePackagePrices, usesPackages } from './PackagePrices';
+import { concernsTeam, RouteTeam, useRouteTeam } from './RouteTeam';
 import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
@@ -92,7 +93,7 @@ type StepKey = 'work' | 'prices' | 'preview';
 const STEPS: [StepKey, string, string][] = [['work', 'Work and time', ''], ['prices', 'Prices', '#prices'], ['preview', 'Preview', '#preview']];
 
 /** The date to offer if it rains: never held, so what else is on the calendar that day is said here. */
-function RainDate({ businessId, dayId, form, onChange, said, wrong }: { businessId: string; dayId: string | null; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
+function RainDate({ businessId, dayId, form, onChange, said, wrong, query }: { query: crewDays.CrewJobQuery; businessId: string; dayId: string | null; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
   const rain = form.rain_date ?? null;
   const after = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const [jobs, setJobs] = useState<{ date: string; what: string[] } | null>(null);
@@ -101,9 +102,9 @@ function RainDate({ businessId, dayId, form, onChange, said, wrong }: { business
   useEffect(() => {
     if (!businessId || !/^\d{4}-\d{2}-\d{2}$/.test(rainOn)) return undefined;
     let live = true;
-    crewDays.crewJobs(businessId, rainOn).then((r) => { if (live) setJobs({ date: rainOn, what: r.jobs.filter((job) => job.start < to && job.end > from).map((job) => `${job.what}, ${job.time_text}`) }); }).catch(() => {});
+    crewDays.crewJobs(businessId, rainOn, { ...query, day: dayId, rainFor: form.service_date }).then((r) => { if (live) setJobs({ date: rainOn, what: r.jobs.filter((job) => !job.other_team && job.id !== dayId && job.start < to && job.end > from).map((job) => `${job.what}, ${job.time_text}`) }); }).catch(() => {});
     return () => { live = false; };
-  }, [businessId, rainOn, from, to]);
+  }, [businessId, dayId, rainOn, from, to, query, form.service_date]);
   const known = jobs?.date === rainOn ? jobs.what : null;
   return (
     <Card title="Rain date"><div className="space-y-4">
@@ -115,7 +116,7 @@ function RainDate({ businessId, dayId, form, onChange, said, wrong }: { business
             <Field label="Rain date, from" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => onChange({ ...rain, window_start: e.target.value })} />}</Field>
             <Field label="Rain date, until" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={to} onChange={(e) => onChange({ ...rain, window_end: e.target.value })} />}</Field>
           </div>
-          <DateLook businessId={businessId} date={rain.date} from={from} to={to} day={dayId} />
+          <DateLook query={query} businessId={businessId} date={rain.date} from={from} to={to} day={dayId} />
           {businessId && known && <p role="status" className={`flex gap-2 rounded-xl p-3 text-sm leading-5 text-app-text ${known.length ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}><Clock className={`mt-0.5 h-4 w-4 flex-none ${known.length ? 'text-app-warning' : 'text-app-text-secondary'}`} aria-hidden />{known.length ? `You have other work then: ${[...new Set(known)].join('; ')}.` : "Nothing is on your calendar then, but the time isn't held for you. We check again before you offer it."}</p>}
         </>
       )}
@@ -166,9 +167,10 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
+  initialTeam?: crewDays.CrewDayAssignment;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
@@ -200,9 +202,22 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     setForm((now) => (now.window_start === was.from && now.window_end === was.to ? { ...now, window_start: opens, window_end: closes } : now));
   }, [opens, closes, saved]);
   const [typed, setTyped] = useState(start.street_label ? `${start.street_label}, ${start.city}` : '');
-  const [jobs, setJobs] = useState<{ id: string; what: string; start: string; end: string; time_text: string }[] | null>(null);
+  const assigning = !pantopus && (!editable || Boolean(offering));
+  const crew = useRouteTeam(assigning ? businessId : null, initialTeam, Boolean(offering));
+  const selected = JSON.stringify(crew.assignment);
+  const query = useMemo<crewDays.CrewJobQuery>(() => ({
+    ...JSON.parse(selected) as crewDays.CrewDayAssignment,
+    ...(assigning ? { service: form.service, radius_m: form.radius_m, ...(form.street_label ? form.center : {}) } : {}),
+  }), [selected, assigning, form.service, form.center, form.street_label, form.radius_m]);
+  const reaches = crew.team && crew.page
+    ? crew.page.reaches.filter((item) => item.needs_yes ? crew.team?.far.allowed : item.meters <= (crew.team?.reach_m ?? 0)).map(({ meters, label }) => [meters, label] as const)
+    : REACH;
+  const outsideTeam = crew.team && !reaches.some(([m]) => m === form.radius_m) ? 'Pick a distance this team covers.' : null;
+  const [jobs, setJobs] = useState<crewDays.CrewJob[] | null>(null);
+  const [otherTeams, setOtherTeams] = useState<crewDays.CrewJob[]>([]);
+  const automatic = useRef<Form['busy'] | null>(null);
   // While the pilot runs, its crews say how long one home takes, for a day and for an offer: always asked, not only beside other work.
-  const asksMinutes = Boolean(pilot);
+  const asksMinutes = Boolean(pilot || crew.teams.length);
   const [useTime, setUseTime] = useState(kept?.useTime ?? (fill || start.busy.length > 0 || (!asksMinutes && start.minutes_per_home !== null)));
   const [tax, setTax] = useState(kept?.tax ?? (start.tax_rate_bp ? String(start.tax_rate_bp / 100) : ''));
   const [busy, setBusy] = useState<'open' | 'draft' | null>(null);
@@ -242,17 +257,26 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   }, [keepAs, form, tax, useTime, note, hours, days, cost]);
 
   useEffect(() => {
-    if (!(useTime || asksMinutes) || !date || pantopus) { setJobs(null); return undefined; }
+    setJobs(null);
+    setOtherTeams([]);
+    if (!(useTime || asksMinutes) || !date || pantopus || crew.loading || crew.why) return undefined;
     let live = true;
-    crewDays.crewJobs(businessId, date).then((r) => {
+    crewDays.crewJobs(businessId, date, { ...query, day: dayId }).then((r) => {
       if (!live) return;
       // An open day stands on the calendar itself: it isn't another job.
-      const others = r.jobs.filter((job) => job.id !== dayId);
+      const others = r.jobs.filter((job) => job.id !== dayId && !job.other_team);
+      setOtherTeams(r.jobs.filter((job) => job.id !== dayId && job.other_team));
       setJobs(others);
-      if (useTime) setForm((now) => (now.busy.length ? now : { ...now, busy: others.map(({ start: from, end }) => ({ start: from, end })), minutes_per_home: now.minutes_per_home ?? usualMinutes }));
+      if (useTime) {
+        const before = automatic.current;
+        const proposed = others.map(({ start, end }) => ({ start, end }));
+        automatic.current = proposed;
+        // Keep any hours the crew typed itself when the team changes.
+        setForm((now) => now.busy.length && now.busy !== before ? now : { ...now, busy: proposed, minutes_per_home: now.minutes_per_home ?? usualMinutes });
+      }
     }).catch(() => { if (live) setJobs([]); });
     return () => { live = false; };
-  }, [businessId, dayId, date, useTime, asksMinutes, pantopus, usualMinutes]);
+  }, [businessId, dayId, date, useTime, asksMinutes, pantopus, usualMinutes, query, crew.loading, crew.why]);
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
   const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : [])], [useTime, asksMinutes, form.busy, jobs]);
@@ -300,6 +324,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   /** What a step still needs, in words; null when it is complete. */
   const missingIn = (key: StepKey): string | null => {
     if (key === 'work') {
+      if (crew.why) return crew.why;
+      if (outsideTeam) return outsideTeam;
       if (noStreet) return 'Pick an address on the street from the list, so homes nearby can find their price.';
       if (!form.service_date) return 'Pick the date.';
       if (form.window_end <= form.window_start) return 'The day has to end after it starts.';
@@ -339,8 +365,24 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (missingIn('work')) setFolds((now) => ({ ...now, trip: true }));
     setTimeout(() => toFirstMissing(box.current), 0);
   };
+  const onSubmit: typeof save = async (data, open, note) => {
+    try { await save({ ...data, ...crew.assignment }, open, note); }
+    catch (error) {
+      if (concernsTeam(error)) {
+        crew.refused(error);
+        if (steps && step !== 'work') goTo('work');
+        setFolds((now) => ({ ...now, trip: true }));
+      }
+      throw error;
+    }
+  };
   const submit = async (open: boolean) => {
     if (busy) return;
+    if (crew.why) {
+      if (steps && step !== 'work') goTo('work');
+      stop(crew.why);
+      return;
+    }
     setProblem('');
     // Only what would be refused on opening: an offer or a draft can still be changed.
     // What the next paid day has to be may have changed since this page opened. A crew whose papers are still to be checked goes there first.
@@ -448,14 +490,19 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {(p) => <AddressAutocomplete id={p.id} value={typed} streetOnly quietUntilTyped hintText={null} inputClassName={inputClass} placeholder="1410 Maple Street" onChange={(v) => { setTyped(v); }}
               onSelectNormalized={(n) => { setTyped(n.address); set({ street_label: n.address.replace(/^\s*\d+\S*\s+/, '').split(',')[0], city: n.city, state: n.state, center: { latitude: n.latitude ?? 0, longitude: n.longitude ?? 0 } }); }} />}
           </Field></div>}
+          {assigning && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
+          {otherTeams.length > 0 && <div className="text-sm text-app-text-muted">
+            <p>Other teams on this date</p>
+            {otherTeams.map((job) => <p key={job.id}>{job.team_name ?? job.what}, {job.time_text}</p>)}
+          </div>}
           {pilot && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text-strong">{limitsLine(pilot)}</p>}
-          <Field label="How far you'll go" error={wrong.radius_m}>{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{REACH.filter(([m]) => !pilot || m <= pilot.max_radius_m || m === form.radius_m).map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!REACH.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
+          <Field label="How far you'll go" error={outsideTeam ?? wrong.radius_m}>{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{reaches.filter(([m]) => !pilot || m <= pilot.max_radius_m || m === form.radius_m).map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!reaches.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Date" error={pressed && !form.service_date ? 'Pick the date.' : wrong.service_date} hint={pilotDay?.note ?? undefined}>{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={dayFromNow(list.limits.horizon_days)} value={form.service_date} onChange={(e) => set({ service_date: e.target.value, busy: [], decide_by: null, booking_closes_at: null, rain_date: null })} />}</Field>
             <Field label="From" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_start} onChange={(e) => set({ window_start: e.target.value, decide_by: null, booking_closes_at: null })} />}</Field>
             <Field label="Until" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_end} onChange={(e) => set({ window_end: e.target.value })} />}</Field>
           </div>
-          <DateLook businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} />
+          <DateLook query={query} businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} />
           {asksMinutes && can('minutes_per_home') && minutesField}
           {!pantopus && <Choice crew type="checkbox" checked={useTime} onChange={() => { setUseTime(!useTime); if (useTime) set({ busy: [], ...(asksMinutes || packaged ? {} : { minutes_per_home: null }) }); }} title="I have other work that day" detail="Offer only the time that's left. Homes never see your other jobs." />}
           {useTime && !pantopus && (
@@ -492,7 +539,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }} error={refused?.field === 'capacity' ? refused.text : null}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} ${inTime}.` : `No home fits ${inTime}.`}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
-  const rain = can('rain_date') && <RainDate businessId={businessId} dayId={dayId ?? null} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
+  const rain = can('rain_date') && <RainDate query={query} businessId={businessId} dayId={dayId ?? null} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. {feePct === null ? 'The crew sees what it keeps before it says yes.' : `From a customer new to you, Pantopus keeps ${feePct}% of the price before tax and pays the card's fee. What you keep is worked out from that. One who paid you before has another rate.`} The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>
@@ -602,7 +649,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               <Card title="Your trip">
                 <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{form.street_label}, {form.city}. {form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}.` : ''}</p>
                 <p className="mt-1 text-sm leading-5 text-app-text-secondary">{service?.label}. {REACH.find(([m]) => m === form.radius_m)?.[1] ?? `${form.radius_m} meters`}.{fitsText && ` ${fitsText}`}</p>
-<div className="mt-3 space-y-2 empty:hidden"><DateLook businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} /></div>
+<div className="mt-3 space-y-2 empty:hidden"><DateLook query={query} businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} /></div>
+                {assigning && <RouteTeam route={crew} pressed={pressed} change={() => setProblem('')} />}
                 <button type="button" className={`${quietButton} -ml-3 mt-1 !text-app-business`} onClick={() => fold('trip')}><Pencil className="h-4 w-4" aria-hidden />Edit</button>
               </Card>
             )}

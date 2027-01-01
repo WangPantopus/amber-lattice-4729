@@ -243,6 +243,7 @@ export interface CrewDayOffered extends CrewDayOfferTerms {
 }
 /** An offer as its own crew reads it. */
 export interface CrewDayMyOffer extends CrewDayOfferTerms, CrewDayPooled {
+  team_id?: string | null;
   /** How many homes that want this work fit the offer, as a band; null for one or none. */ fits_text?: string | null;
   request_id: string; status: 'pending' | 'chosen' | 'expired' | 'opened' | 'declined' | 'withdrawn' | 'closed'; title: string; text: string; crew_day_id: string | null; can: { withdraw: boolean; confirm: boolean; decline: boolean };
 }
@@ -431,6 +432,7 @@ export const withdrawRequest = (requestId: string) => post<{ withdrawn: boolean 
 // ---- The crew ----
 
 export interface CrewDayCard {
+  team_name?: string | null;
   id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
   state: { key: string; label: string; tone: Tone; title: string; body: string; /** What the bar under it counts, as its title does. Left out by an older server. */ progress?: { done: number; of: number } }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
 }
@@ -510,6 +512,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   mix?: { text: string } | null;
+  team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;
   /** Why the day takes fewer homes than its crew set, for whoever may change it. Null when it doesn't; left out by an older server. */ places?: { wanted: number; now: number; text: string } | null;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
@@ -545,7 +548,13 @@ export interface CrewDayList {
   paid_routes?: CrewDayPaidRoutes;
 }
 /** The form a day is made and changed with. Dates are the day's own; hours "08:00". */
-export interface CrewDayForm {
+/** Only on the business side of a day. An empty equipment list differs from taking the whole team’s equipment. */
+export interface CrewDayAssignment {
+  team_id?: string;
+  assigned_user_ids?: string[];
+  equipment_ids?: string[];
+}
+export interface CrewDayForm extends CrewDayAssignment {
   service: string; street_label: string; city: string; state: string; center: { latitude: number; longitude: number }; radius_m: number; service_date: string; window_start: string; window_end: string;
   capacity: number; booking_closes_at?: string | null; commitment: 'guaranteed' | 'conditional'; min_homes?: number; decide_by?: string | null; show_count: boolean; discoverable: boolean;
   minutes_per_home?: number | null; busy: { start: string; end: string }[]; reply_hours: number; tax_rate_bp: number; /** Said by the crew itself, never filled in for it. A rate of 0 alone says nothing. */ not_taxed?: boolean; included: string[]; excluded: string[]; outside_only: boolean; prep_note: string;
@@ -594,8 +603,91 @@ export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
 /** Whether a date can be a pilot day, its hours, and why not, in words. A hint: the server decides when the day opens. */
 export interface CrewDayPilotDate { ok: boolean; from: string | null; to: string | null; hours_text: string | null; why: string | null; /** Said beside a date that can be taken. */ note?: string | null }
-/** `day`: the day being edited, so that it isn't in its own way. `rainFor`: the day's own date, when this one is to be its rain date. */
-export const crewJobs = (businessId: string, date: string, about: { day?: string | null; rainFor?: string | null; /** The arrival hours on screen, for `daylight` and `team`. */ start?: string; end?: string } = {}) => get<{ date: string; timezone: string; jobs: { id: string; what: string; start: string; end: string; time_text: string }[]; /** Null outside the pilot; left out by an older server. */ pilot_day?: CrewDayPilotDate | null; /** What else speaks for or against the date, in words. Left out by an older server. */ daylight?: { fits: boolean | null; text: string } | null; team?: { free: boolean; text: string } | null }>(`${base}/business/${id(businessId)}/jobs`, { date, ...(about.day ? { day: about.day } : {}), ...(about.rainFor ? { rain_for: about.rainFor } : {}), ...(about.start && about.end ? { start: about.start, end: about.end } : {}) });
+
+export interface CrewNamedResource { id: string; name: string }
+export interface CrewTeamDay { id: string; title: string; date_text: string }
+export interface CrewTeamDetails {
+  name: string;
+  equipment_ids: string[];
+  hours: Record<string, { start: string; end: string }[]> | null;
+  days_off: { from: string; to: string }[];
+  area: { latitude: number; longitude: number; radius_m: number } | null;
+  reach_m: number;
+  minutes_between: number;
+}
+export interface CrewTeamInput extends CrewTeamDetails {
+  people: string[];
+  work: { service: string; until: string | null }[];
+}
+export interface CrewTeam extends CrewTeamDetails {
+  id: string;
+  people: (CrewNamedResource & { left: boolean })[];
+  work: { service: string; label: string; until: string | null; over: boolean; text: string }[];
+  far: { allowed: boolean; text: string };
+  needs: string[];
+  coming: number;
+  updated_at: string;
+}
+export interface CrewEquipment extends CrewNamedResource {
+  kind: 'vehicle' | 'equipment';
+  out: { from: string; to: string | null }[];
+  teams: string[];
+}
+export interface CrewBarrier extends CrewNamedResource { line: [number, number][]; minutes: number }
+export interface CrewTeams {
+  on: true;
+  teams: CrewTeam[];
+  equipment: CrewEquipment[];
+  barriers: CrewBarrier[];
+  people: CrewNamedResource[];
+  services: { key: string; label: string }[];
+  reaches: { meters: number; label: string; needs_yes: boolean }[];
+  without_team: CrewTeamDay[];
+}
+export interface CrewScheduleSpan {
+  date: string; date_text: string; start: string; end: string; time_text: string;
+  kind: 'crew_day' | 'moved_visit' | 'appointment' | 'request' | 'calendar';
+  title: string | null; crew_day_id: string | null; shares: string[];
+}
+export interface CrewSchedule {
+  from: string;
+  days: number;
+  teams: (CrewNamedResource & { spans: CrewScheduleSpan[] })[];
+  business: CrewScheduleSpan[];
+}
+interface CrewTeamResources {
+  teams: CrewTeamInput;
+  equipment: Omit<CrewEquipment, 'id' | 'teams'>;
+  barriers: Omit<CrewBarrier, 'id'>;
+}
+export type CrewResource = keyof CrewTeamResources;
+const teamPath = (businessId: string, kind: CrewResource) => `${base}/business/${id(businessId)}/${kind}`;
+export const confirmOfferWithTeam = (offerId: string, discoverable: boolean, teamId: string) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, team_id: teamId });
+export const readTeams = (businessId: string) => get<CrewTeams | { on: false }>(teamPath(businessId, 'teams'));
+export const teamSchedule = (businessId: string, from: string, days = 7) => get<CrewSchedule>(`${base}/business/${id(businessId)}/schedule`, { from, days });
+export const addTeamResource = <K extends CrewResource>(businessId: string, kind: K, data: CrewTeamResources[K] & { id: string }) => post<CrewTeams>(teamPath(businessId, kind), data);
+export const editTeamResource = <K extends CrewResource>(businessId: string, kind: K, resourceId: string, data: Partial<CrewTeamResources[K]> & { updated_at?: string }) => patch<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`, data);
+export const removeTeamResource = (businessId: string, kind: CrewResource, resourceId: string) => del<CrewTeams>(`${teamPath(businessId, kind)}/${id(resourceId)}`);
+
+export interface CrewJob { id: string; what: string; start: string; end: string; time_text: string; team_name?: string | null; other_team?: boolean }
+export interface CrewJobQuery extends CrewDayAssignment {
+  day?: string | null; rainFor?: string | null; start?: string; end?: string;
+  service?: string; latitude?: number; longitude?: number; radius_m?: number;
+}
+/** Exclude the day being edited. An explicit empty set of equipment is encoded as an empty list. */
+export const crewJobs = (businessId: string, date: string, about: CrewJobQuery = {}) => {
+  const { day, rainFor, start, end, assigned_user_ids: people, equipment_ids: equipment, ...place } = about;
+  return get<{
+    date: string; timezone: string; jobs: CrewJob[];
+    pilot_day?: CrewDayPilotDate | null;
+    daylight?: { fits: boolean | null; text: string } | null;
+    team?: { free: boolean; text: string; code?: string; user_ids?: string[] } | null;
+  }>(`${base}/business/${id(businessId)}/jobs`, {
+    date, ...place, ...(day ? { day } : {}), ...(rainFor ? { rain_for: rainFor } : {}),
+    ...(start && end ? { start, end } : {}),
+    ...(people ? { team: people.join(',') } : {}), ...(equipment ? { equipment_ids: equipment.join(',') } : {}),
+  });
+};
 export const createDay = (data: CrewDayForm & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
 export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
