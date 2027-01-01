@@ -709,12 +709,14 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     try {
       pay = await payments.createPaymentForBooking({ booking, eventType, coupon, guest });
     } catch (payErr) {
-      await rollbackCheckout(booking);
-      logger.error('[bookingService] payment setup failed', { bookingId: booking.id, error: payErr.message });
-      throw new BookingError('Payment could not be started.', 400, 'PAYMENT_FAILED');
+      // The intent or its link may already have committed. Preserve the hold
+      // until the original payment can be checked by a retry or the sweep.
+      logger.error('[bookingService] payment setup uncertain', { bookingId: booking.id, code: payErr.code });
+      throw new BookingError("We couldn't check this checkout. Try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
     if (!pay.success) {
-      await rollbackCheckout(booking, pay.rollback);
+      if (pay.cancelled) await closeUnstarted(booking);
+      else if (!pay.keep) await rollbackCheckout(booking);
       throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
@@ -738,13 +740,11 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   return { booking, manageToken: token, clientSecret, ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}) };
 }
 
-// A delayed setup failure must not delete a released, replaced or newly paid booking.
-// A linked checkout may be rolled back only after its own cancellation is confirmed.
-async function rollbackCheckout(booking, cancelled = null) {
-  const remove = supabaseAdmin.from('Booking').delete().eq('id', booking.id)
-    .eq('updated_at', cancelled?.updated_at || booking.updated_at)
-    .eq('status', 'pending').is('package_credit_id', null);
-  return cancelled ? remove.eq('payment_id', cancelled.payment_id) : remove.is('payment_id', null);
+// Only a preflight rejection, before an intent could exist, can undo the insert.
+async function rollbackCheckout(booking) {
+  return supabaseAdmin.from('Booking').delete().eq('id', booking.id)
+    .eq('updated_at', booking.updated_at).eq('status', 'pending')
+    .is('payment_id', null).is('package_credit_id', null);
 }
 
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */
@@ -1057,9 +1057,18 @@ async function sweepUnstarted({ limit = 100 } = {}) {
 // Recheck the original row version, payment and package in the release itself.
 async function releaseUnstarted(booking) {
   if (!isUnstarted(booking) || !booking.updated_at) return false;
-  const { data: linked, error: readError } = await supabaseAdmin.from('Payment').select('id')
-    .or(`booking_id.eq.${booking.id},and(sold_type.eq.booking,sold_id.eq.${booking.id})`).limit(1);
-  if (readError || !Array.isArray(linked) || linked.length) return false;
+  const { data: linked, error: readError } = await supabaseAdmin.from('Payment').select('id, stripe_payment_intent_id, metadata')
+    .or(`booking_id.eq.${booking.id},and(sold_type.eq.booking,sold_id.eq.${booking.id})`).limit(2);
+  if (readError || !Array.isArray(linked) || linked.length > 1) return false;
+  if (linked.length) {
+    const decision = await payments.recoverCheckout(booking, linked[0]);
+    // On recovery, the next read uses the ordinary linked checkout checks.
+    if (!decision.cancelled) return false;
+  }
+  return closeUnstarted(booking);
+}
+
+async function closeUnstarted(booking) {
   const { data, error } = await supabaseAdmin.from('Booking')
     .update({ status: 'cancelled', cancel_reason: NOT_STARTED, ics_sequence: (booking.ics_sequence || 0) + 1, updated_at: new Date().toISOString() })
     .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('status', 'pending')
