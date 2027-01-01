@@ -71,7 +71,7 @@ class SlotPickerViewModel
         private var takenSlotStart: String? = null
         private var hosts: List<BookableHostDto> = emptyList()
         private var selectedHostId: String? = null
-        private var paused = false
+        private var waitlistAvailable = false
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) {
@@ -81,6 +81,7 @@ class SlotPickerViewModel
             started = true
             opened = false
             args = pickerArgs
+            waitlistAvailable = false
             tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
             val preferred = pickerArgs.preferredDay
             visibleMonth = preferred?.let { YearMonth.from(it) } ?: YearMonth.now(zone())
@@ -306,6 +307,11 @@ class SlotPickerViewModel
                 val service = args.eventTypeSlug.orEmpty()
                 val result = repo.publicGetSlots(args.slug.orEmpty(), service, from, to, tzId, asked, args.opening?.minutes)
                 currentCoroutineContext().ensureActive()
+                // The business can replace or reprice a listed service while its calendar is open.
+                // Offer notices only for the active service and terms the customer actually saw.
+                waitlistAvailable =
+                    result is NetworkResult.Success && result.data.status == "active" &&
+                    args.waitlistService != null && result.data.eventType == args.waitlistService
                 val link = args.opening
                 if (link != null && result is NetworkResult.Success) {
                     val slots = link.slots(result.data, service, selectedHostId)
@@ -319,8 +325,7 @@ class SlotPickerViewModel
                 when (val r = result) {
                     is NetworkResult.Success -> {
                         readHosts(r.data.hosts)
-                        paused = r.data.status == STATUS_PAUSED
-                        if (paused) emptyList() else r.data.slots
+                        if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots
                     }
                     is NetworkResult.Failure -> {
                         _state.value = SlotPickerUiState.Error(decodeMessage(r.error))
@@ -368,7 +373,7 @@ class SlotPickerViewModel
                     val date = visibleMonth.atDay(day)
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
-            val canWaitlist = args.waitlistService != null && args.oneOffToken == null && !paused && !slotsLoading
+            val canWaitlist = waitlistAvailable && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
                     eventTypeName = args.eventTypeName,
