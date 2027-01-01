@@ -290,7 +290,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
-  const open = storeLine(commerce, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
+  // About what is in this bag: a bag with a batch is given its own times, and the menu's batch says nothing about another bag.
+  const open = storeLine({ ...commerce, batch_open: false }, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on

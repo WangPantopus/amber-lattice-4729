@@ -43,8 +43,9 @@ internal fun OfferToChoose(
     taking: Boolean,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
+    reason: String?,
     onChoose: () -> Unit,
-) = OfferToCompare(offer, each = false) {
+) = OfferToCompare(offer, each = false, reason = reason) {
     offer.chooseText?.let { CrewDayQuiet(it) }
     Answers(offer, taking, busy, viewModel, onChoose)
 }
@@ -92,11 +93,14 @@ private fun MyPrice(offer: CrewDayCompareOfferDto) {
 internal fun OfferToCompare(
     offer: CrewDayCompareOfferDto,
     each: Boolean,
+    /** Why it fits this home or doesn't, in the server's words. */
+    reason: String? = null,
     answers: @Composable () -> Unit,
 ) {
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
         CrewDayIconLine(PantopusIcon.CalendarDays, "${offer.dateText}, ${offer.windowText}")
+        Reason(reason)
         if (each) Standing(offer)
         MyPrice(offer)
         val listed = offer.listed(each)
@@ -120,13 +124,8 @@ internal fun OfferToCompare(
         offer.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
-        if (offer.fitsMyHome == false) {
-            if (each) {
-                CrewDayStateCard("neutral", "Your home is outside this day", "Its area or day doesn't fit what you said about your home.")
-            } else {
-                CrewDayQuiet("Your home may need its own price from this crew.")
-            }
-        }
+        // A reason says it in full.
+        if (offer.fitsMyHome == false && reason == null) Outside(each)
         offer.recommendedText?.takeUnless { each }?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
         answers()
     }
@@ -214,5 +213,22 @@ internal fun ChooseSheet(
         CrewDayProblem(problem)
         CrewDayButton("Ask them to confirm", onChoose, Modifier.testTag("crewDays.chooseSheet.button"), busy = working)
         CrewDayButton("Not yet", onClose, style = CrewDayButtonStyle.Secondary)
+    }
+}
+
+/** The same quiet line whether it fits or not: the home may still choose that offer. */
+@Composable
+private fun Reason(reason: String?) {
+    if (reason == null) return
+    CrewDayIconLine(PantopusIcon.Home, reason, Modifier.testTag("crewDay.offer.reason"), PantopusTextStyle.small)
+}
+
+/** The offer doesn't reach this home, or not in a month it chose. */
+@Composable
+private fun Outside(each: Boolean) {
+    if (each) {
+        CrewDayStateCard("neutral", "Your home is outside this day", "Its area or day doesn't fit what you said about your home.")
+    } else {
+        CrewDayQuiet("Your home may need its own price from this crew.")
     }
 }

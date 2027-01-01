@@ -2,8 +2,10 @@
 
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,8 +20,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewTeamDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.components.ToastController
@@ -39,6 +44,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,15 +58,46 @@ class CrewDayCalendarViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
-        kept: SavedStateHandle,
+        private val crews: CrewTeamsRepository,
+        private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayCalendarCheckDto>() {
         private val id: String = kept.get<String>(OFFER_ID_KEY).orEmpty()
+        private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+
+        private val _teams = MutableStateFlow<List<CrewTeamDto>>(emptyList())
+
+        /** Where there is more than one team: who could go. */
+        val teams: StateFlow<List<CrewTeamDto>> = _teams.asStateFlow()
+
+        /** Another team than the offer named; null until picked. */
+        val picked: StateFlow<String?> = kept.getStateFlow(PICKED_KEY, null)
+
+        private var askedForTeams = false
+
+        fun pick(teamId: String) {
+            kept[PICKED_KEY] = teamId
+        }
+
+        private fun lookForTeams() {
+            if (askedForTeams) return
+            askedForTeams = true
+            viewModelScope.launch {
+                when (val result = crews.teams(businessId)) {
+                    is NetworkResult.Success -> _teams.value = result.data.takeIf { it.on && it.teams.size > 1 }?.teams.orEmpty()
+                    // Refused (a 404 from an older server): no teams here. No answer: asked again.
+                    is NetworkResult.Failure -> askedForTeams = result.error.code in REFUSALS
+                }
+            }
+        }
 
         /** The day that opened; set right before [OPENED] is told. */
         var opened: String? = null
             private set
 
-        override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> = repository.checkCalendar(id)
+        override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> {
+            lookForTeams()
+            return repository.checkCalendar(id)
+        }
 
         private val _heard = MutableStateFlow<String?>(null)
 
@@ -73,7 +110,8 @@ class CrewDayCalendarViewModel
             clearProblem()
             _heard.value = null
             viewModelScope.launch {
-                val day = repository.confirmOffer(id, discoverable)
+                val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
+                val day = repository.confirmOffer(id, discoverable, other)
                 working(null)
                 when (day) {
                     is NetworkResult.Success -> {
@@ -110,6 +148,7 @@ class CrewDayCalendarViewModel
         private fun asShown() = NetworkResult.Success(state.value.loaded ?: CrewDayCalendarCheckDto())
 
         companion object {
+            private const val PICKED_KEY = "crewDay.calendar.team"
             const val OFFER_ID_KEY = "offerId"
             const val OPENED = "opened"
             const val DECLINED = "declined"
@@ -129,6 +168,8 @@ fun CrewDayCalendarScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val heard by viewModel.heard.collectAsStateWithLifecycle()
+    val teams by viewModel.teams.collectAsStateWithLifecycle()
+    val picked by viewModel.picked.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var discoverable by rememberSaveable { mutableStateOf(false) }
     var declining by rememberSaveable { mutableStateOf(false) }
@@ -143,9 +184,12 @@ fun CrewDayCalendarScreen(
     val title = if (state.loaded?.offer?.waitsForHomes == true) "Your offer" else "Check your calendar"
     CrewDayPage(title, onBack, state, viewModel::load, "crewDay.calendarCheck", toast, crew = true) { check ->
         val offer = check.offer
+        // Another team's time may be free where the offer's isn't: the server has the last word.
+        val other = picked?.takeIf { it != offer.teamId }
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
                 OfferState(check)
+                WhichTeam(teams, offer, other, viewModel::pick)
                 CrewDayCard(title = "${offer.dateText}, ${offer.windowText}") {
                     if (check.jobs.isEmpty()) {
                         CrewDayQuiet("Nothing else is on your Pantopus calendar that day.")
@@ -171,7 +215,8 @@ fun CrewDayCalendarScreen(
             val covered = declining || (withdrawing && offer.waitsForHomes)
             CrewDayBottomBar {
                 CalendarFoot(
-                    check,
+                    // With another team picked, the button shows: the server checks that team's time.
+                    if (other == null) check else check.copy(canConfirm = true),
                     busy,
                     problem.takeUnless { covered },
                     heard,
@@ -225,6 +270,22 @@ private fun CalendarFoot(
     }
     if (offer.can.decline) {
         CrewDayButton("We can't do it", onDecline, Modifier.testTag("crewDay.calendarCheck.no"), CrewDayButtonStyle.Secondary)
+    }
+}
+
+@Composable
+private fun WhichTeam(
+    teams: List<CrewTeamDto>,
+    offer: CrewDayMyOfferDto,
+    other: String?,
+    onPick: (teamId: String) -> Unit,
+) {
+    if (teams.isEmpty() || (offer.status != "chosen" && !offer.waitsForHomes)) return
+    CrewDayCard(title = "Which team goes", modifier = Modifier.testTag("crewDay.calendarCheck.team")) {
+        Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            teams.forEach { team -> CrewDayChoice((other ?: offer.teamId) == team.id, { onPick(team.id) }, team.name) }
+        }
+        teams.firstOrNull { it.id == other }?.let { CrewDayQuiet("We check ${it.name}'s time when you open the day.") }
     }
 }
 

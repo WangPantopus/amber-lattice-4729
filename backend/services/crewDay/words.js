@@ -176,7 +176,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
       if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
-      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} charged`);
+      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} will be charged`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
       { const said = again.household(b, crewName, b.holds_gone === true); return state('payment_failed', again.checking(b) ? 'info' : 'warn', said.title, said.body, again.checking(b) ? null : 'you'); }
@@ -267,7 +267,7 @@ function crewProblem(b, day, state, line, canEdit) {
   if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
   if (b.proposal?.case?.stopped) return state('needs_reply', 'Stopped', 'warn', `${canEdit ? 'Offer a price for what was done.' : 'Your manager offers a price for what was done.'} ${line}`);
   if (rules.lateReport(b)) return state('reported', 'Late report', 'warn', 'Pantopus looks at it before anyone is charged.');
-  return state('reported', 'Problem reported', 'warn', line);
+  return require('./reported').home(b, day, state, line);
 }
 
 /** Stopped work, for its crew: what comes next for whoever reads it. Only those who set prices offer one. */
@@ -418,7 +418,14 @@ function callOff(day, rows) {
 
 const OUTCOMES = { released: 'Closed by Pantopus support', resolved: 'Closed by Pantopus support', refunded: 'Pantopus support gave everything back', partial_refund: 'Pantopus support took money off' };
 /** How a report ended, with support's own note. */
-const outcomeText = (b, note) => (b.problem_status !== 'resolved' ? null : b.proposal?.case?.closed_by === 'agreement' ? 'Settled between you and the crew.' : `${OUTCOMES[b.problem_resolution] || OUTCOMES.resolved}${note ? `: ${note}` : '.'}`);
+const outcomeText = (b, note) => {
+  if (b.problem_status !== 'resolved') return null;
+  if (b.proposal?.case?.closed_by === 'agreement') return 'Settled between you and the crew.';
+  // Money that was charged goes back; before a charge there is less to pay, or nothing.
+  const ended = b.problem_resolution === 'partial_refund' && b.refunded_cents ? 'Pantopus support gave money back'
+    : b.problem_resolution === 'refunded' && b.status === 'cancelled' ? 'Pantopus support cancelled the charge' : OUTCOMES[b.problem_resolution] || OUTCOMES.resolved;
+  return `${ended}${note ? `: ${note}` : '.'}`;
+};
 
 /** What another card does the moment it is given: pays finished work, takes over the hold, or waits for the hold to come. */
 function cardChange(b) {
@@ -432,7 +439,7 @@ function cardChange(b) {
 function crewDay(day, rows, { onRoute = false } = {}) {
   const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (key, label, tone, title, body) => ({ key, label, tone, title, body });
+  const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
   if (day.status === 'awaiting_crew') return state('awaiting_crew', 'Needs your OK', 'warn', 'Pantopus set this up for you', 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.');
   if (day.status === 'pending_review') return state('pending_review', 'With Pantopus', 'info', 'Waiting for Pantopus', 'We check a crew\'s first days until its documents are verified. We\'ll tell you within a business day.');
@@ -538,7 +545,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'report_late': return 'The report came after midnight, with no start time. Pantopus is checking it.';
     case 'problem_withdrawn': return `${them} took the report back. It was a mistake.`;
     case 'problem_note': return `${them} added: ${d.note}`;
-    case 'operator_note': return `Pantopus support: ${d.note}`;
+    case 'operator_note': return `Pantopus support${side === 'crew' ? ' to the household' : ''}: ${d.note}`;
     case 'problem_explained': return `${the} answered the report: ${d.note}`;
     case 'problem_offered': return d.kind === 'finish' ? `${the} offered to come back ${rules.formatDay(d.date)}.` : `${the} offered a lower price.`;
     case 'problem_offer_accepted': return `${them} accepted the return visit.`;
@@ -548,7 +555,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'problem_agreed': return `${them} agreed, and the report is closed.`;
     case 'problem_help': return `${them} asked Pantopus support for help.`;
     case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
-    case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${d.note}` : ''}`;
+    case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`;
     case 'hold_failed': return you ? 'Your card needs attention.' : 'This home\'s card needs attention.';
     default: return null;
   }
