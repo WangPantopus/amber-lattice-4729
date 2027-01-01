@@ -61,6 +61,8 @@ class CrewDayCalendarViewModel
         private val crews: CrewTeamsRepository,
         private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayCalendarCheckDto>() {
+        internal val calendarReview = CrewCalendarReview(::mayStep)
+
         private val id: String = kept.get<String>(OFFER_ID_KEY).orEmpty()
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
@@ -111,7 +113,7 @@ class CrewDayCalendarViewModel
             _heard.value = null
             viewModelScope.launch {
                 val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
-                val day = repository.confirmOffer(id, discoverable, other)
+                val day = calendarReview.submit { repository.confirmOffer(id, discoverable, other, it) }
                 working(null)
                 when (day) {
                     is NetworkResult.Success -> {
@@ -164,6 +166,7 @@ fun CrewDayCalendarScreen(
     onOpened: (dayId: String) -> Unit,
     viewModel: CrewDayCalendarViewModel = hiltViewModel(),
 ) {
+    CrewCalendarPrompt(viewModel.calendarReview)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
