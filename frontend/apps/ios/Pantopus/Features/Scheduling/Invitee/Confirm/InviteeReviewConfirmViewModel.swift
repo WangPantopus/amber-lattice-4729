@@ -297,7 +297,7 @@ final class InviteeReviewConfirmViewModel {
             return finish(manageToken: unpaidToken)
         }
         // Already made, and only waiting to be paid for.
-        if let unpaidToken { return await pay(manageToken: unpaidToken, clientSecret: unpaidSecret) }
+        if let unpaidToken { return await pay(manageToken: unpaidToken) }
         state = .confirming
         var request = PublicBookingCreateRequest(
             startAt: bookingStart,

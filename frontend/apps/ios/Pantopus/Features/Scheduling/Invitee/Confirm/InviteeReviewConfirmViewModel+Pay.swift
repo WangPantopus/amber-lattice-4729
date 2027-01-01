@@ -53,8 +53,8 @@ extension InviteeReviewConfirmViewModel {
         if AcceptedBookingPayments.shared.contains(id) { finish(manageToken: unpaidToken) }
     }
 
-    /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again what one that
-    /// is still unpaid is paid with.
+    /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again about one that
+    /// is still unpaid before any card form opens.
     func pay(manageToken: String, clientSecret: String? = nil) async {
         guard attempt.current, let visit = paymentScreen.visit, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
@@ -66,7 +66,7 @@ extension InviteeReviewConfirmViewModel {
         let outcome = if let clientSecret {
             await payment.take(clientSecret: clientSecret)
         } else {
-            await payment.finish()
+            await payment.finish(knownSecret: unpaidSecret)
         }
         guard payment.current else {
             // A cancelled check can leave this same review visible. Keep the booking and allow only a status check.

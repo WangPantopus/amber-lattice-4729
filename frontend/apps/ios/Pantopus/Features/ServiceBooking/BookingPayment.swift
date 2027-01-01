@@ -111,8 +111,10 @@ struct BookingPayment {
         guard current else { throw CancellationError() }
     }
 
-    /// For a booking left unpaid: the server says each time what it is paid with.
-    func finish() async -> Outcome {
+    /// For a booking left unpaid: the server says each time what it is paid with. `knownSecret` is for a person's or a
+    /// home's booking, whose way to pay the server gives only once.
+    func finish(knownSecret: String? = nil) async -> Outcome {
+        if let knownSecret { return await takeAgain(clientSecret: knownSecret) }
         do {
             let answer = try await wayToPay()
             guard current, answer.booking.id == bookingId else { return .tryAgain(message: Self.notStarted) }
@@ -125,6 +127,22 @@ struct BookingPayment {
             return Self.refusal(error)
         } catch {
             return .tryAgain(message: Self.notStarted)
+        }
+    }
+
+    /// The host may have turned the booking down since, and its payment can still be open at Stripe: a card would be held
+    /// for nothing. Only a booking that the server says stands unpaid opens the card form again.
+    private func takeAgain(clientSecret: String) async -> Outcome {
+        switch await confirm() {
+        case .paid:
+            return .paid
+        case let .closed(message):
+            return .closed(message: message ?? Self.noLongerAvailable)
+        case .notPaid:
+            if AcceptedBookingPayments.shared.contains(bookingId) { return .accepted }
+            return await take(clientSecret: clientSecret)
+        case .nothing:
+            return .tryAgain(message: "We couldn't check this booking, so the card form didn't open. Try again in a moment.")
         }
     }
 
