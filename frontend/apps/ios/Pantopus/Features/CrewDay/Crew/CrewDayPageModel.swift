@@ -107,10 +107,11 @@ final class CrewDayPageModel {
             needsConfirmationRead = false
             if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
                 day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
-            if !day.canEdit || self.day?.team != day.team || self.day?.assignedUserIds != day.assignedUserIds {
-                team = nil
-                sheet = nil
-            }
+            // A worker's "Running late" stays open while a sent report or the clock reads the same route again.
+            let isSameRoute = self.day?.canEdit == day.canEdit && self.day?.team == day.team
+                && self.day?.assignedUserIds == day.assignedUserIds
+            if !day.canEdit || !isSameRoute { team = nil }
+            if !isSameRoute { sheet = nil }
             if sheet == .past, day != self.day { sheet = nil }
             phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
