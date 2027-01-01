@@ -89,7 +89,7 @@ function ofDay(day, rows, events, money) {
   const tried = tries(rows, events, day.timezone);
   const back = { discount: (one) => `${m(one.cents)} taken off for ${homesText(one.homes)}`, refund: (one) => `${m(one.cents)} went back to ${homesText(one.homes)}` };
   const fees = new Map();
-  for (const h of statement.homes.filter((one) => one.basis_text && (estimate ? one.net_cents !== null : one.counted))) fees.set(h.basis_text, (fees.get(h.basis_text) || 0) + 1);
+  for (const h of require('./statement').inSums(statement.homes, estimate).filter((one) => one.basis_text)) fees.set(h.basis_text, (fees.get(h.basis_text) || 0) + 1);
   const said = left !== null;
   const spent = said ? before - left : null;
   const each = said && homes ? Math.round((before - (costs.work_cents || 0)) / homes) : null;
