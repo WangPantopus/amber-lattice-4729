@@ -7,6 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -95,6 +98,9 @@ class CrewDayPayNotes
 
         /** Whose taps are noted now; null while nobody is signed in, or somebody is signing out. */
         fun person(): String? = account()
+
+        /** Drop a private payment review as soon as the payer changes. */
+        fun people(): Flow<String?> = auth.state.map { account() }.distinctUntilChanged()
 
         private fun fileOf(visitId: String) = File(root, visitId.filter { it.isLetterOrDigit() || it == '-' })
 
