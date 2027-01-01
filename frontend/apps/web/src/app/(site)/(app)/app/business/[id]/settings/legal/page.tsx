@@ -73,7 +73,7 @@ export default function BusinessSettingsLegalPage() {
   const [legalForm, setLegalForm] = useState({ legal_name: '', tax_id_last4: '', support_email: '' });
   const [savingLegal, setSavingLegal] = useState(false);
   const [legalLoaded, setLegalLoaded] = useState(false);
-  // Only the owner (sensitive.view) can read the private legal record.
+  // Reading the private legal record requires sensitive.view.
   const [legalDenied, setLegalDenied] = useState(false);
 
   // Self-attestation form
@@ -455,8 +455,11 @@ export default function BusinessSettingsLegalPage() {
         {/* Legal Settings (original page content preserved) */}
         <div className="bg-app-surface border border-app-border rounded-xl p-5">
           <h2 className="text-sm font-semibold text-app-text mb-1">Legal Settings</h2>
-          <p className="text-xs text-app-text-muted mb-3">Private. Only visible to the business owner.</p>
-          {legalDenied && <p className="text-sm text-app-text-secondary mb-3">Only the business owner can view and edit these details.</p>}
+          {legalDenied ? (
+            <p className="text-sm text-app-text-secondary mb-3">You don’t have permission to see these details.</p>
+          ) : (
+            <p className="text-xs text-app-text-muted mb-3">The business owner and team members with permission can see these details.</p>
+          )}
           <div className="space-y-3">
             <label className="block">
               <div className="text-sm font-medium text-app-text-strong mb-1">Legal Business Name</div>

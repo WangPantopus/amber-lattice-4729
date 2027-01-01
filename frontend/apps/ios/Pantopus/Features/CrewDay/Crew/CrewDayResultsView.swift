@@ -37,6 +37,7 @@ struct CrewDayResultsView: View {
         .readsAgain(every: .seconds(60)) {
             await model.load()
             await model.loadSeasons()
+            await model.loadGuests()
         }
         .crewDayToast($model.toast)
         .sheet(item: $model.costs) { day in
@@ -67,7 +68,8 @@ struct CrewDayResultsView: View {
             .crewDaySection(.leading, 1)
         }
         if model.days.count > 1 { others.crewDaySection(.trailing, 3) }
-        if let seasons = model.seasons, !seasons.seasons.isEmpty { CrewDaySeasons(now: seasons).crewDaySection(.trailing, 5) }
+        if let guests = model.guests { CrewDayGuestRatings(said: guests).crewDaySection(.trailing, 5) }
+        if let seasons = model.seasons, !seasons.seasons.isEmpty { CrewDaySeasons(now: seasons).crewDaySection(.trailing, 6) }
         if model.hasMore {
             GhostButton(title: "Earlier days", isLoading: model.busy == "more", isEnabled: model.busy == nil) { await model.more() }
                 .accessibilityIdentifier("crewDay.results.more")

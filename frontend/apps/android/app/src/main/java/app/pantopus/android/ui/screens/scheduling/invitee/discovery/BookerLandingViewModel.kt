@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -67,6 +68,7 @@ class BookerLandingViewModel
         private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
 
         private var publicPage: PublicBookingPageResponse? = null
+        private var opening: LinkedOpening? = null
         private var oneOffEventType: PublicEventTypeView? = null
 
         /** The invitee's own device zone — the default the picker renders times in. */
@@ -184,6 +186,13 @@ class BookerLandingViewModel
         private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
 
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
+            val raw = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null }
+            opening =
+                raw?.let {
+                    val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                    LinkedOpening.from(event, wantedStart, it)
+                        ?: return BookerLandingUiState.Error("This opening changed. Go back to check the service again.")
+                }
             val page = page
             val pillar = pillarForOwnerType(page?.ownerType)
             val title = page?.title.orEmpty().ifBlank { "Book a time" }
@@ -226,20 +235,30 @@ class BookerLandingViewModel
         fun pickerArgsFor(
             row: EventTypeRowUi,
             landing: BookerLandingUiState.Landing,
-        ): SlotPickerArgs =
-            SlotPickerArgs(
+        ): SlotPickerArgs {
+            val hint = savedStateHandle.get<String>(SchedulingRoutes.ARG_PREFERRED_DAY)
+            val day =
+                if (row.slug == service && wantedStart == null && opening == null) {
+                    publicPage?.preferredBusinessDay(hint)
+                } else {
+                    null
+                }
+            return SlotPickerArgs(
                 slug = slug,
                 oneOffToken = null,
                 eventTypeSlug = row.slug,
                 eventTypeName = row.name,
                 hostName = landing.hostName,
-                durationMin = row.durationMin,
+                durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
+                opening = opening?.takeIf { row.slug == service },
                 locationIcon = row.locationIcon,
-                placeTimezone = landing.pageTimezone.takeIf { row.isVisit },
+                placeTimezone = landing.pageTimezone.takeIf { row.isVisit || day != null },
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
                 wantedStart = wantedStart.takeIf { row.slug == service },
+                preferredDay = day,
             )
+        }
 
         /** Build the picker args for a one-off link (single event type, no landing list). */
         fun oneOffPickerArgs(eventType: PublicEventTypeView): SlotPickerArgs =
@@ -262,12 +281,17 @@ class BookerLandingViewModel
             val eventType =
                 publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
             val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val linked = opening?.takeIf { selection.eventTypeSlug == service }
+            if (linked != null) {
+                if (!linked.matches(eventType) || selection.durationMin != linked.minutes || selection.slug != slug) return null
+            }
             val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
             return InviteeConfirmArgs(
                 slug = selection.slug,
                 eventTypeSlug = selection.eventTypeSlug,
                 oneOffToken = selection.oneOffToken,
-                eventType = eventType,
+                opening = linked,
+                eventType = linked?.let { eventType.copy(defaultDuration = it.minutes) } ?: eventType,
                 page = page,
                 // A one-off link doesn't name whose it is.
                 hostName = page?.title.orEmpty().ifBlank { "your host" },
@@ -286,6 +310,22 @@ class BookerLandingViewModel
             const val PAYING = "payingForBooking"
         }
     }
+
+private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+private const val MAX_SERVICE_DAYS = 730L
+
+/** A day is in the business calendar, even for work at the customer's home. No fallback to the phone's zone. */
+private fun PublicBookingPageResponse.preferredBusinessDay(raw: String?): LocalDate? {
+    val timezone = page?.timezone ?: return null
+    if (page?.ownerType != "business" || raw == null || !DAY.matches(raw)) return null
+    return runCatching {
+        val zone = ZoneId.of(timezone)
+        val today = LocalDate.now(zone)
+        LocalDate.parse(raw).takeIf {
+            it in today..today.plusDays(MAX_SERVICE_DAYS) && it.atStartOfDay(zone).toLocalDate() == it
+        }
+    }.getOrNull()
+}
 
 /** The first two characters of the host's name, for the avatar disc. */
 internal fun initialsOf(name: String): String = name.trim().take(2).uppercase()

@@ -140,6 +140,7 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const registerPlace = require('../services/posSync/registerPlace');
 const itemBatch = require('../services/businessCommerce/batch');
 const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
@@ -421,7 +422,8 @@ const createCatalogItemSchema = Joi.object({
 const updateCatalogItemSchema = createCatalogItemSchema.fork(
   ['name'],
   (schema) => schema.optional()
-).min(1);
+// Sent beside a changed count: the one the form opened with, null where nobody counted (itemSaves.saveForm).
+).keys({ seen_quantity: Joi.number().integer().optional().allow(null) }).min(1);
 
 // The creates also take a client key (null from Android's full-form item body), so a retry answers with the row the
 // first attempt made. Updates don't: an unknown key is stripped there.
@@ -1327,12 +1329,13 @@ router.get('/discover', verifyToken, async (req, res) => {
     }
     const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
 
-    // 2) Which of them the person follows
-    const { data: follows } = pageRows.length ? await supabaseAdmin
-      .from('BusinessFollow')
-      .select('business_user_id')
-      .eq('user_id', viewerId)
-      .in('business_user_id', pageRows.map((b) => b.business_user_id)) : { data: [] };
+    // 2) Which of them the person follows, and the server's word that it showed them the ones that take orders (saleOrigin)
+    const ids = pageRows.map((b) => b.business_user_id);
+    const [{ data: follows }, marks] = ids.length ? await Promise.all([
+      supabaseAdmin.from('BusinessFollow').select('business_user_id').eq('user_id', viewerId).in('business_user_id', ids),
+      // The apps say of a shop found here that it came from "search", so it is marked for that word too.
+      require('../services/businessCommerce/saleOrigin').marksOf(ids, { channels: ['global_search', 'search'], userId: viewerId }),
+    ]) : [{ data: [] }, new Map()];
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
     const result = pageRows.map((b) => ({
@@ -1351,6 +1354,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       public_phone: b.public_phone || null,
       website: b.website || null,
       following: followingSet.has(b.business_user_id),
+      ...(marks.has(b.business_user_id) ? { origin_marks: marks.get(b.business_user_id) } : {}),
     }));
 
     // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
@@ -1932,6 +1936,7 @@ router.delete('/:businessId', verifyToken, async (req, res) => {
       });
     }
 
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
     await require('../services/campaignMoney/settlement').endAllOf(businessId);
     await writeAuditLog(businessId, userId, 'delete_business', 'User', businessId, {});
 
@@ -3017,6 +3022,9 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
     if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
+    // Counted now, where a number came with it.
+    const counted = storefrontPage.countTime({}, fields);
+    if (counted) fields.details = { ...fields.details, ...counted };
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3133,11 +3141,10 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       }
     }
     // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
-    let before = {};
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers, updated_at')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3146,20 +3153,20 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const pricesProblem = catalogItems.priceProblem(req.body, stored);
       if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
-      before = stored;
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
-    // A size marked sold out while the form was open, or while it is saved, stays marked.
-    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body, before);
+    // A size marked sold out while the form was open, or while it is saved, stays marked; a count that changed meanwhile isn't written over.
+    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body);
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
+      if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
+      if (error.code === 'COUNT_CHANGED') return res.status(409).json({ error: error.message, code: 'COUNT_CHANGED', details: { stock_quantity: error.stock_quantity } });
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
@@ -3167,7 +3174,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
     await serviceBooking.syncServiceBooking(item);
     // The team's activity list has always had a line for this. Which fields were sent, never what they say.
-    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body) });
+    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body).filter((key) => key !== 'seen_quantity') });
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -3302,7 +3309,8 @@ router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItem
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
-    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids)
+      || await registerPlace.bulkProblem(businessId, req.body.item_ids, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
     const result = await catalogItems.changeItems(businessId, req.body);
     const { item_ids: _ids, ...changes } = req.body;
@@ -4667,6 +4675,9 @@ router.get('/:businessId/follow/status', verifyToken, async (req, res) => {
 
 // ============ BUSINESS PRIVATE (LEGAL / FINANCE) ============
 
+// Keep the legal settings response independent of any other preferences stored on the business.
+const BUSINESS_PRIVATE_FIELDS = 'business_user_id, legal_name, tax_id_last4, support_email, banking_info, legal_doc_ids, created_at, updated_at';
+
 /**
  * GET /:businessId/private — Get sensitive business data
  * Requires sensitive.view permission (owner only by default)
@@ -4683,7 +4694,7 @@ router.get('/:businessId/private', verifyToken, async (req, res) => {
 
     const { data: privateData, error } = await supabaseAdmin
       .from('BusinessPrivate')
-      .select('*')
+      .select(BUSINESS_PRIVATE_FIELDS)
       .eq('business_user_id', businessId)
       .single();
 
@@ -4740,7 +4751,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
         .from('BusinessPrivate')
         .update(updates)
         .eq('business_user_id', businessId)
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;
@@ -4748,7 +4759,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
       const { data, error } = await supabaseAdmin
         .from('BusinessPrivate')
         .insert({ business_user_id: businessId, ...updates })
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;

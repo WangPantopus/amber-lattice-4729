@@ -29,8 +29,10 @@ const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { userFacing } = require('../../utils/userFacingError');
+const { isUuid } = require('../../utils/pagingValues');
 const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
+const { crewDayBusyIntervals } = require('../crewDay/busy');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -174,9 +176,13 @@ function validBlockRepeat(rule, timezone, start) {
  * wall clock back to a real instant in the zone. With zone=UTC (legacy rows: no stored
  * timezone) this degrades to exactly the previous behavior.
  */
-function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { personalBlock = false } = {}) {
+function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { personalBlock = false, requireComplete = false } = {}) {
   if (!rule || typeof rule !== 'string' || !rule.trim()) {
+    if (requireComplete) throw scheduleUnavailable();
     return [{ start: anchorMs, end: anchorMs + durationMs }];
+  }
+  if (requireComplete && (!Number.isFinite(anchorMs) || !Number.isFinite(durationMs) || durationMs <= 0)) {
+    throw scheduleUnavailable();
   }
   try {
     const zone = timezone && DateTime.fromMillis(anchorMs, { zone: timezone }).isValid ? timezone : 'UTC';
@@ -213,7 +219,10 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { 
         },
         { zone }
       );
-      if (!start.isValid) continue;
+      if (!start.isValid) {
+        if (requireComplete) throw scheduleUnavailable();
+        continue;
+      }
       const s = start.toMillis();
       const e = allDay ? start.plus({ days: 1 }).startOf('day').toMillis() : s + durationMs;
       if (e > fromMs && s < toMs) out.push({ start: s, end: e });
@@ -224,6 +233,7 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { 
     }
     return mergeIntervals(out);
   } catch {
+    if (requireComplete) throw scheduleUnavailable();
     if (personalBlock) {
       // Uncertain time belongs only to this worker. Preserve other workers'
       // openings and times before this block ever started.
@@ -686,12 +696,15 @@ function taskTime(task, bid) {
   return { start, end: start + hours * 60 * MIN_MS };
 }
 
-async function taskIntervals(memberIds, fromMs, toMs) {
+async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
   // Read unresolved payments first. If one becomes an assignment between
   // reads we can see it twice, but cannot lose it between those two states.
   // Expiry alone does not settle a payment, including while canceling.
+  // A helper match must see missing or mismatched payment details too.
+  // An inner join would silently drop those holds.
+  const join = requireComplete ? '' : '!inner';
   const held = await calendarRows(() => supabaseAdmin.from('GigPaymentAcceptance')
-    .select(`id, payee_id, gig_id, gig:Gig!inner(${TASK_TIME}), bid:GigBid!inner(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
+    .select(`id, payee_id, gig_id, gig:Gig${join}(${TASK_TIME}), bid:GigBid${join}(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('payee_id', memberIds).in('state', ['initializing', 'pending', 'canceling'])
     .eq('gig.status', 'open').eq('bid.status', 'pending_payment'));
   const assigned = await calendarRows(() => supabaseAdmin.from('Gig')
@@ -701,6 +714,7 @@ async function taskIntervals(memberIds, fromMs, toMs) {
   const intervals = [];
   const remember = (memberId, task, bid) => {
     const time = taskTime(task, bid);
+    if (!time && requireComplete) throw scheduleUnavailable();
     if (time && time.start < toMs && time.end > fromMs) intervals.push({ memberId, ...time });
   };
   for (const task of assigned) {
@@ -709,7 +723,8 @@ async function taskIntervals(memberIds, fromMs, toMs) {
     for (const bid of bids) remember(task.accepted_by, task, bid);
   }
   for (const { payee_id: worker, gig_id: taskId, gig, bid } of held) {
-    if (bid.user_id === worker && bid.gig_id === taskId) remember(worker, gig, bid);
+    if (gig && bid?.user_id === worker && bid.gig_id === taskId) remember(worker, gig, bid);
+    else if (requireComplete) throw scheduleUnavailable();
   }
   return intervals;
 }
@@ -722,7 +737,7 @@ async function taskIntervals(memberIds, fromMs, toMs) {
  *   Bookings on any OTHER event type still occupy the host normally.
  * @returns {Promise<{ busy: Object<string, Array<{start,end}>>, groupSeatCounts: Map<number, number> }>}
  */
-async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null }) {
+async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null, providerTeams = null }) {
   const busy = {};
   const groupSeatCounts = new Map();
   const groupTimes = groupEventTypeId ? [] : null;
@@ -738,24 +753,26 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   //    A business's older bookings are hosted by the business itself, not by one of its people: nobody can say whose
   //    time they take, so they take everyone's.
   const businessHostId = ownerType === 'business' ? ownerId : null;
-  let bookingsQuery = supabaseAdmin
-    .from('Booking')
-    .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-    .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
-    .in('status', ['pending', 'confirmed'])
-    .lt('start_at', toIso)
-    .gt('end_at', fromIso);
-  // When rescheduling, ignore the booking being moved so it doesn't block its own new time —
-  // including its collective co-host reservation shadows, which move with it.
-  if (excludeBookingId) {
-    bookingsQuery = bookingsQuery
-      .neq('id', excludeBookingId)
-      .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
-  }
-  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromMs, toMs)]);
+  const requireComplete = providerTeams !== null;
+  const hosts = businessHostId ? [...memberIds, businessHostId] : memberIds.concat(providerTeams || []);
+  const bookingsQuery = () => {
+    let query = supabaseAdmin
+      .from('Booking')
+      .select('id, owner_type, owner_id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
+      .in('host_user_id', hosts)
+      .in('status', ['pending', 'confirmed'])
+      .lt('start_at', toIso)
+      .gt('end_at', fromIso);
+    // A move should ignore the original booking and all its co-host reservations on every page.
+    if (excludeBookingId) {
+      query = query.neq('id', excludeBookingId)
+        .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
+    }
+    return query;
+  };
+  const [bookings, tasks] = await Promise.all([calendarRows(bookingsQuery), taskIntervals(memberIds, fromMs, toMs, requireComplete)]);
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
-  const bookings = checked(bookingRows);
-  for (const b of bookings || []) {
+  for (const b of bookings) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
@@ -770,7 +787,8 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
       });
       continue;
     }
-    for (const id of b.host_user_id === businessHostId ? memberIds : [b.host_user_id]) {
+    const legacy = b.owner_type === 'business' && b.host_user_id === b.owner_id && providerTeams?.includes(b.owner_id);
+    for (const id of legacy || b.host_user_id === businessHostId ? memberIds : [b.host_user_id]) {
       if (!busy[id]) continue;
       busy[id].push({
         start: Date.parse(b.start_at) - (b.buffer_before_min || 0) * MIN_MS,
@@ -781,26 +799,26 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
 
   // 2. Availability blocks. Split into two queries (avoids a fragile nested .or() and the NULL
   //    three-valued-logic trap): non-recurring rows overlapping the window + all recurring rows.
-  const blocksOnce = checked(await supabaseAdmin
+  const blocksOnce = await calendarRows(() => supabaseAdmin
     .from('AvailabilityBlock')
-    .select('user_id, start_at, end_at', { count: 'exact' })
+    .select('id, user_id, start_at, end_at', { count: 'exact' })
     .in('user_id', memberIds)
     .is('recurrence_rule', null)
     .lt('start_at', toIso)
     .gt('end_at', fromIso));
-  for (const blk of blocksOnce || []) {
+  for (const blk of blocksOnce) {
     if (busy[blk.user_id]) busy[blk.user_id].push({ start: Date.parse(blk.start_at), end: Date.parse(blk.end_at) });
   }
-  const blocksRec = checked(await supabaseAdmin
+  const blocksRec = await calendarRows(() => supabaseAdmin
     .from('AvailabilityBlock')
-    .select('user_id, start_at, end_at, recurrence_rule, timezone', { count: 'exact' })
+    .select('id, user_id, start_at, end_at, recurrence_rule, timezone', { count: 'exact' })
     .in('user_id', memberIds)
     .not('recurrence_rule', 'is', null));
-  for (const blk of blocksRec || []) {
+  for (const blk of blocksRec) {
     if (!busy[blk.user_id]) continue;
     const startMs = Date.parse(blk.start_at);
     busy[blk.user_id].push(...expandRecurrence(
-      blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone, { personalBlock: true }
+      blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone, { personalBlock: true, requireComplete }
     ));
   }
 
@@ -835,6 +853,42 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   }
 
   return { busy, groupSeatCounts, groupTimes };
+}
+
+// Read a helper's own commitments and the time reserved across workplaces.
+// The only information passed to matching is merged, half-open milliseconds.
+async function providerBusyIntervals(userId, fromMs, toMs) {
+  if (!isUuid(userId) || !Number.isSafeInteger(fromMs) || !Number.isSafeInteger(toMs) || fromMs >= toMs) {
+    throw scheduleUnavailable();
+  }
+  try {
+    const memberships = await calendarRows(() => supabaseAdmin.from('BusinessTeam')
+      .select('id, business_user_id', { count: 'exact' }).eq('user_id', userId)
+      .eq('is_active', true).neq('role_base', 'viewer'));
+    const providerTeams = [...new Set(memberships.map((row) => row.business_user_id))];
+    if (!providerTeams.every(isUuid)) throw scheduleUnavailable();
+    // Read through the largest permitted buffer before filtering to actual overlaps.
+    const padding = 720 * MIN_MS;
+    const [{ busy }, routes] = await Promise.all([
+      fetchBusyByMember({ memberIds: [userId], ownerType: 'user', ownerId: userId,
+        fromMs: fromMs - padding, toMs: toMs + padding, providerTeams }),
+      Promise.all(providerTeams.map((id) => crewDayBusyIntervals(id, fromMs, toMs))),
+    ]);
+    for (const { startMs, endMs, userIds } of routes.flat()) {
+      if (userIds !== null && (!Array.isArray(userIds) || !userIds.length || !userIds.every(isUuid))) {
+        throw scheduleUnavailable();
+      }
+      if (userIds === null || userIds.includes(userId)) busy[userId].push({ start: startMs, end: endMs });
+    }
+    if (busy[userId].some(({ start, end }) => !Number.isFinite(start) || !Number.isFinite(end) || end <= start)) {
+      throw scheduleUnavailable();
+    }
+    return mergeIntervals(busy[userId])
+      .filter(({ start, end }) => start < toMs && fromMs < end)
+      .map(({ start, end }) => ({ from: start, to: end }));
+  } catch {
+    throw scheduleUnavailable();
+  }
 }
 
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -961,20 +1015,20 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   // type so the grid never offers a slot the cap guards would reject.
   let cappedDays = null;
   if ((eventType.daily_cap || 0) > 0) {
-    let dayQuery = supabaseAdmin
-      .from('Booking')
-      .select('start_at', { count: 'exact' })
-      .eq('event_type_id', eventType.id)
-      .in('status', ['pending', 'confirmed'])
-      .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
-      // Whole UTC days, the days the cap is counted in: a range that starts mid-day (now, or one time) must still
-      // count the bookings earlier and later that day.
-      .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
-      .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
-    if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
-    const dayRows = checked(await dayQuery);
+    const dayRows = await calendarRows(() => {
+      const query = supabaseAdmin
+        .from('Booking')
+        .select('id, start_at', { count: 'exact' })
+        .eq('event_type_id', eventType.id)
+        .in('status', ['pending', 'confirmed'])
+        .is('cohost_of_booking_id', null) // Count each meeting once.
+        // Include whole UTC days even when the requested window starts or ends mid-day.
+        .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
+        .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
+      return excludeBookingId ? query.neq('id', excludeBookingId) : query;
+    });
     const counts = new Map();
-    for (const r of dayRows || []) {
+    for (const r of dayRows) {
       const d = Math.floor(Date.parse(r.start_at) / DAY_MS);
       counts.set(d, (counts.get(d) || 0) + 1);
     }
@@ -1105,6 +1159,7 @@ async function myDay({ businessId, workerId, date, tz }) {
 }
 
 module.exports = {
+  providerBusyIntervals,
   myDay,
   validBlockRepeat,
   computeSlots,

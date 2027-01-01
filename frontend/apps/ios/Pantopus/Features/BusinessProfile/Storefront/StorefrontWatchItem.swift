@@ -37,7 +37,7 @@ struct StorefrontWatchItem<Choices: View>: View {
     }
 
     private var isSoldOut: Bool {
-        !item.inStock
+        item.whyNot != nil
     }
 
     private var wish: ShopWatchWish {

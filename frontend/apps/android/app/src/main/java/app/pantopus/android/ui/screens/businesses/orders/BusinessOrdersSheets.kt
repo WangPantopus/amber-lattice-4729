@@ -55,6 +55,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.catalog.OptionStockMenu
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceBanner
@@ -226,6 +227,9 @@ private fun StockSheet(
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
                     StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
+                    OptionStockMenu(row.id, row.name, row.groups, working = row.id in ui.stock.working) { inStock, option ->
+                        viewModel.setInStock(row.id, inStock, option)
+                    }
                 }
         }
     }

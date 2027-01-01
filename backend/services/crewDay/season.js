@@ -41,10 +41,10 @@ const AT_ONCE = 50;
 // Those that can't be told don't take a place from the others; when nothing gets through, a run ends all the same.
 const FAILS_AT_ONCE = 200;
 const [FROM_HOUR, TO_HOUR] = [9, 18];
-const VISIT = 'id, crew_day_id, household_user_id, contact_email, home_id, address_key, latitude, longitude, service_date, status, price_cents, refunded_cents, remind_next_season, day:crew_day_id!inner(id, business_user_id, service, timezone)';
+const VISIT = 'id, crew_day_id, household_user_id, contact_email, home_id, address_key, address_state, latitude, longitude, service_date, status, price_cents, refunded_cents, remind_next_season, day:crew_day_id!inner(id, business_user_id, service, timezone)';
 const PAGE = 1000;
 // A delivery that says nothing for this long isn't waited for any more: the others are to hear too.
-const RULES = { no_answer_ms: 60 * 1000 };
+const RULES = { no_answer_ms: 60 * 1000, lost_after_ms: 10 * 60 * 1000 };
 const IDS_AT_ONCE = 100;
 
 const isOn = () => String(process.env.CREW_DAY_SEASON_REMINDERS || '').trim() === 'on';
@@ -170,15 +170,21 @@ async function hadItSince(booking) {
   return (data || []).some((b) => (!b.address_key || !booking.address_key || b.address_key === booking.address_key) && (b.service_date > booking.service_date || String(b.id) > String(booking.id)));
 }
 
-/** The next day of the same crew and work near that home which still has room and which anybody may see. */
+/**
+ * The next day of the same crew and work near that home that its letter may name: one anybody may see, and whose own page would take this home now. The letter
+ * goes out once, so it asks all that the page asks: booking is open, new homes are taken, nothing is paused, and it isn't full, on the page or in truth.
+ */
 async function nextDay(booking) {
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', booking.day.business_user_id).eq('service', booking.day.service)
     .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(100);
   if (error) throw store.unavailable('season_days', error);
   const near = (data || []).filter((day) => rules.inArea(day, booking) && require('./bookings').isTaking(day));
   if (!near.length) return null;
-  const rows = await store.bookingsByDay(near.map((day) => day.id));
-  return near.find((day) => rows.get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < (day.pilot?.places?.none ? 0 : day.capacity)) || null;
+  const [rows, routes] = await Promise.all([store.bookingsByDay(near.map((day) => day.id)), require('./paidRoutes').view('household')]);
+  const [publicly, pilot] = [require('./publicly'), require('./pilot')];
+  const takes = (day, homes) => pilot.within(routes, 'household', day, booking).open && publicly.forNew(day, homes).key !== 'closed' && !publicly.isFull(day, homes)
+    && homes.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity;
+  return near.find((day) => takes(day, rows.get(String(day.id)))) || null;
 }
 
 /** Whether a reminder is to go out at this moment: its time has come, isn't long gone, and it is daytime at that home. */
@@ -229,15 +235,17 @@ async function wanted(id, at) {
   return { booking, crew };
 }
 
+/** One that said nothing for too long, until it does: every letter after it would wait behind it, and be lost as not known. */
+let hanging = null;
+
 /** `clock`: what time it is now, for each step. Answers skipped, failed (nothing went out, the next run tries again), reminded, or unknown (never tried again). */
 async function remind(id, clock) {
   const before = await wanted(id, clock());
   if (!before || !await claim(before.booking)) return 'skipped';
   let now; let day;
   try {
-    day = await nextDay(before.booking);
-    // The last thing before it goes out.
-    now = await wanted(id, clock());
+    // The last thing before it goes out: whether its home still wants it, and which day still takes it.
+    [day, now] = await Promise.all([nextDay(before.booking), wanted(id, clock())]);
   } catch (err) {
     await giveBack(before.booking);
     throw err;
@@ -248,13 +256,17 @@ async function remind(id, clock) {
   }
   const { booking, crew } = now;
   let timer;
-  const silence = new Promise((resolve) => { timer = setTimeout(resolve, RULES.no_answer_ms, false); });
-  const told = await Promise.race([require('./notices').season(booking, { crew, day, stopToken: guests.tokenOf(PURPOSE, booking) }), silence]).catch((err) => {
+  const silence = new Promise((resolve) => { timer = setTimeout(resolve, RULES.no_answer_ms, 'silent'); });
+  const sending = require('./notices').season(booking, { crew, day, stopToken: guests.tokenOf(PURPOSE, booking) }).catch((err) => {
     logger.warn('crewDay.season_failed', { error: err.message });
     return false;
   });
+  const said = await Promise.race([sending, silence]);
   clearTimeout(timer);
+  const told = said === true;
   await settle(booking, told ? 'sent' : 'unknown');
+  // A late yes is still a yes.
+  if (said === 'silent') hanging = sending.then((late) => (late === true ? settle(booking, 'sent') : null)).finally(() => { hanging = null; });
   if (!told) logger.error('crewDay.season_unknown', { bookingId: booking.id });
   return told ? 'reminded' : 'unknown';
 }
@@ -262,7 +274,7 @@ async function remind(id, clock) {
 /** { reminded, failed, unknown }. `unknown`: nobody can say whether it arrived; staff finds each by its mark, and none is sent again. */
 async function run({ now = DateTime.now() } = {}) {
   const result = { reminded: 0, failed: 0, unknown: 0 };
-  if (!isOn()) return result;
+  if (!isOn() || hanging) return result;
   const began = Date.now();
   const clock = () => now.plus({ milliseconds: Date.now() - began });
   const visits = await asked(now);
@@ -274,7 +286,7 @@ async function run({ now = DateTime.now() } = {}) {
   // Without mail a guest can't be told at all: that is known before, so nothing is begun.
   const mail = (await require('../emailService').checkDeliveryAvailability()).available;
   for (const { b } of due) {
-    if (result.reminded >= AT_ONCE || result.failed + result.unknown >= FAILS_AT_ONCE) break;
+    if (hanging || result.reminded >= AT_ONCE || result.failed + result.unknown >= FAILS_AT_ONCE) break;
     const became = !mail && !b.household_user_id ? 'failed' : await remind(b.id, clock).catch((err) => { // eslint-disable-line no-await-in-loop -- few, and no faster than mail goes
       logger.warn('crewDay.season_failed', { error: err.message });
       return 'failed';
@@ -284,4 +296,13 @@ async function run({ now = DateTime.now() } = {}) {
   return result;
 }
 
-module.exports = { RULES, view, set, owns, stopView, stop, run };
+/** For staff's queue: reminders of the last thirty days that may not have arrived: { count, text, visits: [{ booking_id, day_id, at }] }, the newest first. None is sent again. */
+async function notKnown(now = Date.now()) {
+  const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayEvent').select('id, booking_id, crew_day_id, data, created_at').eq('kind', SENT).in('data->>state', ['sending', 'unknown'])
+    .gte('created_at', new Date(now - LATE_DAYS * 24 * 60 * 60 * 1000).toISOString()), 'season_not_known');
+  // One that is on its way at this moment isn't lost.
+  const lost = rows.filter((e) => e.data.state === 'unknown' || Date.parse(e.created_at) < now - RULES.lost_after_ms).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return { count: lost.length, text: lost.length ? `${lost.length} season ${lost.length === 1 ? 'reminder' : 'reminders'} may not have arrived.` : null, visits: lost.map((e) => ({ booking_id: e.booking_id, day_id: e.crew_day_id, at: e.created_at })) };
+}
+
+module.exports = { RULES, view, set, owns, stopView, stop, run, notKnown };

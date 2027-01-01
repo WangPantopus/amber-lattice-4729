@@ -13,6 +13,15 @@ export const boxFrom = (a: { x: number; y: number }, b: { x: number; y: number }
   const [y1, y2] = [between(Math.min(a.y, b.y), 0, 1), between(Math.max(a.y, b.y), 0, 1)];
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 };
+/** The box that holds both: a finger's way grows by every point it passes. */
+export const around = (a: Box, b: Box): Box => {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+/** At least so wide and high, to both sides alike: a straight swipe covers more than a line. */
+export const thick = (box: Box, w: number, h: number): Box => changed(box, {
+  x: -Math.max(0, w - box.w) / 2, y: -Math.max(0, h - box.h) / 2, w: Math.max(0, w - box.w), h: Math.max(0, h - box.h),
+});
 /** A box moved or made larger or smaller, still inside the photo. */
 export const changed = (box: Box, by: { x?: number; y?: number; w?: number; h?: number }): Box => {
   const w = between(box.w + (by.w ?? 0), LEAST, 1);

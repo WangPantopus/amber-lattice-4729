@@ -204,11 +204,19 @@ function preview(day, rows, now = Date.now()) {
   }) };
 }
 
+/** Why a home can't be asked about an earlier time now, for the crew. */
+function whyNotEarlier(b, day, start, end, now) {
+  if (!pilot.withinHours(local(start, day), local(end, day))) return `For now, visits are ${pilot.hoursText(b.service_date)}.`;
+  if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return 'It has something else to answer first.';
+  if (local(start, day).minus({ minutes: BEFORE_MINUTES }).toMillis() - now < LEAST_MINUTES * 60000) return 'There isn\'t enough time left to ask it about coming earlier.';
+  return 'It was asked about other times today already.';
+}
+
 /** "On our way" with an arrival outside the hours a home agreed to: it is asked or told, and the crew reads which (409). */
 async function earlyOnTheWay(b, day, userId, start, end) {
   const asked = mayAsk(b, day, start, end, Date.now());
   const from = rules.formatTime(rules.localInstant(b.service_date, b.window_start, day.timezone).toISO(), day.timezone);
-  if (!asked) throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${agreedText(b)}, so it expects you from ${from}. It's too soon to ask it about an earlier time.`, { field: 'eta_start', kind: 'early', asked_until_text: null, next: null });
+  if (!asked) throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${agreedText(b)}, so it expects you from ${from}. ${whyNotEarlier(b, day, start, end, Date.now())}`, { field: 'eta_start', kind: 'early', asked_until_text: null, next: null });
   if (!asked.same) await ask(b, day, userId, { ...asked, offer: { ...asked.offer, early: true } });
   throw new CrewDayError(409, 'HOME_ASKED', `This home agreed to ${agreedText(b)}. We asked whether ${hoursOf(asked.offer)} is fine. Until it says yes, it expects you from ${from}.`, { field: 'eta_start', kind: 'asked', asked_until_text: rules.formatTime(asked.due_at, day.timezone), next: null });
 }
