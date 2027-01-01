@@ -280,8 +280,14 @@ async function readInvoice(invoiceId) {
  */
 async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null, offerRedemptionId = null,
   offSession = false, attemptKey = null } = {}) {
-  // Never send destination-priced visits to the old, tax-inclusive payout path.
-  if (invoice.crew_visit_terms != null) throw fail(409, 'VISIT_TERMS_REQUIRED', 'Check this visit with the crew before paying.');
+  // Only the visit writer can start this payment. A partial rollout or an
+  // earlier attempt must never fall through to the ordinary invoice path.
+  const visit = invoice.crew_visit_terms != null;
+  if (visit && (!invoice.crew_day_booking_id || !invoice.id || attemptKey !== invoice.id || invoice.payment_id
+    || invoice.stripe_payment_intent_id || tipCents || offerRedemptionId || expectedTotalCents !== invoice.total_cents
+    || typeof stripeService().createVisitPaymentIntent !== 'function')) {
+    throw fail(409, 'VISIT_TERMS_REQUIRED', 'Check this visit with the crew before paying.');
+  }
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
   if (invoice.status === 'void') {
     if (!isDeposit(invoice)) throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
@@ -419,7 +425,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
   const saleBasis = booked?.basis || basis;
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: invoice.business_user_id });
-  const made = await svc.createPaymentIntentForGig({
+  const createIntent = visit ? svc.createVisitPaymentIntent : svc.createPaymentIntentForGig;
+  const made = await createIntent.call(svc, {
     payerId: viewer.id,
     guest: guestCheckout.paymentGuest(viewer),
     payeeId,
