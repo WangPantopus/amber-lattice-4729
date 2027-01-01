@@ -16,7 +16,7 @@ import ReservedCard from './ReservedCard';
 import { askAbout, dropReserveTap, lostReserveTap, mayAsk } from './reserveTap';
 import Offers, { OfferTerms } from './Offers';
 import OffersBeside, { useOfferOrder } from './OffersBeside';
-import { useShown } from './newest';
+import { useShown, useTurns } from './newest';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Page = crewDays.CrewDayRequestPage;
@@ -91,9 +91,28 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [homes, setHomes] = useState<{ home_id: string; label: string }[]>([]);
   // One read failed and nothing is known yet: the next look, or a tap, tries again.
   const [unread, setUnread] = useState(false);
-  const readMine = useCallback(() => crewDays.readReservation(id).then(({ reservation: read }) => { setMine(read.mine); setHomes(read.homes); setUnread(!read.mine); }).catch(() => setUnread(true)), [id]);
+  const details = useTurns();
+  const readMine = useCallback(async () => {
+    const wanted = details.begin();
+    try {
+      const { reservation: read } = await crewDays.readReservation(id);
+      if (!wanted()) return;
+      setMine(read.mine);
+      setHomes(read.homes);
+      setUnread(!read.mine);
+    } catch {
+      if (!wanted()) return;
+      setMine(null);
+      setHomes([]);
+      setUnread(true);
+    }
+  }, [id, details]);
   // Each look at the request looks at the reservation too: a crew that can't come changes it without another title.
-  useEffect(() => { if (page && !isNearby(page.request) && page.request.reservation) void readMine(); else setMine(null); }, [page, readMine]);
+  useEffect(() => {
+    if (page && !isNearby(page.request) && page.request.reservation) void readMine();
+    else setMine(null);
+    return details.settle;
+  }, [page, readMine, details]);
   // A yes whose answer got lost is asked about with every look, quietly. Its note goes together with the page that says how it ended.
   useEffect(() => {
     const tap = page && !reserving ? lostReserveTap(id) : null;
@@ -119,10 +138,21 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   useEffect(() => {
     if (!reserving) return undefined;
     // Something may have been sent before the browser's Back: what stands now is read again.
-    const close = () => { setReserving(null); crewDays.readRequest(id).then(setPage).catch(() => {}); };
+    const close = () => {
+      details.settle();
+      setMine(null);
+      setHomes([]);
+      setReserving(null);
+      setGone('');
+      setPage(null);
+      const turn = begin();
+      crewDays.readRequest(id).then(turn.show).catch((error) => {
+        if (turn.wanted()) setGone(apiError(error).message);
+      });
+    };
     window.addEventListener('popstate', close);
     return () => window.removeEventListener('popstate', close);
-  }, [reserving, id]);
+  }, [reserving, id, begin, setPage, details]);
   const openReserve = (offer: string | null) => { window.history.pushState(window.history.state, '', `${window.location.pathname}${window.location.search}#reserve`); setReserving({ offer }); };
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null || reserving !== null;
