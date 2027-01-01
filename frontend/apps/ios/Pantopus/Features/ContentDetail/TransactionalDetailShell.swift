@@ -74,6 +74,8 @@ public struct TransactionalDetailShell: View {
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
     @State private var dockHeight: CGFloat = 0
+    /// Where the dock begins in the window, for what has to know that it is covered (`pageBarTop`).
+    @State private var dockTop = CGFloat.infinity
 
     public init(
         state: ContentDetailState,
@@ -289,7 +291,7 @@ public struct TransactionalDetailShell: View {
                     if content.cover == nil {
                         topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                     }
-                    lead
+                    lead.environment(\.pageBarTop, dockTop)
                     contentBody(content)
                     scrollFooter
                     Spacer(minLength: Self.room(over: content.dock))
@@ -327,7 +329,8 @@ public struct TransactionalDetailShell: View {
                             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                         }
                         VStack(spacing: Spacing.s0) {
-                            lead
+                            // Beside, the dock lies over the panel alone.
+                            lead.environment(\.pageBarTop, beside ? .infinity : dockTop)
                             contentBody(content, panelParts: !beside)
                             scrollFooter
                         }
@@ -1603,6 +1606,7 @@ public struct TransactionalDetailShell: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { dockTop = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("contentDetailDock")
     }

@@ -615,8 +615,8 @@ function BidCard({
           View Gig
         </button>
 
-        {/* While somebody pays, the server says whether that still goes. */}
-        {['pending', 'countered', 'pending_payment'].includes(bid.status) && !over && (
+        {/* While somebody pays, only where the server says that it still goes. */}
+        {(['pending', 'countered'].includes(bid.status) || (bid.status === 'pending_payment' && bid.can_withdraw)) && !over && (
           <button
             onClick={onWithdraw}
             className="px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 font-medium text-sm"

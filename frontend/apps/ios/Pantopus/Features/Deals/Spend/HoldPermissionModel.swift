@@ -253,6 +253,12 @@ final class HoldPermissionModel {
             return nil
         }
         if let given = fresh.given, given != before { return given }
+        // It can have counted and be used already: then somebody is booked, and the page says what stands.
+        if fresh.isTask, fresh.given == nil, fresh.blocked != nil {
+            take(fresh)
+            step = .reserve
+            return nil
+        }
         refusal = if isAboutProof {
             "I couldn\u{2019}t tell that it\u{2019}s you. Try again."
         } else if before == nil {

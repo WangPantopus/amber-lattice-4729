@@ -379,8 +379,8 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
           <Sent gig={gig} bid={waiting} timeSaid={!!reserved?.rows?.length} />
           {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated && !reserved ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can withdraw it until then." testId="bid.byPantopusLine" /> : null}
           {reserved ? null : waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
-          {/* Withdrawing is asked of the server at every moment: while somebody pays it says whether that still goes. */}
-          {isOpen ? (
+          {/* While somebody pays, only where the server says that withdrawing still goes. */}
+          {isOpen && (waiting.status !== 'pending_payment' || waiting.can_withdraw) ? (
             <div className="flex flex-wrap gap-2.5">
               {waiting.status === 'pending_payment' || (reserved && !outdated) ? null : setPrice && waiting.is_suggested_price
                 ? <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${FILLED_BUTTON}`}>Do it for {money(gig.price)} instead</button>

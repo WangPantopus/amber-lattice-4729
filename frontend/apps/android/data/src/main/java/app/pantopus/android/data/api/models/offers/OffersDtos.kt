@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.deals.CounterIncludeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.EndedReservationDto
 import app.pantopus.android.data.api.models.deals.HelperReservedDto
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -49,6 +50,8 @@ data class BidDto(
     val status: String? = null,
     /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
     @Json(name = "being_booked") val beingBooked: Boolean? = null,
+    /** Only while Pantopus asks the poster's bank: this helper can still take it back. Never while a poster pays by hand. */
+    @Json(name = "can_withdraw") val canWithdraw: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     /** "Pantopus, for you": Pantopus wrote it, as this helper allowed. Gone once they change it themselves. */
@@ -91,7 +94,15 @@ data class BidDto(
     /** What the poster's counter also asks for. */
     @Json(name = "counter_include") val counterInclude: List<CounterIncludeDto>? = null,
     @Json(name = "counter_message") val counterMessage: String? = null,
-)
+) {
+    /** What the server still takes back from its helper. */
+    val isWithdrawable: Boolean
+        get() =
+            when (val now = status?.lowercase()) {
+                ViewerBidStatus.PAYING -> canWithdraw == true
+                else -> now in ViewerBidStatus.MUTABLE
+            }
+}
 
 /** Inlined gig summary on each bid. */
 @JsonClass(generateAdapter = true)

@@ -61,7 +61,8 @@ internal fun BookedForMe(
     onCancel: ((action: String) -> Unit)?,
     /** Null while the offer that was booked isn't known. */
     onReceipt: (() -> Unit)?,
-    onSeen: () -> Unit,
+    /** Whether the server has it now. */
+    onSeen: suspend () -> Boolean,
     onTime: () -> Unit,
     modifier: Modifier = Modifier,
 ) = DealGroup(modifier.testTag("booking.mine")) {
@@ -97,7 +98,7 @@ internal fun IAmBooked(
 private fun BookingWords(
     booking: AutomaticBookingDto,
     /** Null where it is known, or isn't theirs to say. */
-    onSeen: (() -> Unit)?,
+    onSeen: (suspend () -> Boolean)?,
 ) = Column(
     modifier = if (onSeen != null) Modifier.stoodOnTheScreen(onSeen) else Modifier,
     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -150,10 +151,11 @@ private fun ReadAgainAt(
 /**
  * Reading it can begin the days after which silence charges a card, so it has to be more than a guess: all of it on the screen
  * for one whole second, or, where it is taller than the screen, the screen full of it; this page in front, unlocked, and no sheet
- * or question over it (each of those is a window of its own, and takes the focus).
+ * or question over it (each of those is a window of its own, and takes the focus). Said again for as long as it stands there, until
+ * the server has it.
  */
 @Composable
-private fun Modifier.stoodOnTheScreen(onSeen: () -> Unit): Modifier {
+private fun Modifier.stoodOnTheScreen(onSeen: suspend () -> Boolean): Modifier {
     var place by remember { mutableStateOf<OnScreen?>(null) }
     val covering = LocalCovering.current
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
@@ -162,9 +164,10 @@ private fun Modifier.stoodOnTheScreen(onSeen: () -> Unit): Modifier {
     val isInFront = state == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
     val seen by rememberUpdatedState(onSeen)
     LaunchedEffect(isWhole, isInFront) {
-        if (isWhole && isInFront) {
+        while (isWhole && isInFront) {
             delay(A_SECOND)
-            seen()
+            if (seen()) break
+            delay(UNTIL_AGAIN)
         }
     }
     return onGloballyPositioned { place = it.onScreen() }
@@ -190,6 +193,7 @@ private fun LayoutCoordinates.onScreen(): OnScreen? =
     if (isAttached && size.height > 0) OnScreen(boundsInWindow(), size, findRootCoordinates().size.height) else null
 
 private const val A_SECOND = 1_000L
+private const val UNTIL_AGAIN = 2_000L
 private const val A_MOMENT = 1_500L
 
 /** Of the window: the bars above and below the page take the rest. */

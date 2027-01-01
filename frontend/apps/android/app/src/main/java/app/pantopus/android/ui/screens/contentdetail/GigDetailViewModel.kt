@@ -66,6 +66,7 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1406,9 +1407,10 @@ class GigDetailViewModel
             return status in ViewerBidStatus.MUTABLE
         }
 
-        /** The poster, or Pantopus for them, is paying for it at this moment: it can still be withdrawn. */
+        /** Pantopus is paying for it at this moment: it can still be withdrawn. Not while the poster pays by hand. */
         fun viewerIsBeingBooked(): Boolean =
-            rawGig?.status?.lowercase() == "open" && _viewerBid.value?.status?.lowercase() == ViewerBidStatus.PAYING
+            rawGig?.status?.lowercase() == "open" &&
+                _viewerBid.value?.let { it.status?.lowercase() == ViewerBidStatus.PAYING && it.isWithdrawable } == true
 
         /** Which version of the task stood here when a sheet for an offer opened: not one that came while it was open. */
         private var formKey: String? = null
@@ -1432,17 +1434,10 @@ class GigDetailViewModel
             if (wasAway && mayBeBooked && !isOver && !bidCheckout.state.value.blocksNewBidActions) silentRefetch()
         }
 
-        private var sayingSeen = false
-
-        /** "I booked Alex for you" stood on the poster's screen. It is said until the server has it, and then the page says so. */
-        fun bookingSeen() {
-            if (sayingSeen || !viewerIsOwner) return
-            sayingSeen = true
-            viewModelScope.launch {
-                repo.bookingSeen(gigId)
-                sayingSeen = false
-            }
-        }
+        /** "I booked Alex for you" stood on the poster's screen. False until the server has it: the card then says it again. */
+        suspend fun bookingSeen(): Boolean =
+            // Whoever leaves the page meanwhile has still seen it.
+            viewerIsOwner && viewModelScope.async { repo.bookingSeen(gigId) is NetworkResult.Success }.await()
 
         /**
          * True when the poster sent a counter-offer the viewer has not

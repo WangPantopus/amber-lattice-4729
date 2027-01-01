@@ -124,7 +124,9 @@ struct GigViewerBidPanel: View {
                 editActions
             } else if viewModel.viewerIsBeingPaidFor {
                 // Whether it can still be taken back the server says.
-                withdraw.disabled(viewModel.viewerBidActionInFlight)
+                if viewModel.viewerBid?.canWithdrawWhilePaidFor == true {
+                    withdraw.disabled(viewModel.viewerBidActionInFlight)
+                }
             } else if viewModel.booking == nil {
                 acceptedNote
             }

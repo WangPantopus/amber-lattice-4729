@@ -25,6 +25,9 @@ interface Offer {
   is_suggested_price?: boolean;
   /** Pantopus said it for them (contract 09, section 3). */
   by_pantopus?: boolean;
+  /** Pantopus asks the poster's bank for this one right now. Its status is one of its own then. */
+  being_booked?: boolean;
+  badge?: api.deals.Badge | null;
   bidder_verified_home?: boolean;
   bidder_is_new?: boolean;
   bidder_distance_miles?: number | null;
@@ -76,7 +79,7 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
     }
   };
 
-  const shown = (offers || []).filter((offer) => [...WAITING, 'accepted'].includes(offer.status));
+  const shown = (offers || []).filter((offer) => offer.being_booked || [...WAITING, 'accepted'].includes(offer.status));
   const lapses = shown.filter((offer) => offer.status === 'pending' && offer.expires_at).map((offer) => String(offer.expires_at)).sort()[0];
 
   return (
@@ -120,8 +123,8 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
             {offer.by_pantopus && <p className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {name.split(' ')[0]}</By></p>}
             {offer.message && <p className="text-sm text-app-text-strong">{offer.message}</p>}
             {offer.status === 'accepted' && <p className="text-sm font-semibold text-green-700">Picked</p>}
-            {offer.id === asked?.id && <Badge badge={asked?.badge} />}
-            {gigStatus === 'open' && WAITING.includes(offer.status) && offer.id !== asked?.id && (
+            {(offer.being_booked || offer.id === asked?.id) && <Badge badge={offer.id === asked?.id ? asked?.badge : offer.badge} />}
+            {gigStatus === 'open' && WAITING.includes(offer.status) && !offer.being_booked && offer.id !== asked?.id && (
               <div className="flex gap-2 pt-1">
                 {offer.status !== 'pending_payment' && (
                   <button type="button" disabled={busy !== null} onClick={() => void pass(offer, name)}

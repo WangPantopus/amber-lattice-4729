@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
 import app.pantopus.android.ui.screens.gigs.stop.GigStopFactory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -180,17 +181,10 @@ class CompareBidsViewModel
         /** "Cancel this booking": the sheet that the task itself has. */
         val taskStop = stopFactory.create(viewModelScope) { load() }
 
-        private var sayingSeen = false
-
-        /** The card of a booking that Pantopus made stood on the screen. It is said until the server has it, and then the page says so. */
-        fun bookingSeen() {
-            if (sayingSeen) return
-            sayingSeen = true
-            viewModelScope.launch {
-                gigs.bookingSeen(gigId)
-                sayingSeen = false
-            }
-        }
+        /** The card of a booking that Pantopus made stood on the screen. False until the server has it: the card then says it again. */
+        suspend fun bookingSeen(): Boolean =
+            // Whoever leaves the page meanwhile has still seen it.
+            viewModelScope.async { gigs.bookingSeen(gigId) is NetworkResult.Success }.await()
 
         /** The page is in front, also after the hours' sheet over it. */
         fun shown() {

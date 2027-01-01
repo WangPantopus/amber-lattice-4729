@@ -18,6 +18,8 @@ interface MyOffer {
   is_suggested_price?: boolean;
   status: string;
   expires_at?: string | null;
+  /** While somebody pays: only then, and only where the server says so, it can still be taken back. */
+  can_withdraw?: boolean;
 }
 
 interface SetPriceOfferProps {
@@ -110,7 +112,7 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
               {waiting.status !== 'pending_payment' && waiting.is_suggested_price && !reservation && (
                 <button type="button" disabled={busy} onClick={() => backToPrice(waiting.id)} className={button}>Do it for {money(price)} instead</button>
               )}
-              <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>
+              {(waiting.status !== 'pending_payment' || waiting.can_withdraw) && <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>}
             </>
           )}
         </>

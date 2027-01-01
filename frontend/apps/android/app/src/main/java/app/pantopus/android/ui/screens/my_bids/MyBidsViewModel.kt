@@ -207,25 +207,25 @@ private fun NetworkResult<WithdrawBidResponse>.answer(): MyBidsToast? =
     }
 
 private fun offerFooter(
-    id: String,
+    dto: BidDto,
     onTakeBack: () -> Unit,
     onView: () -> Unit,
 ): RowFooter =
     RowFooter(
         actions =
-            listOf(
+            listOfNotNull(
                 RowFooterAction(
                     title = "Take it back",
                     icon = PantopusIcon.X,
                     variant = CompactButtonVariant.Destructive,
-                    testTag = "myBids.offer_$id.takeBack",
+                    testTag = "myBids.offer_${dto.id}.takeBack",
                     onClick = onTakeBack,
-                ),
+                ).takeIf { dto.isWithdrawable },
                 RowFooterAction(
                     title = "View details",
                     icon = PantopusIcon.FileText,
                     variant = CompactButtonVariant.Primary,
-                    testTag = "myBids.offer_$id.view",
+                    testTag = "myBids.offer_${dto.id}.view",
                     onClick = onView,
                 ),
             ),
@@ -810,13 +810,13 @@ class MyBidsViewModel
                 is MyBidsFooter.Edit ->
                     RowFooter(
                         actions =
-                            listOf(
+                            listOfNotNull(
                                 RowFooterAction(
                                     title = "Withdraw",
                                     icon = PantopusIcon.X,
                                     variant = CompactButtonVariant.Destructive,
                                     onClick = { requestWithdraw(dto) },
-                                ),
+                                ).takeIf { dto.isWithdrawable },
                                 RowFooterAction(
                                     title = "Edit bid",
                                     icon = PantopusIcon.Pencil,
@@ -825,7 +825,7 @@ class MyBidsViewModel
                                 ),
                             ),
                     )
-                is MyBidsFooter.Offer -> offerFooter(dto.id, onTakeBack = { requestWithdraw(dto) }, onView = { openBidHandler(dto) })
+                is MyBidsFooter.Offer -> offerFooter(dto, onTakeBack = { requestWithdraw(dto) }, onView = { openBidHandler(dto) })
                 is MyBidsFooter.Message ->
                     RowFooter(
                         actions =

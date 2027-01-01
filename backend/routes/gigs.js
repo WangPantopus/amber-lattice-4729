@@ -1910,6 +1910,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     //    The assignment terms bound at start and completion
     //    belong to the assigned worker only; other bidders receive them as null.
     const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
+    const mayWithdraw = await taskBooking.withdrawable(safeBids, userId);
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
@@ -1917,6 +1918,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: confirmedAt, ...shown } = gig || {};
       return {
         ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
+        // While Pantopus is asking the poster's bank for them. A poster who pays by hand finishes that first.
+        ...(mayWithdraw.has(b.gig_id) ? { can_withdraw: true } : {}),
         status: b.status === 'assigned' ? 'accepted' : b.status,
         gig: gig ? {
           ...shown,
@@ -7830,6 +7833,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     // Kept for them while the poster pays (services/deals/reserve.js).
     const kept = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : {};
     const booked = bid?.status === 'accepted' ? await taskBooking.besideBid(req.user, gigId) : {};
+    if (bid && (await taskBooking.withdrawable([latest], userId)).has(gigId)) bid.can_withdraw = true;
     return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...kept, ...booked });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });

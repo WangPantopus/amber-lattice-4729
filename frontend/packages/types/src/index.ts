@@ -944,6 +944,8 @@ export interface GigBid {
   // Withdrawal tracking
   withdrawal_reason?: string | null;
   withdrawn_at?: string | null;
+  /** On the helper's own bid, only while Pantopus asks the poster's bank for them: it can still be taken back then. */
+  can_withdraw?: boolean;
   // Counter-offer
   counter_amount?: number | null;
   counter_message?: string | null;

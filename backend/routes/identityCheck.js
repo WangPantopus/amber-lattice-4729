@@ -6,7 +6,7 @@ const express = require('express');
 const Joi = require('joi');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
-const { identityCheckLimiter } = require('../middleware/rateLimiter');
+const { identityCheckLimiter, homeIdCheckStatusLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const personIdentity = require('../services/personIdentity');
 
@@ -24,6 +24,7 @@ const startSchema = Joi.object({
   back: Joi.alternatives().try(Joi.object({ deal_id: Joi.string().uuid().required() }), Joi.object({ page: Joi.string().valid('find_work').required() })).allow(null).default(null),
 });
 router.post('/', verifyToken, identityCheckLimiter, validate(startSchema), own((req) => personIdentity.start({ userId: req.user.id, platform: req.body.platform, back: req.body.back })));
-router.get('/', verifyToken, identityCheckLimiter, own(async (req) => ({ need: await personIdentity.need(req.user.id) })));
+// The pages ask again every few seconds while Stripe is checking: counted apart, so that reading never uses up the tries.
+router.get('/', verifyToken, homeIdCheckStatusLimiter, own(async (req) => ({ need: await personIdentity.need(req.user.id) })));
 
 module.exports = router;

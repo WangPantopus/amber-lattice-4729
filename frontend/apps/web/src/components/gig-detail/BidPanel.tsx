@@ -317,7 +317,7 @@ export default function BidPanel({
               Open Chat
             </button>
           )}
-          {isOpen && myBidStatus === 'pending_payment' && (
+          {isOpen && myBidStatus === 'pending_payment' && myBid?.can_withdraw && (
             <button type="button" onClick={() => void handleCancelMyBid()} className="flex-1 bg-app-surface-sunken text-red-600 py-2 rounded-lg hover:bg-app-hover font-medium">Withdraw</button>
           )}
           <button

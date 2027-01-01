@@ -907,6 +907,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             if case let .countered(amount) = status {
                 return .counter(amount: amount)
             }
+            // While it is paid for nothing can be changed, and only the server knows whether it can be withdrawn.
+            if dto.status?.lowercased() == "pending_payment" { return dto.canWithdrawWhilePaidFor ? .offer : .none }
             // Changing one that is reserved would end that.
             return dto.postedPrice == nil && dto.badge?.key != "reserved" ? .edit : .offer
         case MyBidsTab.accepted:

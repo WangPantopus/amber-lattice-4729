@@ -264,6 +264,14 @@ async function ownCheckouts(bidIds) {
   const ours = new Set(own.map((one) => one.terms_snapshot.acceptance_id));
   return new Set(open.filter((one) => ours.has(one.id)).map((one) => one.bid_id));
 }
+/** The tasks where this helper can still take their offer back while Pantopus asks the poster's bank (wish(…, 'withdraw')): Set(task id). Never while a poster pays by hand. What can't be read shows no button. */
+async function withdrawable(bids, userId) {
+  const gigIds = bids.filter((one) => one.status === 'pending_payment').map((one) => one.gig_id);
+  if (!gigIds.length) return new Set();
+  const { data, error } = await hold.attempts().in('terms_snapshot->>gig_id', gigIds).eq('reservation_state', 'reserved').eq('dispatch_state', 'claiming');
+  if (error) { logger.warn('taskBooking.withdrawable_unread', { error: error.message }); return new Set(); }
+  return new Set(data.filter((one) => String(one.terms_snapshot.helper_id) === String(userId)).map((one) => one.terms_snapshot.gig_id));
+}
 /**
  * The offers of a task as its poster's lists read them. The one that Pantopus is booking says so (`being_booked`, badge "Checking payment") and isn't `pending_payment`: an installed app offers to finish the
  * payment for that. For a status it doesn't know the website and the iPhone show no button; Android up to 3.0.0 shows "Accept", and for `declined` nothing beside the badge. That badge is only there for a task
@@ -357,4 +365,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, withdrawable, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };

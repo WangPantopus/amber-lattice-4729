@@ -35,7 +35,8 @@ final class IdentityCheckModel {
         defer { isBusy = false }
         do {
             let started: IdentityCheckStarted = try await api.request(IdentityCheckEndpoints.start(back: back))
-            if started.state == "started" {
+            // After a photo that couldn't be read the same check goes on, on a page of its own again.
+            if ["started", "try_again"].contains(started.state) {
                 guard let url = StripeIdentityPage.url(started.verificationUrl) else {
                     refusal = Self.unavailable
                     return

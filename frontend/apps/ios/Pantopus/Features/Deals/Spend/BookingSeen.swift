@@ -11,10 +11,16 @@
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    /// Where the bar that lies over the page's foot begins, in the window: what is under it isn't in sight.
+    @Entry var pageBarTop: CGFloat = .infinity
+}
+
 struct SaysBookingSeen: ViewModifier {
     let gigId: String
     let isAsked: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.pageBarTop) private var barTop
     @State private var isInSight = false
     @State private var isShown = false
     @State private var isSaid = false
@@ -27,8 +33,10 @@ struct SaysBookingSeen: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(CoverProbeView(probe: probe).accessibilityHidden(true))
-            .onGeometryChange(for: Bool.self) { proxy in
-                guard let sight = proxy.bounds(of: .scrollView), proxy.size.height > 0 else { return false }
+            .onGeometryChange(for: Bool.self) { [barTop] proxy in
+                guard var sight = proxy.bounds(of: .scrollView), proxy.size.height > 0 else { return false }
+                sight.size.height = min(sight.height, barTop - proxy.frame(in: .global).minY - sight.minY)
+                guard sight.height > 0 else { return false }
                 let seen = sight.intersection(CGRect(origin: .zero, size: proxy.size)).height
                 // At the largest text they can be taller than the page: then they fill it.
                 return seen >= min(proxy.size.height, sight.height) - 1

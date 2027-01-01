@@ -706,7 +706,7 @@ class OffersViewModel
                         }
                     }
                     OfferPerspective.Sent ->
-                        if (status !in listOf("pending", "countered", "pending_payment")) {
+                        if (!dto.isWithdrawable) {
                             null
                         } else {
                             RowFooter(
