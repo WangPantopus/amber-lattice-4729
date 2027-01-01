@@ -256,6 +256,5 @@ describe('PUT /api/homes/:id/systems/:key', () => {
 });
 
 
-// Automatic Gig history now commits inside confirm_gig_completion. Its existing
-// ledger, idempotency, no-install-year inference and missing-source boundaries
-// are exercised against PostgreSQL in paid-gig-acceptance.sql.
+// The private Gig receipt, legacy shared history and no-install-year
+// inference are checked in PostgreSQL by paid-gig-acceptance.sql.

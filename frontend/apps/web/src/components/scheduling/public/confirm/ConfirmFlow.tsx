@@ -51,9 +51,8 @@ import { creditName, creditsFor } from "@/components/scheduling/packages/credits
 import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
-import IntakeForm from "./IntakeForm";
+import IntakeForm, { BookingSessionChanged, useBookingActor } from "./IntakeForm";
 import RefundText from "./RefundText";
-import { renewSignIn } from "./renewSignIn";
 import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
 import {
@@ -92,6 +91,17 @@ interface ConfirmFlowProps {
   host?: { id: string; name: string | null } | null;
   /** The link they came by was one Pantopus's MCP server gave an AI assistant: the booking says so. */
   source?: "mcp_agent" | null;
+}
+
+function bookingOptions(service: PublicEventTypeWithQuestions, signedIn: boolean) {
+  const cancel = service.allow_invitee_cancel;
+  const move = service.allow_invitee_reschedule;
+  const where = signedIn ? "in Orders, bookings & rewards" : "in your confirmation email";
+  if (cancel == null || move == null) return `Check your booking options ${where}.`;
+  if (!cancel && !move) return "You can’t reschedule or cancel this booking yourself.";
+  if (!cancel) return "You can reschedule this booking, but you can’t cancel it yourself.";
+  if (!move) return "You can cancel this booking, but you can’t reschedule it yourself.";
+  return `Check rescheduling and cancellation deadlines ${where}.`;
 }
 
 // The smallest card payment, as the server has it: a deposit is taken only when it and the rest both reach it.
@@ -144,6 +154,8 @@ export default function ConfirmFlow({
   }, [conflict]);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
+  const [checkOriginal, setCheckOriginal] = useState(false);
+  const [termsChanged, setTermsChanged] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
@@ -157,7 +169,9 @@ export default function ConfirmFlow({
   // Known after mount (the server renders this page signed out).
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
-  const me = useMe({ enabled: signedIn === true }).data;
+  const profile = useMe({ enabled: signedIn === true }).data;
+  const me = signedIn ? profile : undefined;
+  const { changed, setChanged, current, reviewer } = useBookingActor(signedIn, me?.id);
   const [someoneElse, setSomeoneElse] = useState(false);
 
   // ── A package they bought from this business: one session can pay for it (also for what is paid after the visit) ──
@@ -376,10 +390,14 @@ export default function ConfirmFlow({
           questions,
           addressNeeded,
         });
-        const renewed = await renewSignIn();
+        const actor = await reviewer();
+        if (actor === undefined) {
+          setSubmitting(false);
+          return;
+        }
         // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a
-        // corrected email or another person changes the one that holds the time. A sign-in just renewed isn't a guest's.
-        const guest = asGuest && !renewed;
+        // corrected email or another person changes the one that holds the time.
+        const guest = asGuest && actor === null;
         const what = slot.start;
         const kept = keptPurchase(guestScope);
         const guestRequestId = kept?.what === what ? kept.requestId : requestId();
@@ -390,6 +408,8 @@ export default function ConfirmFlow({
           // Paying is the account's, whatever was typed.
           {
             ...(paidEnabled && me?.email ? { ...body, email: me.email } : body),
+            expected_actor_id: actor,
+            ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
             ...(couponOff ? { offer_redemption_id: couponOff.offer_redemption_id } : {}),
             // A session is the account's too.
             ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
@@ -398,6 +418,19 @@ export default function ConfirmFlow({
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
+        if (!current()) return;
+        // Older servers can replay a booking for the same start but a different duration.
+        // Never offer payment or celebrate until the receipt matches the reviewed visit.
+        const booking = res?.booking;
+        if (!booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
+          (booking.status !== "confirmed" && booking.status !== "pending") ||
+          Date.parse(booking.start_at) !== Date.parse(slot.start) ||
+          Date.parse(booking.end_at) !== Date.parse(slot.end) ||
+          Date.parse(booking.end_at) - Date.parse(booking.start_at) !== (durationMin ?? eventType.default_duration) * 60_000) {
+          setCheckOriginal(true);
+          setSubmitting(false);
+          return;
+        }
         setManageToken(res.manageToken);
         if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
         // Stash one-shot context for the confirmed screen (confetti + message).
@@ -424,9 +457,16 @@ export default function ConfirmFlow({
         couponHeldRef.current = false;
         router.push(confirmedPath(res.manageToken));
       } catch (err) {
+        if (!current()) return;
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
-        if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
+        if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
+          setChanged(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
+          setCheckOriginal(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
+          setTermsChanged(decoded.message);
+        } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
         } else if (c) {
           // Keep the duration and the original finish clock, even if the review now displays another zone.
@@ -449,7 +489,7 @@ export default function ConfirmFlow({
           setStep("details");
         } else if (decoded.kind === "error" && (decoded.code === "PAYMENT_REQUIRES_SIGNIN" || decoded.code === "GUEST_CHECKOUT_OFF")) {
           // They were signed out on the way here, or guests can't pay now: Sign in, in place of Pay.
-          setSignedIn(false);
+          if (signedIn) setChanged(true);
           setGuestsOff(true);
         } else {
           // Their packages changed meanwhile (the last session was used, or it ran out): read again.
@@ -467,6 +507,8 @@ export default function ConfirmFlow({
       conflict,
       submitting,
       eventType.default_duration,
+      eventType.terms_revision,
+      eventType.id,
       values,
       durationMin,
       tz,
@@ -486,6 +528,10 @@ export default function ConfirmFlow({
       source,
       asGuest,
       guestScope,
+      reviewer,
+      current,
+      setChanged,
+      signedIn,
     ],
   );
 
@@ -518,8 +564,33 @@ export default function ConfirmFlow({
 
   const shownErrors = showErrors ? errors : {};
 
-  // Missing slot params → send them back to pick a time.
-  if (!slot.start || !slot.end) {
+  if (changed) return <BookingSessionChanged />;
+
+  if (checkOriginal) {
+    return (
+      <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert">
+        <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
+        <h1 className="mt-3 text-sm font-semibold text-app-text">Check your original booking</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">
+          We couldn’t match this request to your booking. {signedIn
+            ? "Check the time and payment status in My bookings before trying again."
+            : "Check your confirmation email or ask the provider before trying again."}
+        </p>
+        {signedIn && (
+          <button
+            type="button"
+            onClick={() => router.push("/app/scheduling/my-bookings")}
+            className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
+          >
+            See my bookings
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // A changed offer requires a fresh choice, never a retry of the old review.
+  if (termsChanged || !slot.start || !slot.end) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-16 text-center">
         <CalendarSearch
@@ -527,10 +598,10 @@ export default function ConfirmFlow({
           aria-hidden
         />
         <p className="mt-3 text-sm font-semibold text-app-text">
-          Pick a time first
+          {termsChanged ? "Review the service again" : "Pick a time first"}
         </p>
         <p className="mt-1 text-xs text-app-text-secondary">
-          Choose a slot and we&rsquo;ll bring your details here.
+          {termsChanged || "Choose a slot and we’ll bring your details here."}
         </p>
         <button
           type="button"
@@ -541,7 +612,7 @@ export default function ConfirmFlow({
             tk.textOn,
           )}
         >
-          See available times
+          {termsChanged ? "Review service and times" : "See available times"}
         </button>
       </div>
     );
@@ -564,6 +635,7 @@ export default function ConfirmFlow({
         <button
           type="button"
           aria-label="Back"
+          disabled={submitting}
           onClick={() =>
             !conflict && step === "review" ? setStep("details") : void goBackToPicker()
           }
@@ -712,7 +784,12 @@ export default function ConfirmFlow({
               </p>
             ) : null}
             {paidEnabled && eventType.refund_text ? (
-              <RefundText eventType={priced} />
+              <>
+                <RefundText eventType={priced} />
+                {eventType.allow_invitee_reschedule === false && (
+                  <p className="text-xs text-app-text-secondary">You can’t reschedule this booking yourself.</p>
+                )}
+              </>
             ) : paidEnabled && eventType.refund_text === undefined && page.cancellation_policy ? (
               <CancellationPolicy policy={page.cancellation_policy} />
             ) : (
@@ -722,9 +799,7 @@ export default function ConfirmFlow({
                   aria-hidden
                 />
                 <span className="text-[11px] text-app-text-secondary">
-                  {bookingAs
-                    ? "You can change or cancel it in Orders, bookings & rewards."
-                    : "You can change or cancel it from your email."}
+                  {bookingOptions(eventType, bookingAs)}
                 </span>
               </div>
             )}

@@ -5,6 +5,7 @@ import { Copy } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { Card, Photos, Rows, dollars, quietButton } from './parts';
+import SentPhotos, { type TakeOut } from './SentPhotos';
 
 type Case = crewDays.CrewDayCase & { kind_label: string; note: string | null; outcome_text?: string | null };
 const WHO: Record<string, string> = { you: 'You', crew: 'The crew', household: 'The household', pantopus: 'Pantopus' };
@@ -51,10 +52,10 @@ export function CaseReport({ title, problem, photos, quiet = false, className = 
 }
 
 /** What the crew offers, or did: the return visit, the lower price line by line, or its own account. */
-export function OfferBody({ problem, side, paid }: { problem: Case; side: 'household' | 'crew'; /** Whether the visit was charged already, where that is known. */ paid?: boolean }) {
+export function OfferBody({ problem, side, paid, takeOut }: { problem: Case; side: 'household' | 'crew'; /** Whether the visit was charged already, where that is known. */ paid?: boolean; /** For the crew and staff: a photo of the return visit can be taken out. */ takeOut?: TakeOut | null }) {
   const { offer, return: visit } = problem;
   const back = visit?.status === 'reported';
-  if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<Photos photos={visit.photos} label="Photo of the return visit" lead /></div>;
+  if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<SentPhotos photos={visit.photos} label="Photo of the return visit" lead returning takeOut={takeOut} /></div>;
   if (!offer) return null;
   const total = offer.total_cents;
   // What went back before this offer: without it the sums below don't add up.

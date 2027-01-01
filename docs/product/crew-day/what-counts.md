@@ -38,5 +38,8 @@ what it is for before the bank is asked (`money.billOf`). Never an equal sum, ne
 
 - Its payment may stand: that payment counts, and the visit's line stands for it.
 - Our record says that it ended: only its bank can say so. It counts until the mark is gone.
-- Its money was taken, and no capture is on record: it counts, and a visit still to come counts beside it.
+- Its money was taken, and no capture is on record: it counts, and a visit still to come counts beside it. That holds from the moment its bank said so, also where
+  nobody on staff could be told yet or the visit couldn't be written: the record `hold_unknown` has it first.
 - Its money was taken, and the capture is on record: the charge counts, once, and the mark adds nothing. A visit still to come counts beside it.
+- **Several at once:** each has an answer of its own. It is asked, told to staff and counted by itself, and leaves the list as soon as its own bank has said that
+  nothing is left of it. What our record says of another one beside the mark is no proof either: it counts until then.

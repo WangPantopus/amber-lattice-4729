@@ -50,14 +50,11 @@ final class DiscoverySlotPickerViewModel {
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
     private(set) var openingMinutes: Int?
+    private var preferredDate: Date?
 
-    /// Host name + pillar, fetched from the booking page (the slots route carries
-    /// neither) — drives the "with {host}" summary line and the pillar accent.
     private(set) var hostName: String?
     private(set) var ownerType: String?
 
-    /// The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
-    /// person's own, so it has none.
     private var placeTimezoneId: String?
 
     /// The times stand in the place's clock, and it isn't the one here.
@@ -160,12 +157,13 @@ final class DiscoverySlotPickerViewModel {
             return
         }
         openingMinutes = asked?.minutes
-        await loadHostInfo()
+        let day = oneOffToken == nil && asked == nil ? BookingSlotAsk.takeDay(slug: slug, eventTypeSlug: eventTypeSlug) : nil
+        await loadHostInfo(day: day)
         guard fetchGeneration == 0 else { return }
         if let asked, await open(at: asked.time) { return }
         let generation = fetchGeneration &+ 1
-        await fetchRange()
-        guard generation == fetchGeneration, !Task.isCancelled, phase == .ready else { return }
+        await fetchRange(preserveDay: preferredDate != nil)
+        guard generation == fetchGeneration, !Task.isCancelled, phase == .ready, preferredDate == nil else { return }
         if oneOffToken != nil, let first = availableDays.min() { selectDate(first) }
         if availableDays.isEmpty {
             await jumpNextAvailable()
@@ -203,29 +201,31 @@ final class DiscoverySlotPickerViewModel {
 
     /// Best-effort fetch of the booking page for the host name + pillar. Failures
     /// are silent — the picker still works, just without the host name/accent.
-    private func loadHostInfo() async {
+    private func loadHostInfo(day: String?) async {
         guard hostName == nil, ownerType == nil, !slug.isEmpty, oneOffToken == nil else { return }
         let view: PublicBookView? = try? await client.request(SchedulingPublicEndpoints.bookPage(slug: slug))
         guard let view else { return }
         hostName = view.page.title
         ownerType = view.page.ownerType
-        if fetchGeneration == 0 { startAtPlace(view) }
+        if fetchGeneration == 0 { startAtPlace(view, day: day) }
     }
 
-    /// A visit starts with the times of its place, unless another clock was chosen on the way here.
-    private func startAtPlace(_ view: PublicBookView) {
-        guard view.eventTypes.first(where: { $0.slug == eventTypeSlug })?.locationMode == "in_person",
+    /// A linked business day uses the provider's clock, even at a customer's home.
+    private func startAtPlace(_ view: PublicBookView, day: String?) {
+        guard let event = view.eventTypes.first(where: { $0.slug == eventTypeSlug }),
               let place = view.page.timezone, TimeZone(identifier: place) != nil else { return }
+        let date = ownerType == "business" ? BookingSlotAsk.businessDay(day, zone: place) : nil
+        guard date != nil || event.locationMode == "in_person" else { return }
         placeTimezoneId = place
-        guard timezoneId == TimeZone.current.identifier, timezoneId != place else { return }
+        guard date != nil || (timezoneId == TimeZone.current.identifier && timezoneId != place) else { return }
+        preferredDate = date
         timezoneId = place
-        let cal = DiscoveryCalendar.calendar(tz: place)
-        monthAnchor = cal.startOfDay(for: Date())
-        selectedDate = cal.startOfDay(for: Date())
+        monthAnchor = date ?? DiscoveryCalendar.calendar(tz: place).startOfDay(for: Date())
+        selectedDate = monthAnchor
     }
 
     func refresh() async {
-        await fetchRange()
+        await fetchRange(preserveDay: selectedDate == preferredDate && timezoneId == placeTimezoneId)
     }
 
     private func fetchRange(preserveDay: Bool = false) async {

@@ -25,8 +25,48 @@ enum BookingSlotAsk {
 
     private static var asked: Asked?
 
+    private struct PreferredDay {
+        let day: String
+        let service: String
+        let at = Date()
+    }
+
+    private static var preferred: PreferredDay?
+
+    /// A date is a calendar hint, never a time or permission to reserve one.
+    static func prefer(_ day: String, slug: String, eventTypeSlug: String) {
+        asked = nil
+        preferred = PreferredDay(day: day, service: "\(slug)/\(eventTypeSlug)")
+    }
+
+    static func takeDay(slug: String, eventTypeSlug: String) -> String? {
+        guard let preferred, preferred.service == "\(slug)/\(eventTypeSlug)" else { return nil }
+        self.preferred = nil
+        return (0..<60).contains(Date().timeIntervalSince(preferred.at)) ? preferred.day : nil
+    }
+
+    /// Interpret the calendar date in the business's zone. Calendar may otherwise roll
+    /// an impossible day forward into another month, or even skip a day at a zone change.
+    static func businessDay(_ day: String?, zone: String) -> Date? {
+        guard let day, day.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/#) != nil,
+              let timeZone = TimeZone(identifier: zone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        let today = calendar.startOfDay(for: Date())
+        guard parts.count == 3,
+              let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)),
+              calendar.component(.year, from: date) == parts[0],
+              calendar.component(.month, from: date) == parts[1],
+              calendar.component(.day, from: date) == parts[2],
+              let distance = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day,
+              (0...730).contains(distance) else { return nil }
+        return calendar.startOfDay(for: date)
+    }
+
     /// A waitlist link also names the offered length. Never turn an invalid length into a default appointment.
     static func want(_ time: Date, slug: String, eventTypeSlug: String, minutes: Int? = nil) {
+        preferred = nil
         asked = Asked(time: time, service: "\(slug)/\(eventTypeSlug)", minutes: minutes)
     }
 
