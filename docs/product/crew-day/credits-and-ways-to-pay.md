@@ -29,3 +29,5 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).
    With the switch off nothing about wallets changes: the website's form and Apple's sheet show them by themselves, and such a card is taken.
+   Every card form says which of the two holds, as `wallets_on`. True: only a wallet that `pay_with` names is taken, and without `pay_with` (reserving
+   before a day is open) a typed card alone. False, or missing from an older server: the form is as it always was.

@@ -26,7 +26,10 @@ async function customerOf(booking) {
 async function setup(booking) {
   return setupFor(await customerOf(booking), { crew_day_booking_id: booking.id });
 }
-/** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
+/**
+ * `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken.
+ * `wallets_on`: true, and only a wallet that `pay_with` names is taken; without `pay_with` a typed card alone. False, or missing from an older server: the form is as it always was.
+ */
 async function setupFor(customer, about) {
   let intent;
   try {
@@ -38,7 +41,8 @@ async function setupFor(customer, about) {
   }
   const ephemeral = await stripeService().createEphemeralKey(customer).catch(() => null);
   return { setup_intent_id: intent.id, client_secret: intent.client_secret, customer_id: customer,
-    ephemeral_key: ephemeral?.secret || null, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null };
+    ephemeral_key: ephemeral?.secret || null, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null,
+    wallets_on: require('./switches').on('pay_wallets') };
 }
 
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
