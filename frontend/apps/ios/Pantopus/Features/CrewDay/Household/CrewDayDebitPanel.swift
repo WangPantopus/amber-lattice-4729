@@ -222,7 +222,7 @@ struct CrewDayDebitPanel: View {
 
     private func recover(_ error: any Error) async {
         review = nil
-        guard isHere else { return }
+        guard !model.denied(error), isHere else { return }
         model.problem = CrewDayErrors.message(error)
         model.bankIsOld = true
         await model.refreshBank()

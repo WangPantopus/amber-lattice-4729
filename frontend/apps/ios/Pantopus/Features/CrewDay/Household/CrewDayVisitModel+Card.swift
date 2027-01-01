@@ -49,6 +49,7 @@ extension CrewDayVisitModel {
                 mayArrange: mayArrange
             )))
         }
+        if let error = card.lastError, denied(error) { return }
         if let booking {
             stepped += 1
             took(booking, done: nil)
@@ -88,6 +89,11 @@ extension CrewDayVisitModel {
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
             return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
+        }
+        if let error = card.lastError, denied(error) {
+            if pays, leavesOpen(error) { return await lost(error) }
+            if pays { refused(error) }
+            return
         }
         let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
         if pays, isOpen {
