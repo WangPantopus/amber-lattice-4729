@@ -107,8 +107,8 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/open", body: notTaxed ? ["not_taxed": true] : [:])
     }
 
-    static func confirm(day id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: [String: String](), timeout: 45)
+    static func confirm(day id: String, homes: Int, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/confirm", body: ["homes": homes], timeout: 45, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /:id/cancel`. Route `backend/routes/crewDays.js:145`.
@@ -207,7 +207,7 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /homes/:id`. Route `backend/routes/crewDays.js:156`.
     static func read(home id: String) -> Endpoint {
-        Endpoint(method: .get, path: home(id))
+        Endpoint(method: .get, path: home(id), cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `POST /homes/:id/messages`. Route `backend/routes/crewDays.js:157`.
@@ -263,6 +263,30 @@ enum CrewDayCrewEndpoints {
         }
     }
 
+    /// `POST /homes/:id/photos/take-out`: one photo of a report that was sent. `instead` takes its place where it was the
+    /// report's only one. Route `backend/routes/crewDays.js:333`.
+    static func takeOutPhoto(
+        home id: String, path: String, instead: String?, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(home(id))/photos/take-out",
+            body: TakenOut(path: path, photoPaths: instead.map { [$0] }),
+            retries: false,
+            dispatchGuard: dispatchGuard
+        )
+    }
+
+    private struct TakenOut: Encodable {
+        let path: String
+        let photoPaths: [String]?
+
+        private enum CodingKeys: String, CodingKey {
+            case path
+            case photoPaths = "photo_paths"
+        }
+    }
+
     /// `POST /homes/:id/problem-appeal`: support's decision looked at again, once.
     static func appeal(home id: String, note: String) -> Endpoint {
         Endpoint(method: .post, path: "\(home(id))/problem-appeal", body: ["note": note])
@@ -296,8 +320,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/start`. Route `backend/routes/crewDays.js:168`.
-    static func start(home id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/start", body: [String: String]())
+    static func start(home id: String, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/start", body: [String: String](), dispatchGuard: dispatchGuard)
     }
 
     /// `POST /homes/:id/cant-get-in`. Route `backend/routes/crewDays.js:169`.

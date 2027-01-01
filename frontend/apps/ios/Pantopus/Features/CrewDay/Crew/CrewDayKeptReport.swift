@@ -102,6 +102,10 @@ struct CrewDayReportWords {
             title = "Report started, not sent"
             words = "It's on this device only. Open the stop to finish it."
             (tone, icon) = ("neutral", .pencil)
+        case .waiting where CrewDayReports.shared.stops.stop(of: report.homeId)?.isWaiting == false:
+            title = "Report on this device"
+            words = "Read the response to your stop, then open the report to review and send it."
+            (tone, icon) = ("warn", .smartphone)
         case .waiting where CrewDayReports.shared.sending == report.homeId:
             title = "Sending \(count)"
             words = "Keep the app open if you can. If it stops, we try again when you open it."
@@ -141,7 +145,7 @@ struct CrewDayReportCard: View {
     var body: some View {
         let state = CrewDayReportWords(report)
         CrewDayStateCard(tone: state.tone, title: state.title, words: state.words) {
-            if [.waiting, .needsYou].contains(report.stage) {
+            if [.waiting, .needsYou].contains(report.stage), !CrewDayReports.shared.stops.waits(report.homeId) {
                 PrimaryButton(
                     title: report.stage == .waiting ? "Try sending now" : "Send it again",
                     isLoading: CrewDayReports.shared.sending == report.homeId
