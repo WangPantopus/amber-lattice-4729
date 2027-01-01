@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Stream I9 — E8 Group Event Roster & Seats. Capacity header + Confirmed/
-//  Pending/Waitlisted stats, seated + waitlist sections (promote-to-seat), host
+//  Pending/Waitlisted stats, seated + waitlist sections (opening notices), host
 //  controls (add attendee · adjust capacity), and a "Message all" FAB. Owner-
 //  polymorphic accent. Loading skeleton / empty / error+retry, offline banner.
 //
@@ -45,6 +45,7 @@ struct GroupRosterView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .refreshable { await viewModel.refresh() }
+            .sheet(item: $viewModel.notice) { WaitlistNoticeSheet(notice: $0) }
             .sheet(isPresented: $showNudge) { nudgeSheet }
             .overlay { noShowOverlay }
             .accessibilityIdentifier("scheduling.roster")
@@ -176,6 +177,11 @@ struct GroupRosterView: View {
                     .schedulingSection(.leading, order: 1, alignment: .center)
                 }
 
+                if viewModel.canReviewOpening, viewModel.waitlist.contains(where: \.canMatch) {
+                    WaitlistMatchCard(matches: viewModel.matches, isClass: true, accent: theme.accent, find: viewModel.findMatch)
+                        .schedulingSection(viewModel.seated.isEmpty ? .leading : .trailing, order: 2)
+                }
+
                 if !viewModel.waitlist.isEmpty {
                     section(waitlistOverline) {
                         ForEach(viewModel.waitlist) { person in
@@ -185,22 +191,21 @@ struct GroupRosterView: View {
                                 meta: person.meta,
                                 accent: theme.accent,
                                 accentBackground: theme.accentBg,
-                                promote: .init(isEnabled: !viewModel.isFull) {
-                                    if let entryId = person.promoteEntryId {
-                                        Task { await viewModel.promote(entryId: entryId) }
-                                    }
-                                }
+                                promote: person.canMatch ? .init(isEnabled: !viewModel.isFull) {
+                                    viewModel.reviewOpening(for: person)
+                                } : nil
                             )
                         }
                     }
-                    .schedulingSection(viewModel.seated.isEmpty ? .leading : .trailing, order: 2, alignment: .center)
+                    .disabled(!viewModel.canReviewOpening || viewModel.matches.finding)
+                    .schedulingSection(viewModel.seated.isEmpty ? .leading : .trailing, order: 3, alignment: .center)
                 }
 
-                hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s4 - 1, alignment: .center)
+                hostControls.schedulingSection(.trailing, order: 4, spacing: Spacing.s4 - 1, alignment: .center)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
-                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
+                        .schedulingSection(.trailing, order: 5, spacing: Spacing.s3, alignment: .center)
                 }
             }
             .wideColumnsMargins()
