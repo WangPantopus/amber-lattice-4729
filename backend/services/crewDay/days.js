@@ -27,6 +27,7 @@ const compare = require('./compare');
 const lengths = require('./lengths');
 const packages = require('./packages');
 const places = require('./places');
+const teams = require('./teams');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -381,6 +382,7 @@ const FORM_FIELDS = ['service', 'title', 'street_label', 'city', 'state', 'cente
   'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons', 'rain_date'];
 // An open day keeps its place, date and window (it moves only by offering new dates) and how it is decided; homes that
 // reserved keep their prices whatever the list says.
+const OPEN_STATES = { draft: 1, declined: 1, pending_review: 1, awaiting_crew: 1, open: 1, in_progress: 1 };
 const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons'];
 
 function editableFields(day) {
@@ -412,6 +414,8 @@ async function update(day, fields, statuses = [day.status]) {
   const query = supabaseAdmin.from('CrewDay').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', day.id).in('status', statuses);
   // `pilot` is written whole, and who is on duty stands in it too (./duty.js): only over what was read.
   const { data, error } = await (fields.pilot ? query.eq('updated_at', day.updated_at) : query).select('*').maybeSingle();
+  // Somebody took this team, or something it brings, in the same moment: the calendar it shares with appointments said no, and nothing was changed.
+  if (error?.code === '23P01') throw new CrewDayError(409, 'TEAM_TAKEN', 'This team, or something it brings, was just taken for these hours. Refresh and look again.', { field: 'team_id' });
   if (error) {
     logger.error('crewDay.day.update_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
@@ -436,6 +440,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // homes still need their time before the reservations are counted.
   parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
+  await teams.mustFit(day);
   await packages.mayBeSeen(day);
   await require('./oneRoute').mustBeFree(day);
   const calendar = await places.atOpening(day, { asSent });
@@ -459,7 +464,8 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // Everything above was asked for the date that was read first.
   if (newest?.service_date !== day.service_date) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
-  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar }, submitted_at: day.submitted_at || now,
+  const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
+  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
@@ -486,10 +492,12 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
   form.price_options = await compare.withUsualPrices(businessUserId, form.price_options, form);
   let repeatOf = null;
+  let itsTeam; // the team of the day it repeats
   if (body.repeat_of) {
     const previous = await store.getDay(body.repeat_of, { kind: 'offer' });
     if (!previous || previous.business_user_id !== businessUserId) throw invalid("We couldn't find the Crew Day to repeat.", 'repeat_of');
     repeatOf = previous.id;
+    itsTeam = previous.team_id || undefined;
     // Said for the day it repeats, about the same work: it still holds.
     if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
   }
@@ -504,14 +512,19 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
     mustSayTax(form, 'day');
     await packages.mayBeSeen(form);
   }
-  const team = await teamOnly(businessUserId, body.assigned_user_ids);
+  // Null for a business without teams, and while that part is off.
+  const its = await teams.pick(businessUserId, body.team_id === undefined ? { ...body, team_id: itsTeam } : body);
+  const team = await teamOnly(businessUserId, its ? its.assigned_user_ids : body.assigned_user_ids);
+  const ofTeam = its ? { team_id: its.team_id, equipment_ids: its.equipment_ids } : {};
   // Whether its homes fit beside the crew's other jobs is asked before it is saved: a refusal leaves no draft behind, and nobody is looked for to be on duty.
   if (wants) await require('./insured').must(businessUserId, form.service_date, 'save');
-  if (wants) await require('./oneRoute').mustBeFree({ ...form, id: null, business_user_id: businessUserId }, team);
-  if (wants) await places.atOpening({ ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team });
+  const asDay = { ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team, ...ofTeam };
+  if (wants) await teams.mustFit(asDay);
+  if (wants) await require('./oneRoute').mustBeFree(asDay, team);
+  if (wants) await places.atOpening(asDay);
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
-    assigned_user_ids: team, status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
+    assigned_user_ids: team, ...ofTeam, status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
@@ -535,7 +548,12 @@ async function edit(dayId, userId, body = {}) {
   const day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   const asked = FORM_FIELDS.filter((field) => body[field] !== undefined);
-  const team = body.assigned_user_ids !== undefined ? { assigned_user_ids: await teamOnly(day.business_user_id, body.assigned_user_ids) } : {};
+  // Its team, its people or what it brings: they go together.
+  const its = ['team_id', 'equipment_ids', 'assigned_user_ids'].some((key) => body[key] !== undefined) && (day.team_id || body.team_id) ? await teams.pick(day.business_user_id, body, day) : null;
+  if (its && !Object.keys(OPEN_STATES).includes(day.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This Crew Day can't be changed any more.", { fields: ['team_id'] });
+  const stays = its && day.team_id === its.team_id ? teams.idsOf(day.assigned_user_ids) : [];
+  if (its) await teamOnly(day.business_user_id, its.assigned_user_ids.filter((id) => !stays.includes(id)));
+  const team = its || (body.assigned_user_ids !== undefined ? { assigned_user_ids: await teamOnly(day.business_user_id, body.assigned_user_ids) } : {});
   if (!asked.length && !Object.keys(team).length) throw invalid('Nothing to change.');
   const allowed = editableFields(day);
   const refused = asked.filter((field) => !allowed.includes(field));
@@ -586,7 +604,17 @@ async function edit(dayId, userId, body = {}) {
   }
   // On a day that is open whoever comes on has to be free then. A draft asks when it opens.
   const comesOn = ['open', 'in_progress'].includes(day.status) ? (team.assigned_user_ids || []).filter((id) => !(day.assigned_user_ids || []).map(String).includes(id)) : [];
-  const updated = await require('./oneRoute').taking(day, comesOn, () => update(day, { ...changes, ...team }));
+  const live = ['open', 'in_progress'].includes(day.status);
+  const after = { ...day, ...changes, ...team };
+  // Another team, or something else it brings, onto a day that is open: it has to fit and to be free. What stays is never in the way.
+  if (its && live && (its.team_id !== day.team_id || its.equipment_ids.some((id) => !teams.idsOf(day.equipment_ids).includes(id)))) {
+    if (!after.minutes_per_home) places.mustSayMinutes(after);
+    await teams.mustFit(after);
+  }
+  const things = its && live ? { equipment: its.equipment_ids.filter((id) => !teams.idsOf(day.equipment_ids).includes(id)), team: its.team_id === day.team_id ? null : its.team_id } : null;
+  const marked = its && live && its.team_id !== day.team_id ? await teams.mark(after) : null;
+  if (marked?.barriers) changes = { ...changes, pilot: { ...(changes.pilot || day.pilot || {}), ...marked } };
+  const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }), things);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
   if (changes.capacity > day.capacity || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
@@ -729,15 +757,31 @@ async function removeTemplate(businessUserId, userId, service) {
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
  * With `start`, `end` and `team` as the form has them, `daylight` and `team` say what else speaks for or against that date (./dateCheck.js).
  */
-async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null, start, end, team } = {}) {
+async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null, start, end, team, ...form } = {}) {
   if (!(await crewAccess(businessUserId, userId, 'profile.edit')).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !DateTime.fromISO(date).isValid) throw invalid('Pick the date.', 'date');
   if (rainFor && (!/^\d{4}-\d{2}-\d{2}$/.test(String(rainFor)) || !DateTime.fromISO(rainFor).isValid)) throw invalid('Pick the date.', 'rain_for');
   const day = dayId ? await store.getDay(String(dayId), { kind: 'offer' }).catch(() => null) : null;
   const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
   const { jobs, main_timezone: _main, ...rest } = await jobsFor(businessUserId, date, own?.timezone);
-  const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team } });
-  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
+  const { its, names, asDay } = await ofForm(businessUserId, date, own, rest.timezone, { start, end, team, ...form });
+  const mine = its && new Set((await teams.only(asDay, jobs)).map((job) => job.id));
+  const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team }, ofTeam: its && asDay });
+  return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
+}
+
+/** A job without what only the server counts with. */
+const toShow = ({ team: _team, ids: _ids, before: _before, host: _host, team_id: _teamId, equipment: _equipment, ...job }) => job;
+/** The day as its form stands, with the team it asks for: { its, names, asDay }. All null for a business without teams. */
+async function ofForm(businessUserId, date, own, timezone, asked) {
+  const names = await teams.names(businessUserId);
+  if (!names?.size) return { its: null, names: null, asDay: null };
+  const list = (value) => (value === undefined ? undefined : String(value).split(',').filter(Boolean));
+  const its = await teams.pick(businessUserId, { team_id: asked.team_id || undefined, equipment_ids: list(asked.equipment_ids), assigned_user_ids: list(asked.team) }, own).catch((err) => { if (err.status !== 422) throw err; return null; });
+  if (!its) return { its: null, names, asDay: null };
+  const number = (value, before) => (value === undefined || !Number.isFinite(Number(value)) ? before : Number(value));
+  return { its, names, asDay: { id: null, form: true, ...(own || {}), business_user_id: businessUserId, timezone, service: asked.service || own?.service, service_date: date,
+    window_start: asked.start || own?.window_start, window_end: asked.end || own?.window_end, center_latitude: number(asked.latitude, own?.center_latitude), center_longitude: number(asked.longitude, own?.center_longitude), radius_m: number(asked.radius_m, own?.radius_m), ...its } };
 }
 
 /**
@@ -777,18 +821,22 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
   // A date elsewhere is never more than one away from this one.
   const near = [-1, 0, 1].map((n) => DateTime.fromISO(date).plus({ days: n }).toISODate());
+  // Whose each job is, for a business with teams (./teams.js, only).
+  const withTeams = teams.on();
+  const more = withTeams ? ', team_id, equipment_ids' : '';
+  const whose = (row) => (withTeams ? { team_id: row.team_id, equipment: row.equipment_ids || [] } : {});
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
   const [bookings, asked, days, stand] = await Promise.all([
     // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
-    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
+    every('bookings', () => supabaseAdmin.from('Booking').select(`id, start_at, end_at, guard_start, guard_end${withTeams ? ', host_user_id' : ''}`).eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
     every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
       .lt('scheduled_start_at', end).gt('scheduled_end_at', start)),
-    every('days', () => supabaseAdmin.from('CrewDay').select('id, title, service_date, window_start, window_end, timezone, assigned_user_ids').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
+    every('days', () => supabaseAdmin.from('CrewDay').select(`id, title, service_date, window_start, window_end, timezone, assigned_user_ids${more}`).eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
       .in('service_date', near)),
     // Visits that aren't within their Crew Day's own hours: moved here from another date, or to other hours of this one (./busy.js counts the same).
-    every('visits', () => supabaseAdmin.from('CrewDayBooking').select('id, service_date, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id)').eq('day.business_user_id', businessUserId)
+    every('visits', () => supabaseAdmin.from('CrewDayBooking').select(`id, service_date, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id${more})`).eq('day.business_user_id', businessUserId)
       .in('service_date', near).in('status', ['booked', 'on_the_way'])),
   ]);
   const busy = require('./busy');
@@ -810,13 +858,13 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
     const span = placed(visit, visit.day.timezone);
     const key = span && `${visit.day.id} ${span.start} ${span.end}`;
     if (key && moved.has(key)) { const job = moved.get(key); job.homes += 1; job.ids.push(visit.id); }
-    else if (key) moved.set(key, { id: visit.id, what: visit.day.title, ...span, crew_day_id: visit.day.id, homes: 1, ids: [visit.id], team: visit.day.assigned_user_ids || [], ...asBefore(visit) });
+    else if (key) moved.set(key, { id: visit.id, what: visit.day.title, ...span, crew_day_id: visit.day.id, homes: 1, ids: [visit.id], team: visit.day.assigned_user_ids || [], ...whose(visit.day), ...asBefore(visit) });
   }
   const jobs = [
     ...bookings.map((b) => { const [first, last] = [b.guard_start || b.start_at, b.guard_end || b.end_at]; const around = Date.parse(first) < Date.parse(b.start_at) || Date.parse(last) > Date.parse(b.end_at);
-      return timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last); }),
+      const job = timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last); return job && b.host_user_id ? { ...job, host: String(b.host_user_id) } : job; }),
     ...asked.map((d) => timed(d.id, 'Accepted request', d.scheduled_start_at, d.scheduled_end_at)),
-    ...days.map((d) => { const span = placed(d, d.timezone); return span && { id: d.id, what: d.title, ...span, team: d.assigned_user_ids || [], ...asBefore(d) }; }),
+    ...days.map((d) => { const span = placed(d, d.timezone); return span && { id: d.id, what: d.title, ...span, team: d.assigned_user_ids || [], ...whose(d), ...asBefore(d) }; }),
     ...moved.values(),
   ].filter((job) => job && job.end > job.start).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
   return { date, timezone: zone, main_timezone: main, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
@@ -825,7 +873,7 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
 /** What the crew already has while a rain date would run, read now: [] when it is free. */
 async function rainClashes(day, rain = day.pilot?.rain_date) {
   if (!rain) return [];
-  return (await jobsFor(day.business_user_id, rain.date, day.timezone)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
+  return (await teams.only(day, (await jobsFor(day.business_user_id, rain.date, day.timezone)).jobs)).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }
 
 /** The crew's own services with one clear price, to show a saving against. */
@@ -838,5 +886,5 @@ async function usualPrices(businessUserId) {
 
 module.exports = {
   parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
-  usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate,
+  usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate,
 };

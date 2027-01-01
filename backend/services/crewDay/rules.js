@@ -303,7 +303,7 @@ function inArea(day, point) {
   if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
   return distanceMeters(center, { latitude: Number(point.latitude), longitude: Number(point.longitude) })
-    <= Number(day.radius_m);
+    <= Number(day.radius_m) && !(day.pilot?.barriers || []).some((line) => require('./travel').crosses(line, center, point));
 }
 
 function timezoneFor(latitude, longitude) {

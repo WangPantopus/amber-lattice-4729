@@ -98,7 +98,7 @@ const onRoute = (day, rows, counted) => rows.filter((b) => b.service_date === da
  * instant. Pure but for the crew's other jobs, which come from its calendar.
  */
 async function room(day, rows, { counted = () => true, now = Date.now() } = {}) {
-  const { jobs } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
+  const jobs = await require('./teams').only(day, (await days().jobsFor(day.business_user_id, day.service_date, day.timezone)).jobs);
   // Coming back to a home the same day, agreed or offered, takes the hours it was given (./cases.js).
   const back = require('./duty').returnsOn(rows, day.service_date).map(({ proposal: { case: { return: visit, offer } } }) => (visit?.status === 'booked' ? visit : offer)).map((to) => ({ start: to.window_start, end: to.window_end }));
   const busy = [...(day.busy || []), ...back, ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];

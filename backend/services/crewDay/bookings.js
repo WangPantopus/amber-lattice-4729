@@ -118,6 +118,8 @@ async function transition(booking, from, given, also = (q) => q) {
         ? new CrewDayError(409, 'HOME_TAKEN', "We couldn't finish this online. Sign in or open the link in your email if you asked before, or write to the crew for help.")
         : new CrewDayError(409, 'ALREADY_BOOKED', 'You already have a question open on this Crew Day.');
     }
+    // The crew's team, or something it brings, is somewhere else at the time this visit would move to (./teams.js).
+    if (error.code === '23P01') throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has other work then. Nothing was changed. Pick another time.');
     logger.error('crewDay.booking.update_failed', { bookingId: booking.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
   }

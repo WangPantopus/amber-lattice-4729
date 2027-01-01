@@ -13,6 +13,7 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
 const days = require('./days');
@@ -28,8 +29,10 @@ const nowIso = () => new Date().toISOString();
 
 async function startDay(day) {
   if (day.status !== 'open') return;
-  const { data } = await supabaseAdmin.from('CrewDay').update({ status: 'in_progress', started_at: nowIso(), updated_at: nowIso() }).eq('id', day.id).eq('status', 'open')
+  const { data, error } = await supabaseAdmin.from('CrewDay').update({ status: 'in_progress', started_at: nowIso(), updated_at: nowIso() }).eq('id', day.id).eq('status', 'open')
     .select('id').maybeSingle();
+  // The visit itself is written already, and its home has to hear of it. The next step on the route tries this again.
+  if (error) logger.error('crewDay.day_not_started', { crewDayId: day.id, error: error.message });
   if (data) await store.addEvent({ day, actorRole: 'system', kind: 'day_started', visibleTo: 'crew' });
 }
 

@@ -24,6 +24,9 @@ const pilot = require('./pilot');
 const rules = require('./rules');
 const store = require('./store');
 
+const teams = () => require('./teams');
+const ofTeam = (day) => teams().on() && Boolean(day.team_id);
+
 const { CrewDayError } = rules;
 // `minutes`: on a pilot day they count from the start, beside its other jobs. `calendar`: other jobs take places away.
 // `asked`: a pilot crew has to say them, for a day and for an offer. An app from before the field sends none, and its crew reads the sentence below. What is open already stays as it is.
@@ -42,7 +45,10 @@ async function calendarOf(day) {
   const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
   const team = new Set((day.assigned_user_ids || []).map(String));
   const apart = (job) => job.team?.length && team.size && !job.team.some((id) => team.has(String(id)));
-  return { jobs: jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && !apart(job) && job.start < rules.hhmm(day.window_end) && job.end > rules.hhmm(day.window_start)), zone: timezone === main ? null : timezone };
+  const others = jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id);
+  // The day of a team goes by what takes that team, its people or its equipment (./teams.js).
+  const its = ofTeam(day) ? await teams().only(day, others) : others.filter((job) => !apart(job));
+  return { jobs: its.filter((job) => job.start < rules.hhmm(day.window_end) && job.end > rules.hhmm(day.window_start)), zone: timezone === main ? null : timezone };
 }
 const jobsOf = async (day) => (await calendarOf(day)).jobs;
 
@@ -84,12 +90,12 @@ const seen = (jobs) => jobs.slice(0, 5).map(({ what, start, end }) => ({ what, s
 /** Before a day opens. What it remembers of the calendar. */
 async function atOpening(day, { asSent = false } = {}) {
   if (!day.minutes_per_home) {
-    if (inPilot(day.business_user_id) && !asSent) mustSayMinutes(day);
+    if ((inPilot(day.business_user_id) || ofTeam(day)) && !asSent) mustSayMinutes(day);
     return {};
   }
   const { jobs, zone: other } = await calendarOf(day);
   const zone = other ? { zone: other } : {};
-  if (!inPilot(day.business_user_id)) return { places: { known: jobs.flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
+  if (!inPilot(day.business_user_id) && !ofTeam(day)) return { places: { known: jobs.flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
   const { mixes: kept, fits } = await mixed(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, kept, jobs), { field: 'capacity' });
@@ -110,7 +116,7 @@ function knownNow(day, jobs, was) {
   return [...new Set([...was.known, ...jobs.filter((job) => !cameLater(job)).flatMap(keysOf)])];
 }
 
-/** What the day's number should be now: { capacity, places }. */
+/** What the day's number should be now: { capacity, places }, and `mixes`: what fits by the hours alone, whether or not its team can go. */
 async function worked(day) {
   const [{ jobs, zone: other }, rows] = await Promise.all([calendarOf(day), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
   const was = nowOf(day);
@@ -122,19 +128,22 @@ async function worked(day) {
   const wanted = was.wanted || day.capacity;
   const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
+  const why = await teams().blocks(day);
   const { mixes: kept, fits } = await mixed(day, later, here);
-  const room = Math.min(wanted, fits + away.length);
+  const room = why ? 0 : Math.min(wanted, fits + away.length);
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
   const capacity = Math.max(room, rows.length, least);
   const none = capacity > Math.max(room, rows.length);
-  return { capacity, later, places: { known, ...(zone ? { zone } : {}), ...withMixes(kept), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), jobs: seen(later) } : {}) } };
+  // Nobody comes to a team that can't go, of whatever length: not somebody new, nor a home that moved away.
+  const keeps = why && kept ? lengths.asTheyAre(kept, day, rows) : kept;
+  return { capacity, later, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(later) } : {}) } };
 }
 
 // The database hands an object back with its keys in another order.
 const sorted = (_, value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
 const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key) => JSON.stringify((a.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))) === JSON.stringify((b.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))))
   && JSON.stringify(a.places.mixes ?? null, sorted) === JSON.stringify(b.places.mixes ?? null, sorted)
-  && ['wanted', 'room', 'none', 'zone'].every((key) => (a.places[key] ?? null) === (b.places[key] ?? null)) && Boolean(a.places.known) === Boolean(b.places.known);
+  && ['wanted', 'room', 'none', 'zone', 'why'].every((key) => (a.places[key] ?? null) === (b.places[key] ?? null)) && Boolean(a.places.known) === Boolean(b.places.known);
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
 async function keep(given) {
@@ -173,24 +182,24 @@ async function change(given, capacity, minutes = given.minutes_per_home, options
   // Fewer than before is always possible.
   if ((capacity > day.capacity || longer) && capacity > fits) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, now.mixes, later, 'No other home'), { field: 'capacity' });
   if (capacity === day.capacity) return { capacity };
-  const { wanted: _wanted, room: _room, none: _none, jobs: _jobs, ...rest } = nowOf(day);
+  const { wanted: _wanted, room: _room, none: _none, why: _why, jobs: _jobs, ...rest } = nowOf(day);
   return { capacity, pilot: { ...(day.pilot || {}), places: rest } };
 }
 
 /** The day as it is about to be saved, with its kinds or minutes changed: what it keeps, and that whoever reserved still fits. */
 async function recount(was, day, rows) {
-  const { places } = await worked(day);
-  if (lengths.changed(was, day)) lengths.mustStillFit(day, places.mixes, rows);
+  const { places, mixes: byHours } = await worked(day);
+  if (lengths.changed(was, day)) lengths.mustStillFit(day, byHours, rows);
   const { mixes: _was, ...rest } = nowOf(day);
   return { ...(day.pilot || {}), places: { ...rest, ...withMixes(places.mixes) } };
 }
 
 /** For whoever plans the day: why it takes fewer homes than they set, or null. */
 function view(day) {
-  const { wanted, room, none, jobs = [] } = nowOf(day);
+  const { wanted, room, none, why, jobs = [] } = nowOf(day);
   if (!wanted) return null;
   return { wanted, now: none ? room : day.capacity,
-    text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
+    text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${why ? ` ${why}` : because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
 
 module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, recount, view };

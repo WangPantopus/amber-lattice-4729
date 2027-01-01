@@ -148,6 +148,14 @@ There is no switch: once merged and released it is available, and it does nothin
     the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
     where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
     `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
+25. **A day belongs to one team, and nothing is in two places.** Off (`routes_at_once`), and a business without teams does what it did.
+    A team has its people, vehicles and equipment, the work it is qualified for and until when, its hours, its area and how far apart its
+    homes may be (200, 400 or 800 m; 1,600 m only with Pantopus's yes for that team). All it brings is held in the calendar that
+    appointments use, and the database refuses whoever comes second. The minutes from one street to the next are the crew's own number,
+    and so are the minutes around a river or a closed bridge that it draws; a home across such a line is outside the day. When a crew
+    says yes to an offer, only that team's other offers over those hours close. What changes later cancels nothing: homes keep their
+    visits, the crew reads what to do, and nobody new gets a place that the team can't serve. Homes never read a team
+    (`backend/services/crewDay/teams.js`, `travel.js`).
 
 ## Packages
 

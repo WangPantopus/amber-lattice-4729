@@ -86,6 +86,9 @@ async function workedOut(day, stretches, rows = []) {
   return { kinds, fit: mixes.lines(stretches, kinds.map((one) => one.minutes), rules.CAPACITY.max, longer) };
 }
 
+/** The same kinds, with room for the homes that are there and for nobody else: the day's team can't go (./teams.js). */
+const asTheyAre = (mixed, day, rows) => ({ ...mixed, fit: [countOf(mixed.kinds, here(day, rows))] });
+
 /** Which of these homes were asked from the line: a Set of ids. */
 async function askedFromLine(askingIds) {
   if (!askingIds.length) return new Set();
@@ -216,4 +219,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, askedFromLine, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
