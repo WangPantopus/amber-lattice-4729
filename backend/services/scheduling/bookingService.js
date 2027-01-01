@@ -65,6 +65,20 @@ function updateWithChoice(booking, changes, expectedVersion) {
     ? query.eq('updated_at', booking.updated_at) : query;
 }
 
+/**
+ * What was on the screen of whoever changes a booking: its time, and who it was with. Someone else on the team may have
+ * moved it or handed it over since, and a yes to the old booking is no yes to the new one. Answers the version the write
+ * must still find, or undefined when the app didn't say what it showed.
+ */
+const changedSince = () => new BookingError('This booking changed after you opened it. Check it again before you change it.', 409, 'BOOKING_CHANGED');
+function versionReviewed(booking, reviewed) {
+  if (!reviewed) return undefined;
+  const sameTime = Date.parse(reviewed.start_at) === Date.parse(booking.start_at);
+  const samePerson = reviewed.host_user_id === undefined || (reviewed.host_user_id || null) === (booking.host_user_id || null);
+  if (!sameTime || !samePerson) throw changedSince();
+  return booking.updated_at;
+}
+
 async function getEventTypeById(id) {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
   return data || null;
@@ -1661,6 +1675,9 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   return { ...updated, cancellation_payment: answer };
 }
 
+/** True when a booking is at this time already, and, when somebody is named, with them. */
+const isAt = (booking, startIso, hostId = null) => Date.parse(startIso) === Date.parse(booking.start_at) && (!hostId || hostId === booking.host_user_id);
+
 /** True for a business's booking "moved" to the time, and the person, it has: nothing changes, and nobody is told. */
 function keepsItsTime(booking, newStartIso, newHostId = null) {
   return booking.owner_type === 'business' && schedulingOn() && Date.parse(newStartIso) === Date.parse(booking.start_at)
@@ -1748,16 +1765,18 @@ async function moveAvailability(booking, eventType, newStartIso, requestedHostId
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
  */
-async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null, { suggested = false, expectedVersion } = {}) {
+async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null, { suggested = false, expectedVersion: version, reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
-  if (expectedVersion && ctx.booking.updated_at !== expectedVersion) {
+  if (version && ctx.booking.updated_at !== version) {
     throw new BookingError('The booking has changed. Please check it again.', 409, 'NEW_TIME_CHANGED');
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reschedule');
   const { booking, eventType, page } = ctx;
   await assertNoBlock(booking, booking.invitee_user_id, CANT_MOVE, actorRole === 'host' ? actorUserId : null);
-  if (keepsItsTime(booking, newStartIso, requestedHostId)) return booking;
+  // Asked again after the answer was lost, the booking is there already: nothing more to do, and nobody is told twice.
+  if (keepsItsTime(booking, newStartIso, requestedHostId) || (reviewed && isAt(booking, newStartIso, requestedHostId))) return booking;
+  const expectedVersion = version || versionReviewed(booking, reviewed);
   if (actorRole === 'invitee') assertNotStarted(booking, 'move');
   if (actorRole === 'invitee' && !eventType) throw new BookingError("This can't be moved. Cancel it and book another time.", 409, 'RESCHEDULE_UNAVAILABLE');
   const mode = (eventType && eventType.assignment_mode) || 'one_on_one';
@@ -1828,6 +1847,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     if (isOverlapViolation(error)) throw new BookingError('That time was just taken.', 409, 'SLOT_TAKEN');
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
+  if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
 
   // Move collective co-host reservations with the primary (single statement — all-or-nothing).
@@ -1916,7 +1936,7 @@ async function markNoShow(bookingId, actorUserId) {
   return updated;
 }
 
-async function reassignBooking(bookingId, actorUserId, newHostId) {
+async function reassignBooking(bookingId, actorUserId, newHostId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reassign');
@@ -1932,10 +1952,12 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   if (!eligible.has(newHostId)) {
     throw new BookingError('That person is not an eligible host for this booking.', 403, 'HOST_NOT_ELIGIBLE');
   }
+  if (reviewed && isAt(ctx.booking, reviewed.start_at, newHostId)) return ctx.booking;
+  const expectedVersion = versionReviewed(ctx.booking, reviewed);
   // Someone who does it too can take it over once its host no longer can (they left the team, say).
   const hostGone = ctx.booking.owner_type === 'business' && !eligible.has(ctx.booking.host_user_id);
   const copy = hostGone ? await releaseCohostCopy(bookingId, newHostId) : [];
-  const { data: updated, error } = await updateWithChoice(ctx.booking, { host_user_id: newHostId, updated_at: new Date().toISOString() })
+  const { data: updated, error } = await updateWithChoice(ctx.booking, { host_user_id: newHostId, updated_at: new Date().toISOString() }, expectedVersion)
     .in('status', ['pending', 'confirmed'])
     .select('*')
     .maybeSingle();
@@ -1944,6 +1966,7 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
     if (isOverlapViolation(error)) throw new BookingError('That host is busy at this time.', 409, 'HOST_BUSY');
     throw new BookingError('Could not reassign.', 500, 'REASSIGN_FAILED');
   }
+  if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError('Cannot reassign: the booking is no longer active.', 409, 'BAD_STATE');
   if (newHostId !== ctx.booking.host_user_id) {
     await notify.notifyBookingReassigned({
@@ -2009,7 +2032,7 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
 }
 
 /** Host proposes a new time (invitee must accept). Stores the proposal without moving the booking. */
-async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
+async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'propose reschedule');
@@ -2017,6 +2040,7 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
   const { booking, eventType } = ctx;
+  const expectedVersion = versionReviewed(booking, reviewed);
   const business = booking.owner_type === 'business';
   if (business) {
     const start = Date.parse(newStartIso);
@@ -2038,7 +2062,7 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   }
   const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
-  }, business ? booking.updated_at : undefined).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
+  }, expectedVersion || (business ? booking.updated_at : undefined)).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
