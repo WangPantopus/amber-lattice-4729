@@ -29,7 +29,6 @@ import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
-import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -384,7 +383,7 @@ class CrewDayHomeViewModel
                     }
                 val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead), guard)
                 // A denied home closes even after dismissal. A missing photo alone says nothing about home access.
-                if (answer is NetworkResult.Failure && answer.error.deniesHome()) {
+                if (answer is NetworkResult.Failure && answer.error.takesAway) {
                     closeHome(answer.error)
                     keptAhead(answer, review.report.reader)
                     return@launch
@@ -608,9 +607,6 @@ internal class CrewDayPhotoReview(
 
     fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
 }
-
-private fun NetworkError.deniesHome() =
-    CrewDayUiState.Error(this).closed && !(code == NetworkError.NotFound.code && crewDayCode == "PHOTO_NOT_IN_REPORT")
 
 private fun String.validPhotoPath() = isNotBlank() && this == trim()
 
