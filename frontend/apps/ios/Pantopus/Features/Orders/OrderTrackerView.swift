@@ -12,6 +12,8 @@ import SwiftUI
 @MainActor
 struct OrderTrackerView: View {
     @State private var model: OrderTrackerModel
+    /// "Remind me to order this again", on an order that was picked up.
+    @State private var reminder: OrderReminderModel
     @State private var asksToCancel = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Kept behind the hub's other segments, where it is open beside My orders.
@@ -32,6 +34,7 @@ struct OrderTrackerView: View {
         onOrderAgain: (@MainActor (StorefrontOrderDTO) -> Void)? = nil
     ) {
         _model = State(initialValue: OrderTrackerModel(orderId: orderId, seed: seed))
+        _reminder = State(initialValue: OrderReminderModel(orderId: orderId))
         self.justPlaced = justPlaced
         self.onBack = onBack
         self.onOrderAgain = onOrderAgain
@@ -49,13 +52,15 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
+        // Read once the order is picked up: then there is something to remind about.
+        .task(id: model.order?.status == .completed) { await readReminder() }
         .looksAfterAddress(model)
         .onChange(of: isHidden, initial: true) { was, isHidden in
             model.isHidden = isHidden
-            if was, !isHidden { Task { await model.read() } }
+            if was, !isHidden { Task { await readAgain() } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, !isHidden { Task { await model.read() } }
+            if phase == .active, !isHidden { Task { await readAgain() } }
         }
         // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
         // Nor is it beside My orders, when the order it covers is.
@@ -152,6 +157,7 @@ struct OrderTrackerView: View {
                     if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                     finished(order)
                     buttons(order)
+                    if order.status == .completed { OrderReminderCard(model: reminder) }
                     if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                     if let delivery = order.delivery, delivery.line != nil { deliveryCard(order, delivery) }
                 }
@@ -167,7 +173,7 @@ struct OrderTrackerView: View {
             .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
-        .refreshable { await model.refresh() }
+        .refreshable { await readAgain() }
         .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready && order.delivery == nil }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
@@ -332,6 +338,21 @@ struct OrderTrackerView: View {
             .pointerLift()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Reading again
+
+private extension OrderTrackerView {
+    func readAgain() async {
+        await model.refresh()
+        await readReminder()
+    }
+
+    func readReminder() async {
+        guard let order = model.order, order.status == .completed else { return }
+        reminder.pickedUp(at: order.completedAt, zone: order.pickupTimezone)
+        await reminder.read()
     }
 }
 
