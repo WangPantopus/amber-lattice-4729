@@ -235,6 +235,47 @@ async function known(day) {
   return about(day, await rowsOf(day.business_user_id)).every((row) => stateOf(row) === 'current');
 }
 
+// Advance approval cannot use a manual calendar check or the ordinary grace
+// period. Every person needs their own reading. A team calendar can only add
+// conflicts. A newer failed attempt or reconnection invalidates the old read.
+function covers(day, rows, active, now = Date.now()) {
+  const span = ownSpan(day);
+  const people = teams().idsOf(day.assigned_user_ids);
+  if (!span || !(span.startMs > now && span.endMs > span.startMs) || !day.team_id ||
+      !people.length || people.some((id) => !active.has(id))) return false;
+  const seen = new Set();
+  for (const row of rows) {
+    const { link } = row;
+    if (!link || link.id !== row.calendar_id || row.business_user_id !== day.business_user_id) return false;
+    if (row.team_id ? row.team_id !== day.team_id : !people.includes(link.user_id)) continue; // eslint-disable-line no-continue
+    const read = Date.parse(row.read_at);
+    if (link.status !== 'active' || !providers.KEYS.includes(link.provider) || !active.has(link.user_id) ||
+        !(read <= now && now - read < MINUTE && Date.parse(link.updated_at) <= read) ||
+        Date.parse(row.tried_at) !== read || Date.parse(link.last_synced_at) !== read ||
+        span.endMs > read + AHEAD_DAYS * 86400000 || !Array.isArray(row.busy)) return false;
+    for (const pair of row.busy) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(t => typeof t === 'string' && t.endsWith('Z'))) return false;
+      const [startMs, endMs] = pair.map(Date.parse);
+      if (!(endMs > startMs) || touching(span, { startMs, endMs })) return false;
+    }
+    if (!row.team_id) seen.add(link.user_id);
+  }
+  return seen.size === people.length;
+}
+
+// Read only the D30 evidence. Never request credentials, refresh a provider or
+// interpret a truncated result as free time. Re-run under the route claim.
+async function dependable(day) {
+  if (!on() || !day.team_id || !day.assigned_user_ids?.length) return false;
+  const [rows, staff] = await Promise.all([
+    supabaseAdmin.from(TABLE).select('calendar_id, business_user_id, team_id, busy, read_at, tried_at, link:calendar_id(id, user_id, provider, status, last_synced_at, updated_at)', { count: 'exact' })
+      .eq('business_user_id', day.business_user_id),
+    supabaseAdmin.from('BusinessTeam').select('user_id', { count: 'exact' }).eq('business_user_id', day.business_user_id).eq('is_active', true),
+  ]);
+  if ([rows, staff].some(r => r.error || !r.data || r.count !== r.data.length)) return false;
+  return covers(day, rows.data, new Set(staff.data.map(one => one.user_id)));
+}
+
 // ── After something changed outside ────────────────────────────
 
 /** When each of these homes was asked from the line: booking id → time. Only those that were in it. */
@@ -521,4 +562,4 @@ async function disconnect(businessUserId, userId, id) {
   return page(businessUserId, userId);
 }
 
-module.exports = { on, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };
+module.exports = { on, covers, dependable, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };
