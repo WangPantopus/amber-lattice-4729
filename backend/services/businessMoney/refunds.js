@@ -171,7 +171,7 @@ async function repriceAfterPartialRefund(paymentId) {
   const visit = hasVisitTerms(payment.metadata);
   if (visit && (payment.transfer_completed_at || payment.stripe_transfer_id)) return payment;
   if (String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount)) return payment;
-  if (cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
+  if ((visit || cardFeeOwedByBusiness(payment)) && !payment.metadata?.card_fee_reported_at) {
     payment = (await stripeService().settleCardFeeShare(paymentId)) || payment;
     if (!payment.metadata?.card_fee_reported_at) throw new Error('The card fee is not reported yet');
   }

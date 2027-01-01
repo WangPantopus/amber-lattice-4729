@@ -23,6 +23,7 @@ const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEnti
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
 
 const DEFAULT_PLATFORM_FEE_PCT = 15;
+const acceptedVisit = Symbol('acceptedVisit');
 // When a person sells a thing, to anybody or privately (the founder, December 25, 2026): 5% of what is paid by card and $2.50, once for each sale. Not for tasks,
 // for renting something out or for a business, which keep their own rate.
 const PERSON_ITEM_RATE = Object.freeze({ pct: 5, fixed_cents: 250 });
@@ -1066,12 +1067,12 @@ class StripeService {
    */
   async settleCardFeeShare(paymentId) {
     const payment = await this._readPayment(paymentId);
+    if (require('../services/businessMoney/refunds').hasVisitTerms(payment.metadata)) {
+      return require('../services/businessMoney/visitTax').settleVisit(payment, stripe.charges);
+    }
     const whole = payment.metadata?.card_fee_by === 'business';
     const tipShare = !whole && payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0;
     if ((!whole && !tipShare) || payment.metadata?.card_fee_reported_at) return payment;
-    // A destination-priced visit needs its own verified settlement. The
-    // ordinary estimate below would put withheld tax back into the payout.
-    if (payment.metadata?.crew_day_booking_id && require('../services/businessMoney/refunds').hasVisitTerms(payment.metadata)) return null;
     if (!payment.stripe_charge_id) return null;
     const charge = await stripe.charges.retrieve(payment.stripe_charge_id, { expand: ['balance_transaction'] });
     const reported = charge?.balance_transaction?.fee;
@@ -1266,6 +1267,14 @@ class StripeService {
     }
   }
 
+  // A distinct entry point prevents an older payment writer from ignoring
+  // new sale fields and paying out the tax with the crew's share.
+  async createVisitPaymentIntent(input) {
+    const terms = await require('../services/businessMoney/visitTax').paymentTerms(input);
+    if (!terms) throw conflict('Visit terms changed');
+    return this.createPaymentIntentForGig({ ...input, sale: { ...input.sale, [acceptedVisit]: terms } });
+  }
+
   /**
    * Create a PaymentIntent with manual capture for gig payment.
    * Uses Separate Charges and Transfers — NO transfer_data on the PI.
@@ -1340,11 +1349,17 @@ class StripeService {
       const customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
       let saleColumns = {};
+      let visitAmounts;
       if (sale) {
         const tipCents = sale.tipCents || 0;
         const taxCents = sale.taxCents || 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate });
+          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate,
+          ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
+        if (sale[acceptedVisit]) {
+          visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
+          if (!visitAmounts || !metadata.crew_day_booking_id) throw conflict('Visit quote changed before payment');
+        }
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
@@ -1354,7 +1369,8 @@ class StripeService {
         };
         // Where the business pays the card fee (all of it, or a tip's share), its share is fixed once the charge
         // reports that fee (contract K9).
-        if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
+        if (visitAmounts) metadata = { ...metadata, card_fee_by: visitAmounts.card_fee_by };
+        else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
         saleColumns = {
@@ -1471,7 +1487,8 @@ class StripeService {
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
             // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
-            metadata: guest ? { ...metadata, guest_name: guest.name || null, guest_email_hash: guest.emailHash } : metadata,
+            metadata: { ...metadata, ...visitAmounts,
+              ...(guest ? { guest_name: guest.name || null, guest_email_hash: guest.emailHash } : {}) },
             ...saleColumns,
           })
           .select()
@@ -1486,6 +1503,14 @@ class StripeService {
               .single();
 
             if (existingPayment) {
+              if (visitAmounts && (existingPayment.sold_type !== 'invoice' || existingPayment.sold_id !== sale.soldId
+                || existingPayment.payer_id !== (payerId || null) || existingPayment.payee_id !== payeeId
+                || existingPayment.stripe_customer_id !== customerId || existingPayment.amount_total !== amount
+                || existingPayment.fee_pct !== saleColumns.fee_pct || existingPayment.fee_basis !== saleColumns.fee_basis
+                || existingPayment.metadata?.crew_day_booking_id !== metadata.crew_day_booking_id
+                || Object.entries(visitAmounts).some(([k, v]) => existingPayment.metadata[k] !== v))) {
+                throw conflict('The original visit payment needs review');
+              }
               return {
                 success: true,
                 clientSecret: paymentIntent.client_secret,
