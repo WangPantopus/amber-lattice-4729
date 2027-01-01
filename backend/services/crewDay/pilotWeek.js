@@ -143,9 +143,9 @@ async function whyNotFirst(date, except = null) {
 
 /**
  * For a date somebody picks: { ok, from, to, hours_text, why, note }. `day`: the day it is for, if there is one. `rainFor`: the day's own date,
- * when this is to be its rain date.
+ * when this is to be its rain date. Before saving, use the crew's calendar zone for the duty cutoff.
  */
-async function forDate(date, { day = null, rainFor = null } = {}) {
+async function forDate(date, { day = null, rainFor = null, zone = rules.DEFAULT_TIMEZONE } = {}) {
   const hours = { from: pilot.RULES.from, to: pilot.lastHour(date), hours_text: pilot.hoursText(date) };
   const week = weekOf(date);
   const first = pilot.isDay(date) && !rainFor ? await whyNotFirst(date, day?.id) : null;
@@ -154,7 +154,7 @@ async function forDate(date, { day = null, rainFor = null } = {}) {
       : null);
   // That somebody has to be on duty stands beside the field and keeps nobody from picking the date: it is asked for when the day is
   // opened, or when it rains.
-  return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date) && !(rainFor ? pilot.mayMoveTo(day, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
+  return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date) && !(rainFor ? pilot.mayMoveTo(day ?? { timezone: zone }, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
 }
 
 module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, forDate };
