@@ -106,6 +106,7 @@ final class CrewDayFormModel {
     var givenHours: [String] = []
     private(set) var step = Step.work
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// How often something was missing at a press: each time, the page goes to it.
     private(set) var asked = 0
@@ -349,7 +350,7 @@ final class CrewDayFormModel {
         do {
             if let editing, let saved {
                 let fields = fields.keeping(saved.editableFields)
-                _ = try await APIClient.shared.request(CrewDayCrewEndpoints.edit(day: editing, fields), as: CrewDayDetailAnswer.self)
+                _ = try await calendarReview.request(CrewDayCrewEndpoints.edit(day: editing, fields), as: CrewDayDetailAnswer.self)
                 changed()
                 return editing
             }
@@ -364,7 +365,7 @@ final class CrewDayFormModel {
             var body = CrewDayFormBody(businessId: businessId, open: opens, fields: fields)
             if case let .repeating(dayId) = start { body.repeatOf = dayId }
             if case let .request(id) = start { body.requestId = id }
-            let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.create(body))
+            let day: CrewDayDetailDTO = try await calendarReview.request(CrewDayCrewEndpoints.create(body))
             changed()
             return day.id
         } catch {

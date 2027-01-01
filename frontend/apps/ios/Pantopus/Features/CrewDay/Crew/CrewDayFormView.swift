@@ -81,6 +81,7 @@ struct CrewDayFormView: View {
         .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
+        .calendarReview(model.calendarReview)
     }
 
     private func form(_ list: CrewDayListDTO) -> some View {

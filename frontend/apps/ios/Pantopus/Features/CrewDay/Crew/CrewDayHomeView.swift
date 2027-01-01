@@ -67,7 +67,7 @@ struct CrewDayHomeView: View {
         .crewDayToast($model.toast)
         .crewDayStopping($isStopping, homeId: model.homeId)
         .sheet(item: $model.sheet) { sheet in
-            if let page = model.page { over(sheet, page) }
+            if let page = model.page { over(sheet, page).calendarReview(model.calendarReview) }
         }
         // The server has the report: back to the day, which shows the next stop.
         .onChange(of: reports.sent.contains(model.homeId)) { _, isSent in

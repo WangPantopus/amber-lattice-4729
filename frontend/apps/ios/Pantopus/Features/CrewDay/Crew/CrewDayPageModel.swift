@@ -23,6 +23,7 @@ final class CrewDayPageModel {
     let dayId: String
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -106,7 +107,7 @@ final class CrewDayPageModel {
         problemAt = nil
         defer { busy = nil }
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayDetailAnswer = try await calendarReview.request(endpoint)
             phase = .loaded(answer.crewDay)
             sheet = nil
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
