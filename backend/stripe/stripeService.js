@@ -1592,6 +1592,12 @@ class StripeService {
     if (intent.status !== 'succeeded') {
       if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) throw conflict('Local capture requires provider reconciliation');
       assertAuthorizedIntent(payment, intent);
+      // Check again after the provider read, including a stalled attempt
+      // recovered without the original checkout's beforeCapture callback.
+      if ((payment.metadata?.crew_day_booking_id || (payment.metadata?.tax_collected_by && payment.metadata?.way_in === 'crew_day'))
+        && !await require('../services/businessMoney/visitTax').mayCapturePayment(payment)) {
+        throw conflict('Visit terms need review before capture');
+      }
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
       if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');

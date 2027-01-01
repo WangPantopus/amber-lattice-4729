@@ -153,12 +153,12 @@ async function paymentTerms(input) {
     || booking.price_cents !== amount || booking.tax_cents !== sale.taxCents || booking.payment_method_id !== paymentMethodId
     || (guest ? !guest.customerId || booking.card_customer_id !== guest.customerId : booking.household_user_id !== payerId)) return null;
 
-  const visit = await require('../crewDay/packages').recheck(booking, day);
-  if (!visit || visit.location_revision !== t.location_revision || visit.package_revision !== t.package_revision
-    || visit.quote_no !== t.quote_no || !isDeepStrictEqual({ ...visit.tax, checked_at: t.tax.checked_at }, t.tax)) return null;
-  const { quote } = visit;
-  if (quote.feeBasis !== t.fee_basis || quote.feePct !== t.fee_pct || quote.cardFeeBorneBy !== t.card_fee_by
-    || quote.platformFeeCents !== invoice.fee_cents || quote.chargeCents !== amount
+  // An older Crew writer cannot verify the destination and consent.
+  const { invoiceTerms } = require('../crewDay/money');
+  if (typeof invoiceTerms !== 'function' || !t.tax?.checked_at) return null;
+  const { terms, share } = await invoiceTerms(day, booking);
+  if (!terms?.tax || !isDeepStrictEqual({ ...terms, tax: { ...terms.tax, checked_at: t.tax.checked_at } }, t)
+    || share.fee_cents - share.card_fee_cents !== invoice.fee_cents
     || t.tax.pretax_cents !== invoice.subtotal_cents || t.tax.tax_cents !== sale.taxCents
     || t.tax.total_cents !== amount || !collector(t.tax.tax_collected_by)) return null;
   return t;
@@ -174,6 +174,33 @@ function paymentMetadata(t, priced) {
     pretax_cents: t.tax.pretax_cents, tax_cents: t.tax.tax_cents, tax_rate_bp: t.tax.tax_rate_bp,
     tax_collected_by: t.tax.tax_collected_by, card_fee_by: t.card_fee_by,
   };
+}
+
+// A retry may come directly from the processor webhook, without the invoice
+// checkout's earlier check. Read the current invoice and its one live hold.
+// Already captured money is reconciled separately, even if terms later change.
+async function mayCapturePayment(payment) {
+  const meta = payment.metadata;
+  if (meta.type !== 'invoice_payment' || meta.way_in !== 'crew_day' || !isUuid(meta.crew_day_booking_id)
+    || !isUuid(meta.invoice_id) || payment.sold_id !== meta.invoice_id || payment.sold_type !== 'invoice'
+    || payment.gig_id || payment.tip_cents || payment.refunded_amount || payment.dispute_id) return false;
+  const { data: invoice, error } = await require('../../config/supabaseAdmin').from('BusinessInvoice').select('*')
+    .eq('id', payment.sold_id).eq('payment_id', payment.id).eq('stripe_payment_intent_id', payment.stripe_payment_intent_id)
+    .eq('crew_day_booking_id', meta.crew_day_booking_id).eq('business_user_id', meta.business_user_id)
+    .in('status', ['sent', 'viewed', 'overdue']).maybeSingle();
+  if (error || !invoice || invoice.total_cents !== payment.amount_total) return false;
+
+  const crew = require('../crewDay/money');
+  const t = invoice.crew_visit_terms;
+  if (t == null) return meta.tax_collected_by == null && await crew.mayCapture(invoice) === true;
+  if (t.v !== 1 || typeof crew.mayCaptureVisit !== 'function' || t.booking_id !== invoice.crew_day_booking_id
+    || payment.payee_id !== invoice.business_user_id || payment.amount_platform_fee !== invoice.fee_cents
+    || (invoice.guest_token_hash ? payment.payer_id != null || meta.guest_ref !== invoice.guest_token_hash.slice(0, 32)
+      : !payment.payer_id || payment.payer_id !== invoice.recipient_user_id || meta.guest_ref != null)
+    || t.fee_basis !== payment.fee_basis || t.fee_pct !== payment.fee_pct || t.card_fee_by !== meta.card_fee_by
+    || !t.tax || t.tax.total_cents !== payment.amount_total || !collector(t.tax.tax_collected_by)
+    || ['pretax_cents', 'tax_cents', 'tax_rate_bp', 'tax_collected_by'].some(k => meta[k] !== t.tax[k])) return false;
+  return await crew.mayCaptureVisit(invoice) === true;
 }
 
 // A visit cannot substitute a processing estimate. Even when Pantopus pays
@@ -224,4 +251,4 @@ async function settleVisit(payment, charges) {
   return saved.data;
 }
 
-module.exports = { lookupVisitTax, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, settleVisit };
+module.exports = { lookupVisitTax, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, settleVisit };
