@@ -102,6 +102,10 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
 /** Over. Another tap's note stays, and another person's. */
 export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
+/** Only a decision about this number can settle a card change. An independent visit read cannot. */
+export const pendingCard = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
+  tap.way === 'card' && tap.numbered && (became?.id !== tap.id || became.known !== true);
+
 /** A settlement has no error code. A refused duplicate is about this number alone, even if the visit is now paid. */
 export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null) {
   if (tap.way !== 'card') return false;
@@ -119,7 +123,7 @@ export function cardStatusOnly(tap: SentTap, became: crewDays.CrewDayTry | null)
  */
 export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
   // What nobody can read is set aside only by hand.
-  if (tap.raw !== undefined) return 'open';
+  if (tap.raw !== undefined || pendingCard(tap, became)) return 'open';
   if (cardStatusOnly(tap, became)) return 'ended';
   if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
   if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';

@@ -33,11 +33,13 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, beforeAgain, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, beforeAgain, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
+const pendingCardText = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
+  became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
 type Doubt = { tap: SentTap; text: string | null };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
@@ -104,7 +106,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   useEffect(() => { if (bank && !bankStands) setBank(null); }, [bank, bankStands]);
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
   const [unsure, setUnsure] = useState<Doubt | null>(() => { const tap = lostTap(first.id, who); return tap && { tap, text: null }; });
-  const statusOnly = Boolean(unsure?.tap.statusOnly);
+  // Show the unresolved change separately even if the visit was paid or refunded by another request.
+  const statusOnly = Boolean(unsure?.tap.statusOnly || (unsure?.tap.way === 'card' && unsure.tap.numbered && !unsure.tap.ended));
   const doubt = useRef(unsure);
   const setDoubt = useCallback((next: Doubt | null) => { doubt.current = next; setUnsure(next); }, []);
   const standing = useRef<HTMLDivElement>(null);
@@ -151,6 +154,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const endTap = useCallback((tap: SentTap, heard: Heard) => {
     // While its own answer is on its way its note stays, also when another tap paid the visit.
     const became = tryOf(heard);
+    if (pendingCard(tap, became)) {
+      setDoubt({ tap, text: pendingCardText(tap, became) });
+      return false;
+    }
     if (cardStatusOnly(tap, became)) {
       const settledText = tap.statusOnly !== 'duplicate' && became?.id === tap.id && became.outcome === 'refused'
         && became.known === true && became.again === false ? became.text : null;
@@ -421,6 +428,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         const data = (error as { data?: { message?: string; error?: string } }).data;
         throw await currentCardStatus(visitOf(error), data?.message || data?.error || CARD_STATUS, true);
       }
+      if (pendingCard(tap, became)) throw await open(pendingCardText(tap, became));
       if (cardStatusOnly(tap, became)) throw await currentCardStatus(visitOf(error), became?.text);
       // Other unnumbered hold replies still belong to the original sheet.
       if (way === 'card' && about === 'hold' && !tap.numbered) { dropTap(id, tap); throw error; }
@@ -444,6 +452,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       throw error;
     }
     if (personOf(who) !== tap.session) throw notMine();
+    if (pendingCard(tap, tryOf(answer))) {
+      if (answer.booking.id === id && key.current === who) setVisit(answer.booking);
+      throw await open(pendingCardText(tap, tryOf(answer)));
+    }
     if (cardStatusOnly(tap, tryOf(answer))) throw await currentCardStatus(answer.booking, answer.try?.text);
     // The bank said yes and the payment isn't there yet: not a refusal.
     const unheard = tap.numbered ? answer.try?.id !== tap.id || !answer.try.known : way === 'card-check' && about === 'pay' && answer.booking.status === 'payment_failed';
@@ -520,7 +532,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid' && tap.way !== 'card-check') setProblem(heard.try.text);
         showStanding();
-      } else if (asked && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
+      } else if (asked && tap.way !== 'card' && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') onGone?.(gone); else if (asked) toast.error(apiError(error).message);
