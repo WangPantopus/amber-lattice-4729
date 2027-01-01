@@ -247,12 +247,12 @@ public enum ListingOffersAvatarTone: Sendable, CaseIterable {
 
     public var background: AvatarBackground {
         switch self {
-        case .sky: .solid(Theme.Color.personalBg)
-        case .teal: .solid(Theme.Color.successBg)
-        case .amber: .solid(Theme.Color.warningBg)
-        case .rose: .solid(Theme.Color.errorBg)
-        case .violet: .solid(Theme.Color.businessBg)
-        case .slate: .solid(Theme.Color.appSurfaceSunken)
+        case .sky: .solid(Theme.Color.personalSolid)
+        case .teal: .solid(Theme.Color.successSolid)
+        case .amber: .solid(Theme.Color.warningSolid)
+        case .rose: .solid(Theme.Color.errorSolid)
+        case .violet: .solid(Theme.Color.businessSolid)
+        case .slate: .solid(Theme.Color.slate)
         }
     }
 
@@ -357,7 +357,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     // MARK: - Local data
 
     private var offers: [ListingOfferDTO] = []
-    private var keptFor: String?
+    private var keptTrade: ListingTradeDTO?
 
     /// The trades offered for the item, one row each under the offers of money: the screen reads and draws them.
     var tradeIds: [String] = [] {
@@ -456,7 +456,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         case let (.success(detail), .success(items)):
             listing = detail
             offers = items
-            keptFor = await readKeptFor()
+            keptTrade = await readKeptTrade()
             loadedAtLeastOnce = true
             rebuild()
         case let (.failure(error), _), let (_, .failure(error)):
@@ -467,11 +467,11 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     }
 
     /// Asked only while the item is off sale with an offer still open: an agreed trade may be what keeps it.
-    private func readKeptFor() async -> String? {
+    private func readKeptTrade() async -> ListingTradeDTO? {
         let hasOpen = offers.contains { [.pending, .countered].contains(ListingOfferStatus.fromRaw($0.status)) }
         guard hasOpen, listing?.status != "active" else { return nil }
         let trades = await TradeRequests.list(listingId: listingId, api: api)
-        return trades?.first { $0.status == "accepted" }.map(TradeWords.first)
+        return trades?.first { $0.status == "accepted" }
     }
 
     private func fetchListing() async -> Result<ListingDTO, APIError> {
@@ -503,6 +503,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             state = .empty(emptyContent())
             return
         }
+        let keptFor = keptTrade.map(TradeWords.first)
         let sorted = sortedOffers()
         let leadingId = leadingOfferId()
         let total = sorted.count
@@ -523,8 +524,21 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 context: context
             )
         }
-        var sections = [RowSection(id: "offers", rows: rows)]
-        if !tradeIds.isEmpty { sections.append(RowSection(id: "trades", rows: tradeIds.map(tradeRow))) }
+        // The listing being given has no incoming trade row. Name the hold above its money offers too.
+        let heldId = keptTrade?.id
+        let held = tradeIds.filter { $0 == heldId }
+        let waiting = tradeIds.filter { $0 != heldId }
+        var sections: [RowSection] = []
+        if !held.isEmpty {
+            sections.append(RowSection(id: "kept", rows: held.map(tradeRow)))
+        }
+        if !rows.isEmpty {
+            let heading = held.isEmpty ? keptFor.map { "Kept for \($0)" } : nil
+            sections.append(RowSection(id: "offers", header: heading, rows: rows))
+        }
+        if !waiting.isEmpty {
+            sections.append(RowSection(id: "trades", rows: waiting.map(tradeRow)))
+        }
         state = .loaded(sections: sections, hasMore: false)
     }
 

@@ -16,6 +16,19 @@ enum TradeWay: String, CaseIterable {
     }
 }
 
+/// Keep the Money form on one side even when the Duo lies flat and the crease is inactive.
+struct MoneyOfferColumn: ViewModifier {
+    let maxWidth: CGFloat
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: hinge?.minX ?? maxWidth)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: hinge == nil ? .center : .leading)
+            .readsPlaceHinge($hinge)
+    }
+}
+
 struct TradeWaySwitch: View {
     @Binding var way: TradeWay
 

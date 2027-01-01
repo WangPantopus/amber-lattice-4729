@@ -82,8 +82,7 @@ struct ItemOfferSheet: View {
         } else if let form = model.form {
             ItemOfferFormPage(model: model, form: form, way: trade == nil ? nil : $way, onAddHome: onAddHome, onClose: close)
                 // In the wide sheet the money form keeps a form's width.
-                .frame(maxWidth: trade == nil ? .infinity : 640)
-                .frame(maxWidth: .infinity)
+                .modifier(MoneyOfferColumn(maxWidth: trade == nil ? .infinity : 640))
                 .background(Theme.Color.appBg)
         } else {
             VStack(spacing: Spacing.s0) {

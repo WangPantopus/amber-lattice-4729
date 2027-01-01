@@ -93,7 +93,17 @@ struct MakeOfferSheet: View {
         }
     }
 
-    private var money: some View {
+    @ViewBuilder private var money: some View {
+        if WideLayout.mayBeBigScreen {
+            ScrollView { moneyFields }
+                .scrollBounceBehavior(.basedOnSize)
+                .modifier(MoneyOfferColumn(maxWidth: trade == nil ? .infinity : 560))
+        } else {
+            moneyFields.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private var moneyFields: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text("Make an offer")
                 .font(.system(size: 18, weight: .bold))
@@ -124,10 +134,7 @@ struct MakeOfferSheet: View {
             }
         }
         .padding(Spacing.s5)
-        // In the wide sheet the box keeps a form's width; on the Duo it takes one side of the fold.
-        .frame(maxWidth: trade == nil ? .infinity : 560)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .besideFold()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var cancelButton: some View {
