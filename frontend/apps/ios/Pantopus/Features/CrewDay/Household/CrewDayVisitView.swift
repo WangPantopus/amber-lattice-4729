@@ -151,6 +151,9 @@ struct CrewDayVisitView: View {
         case .receipt: receipt(visit, proxy: proxy)
         }
         if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
+        if visit.isGuest == false, let bank = visit.bank {
+            CrewDayDebitPanel(model: model, visit: visit, bank: bank).crewDaySection(.leading, 2)
+        }
     }
 
     @ViewBuilder

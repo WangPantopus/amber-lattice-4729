@@ -9,6 +9,7 @@
 
 import Foundation
 import Observation
+import StripePaymentSheet
 import UIKit
 
 /// How often Pantopus has gone to the background since a tap first asked. A tap notes it as it goes out, and an answer that
@@ -45,7 +46,18 @@ final class CrewDayCardFlow {
     /// one it opens for.
     typealias Bank = @MainActor (_ visit: CrewDayVisitDTO, _ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
-    private var saved: String?
+    private var saved: (visitId: String, setupId: String)?
+    /// Closing a sheet invalidates every response still in flight for that opening, even if the same sheet reopens.
+    private var opening = 0
+    private var cardOnly = false
+    private(set) var walletNote: String?
+    private let session = AuthManager.shared.requestSessionGeneration
+
+    private var stillHere: Bool {
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return session == AuthManager.shared.requestSessionGeneration && !Task.isCancelled
+    }
+
     private let sheet = StripePaymentSheetPresenter()
 
     /// A new card was typed and is saved. What it may be used for is another yes.
@@ -54,14 +66,18 @@ final class CrewDayCardFlow {
     }
 
     /// Only the card, in Stripe's own sheet. Nothing is held or charged.
-    func choose(visitId: String, isWanted: @MainActor () -> Bool = { true }) async {
+    func choose(visitId: String, isWanted: @MainActor () -> Bool) async {
         guard !isWorking else { return }
         isWorking = true
-        let before = saved
+        let (before, started) = (saved, opening)
         (problem, refusal, saved) = (nil, nil, nil)
         // Closed without another one: the card chosen before stays.
-        defer { (isWorking, saved) = (false, saved ?? before) }
+        defer {
+            isWorking = false
+            if started == opening, stillHere, isWanted(), before?.visitId == visitId { saved = saved ?? before }
+        }
         do { _ = try await card(for: visitId, button: "Save this card", isWanted: isWanted) } catch {
+            guard started == opening, stillHere, isWanted() else { return }
             problem = CrewDayErrors.message(error)
         }
     }
@@ -70,25 +86,33 @@ final class CrewDayCardFlow {
     /// closed the card sheet).
     func run(
         visitId: String,
-        isWanted: @MainActor () -> Bool = { true },
+        isWanted: @MainActor () -> Bool,
         bank: Bank? = nil,
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
         (problem, refusal, lastError, bankSaidYes) = (nil, nil, nil, false)
+        let started = opening
         defer { isWorking = false }
         do {
-            guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
+            guard let setup = try await card(for: visitId, isWanted: isWanted), started == opening, stillHere, isWanted(),
+                  saved?.visitId == visitId, saved?.setupId == setup else { return nil }
             let away = CrewDayAway.count()
             let answer = try await send(setup)
             saved = nil
+            guard started == opening, stillHere, isWanted(), answer.booking.id == visitId else {
+                throw CrewDayOpenEnd(text: nil)
+            }
             return try await finish(answer, visitId: visitId, bank: bank, since: away)
         } catch {
             let words = CrewDayErrors.message(error)
             problem = words.isEmpty ? nil : words
             (refusal, lastError) = (CrewDayErrors.code(error), error)
             // Another card is needed: the sheet is for a new one again.
+            if refusal == "WALLET_NOT_HERE" {
+                (saved, cardOnly, walletNote) = (nil, true, nil)
+            }
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
         }
@@ -98,6 +122,7 @@ final class CrewDayCardFlow {
     /// `since`: how often Pantopus had gone to the background when the step went out.
     func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil, since away: Int) async throws -> CrewDayVisitDTO {
         bankSaidYes = false
+        guard stillHere, answer.booking.id == visitId else { throw CrewDayOpenEnd(text: nil) }
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
         // This approval is then never used. The page reads the visit anew, and a press asks the server again: for whoever is
         // signed in, on the terms as they are by then.
@@ -109,7 +134,8 @@ final class CrewDayCardFlow {
     }
 
     func forget() {
-        (saved, refusal, lastError) = (nil, nil, nil)
+        opening += 1
+        (saved, refusal, lastError, walletNote) = (nil, nil, nil, nil)
     }
 
     private func card(
@@ -117,21 +143,29 @@ final class CrewDayCardFlow {
         button: String = "Use this card",
         isWanted: @MainActor () -> Bool
     ) async throws -> String? {
-        if let saved { return saved }
-        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
-        // Closed meanwhile: a form over another page would save a card for nothing.
-        guard isWanted() else { return nil }
+        guard stillHere, isWanted() else { return nil }
+        if let saved, saved.visitId == visitId { return saved.setupId }
+        let started = opening
+        // This form does not obtain a mandate for a later Apple Pay charge.
+        let applePay = !cardOnly && StripeAPI.deviceSupportsApplePay()
+        let away = CrewDayAway.count()
+        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(
+            CrewDayEndpoints.cardSetup(visit: visitId, applePayNow: applePay),
+            expectedSessionGeneration: session
+        )
+        guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
+        walletNote = setup.payWith?.text
+        let offered = setup.payWith?.use == "now" && setup.payWith?.wallets.contains("apple_pay") == true
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
-            // "For this visit only": a card kept for another visit, or the one just declined, is never offered here.
-            customer: "",
-            ephemeralKey: "",
             publishableKey: setup.publishableKey,
-            buttonLabel: button
+            buttonLabel: button,
+            useApplePay: applePay && offered && StripeAPI.deviceSupportsApplePay()
         )
+        guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }
         switch outcome {
         case .completed:
-            saved = setup.setupIntentId
+            saved = (visitId, setup.setupIntentId)
             return setup.setupIntentId
         case .canceled:
             return nil
@@ -148,18 +182,27 @@ final class CrewDayCardFlow {
         visitId: String,
         bank: Bank?
     ) async throws -> CrewDayVisitDTO {
+        let started = opening
         let open: @MainActor () async -> Void = {
+            guard self.stillHere, self.opening == started else { return }
             let outcome = await self.sheet.approve(
                 clientSecret: approve.clientSecret,
                 paymentMethodId: approve.paymentMethodId,
                 publishableKey: approve.publishableKey
             )
+            guard self.stillHere, self.opening == started else { return }
             if case let .failed(message) = outcome { self.problem = message }
             if case .completed = outcome { self.bankSaidYes = true }
         }
-        if let bank { return try await bank(visit, open).booking }
-        await open()
-        let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
+        let answer: CrewDayVisitAnswer
+        if let bank {
+            answer = try await bank(visit, open)
+        } else {
+            await open()
+            guard stillHere, started == opening else { throw CrewDayOpenEnd(text: nil) }
+            answer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId), expectedSessionGeneration: session)
+        }
+        guard stillHere, started == opening, answer.booking.id == visitId else { throw CrewDayOpenEnd(text: nil) }
         return answer.booking
     }
 }

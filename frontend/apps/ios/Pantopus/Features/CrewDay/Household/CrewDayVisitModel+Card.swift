@@ -28,7 +28,7 @@ struct CrewDayCardTerms {
 extension CrewDayVisitDTO {
     /// A server that knows of the yes names each way it takes a card now. An older one only shows its buttons.
     var mayChangeCard: Bool {
-        yes == nil || yes?.card != nil
+        !waitsForBank && (yes == nil || yes?.card != nil)
     }
 }
 
@@ -77,13 +77,14 @@ extension CrewDayVisitModel {
 
     /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
     func changeCard(_ yes: CrewDayYes?) async {
-        guard !cardTerms.isReading, !cardTerms.isShut else { return }
+        guard visit?.mayChangeCard == true, !cardTerms.isReading, !cardTerms.isShut else { return }
         let (visitId, wasAsking, isDue) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
         // A hold is noted where the server takes its number. An older one takes the same tap once more.
         let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
         cardTerms.cardNow = nil
-        let isWanted: @MainActor () -> Bool = { self.sheet == .card }
+        let presented = visit
+        let isWanted: @MainActor () -> Bool = { self.sheet == .card && self.visit == presented && presented?.id == visitId }
         let bank = pays ? bank(isDue ? "card" : "hold") : nil
         let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))

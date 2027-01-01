@@ -168,6 +168,7 @@ struct CrewDayScreen: View {
             CrewDayInvitationView(code: code, via: via, onBack: onBack, open: open)
         case let .visit(id, reviews):
             CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
+                .id(CrewDayVisitIdentity(id))
         case .mine:
             CrewDaysMineView(onBack: onBack, open: open)
         case let .ask(businessId, crewName):
