@@ -52,12 +52,13 @@ internal fun PayUnknown(
     kind: String?,
     checking: Boolean,
     onCheck: () -> Unit,
+    unnumberedCard: Boolean,
 ) = Column(
     modifier = Modifier.testTag("crewDay.pay.unknown").semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
 ) {
     if (kind == CrewDayPayTap.Card.name) {
-        CrewDayQuiet(CARD_STATUS_TEXT)
+        CrewDayQuiet(if (unnumberedCard) UNNUMBERED_CARD_TEXT else CARD_STATUS_TEXT)
     } else {
         CrewDayStateCard(
             "warn",
@@ -65,7 +66,8 @@ internal fun PayUnknown(
             openWords(kind) + if (checked) " Check again in a few minutes." else "",
         )
     }
-    CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
+    val label = if (unnumberedCard) "Refresh visit" else "Check again"
+    CrewDayButton(label, onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
 }
 
 private fun openWords(kind: String?): String =

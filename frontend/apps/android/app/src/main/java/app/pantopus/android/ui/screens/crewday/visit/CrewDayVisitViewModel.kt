@@ -287,12 +287,7 @@ class CrewDayVisitViewModel
                 return true
             }
             if (!cardTerms.statusOnly.value) discardChange()
-            if (note.isOver(answer)) {
-                when {
-                    note.tryId == null -> notes.forget(id, note)
-                    !note.known -> notes.known(id, note)
-                }
-            }
+            if (note.tryId != null && !note.known && note.isOver(answer)) notes.known(id, note)
             _payNote.value = notes.of(id)
             return false
         }
@@ -357,6 +352,8 @@ class CrewDayVisitViewModel
          * other tap through while one is under way.
          */
         private suspend fun setAside(note: CrewDayPayNote) {
+            // Current capabilities cannot identify an earlier unnumbered card change. Check again only refreshes the visit.
+            if (note.cardChange) return
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return
             if (now.tries == null || !note.isSame(notes.of(id))) return
             notes.forget(id, note)
