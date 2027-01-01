@@ -92,16 +92,7 @@ describe('CI grep guard against legacy UI terms', () => {
   const guard = require('../../scripts/ci/check-legacy-ui-terms');
 
   test('the current repo passes the guard', () => {
-    // Ignore the transient synthetic fixtures that tests/unit/privacy/
-    // privacyGates.test.js writes into the scanned roots to prove each gate
-    // fires (e.g. `__p07_ui_term_violation__.js`). Jest runs test files in
-    // parallel workers over one shared filesystem, so such a file can
-    // momentarily exist while this scan walks the tree; it is never real
-    // source, so a "the real repo is clean" assertion must exclude it to
-    // stay deterministic. A genuine violation still fails this test.
-    const SYNTHETIC_FIXTURE = /__\w*violation__\.[cm]?[jt]sx?$/;
-    const violations = guard.scan().filter((v) => !SYNTHETIC_FIXTURE.test(v.file));
-    expect(violations).toEqual([]);
+    expect(guard.scan()).toEqual([]);
   });
 
   test('rule registry covers all retired phrases', () => {

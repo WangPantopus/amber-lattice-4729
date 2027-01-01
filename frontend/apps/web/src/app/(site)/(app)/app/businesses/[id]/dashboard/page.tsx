@@ -89,6 +89,7 @@ export default function BusinessDashboardPage() {
     features,
     commerceSettings: readSettings,
     pendingOrders,
+    pickupWaiting,
     tableRequests,
     crewDayRequests,
     refundAsks,
@@ -143,6 +144,13 @@ export default function BusinessDashboardPage() {
   const tabAllowed = tabs.some((t) => t.key === tab);
   // Wave D: orders as they come in, whichever tab is open. Somewhere else on the dashboard, a new one says so.
   const onOrders = tab === 'orders';
+  // The new-order socket count doesn't include handovers. Re-read them when returning to Home.
+  const lastOrders = useRef<string | null>(null);
+  useEffect(() => {
+    const returning = lastOrders.current === businessId && section.key === 'home';
+    lastOrders.current = onOrders ? businessId : null;
+    if (returning) void refresh();
+  }, [businessId, onOrders, section.key, refresh]);
   const orderArrived = useCallback((order: { id: string; order_number: string; customer: { first_name: string | null } }) => {
     if (onOrders) return;
     toast.info(`New order ${order.order_number}${order.customer?.first_name ? ` from ${order.customer.first_name}` : ''}.`, 10_000,
@@ -154,7 +162,7 @@ export default function BusinessDashboardPage() {
   const asked = useBusinessWaiting(businessId, {
     drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
-  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
+  const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.

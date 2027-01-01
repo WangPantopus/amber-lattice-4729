@@ -189,6 +189,7 @@ sealed interface UniversalSearchDestination {
         val businessId: String,
         val itemId: String,
         val orderable: Boolean,
+        val placeId: String? = null,
     ) : UniversalSearchDestination
 }
 
