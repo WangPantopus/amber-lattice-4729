@@ -140,13 +140,16 @@ async function proposalOf(offer, member) {
   if (!roomOf(offer) || !reservation.user_id || !reservation.home_id || !reservation.address_key || option.proposal_id !== offer.id ||
       option.reservation_id !== reservation.id || Date.parse(option.consent_at) !== Date.parse(reservation.consent_at) ||
       !option.consent_text || !reservation.payment_method_id || !reservation.consent_text) return null;
-  if (offer.worth.packages && !offer.worth.packages.includes(option.option_id)) return null;
+  if (!await pointOf(reservation)) return null;
+  let stories;
   if (offer.worth.stories) {
     const request = await store.getDay(reservation.request_id, { kind: 'request' });
     const homes = await pool.homesOf([request], reservation.user_id);
     const mine = homes.filter((h) => h.home_id === reservation.home_id && h.address_key === reservation.address_key);
-    if (mine.length !== 1 || !offer.worth.stories.includes(mine[0].fit?.stories)) return null;
+    if (mine.length !== 1) return null;
+    stories = mine[0].fit?.stories;
   }
+  if (!worthwhile.fitsHome(offer, option.option_id, stories)) return null;
   // A reservation doesn't have a private package revision or a verified
   // breakdown for add-ons. Never manufacture either to fill a group.
   if (option.add_on_ids?.length || require('./packages').applies(option, offer) ||
@@ -445,4 +448,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { roomOf, proposalOf, stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

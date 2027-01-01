@@ -89,7 +89,7 @@ const placesLeft = (there, rows) => places().leftOf(there, rows.filter((one) => 
 function whyNot(b, here, there, rows, now = Date.now()) {
   if (there.id === here.id || there.kind !== 'offer' || String(there.business_user_id) !== String(here.business_user_id) || there.service !== here.service) return 'other';
   if (there.status !== 'open' || !(Date.parse(there.booking_closes_at) > now) || (!there.confirmed_at && there.decide_by && Date.parse(there.decide_by) <= now)) return 'closed';
-  if (needsNewTerms(b, here) || needsNewTerms(b, there)) return 'price';
+  if (worthwhile.specified(there) || needsNewTerms(b, here) || needsNewTerms(b, there)) return 'price';
   if (!rules.inArea(there, b)) return 'area';
   if ((there.tax_rate_bp || 0) !== (here.tax_rate_bp || 0) || !sameWork(b, there)) return 'price';
   if (rows.some((one) => one.address_key === b.address_key && !['unverified', 'question', 'cancelled', 'declined', 'refunded'].includes(one.status))) return 'there';

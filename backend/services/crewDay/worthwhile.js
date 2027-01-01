@@ -31,6 +31,23 @@ const given = (value) => value !== null && value !== undefined && value !== '';
 const specified = (row) => Boolean(row?.worth && Object.keys(row.worth).length);
 const byProceeds = (row) => Object.hasOwn(row?.worth || {}, 'min_proceeds_cents');
 
+// No server-only evidence is copied into a day, template or client field.
+const fieldsOf = (row) => Object.fromEntries(FIELDS.filter((k) => Object.hasOwn(row?.worth || {}, k)).map((k) => [k, row.worth[k]]));
+const forDay = (offer) => {
+  const fields = fieldsOf(offer);
+  delete fields.accepts_itself;
+  return fields;
+};
+
+// A price without the requested evidence cannot establish that a home fits.
+function fitsHome(row, id, stories) {
+  if (!specified(row)) return true;
+  const option = row.price_options?.find((one) => one.id === id);
+  const w = row.worth;
+  return Boolean(option && !option.needs_look && option.price_cents > 0 &&
+    (!w.packages || w.packages.includes(id)) && (!w.stories || w.stories.includes(stories)));
+}
+
 // New options get server ids. Match a temporary id in this very submission
 // once, by package name for packages (the parser orders them by tier).
 function fromForm(input, { raw, options, capacity, minutes, offer = false }) {
@@ -175,4 +192,4 @@ function forHome(worth, minHomes = null) {
   return minHomes ? `Goes ahead with ${count(minHomes, 'home')}.` : null;
 }
 
-module.exports = { specified, byProceeds, fromForm, FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };
+module.exports = { fieldsOf, forDay, fitsHome, specified, byProceeds, fromForm, FIELDS, WHY, parse, leaves, reached, accepts, forCrew, forHome };

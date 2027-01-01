@@ -130,7 +130,7 @@ async function hasVisit(addressKey, service, exceptReservation = null) {
 
 const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents);
 /** The prices this home's own answers don't speak against. */
-const forHome = (offer, home, service) => priceable(offer).filter((option) => !fits.against(home.fit, option, service));
+const forHome = (offer, home, service) => priceable(offer).filter((option) => worthwhile.fitsHome(offer, option.id, home.fit?.stories) && !fits.against(home.fit, option, service));
 /** A date the crew may offer when it rains. The home chooses it then, or cancels free. */
 function rainFor(offer) {
   const rain = offers().rainOf(offer);
@@ -143,6 +143,7 @@ const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for on
 
 /** Why this home can't reserve this offer, or null. `kept`: offers it has agreed to whose day is open by now and still takes it. */
 function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() }) {
+  if (worthwhile.specified(offer) && (!tripGroups().roomOf(offer) || require('./packages').has(offer.price_options))) return 'This offer cannot take a reservation yet.';
   if (kept.has(String(offer.id))) return null;
   // With its crew as a group: a home may still reserve a place that is left, and is on the day once the crew says yes.
   if (offers().standing(offer) === 'chosen') {
@@ -180,7 +181,7 @@ async function view(requestId, userId, homeId = null) {
     const suits = pool.priceFor(offer, home, asked.service)?.id;
     const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
     return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer), ...rainFor(offer),
-      options: forHome(offer, home, asked.service).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
+      options: forHome(offer, home, asked.service).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: worthwhile.specified(offer) ? [] : offer.add_ons || [],
       works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why };
   });
   const could = shown.filter((one) => one.can.reserve).length;
@@ -235,6 +236,9 @@ function parse(found, body = {}, kept = new Set()) {
     let quote;
     try { quote = quoteOf(row.offer, one.option_id, one.add_on_ids || []); } catch (err) { throw err.extra?.field ? invalid(err.message, `options.${i}.${err.extra.field}`) : err; }
     if (quote.needs_look || !quote.price_cents) throw invalid('The crew prices your home first.', `options.${i}.option_id`);
+    if (worthwhile.specified(row.offer) && (quote.add_on_ids.length || !worthwhile.fitsHome(row.offer, quote.option_id, home.fit?.stories))) {
+      throw refuse('NOT_POSSIBLE', 'This price does not fit this home. Choose another offer.');
+    }
     if (fits.against(home.fit, row.offer.price_options.find((option) => option.id === quote.option_id), row.asked.service)) throw invalid('This price is for other homes than what you said about yours. Pick another one, or change your answers.', `options.${i}.option_id`);
     const name = nameOf(found.facts, row.offer);
     return { offer_id: row.offer.id, crew_name: name, date: row.offer.service_date, when_text: whenText(row.offer), ...rainFor(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
@@ -648,7 +652,7 @@ async function mustStillFit(service, addressKey, userId, fit) {
   const mine = (await ofHomes([addressKey], service)).get(addressKey);
   if (!mine || !['open', 'assigned'].includes(mine.status) || String(mine.user_id) !== String(userId)) return;
   const stand = await standOf(mine.options, [mine]);
-  const wrong = mine.options.find((o) => { const option = (stand.get(String(o.id)).offer?.price_options || []).find((one) => one.id === o.option_id); return option && fits.against(fit, option, service); });
+  const wrong = mine.options.find((o) => { const option = (stand.get(String(o.id)).offer?.price_options || []).find((one) => one.id === o.option_id); return option && (!worthwhile.fitsHome(stand.get(String(o.id)).offer, option.id, fit?.stories) || fits.against(fit, option, service)); });
   if (wrong) throw refuse('RESERVED', `You reserved "${wrong.line_items[0].label}", and that is for other homes. Change your reservation or leave it first.`);
 }
 /** For an offer's crew: how many homes reserved it, as a band. One home alone says nothing. Map of offer id → text or null. */
@@ -758,6 +762,24 @@ async function noteVisit(reservation) {
   if (error) throw failed(error, 'reservation_visit');
   return Boolean(data);
 }
+// The scheduled conversion, a retry and an alternative on an open day
+// must all still refer to the same home, offer and terms.
+async function stillAssigned(day, booking, agreed, card) {
+  const reservation = await byId(booking.reservation_id);
+  if (reservation?.status !== 'assigned' || reservation.user_id !== booking.household_user_id ||
+      reservation.home_id !== booking.home_id || reservation.address_key !== booking.address_key ||
+      reservation.service !== day.service || reservation.payment_method_id !== card?.payment_method_id) return false;
+  const option = reservation.options.find((o) => o.id === reservation.assigned_option_id);
+  if (!option || option.consent_at !== agreed?.consent_at || option.consent_text !== agreed.consent_text ||
+      option.price_cents !== booking.price_cents || option.tax_cents !== booking.tax_cents || option.option_id !== booking.option_id) return false;
+  const offer = await offers().load(option.proposal_id);
+  if (offer?.status !== 'opened' || offer.crew_day_id !== day.id || offer.business_user_id !== day.business_user_id ||
+      offer.service_date !== day.service_date || offer.commitment !== day.commitment || offer.min_homes !== day.min_homes ||
+      ['window_start', 'window_end'].some((k) => rules.hhmm(offer[k]) !== rules.hhmm(day[k])) ||
+      !require('node:util').isDeepStrictEqual(worthwhile.forDay(offer), day.worth)) return false;
+  return Boolean(await tripGroups().proposalOf(offer, { reservation, option }).catch(() => null));
+}
+
 /** One home that is in the trip gets its visit on the open day. Answers it, or null when it couldn't be. */
 async function toVisit(reservation, option, offer, day) {
   const who = { userId: reservation.user_id };
@@ -985,4 +1007,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, numbered, settle, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };
+module.exports = { stillAssigned, MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, numbered, settle, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };

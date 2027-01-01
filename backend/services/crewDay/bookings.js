@@ -25,6 +25,7 @@ const store = require('./store');
 const guests = require('./guests');
 const lengths = require('./lengths');
 const packages = require('./packages');
+const worthwhile = require('./worthwhile');
 const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
@@ -586,6 +587,19 @@ async function reserve(bookingId, who, body = {}) {
   return place(booking, day, { body, who, walking, arrange: body.may_arrange === true });
 }
 
+// Reject changed or unknown terms both before the claim and under it.
+// The database still owns the final place and the held-card decision.
+async function checkConditions(day, booking, agreed, card) {
+  const changed = () => new CrewDayError(409, 'NOT_POSSIBLE', 'This visit no longer fits the trip. Please check the offer again.');
+  const room = require('./tripGroups').roomOf(day);
+  if (!room || !booking.address_key || !isTaking(day) || booking.service_date !== day.service_date ||
+      (worthwhile.byProceeds(day) && (!rules.byHeldCards(day) || (day.confirmed_at && day.confirmed_by !== 'minimum')))) throw changed();
+  if (booking.reservation_id || agreed) {
+    if (!booking.reservation_id || !agreed || !await require('./reservations').stillAssigned(day, booking, agreed, card)) throw changed();
+  } else if (!worthwhile.fitsHome(day, booking.option_id, packages.scopeOf(booking)?.answers?.stories)) throw changed();
+  if (await committedCount(day.id) >= room) throw new CrewDayError(409, 'DAY_FULL', 'This day cannot take another home.');
+}
+
 /**
  * A home whose price and card are settled takes its place: { booking, approve }. `agreed`: { consent_text, consent_at } of a home that said yes to exactly
  * this before its day was open (./reservations.js). It hears so in its own words, and is never put on a waitlist.
@@ -593,6 +607,7 @@ async function reserve(bookingId, who, body = {}) {
 async function place(booking, day, { card: savedCard, body = {}, who, walking = false, arrange = false, agreed = null }) {
   // A prior reservation brings a card and its own consent, but no package revision.
   // It must pass the same terms check before any claim, hold or admission.
+  if (worthwhile.specified(day)) await checkConditions(day, booking, agreed, savedCard);
   const checked = await packages.mustStillStand(booking, day, body);
   const card = agreed ? savedCard : await cards.chosen(checked, body);
   // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
@@ -614,6 +629,7 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
     // Another job may have come onto the crew's calendar since the price was given.
     if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     const fresh = checked !== booking ? await packages.current(checked, day, { claimed: true }) : booking;
+    if (worthwhile.specified(day)) await checkConditions(day, fresh, agreed, savedCard);
     reserved = await transition(fresh, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: agreed?.consent_at || nowIso(),
       consent_text: agreed ? agreed.consent_text : walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)((checked !== booking ? q.eq('updated_at', fresh.updated_at) : q).eq('quote_no', booking.quote_no)));
   } catch (err) {

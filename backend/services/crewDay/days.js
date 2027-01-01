@@ -214,8 +214,8 @@ function worthControls() {
 function privateWorth(row) {
   if (!worthwhile.specified(row)) return {};
   const labels = Object.fromEntries((row.price_options || []).map((o) => [o.id, o.label]));
-  return { worth: Object.fromEntries(worthwhile.FIELDS.filter((k) => Object.hasOwn(row.worth, k)).map((k) => [k, row.worth[k]])),
-    worth_text: [...worthwhile.forCrew({ ...row.worth, accepts_itself: false }, labels), ...(row.worth.accepts_itself ? ['You still need to confirm this offer.'] : [])] };
+  return { worth: worthwhile.fieldsOf(row),
+    worth_text: [...worthwhile.forCrew(worthwhile.forDay(row), labels), ...(row.worth.accepts_itself ? ['You still need to confirm this offer.'] : [])] };
 }
 function readWorth(input, options) {
   const controls = worthControls().worth_controls;
@@ -295,6 +295,9 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true, off
     const always = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
     if (minHomes > always) throw invalid(`${always === 1 ? 'Only 1 home fits' : `Only ${always} homes fit`} if each takes ${minutesPerHome} minutes, so the minimum can't be higher${always < 2 ? '. Make it a guaranteed day' : ''}.`, 'min_homes');
   }
+  if (worth?.minutes && (!minutesPerHome || (minHomes || 1) * minutesPerHome > worth.minutes)) {
+    throw invalid('Check the minutes per home and the time for the whole route.', 'worth.minutes');
+  }
   const startsAt = rules.localInstant(serviceDate, windowStart, timezone);
   const closesRaw = input.booking_closes_at !== undefined ? input.booking_closes_at
     : (input.service_date !== undefined || input.window_start !== undefined ? null : base.booking_closes_at);
@@ -307,8 +310,12 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true, off
     throw invalid('Booking needs to stay open a while. Pick a later date or a later closing time.', 'booking_closes_at');
   }
   let decideBy = null;
-  if (conditional && (proceeds || rules.byHeldCards({ commitment, pilot: base.pilot }))) decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
-  else if (conditional) {
+  if (conditional && (proceeds || rules.byHeldCards({ commitment, pilot: base.pilot }))) {
+    decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
+    if (proceeds && checkTiming && decideBy.toMillis() <= now.getTime() + 60 * 60 * 1000) {
+      throw invalid('Pick a later date to leave time for the card decision.', 'service_date');
+    }
+  } else if (conditional) {
     const latest = startsAt.minus({ hours: rules.DECIDE_BEFORE_HOURS });
     const raw = input.decide_by !== undefined ? input.decide_by : (input.service_date !== undefined || input.window_start !== undefined ? null : base.decide_by);
     decideBy = raw ? DateTime.fromISO(String(raw)).toUTC() : DateTime.max(startsAt.minus({ days: 7 }).set({ hour: 18, minute: 0 }), DateTime.min(latest, DateTime.fromJSDate(now).plus({ days: 1 }))).toUTC();
@@ -427,7 +434,9 @@ const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 
 
 function editableFields(day) {
   if (['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status)) return worthControls().worth_controls ? [...FORM_FIELDS, 'worth'] : FORM_FIELDS;
-  if (['open', 'in_progress'].includes(day.status)) return OPEN_EDITABLE;
+  if (['open', 'in_progress'].includes(day.status)) {
+    return worthwhile.specified(day) ? OPEN_EDITABLE.filter((field) => !['capacity', 'price_options', 'add_ons'].includes(field)) : OPEN_EDITABLE;
+  }
   return [];
 }
 
