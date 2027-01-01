@@ -25,7 +25,6 @@ const validate = require('../middleware/validate');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
-const { DateTime } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
@@ -518,6 +517,41 @@ async function loadByOneOffToken(rawToken, { used = false } = {}) {
   return { tok, eventType: et };
 }
 
+// A link limits the calendar to the times offered. It does not reserve them.
+// Check each length against the ordinary grid, including buffers and seats.
+// Group nearby offers so a list of times doesn't require a read per time.
+async function availableOffers(eventType, offers, viewerTimezone) {
+  const now = Date.now();
+  const durations = eventType.durations || [eventType.default_duration];
+  const groups = new Map();
+  for (const offer of offers) {
+    const start = Date.parse(offer.start);
+    const end = Date.parse(offer.end);
+    const minutes = (end - start) / 60000;
+    if (!(start > now) || !durations.includes(minutes)) continue;
+    const key = minutes + '/' + new Date(start).toISOString().slice(0, 7);
+    if (!groups.has(key)) groups.set(key, { minutes, starts: new Set() });
+    groups.get(key).starts.add(start);
+  }
+
+  const available = [];
+  for (const { minutes, starts } of groups.values()) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType,
+      from: new Date(Math.min(...starts)).toISOString(),
+      to: new Date(Math.max(...starts) + minutes * 60000).toISOString(),
+      durationMin: minutes, viewerTimezone,
+    });
+    for (const { start, end, startLocal } of slots) {
+      // A staff identifier or an unoffered time must never leave the calendar.
+      if (starts.has(Date.parse(start)) && Date.parse(end) - Date.parse(start) === minutes * 60000) {
+        available.push({ start, end, startLocal });
+      }
+    }
+  }
+  return available.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || Date.parse(a.end) - Date.parse(b.end));
+}
+
 router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', status: 'expired', message: 'This link is invalid, already used, or expired.' });
@@ -525,10 +559,7 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
   const tz = req.query.tz || 'UTC';
   let slots;
   if (tok.offered_slots && tok.offered_slots.length) {
-    const now = Date.now();
-    slots = tok.offered_slots
-      .filter((s) => Date.parse(s.start) > now)
-      .map((s) => ({ start: new Date(s.start).toISOString(), end: new Date(s.end).toISOString(), startLocal: DateTime.fromISO(s.start, { zone: tz }).toISO() }));
+    slots = await availableOffers(eventType, tok.offered_slots, tz);
   } else {
     const from = req.query.from || new Date().toISOString();
     const to = req.query.to || new Date(Date.now() + (eventType.max_horizon_days || 60) * 24 * 60 * 60 * 1000).toISOString();
@@ -584,8 +615,19 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const { tok, eventType } = ctx;
   if (tok.offered_slots && tok.offered_slots.length) {
     const requested = Date.parse(req.body.start_at);
-    if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
+    const offered = tok.offered_slots.filter((s) => Date.parse(s.start) === requested);
+    if (!offered.length) {
       return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
+    }
+    // A different service length, including a new default, is a different offer.
+    // Check before replaying a checkout or claiming a single-use link.
+    const minutes = req.body.duration_min ?? eventType.default_duration;
+    if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) {
+      return res.status(400).json({ error: 'BAD_DURATION', message: 'Unsupported duration.' });
+    }
+    const ends = new Set(offered.map((s) => Date.parse(s.end)));
+    if ((!req.body.duration_min && ends.size > 1) || !ends.has(requested + minutes * 60000)) {
+      return res.status(409).json({ error: 'SLOT_NOT_OFFERED', message: 'That visit length does not match the offer. Please check the time with the provider.' });
     }
   }
   const inviteeEmail = emailOf(req);
@@ -1035,6 +1077,7 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
 
 // ---------- waitlist join (public) ----------
 const waitlistSchema = Joi.object({
+  terms_revision: Joi.string().hex().length(64),
   expected_event_type_id: Joi.string().uuid(),
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
@@ -1068,8 +1111,12 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   // Either slug can be reassigned while the customer is deciding. Never give
   // their contact details to a different service or an unlisted quote visit.
   const expected = req.body.expected_event_type_id;
+  // The same service can change price or policy while the waitlist sheet is open.
+  // Use the same public terms the customer reviewed when choosing a time.
+  const reviewed = req.body.terms_revision;
   if (eventType.visibility !== 'public' || eventType.owner_type !== page.owner_type
-    || eventType.owner_id !== page.owner_id || (expected && expected.toLowerCase() !== eventType.id)) {
+    || eventType.owner_id !== page.owner_id || (expected && expected.toLowerCase() !== eventType.id)
+    || (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision)) {
     return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Refresh the page and check the service before joining.' });
   }
   // Older clients took any opening and sent neither bound. A finish-by is

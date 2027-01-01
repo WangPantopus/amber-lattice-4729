@@ -538,11 +538,12 @@ export function createBooking(
   );
 }
 
-export function approveBooking(id: string, owner?: SchedulingOwnerRef) {
+export function approveBooking(id: string, owner?: SchedulingOwnerRef, reviewed?: ReviewedBooking) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/approve`,
     {
       ...ownerParams(owner),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -551,12 +552,14 @@ export function declineBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  reviewed?: ReviewedBooking,
 ) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/decline`,
     {
       ...ownerParams(owner),
       reason,
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -567,6 +570,7 @@ export function cancelBooking(
   owner?: SchedulingOwnerRef,
   /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
   intent?: QuoteVisitCancelIntent,
+  reviewed?: ReviewedBooking,
 ) {
   // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
   return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
@@ -575,13 +579,17 @@ export function cancelBooking(
       ...ownerParams(owner),
       reason,
       ...(intent ? { intent } : {}),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
 
+/** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
+export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
 export function rescheduleBooking(
   id: string,
-  data: { start_at: string; host_user_id?: string; reason?: string },
+  data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -621,7 +629,7 @@ export function collectBookingBalance(
 
 export function reassignBooking(
   id: string,
-  data: { host_user_id: string; reason?: string },
+  data: { host_user_id: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -682,7 +690,7 @@ export function nudgeBooking(
 
 export function proposeReschedule(
   id: string,
-  data: { start_at: string; host_user_id?: string },
+  data: { start_at: string; host_user_id?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -956,21 +964,52 @@ export function createVisit(data: VisitInput, owner?: SchedulingOwnerRef) {
 
 // ─── Waitlist ───────────────────────────────────────────────
 
+export type HostWaitlistEntry = WaitlistEntry & {
+  desired_from?: string | null;
+  desired_to?: string | null;
+};
+
 export function getEventTypeWaitlist(
   eventTypeId: string,
   owner?: SchedulingOwnerRef,
 ) {
-  return get<{ waitlist: WaitlistEntry[] }>(
+  return get<{ waitlist: HostWaitlistEntry[] }>(
     `${ownerBase(owner)}/event-types/${encodeURIComponent(eventTypeId)}/waitlist`,
     ownerParams(owner),
   );
 }
 
-export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef) {
+export interface WaitlistOpening {
+  event_type_id: string;
+  assignment_mode?: EventType["assignment_mode"];
+  start_at: string;
+  end_at: string;
+  price_cents: number;
+  currency: string;
+  timezone: string;
+  service_name: string;
+}
+
+export function getWaitlistOpening(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  occurrence?: Pick<WaitlistOpening, "start_at" | "end_at">,
+) {
+  return get<{ opening: WaitlistOpening }>(
+    `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/opening`,
+    {
+      ...ownerParams(owner),
+      ...(occurrence ? { start_at: occurrence.start_at, end_at: occurrence.end_at } : {}),
+    },
+  );
+}
+
+export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef, opening?: WaitlistOpening) {
   return post<{ ok: true }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/promote`,
     {
       ...ownerParams(owner),
+      ...(opening ? { opening } : {}),
     },
   );
 }

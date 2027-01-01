@@ -8,11 +8,13 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton, whenIn } from './parts';
+import SentPhotos, { type TakeOut } from './SentPhotos';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import { AlarmOfCase, AlarmsLink, AlarmsWaiting, useAlarms } from './AdminAlarms';
 import DutyList, { needsSomebody } from './AdminDuty';
 import AdminLine from './AdminLine';
+import AdminSponsors from './AdminSponsors';
 import { dayOf } from './adminWords';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
@@ -30,6 +32,7 @@ import DayForm, { blankForm } from './crew/DayForm';
 
 type Tab = crewDays.AdminCrewDayTab | 'queue';
 const HREF = '/app/admin/crew-days';
+const ZONE = 'America/Los_Angeles';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['payments', 'Payments'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
@@ -41,6 +44,14 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const open = visit.problem?.status === 'open';
+  const takeOut: TakeOut | null = visit.photo_out ? {
+    id: visit.id, out: visit.photo_out, reload: () => onChange(null),
+    read: async () => (await crewDays.adminDay(visit.crew_day_id)).visits.find((one) => one.id === visit.id),
+    take: async (path) => {
+      await crewDays.adminTakeOutPhoto(visit.id, path);
+      return () => { toast.success('Photo taken out of the report.'); onChange(null); };
+    },
+  } : null;
   const charged = visit.status === 'paid';
   // Stopped work is never charged in full: only a lower amount, or nothing, can close it.
   const halted = Boolean(visit.stop) && !charged;
@@ -88,14 +99,16 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
-          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer?.status === 'checking' ? ', waiting for us' : visit.case.offer?.status === 'no_cover' ? ', nobody was on duty then' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return_insurance && <p className="mb-2 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{visit.case.return_insurance.text}</p>}{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}{visit.case.can?.cover && visit.case.offer && <Cover key={visit.case.offer.id} visit={visit} offer={visit.case.offer} onChange={onChange} />}</div>}
+          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer?.status === 'checking' ? ', waiting for us' : visit.case.offer?.status === 'no_cover' ? ', nobody was on duty then' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return_insurance && <p className="mb-2 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{visit.case.return_insurance.text}</p>}{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" takeOut={takeOut} />}{visit.case.can?.cover && visit.case.offer && <Cover key={visit.case.offer.id} visit={visit} offer={visit.case.offer} onChange={onChange} />}</div>}
           {visit.refund_text && <StateCard tone="info" title="Money on its way back" body={visit.refund_text} />}
           {visit.case.money_text && <p className="text-sm font-medium leading-5 text-app-text">{visit.case.money_text}</p>}
           {visit.case.with_support && open && <Chip tone="warn">Asked Pantopus to decide</Chip>}
           {visit.case.history && visit.case.history.length > 0 && <details className="rounded-xl border border-app-border p-3" open={open}><summary className="min-h-6 cursor-pointer text-sm font-bold leading-6 text-app-text">What happened, {visit.case.history.length} {visit.case.history.length === 1 ? 'step' : 'steps'}</summary><div className="mt-3"><CaseHistory history={visit.case.history} /></div></details>}
         </div>
       )}
-      <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<Photos photos={visit.photos ?? []} label="Photo of the work" /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" /></div>
+      <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<SentPhotos photos={visit.photos ?? []} label="Photo of the work" takeOut={takeOut} /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" />
+        {visit.photos_out === null && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">What was taken out of this report can&apos;t be read right now.</p>}
+        {Boolean(visit.photos_out?.length) && <ul className="space-y-1">{visit.photos_out?.map((one, i) => <li key={i} className="text-[0.8125rem] leading-6 text-app-text-secondary">Taken out by {one.by === 'pantopus' ? 'Pantopus' : 'the crew'}, {whenIn(one.at, ZONE)}. {one.photo ? <a href={one.photo} target="_blank" rel="noreferrer" aria-label={`See photo ${i + 1} that was taken out`} className="whitespace-nowrap font-semibold text-app-link underline">See it</a> : "It can't be opened right now."}</li>)}</ul>}</div>
       <CaseMinutes visitId={visit.id} />
       </div>
       {(open || visit.can_refund) && (
@@ -207,6 +220,16 @@ function QueueList({ queue }: { queue: Queue }) {
   );
 }
 
+/** Stored photos that no report, price or message names. To be read: nothing deletes them. */
+function UnusedPhotos({ found }: { found: crewDays.AdminCrewDayList['photos_not_named'] }) {
+  if (!found) return null;
+  if (!found.photos.length) return <p className="text-sm leading-5 text-app-text-secondary">{found.text}</p>;
+  return (
+    <details className="group rounded-2xl border border-app-border bg-app-surface p-4"><summary className="flex min-h-6 cursor-pointer list-none items-start gap-2 text-sm leading-5 text-app-text [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden /><span><span className="font-semibold">Unused photos.</span> {found.text}</span></summary>
+      <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{found.photos.map((one, i) => <li key={i}><Link href={`/app/admin/crew-days/d/${one.crew_day_id}#visit-${one.booking_id}`} className="block min-h-11 py-2 text-sm leading-5 text-app-link hover:underline"><span className="font-semibold">{one.title ?? 'A visit that was removed'}</span><span className="block text-app-text-secondary">{[one.sent_for, `since ${one.since}`].filter(Boolean).join(', ')}</span></Link></li>)}</ul></details>
+  );
+}
+
 /** Reminders for next season whose sending nobody knows the end of. They are never sent again, so there is only their visit to look at. */
 function SeasonsNotKnown({ seasons }: { seasons: crewDays.AdminCrewDayList['seasons_not_known'] }) {
   if (!seasons?.text) return null;
@@ -296,6 +319,8 @@ export default function AdminCrewDays() {
             <DutyList linked duty={(list?.duty ?? []).filter(needsSomebody)} staff={list?.staff} onDuty={() => load('queue')} />
             {queue && <QueueList queue={queue} />}
             <SeasonsNotKnown seasons={list.seasons_not_known} />
+            <UnusedPhotos found={list.photos_not_named} />
+            <AdminSponsors />
             <DutyList linked duty={(list?.duty ?? []).filter((one) => !needsSomebody(one))} staff={list?.staff} onDuty={() => load('queue')} />
           </div>
           <div className="space-y-4">
@@ -346,6 +371,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
       {day.status === 'pending_review' && <Card title="Open this day?"><div className="space-y-3"><Field label="Note to the crew" hint="Needed when you ask for changes.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><div className="flex gap-2.5"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('yes', () => crewDays.adminReview(day.id, true, note.trim()))}><Busy on={busy === 'yes'}>Approve and open</Busy></button><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => void run('no', () => crewDays.adminReview(day.id, false, note.trim()))}><Busy on={busy === 'no'}>Ask for changes</Busy></button></div></div></Card>}
       <Card title="Money"><Rows rows={([['Homes pay', money.customer_total_cents], ...(money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]] : [['Pantopus fee', money.commission_cents], ['Card fees the crew pays', money.card_fee_cents]]) as [string, number][], ['Projected to the crew', money.projected_net_cents], ['Collected', money.collected_cents], ['Awaiting payout', money.awaiting_payout_cents], ['Paid out', money.paid_out_cents], ['Refunded', money.refunded_cents]] as const).map(([label, cents]) => ({ label, value: formatCents(cents) }))} /></Card>
       <Link href={`/app/admin/crew-days/economics?day=${day.id}`} className={`${secondaryButton} !w-auto`}>What this day leaves Pantopus</Link>
+      <AdminSponsors key={day.id} day={day} />
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>

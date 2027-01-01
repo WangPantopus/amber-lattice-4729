@@ -128,13 +128,14 @@ async function wanting(day, room) {
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
   const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
-  const places = require('./places').leftOf(day, card.committed);
+  const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
+  const least = require('./dayTime').shortest(day);
   const { free, longest } = reads.freeOn(day, rows);
-  const enough = day.minutes_per_home ? longest >= day.minutes_per_home : null;
+  const enough = day.minutes_per_home ? longest >= least : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
-  const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, day.minutes_per_home)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
+  const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, least)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
   const canAdd = Boolean(reader.canEdit && waiting && !places && enough && !day.pilot?.places?.wanted && day.capacity < rules.CAPACITY.max);
   // On a full day free minutes only say something to who could add a place.
   const time = day.minutes_per_home && (places || canAdd);
@@ -154,14 +155,26 @@ async function dayOf(day, rows, reader, learnedOf) {
   };
 }
 
+/** What this person may see and do at this crew: { canEdit, seesMoney }. */
+async function readerOf(businessId, userId) {
+  const { crewAccess } = require('./days');
+  const [canEdit, finance] = await Promise.all([crewAccess(businessId, userId, 'profile.edit'), crewAccess(businessId, userId, 'finance.view')]);
+  return { canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
+}
+
+/** One coming day as its card on that page, for somebody of its crew, or null when it takes no homes now (./namedReads.js). `day` and `rows` were read, and whose they are was asked. */
+async function forDay(day, rows, userId) {
+  const reader = await readerOf(day.business_user_id, userId);
+  return { reader, card: require('./bookings').isTaking(day) ? await dayOf(day, rows, reader, (service) => learned(day.business_user_id, service)) : null };
+}
+
 /** GET /business/:id/grow */
 async function page(businessId, userId) {
   const { crewAccess } = require('./days');
   if (!/^[0-9a-f-]{36}$/i.test(String(businessId)) || !(await crewAccess(businessId, userId)).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that business.');
-  const [canEdit, finance, routes] = await Promise.all([crewAccess(businessId, userId, 'profile.edit'), crewAccess(businessId, userId, 'finance.view'), paidRoutes.view('crew')]);
+  const [reader, routes] = await Promise.all([readerOf(businessId, userId), paidRoutes.view('crew')]);
   // Beside whether anything paid is taken at all: whether this crew takes part.
   const paid = require('./pilot').forCrew(routes, businessId);
-  const reader = { canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('business_user_id', businessId).eq('status', 'open').gt('booking_closes_at', new Date().toISOString()).order('service_date').order('window_start').limit(50);
   if (error) throw store.unavailable('grow_days', error);
   const all = (data || []).filter((day) => require('./bookings').isTaking(day));
@@ -174,4 +187,4 @@ async function page(businessId, userId) {
   return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
-module.exports = { page, learned, learnedFrom };
+module.exports = { page, forDay, learned, learnedFrom };

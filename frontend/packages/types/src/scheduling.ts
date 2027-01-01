@@ -848,6 +848,8 @@ export interface BookingManageView {
 }
 
 export interface PublicWaitlistInput {
+  /** The public business terms shown before the customer asked for an opening. */
+  terms_revision?: string;
   /** The service the customer saw when giving consent. Slugs can change. */
   expected_event_type_id?: string;
   /** Reuse for the same customer's unchanged waitlist request only. */

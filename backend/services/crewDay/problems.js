@@ -201,6 +201,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 15 * 60 * 1000) {
     throw new CrewDayError(409, 'CHANGED', 'A charge may be going through right now. Refresh in a minute and try again.');
   }
+  await require('./debits').mustBeFree(booking);
   // Before the charge, money off means less is charged; all of it means nothing is.
   if (amount === left) {
     const cancelled = await settle(booking, day, operatorId, 'refunded', note, { status: 'cancelled', cancelled_by: 'operator', cancelled_at: nowIso(), cancel_reason: 'waived' });

@@ -188,6 +188,8 @@ async function runDeadlines({ now = new Date() } = {}) {
   Object.assign(result, await require('./offers').run());
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
   Object.assign(result, await require('./pool').run(now.getTime()));
+  Object.assign(result, await require('./reservations').run(now.getTime()).catch((err) => { logger.warn('crewDay.reservations_later', { error: err.message }); return { reservations_ended: 0 }; }));
+  Object.assign(result, await require('./tripGroups').run(now).catch((err) => { logger.warn('crewDay.groups_later', { error: err.message }); return { groups_sent: 0 }; }));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
@@ -217,9 +219,12 @@ async function runDeadlines({ now = new Date() } = {}) {
       return false;
     }
     if (!b.missed_at) {
-      const missed = await money.patch(b.id, { missed_at: at, status: 'booked', eta_start: null, eta_end: null }, (q) => q.in('status', rules.ON_ROUTE).is('missed_at', null).is('started_at', null));
+      // As it is by now, and its hold goes with the same write: the crew may still report the work, or offer another date.
+      const last = await money.readBooking(b.id);
+      if (last?.service_date !== b.service_date || last.window_end !== b.window_end) return false;
+      const missed = await money.patch(b.id, money.withoutHold(last, { missed_at: at, status: 'booked', eta_start: null, eta_end: null }), (q) => money.asRead(last)(q.in('status', rules.ON_ROUTE).is('missed_at', null).is('started_at', null)));
       if (!missed) return false;
-      await money.letGo(missed);
+      await money.finishRelease(last, missed);
       await store.addEvent({ day, booking: missed, actorRole: 'system', kind: 'visit_missed', data: { blocked: Boolean(b.cant_get_in_at) }, visibleTo: 'both' });
       // As it is after its hold was let go: whether the bank has answered.
       await notices.missed(day, await money.readBooking(missed.id).catch(() => null) || missed).catch(() => {});

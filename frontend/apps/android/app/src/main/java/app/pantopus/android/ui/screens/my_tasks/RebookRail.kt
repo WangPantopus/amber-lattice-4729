@@ -18,8 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.gigs.RebookableGigDto
@@ -217,11 +216,15 @@ fun RebookRail(
     onRebook: (RebookableGigDto) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: RebookRailViewModel = hiltViewModel(),
+    refreshVersion: Int = 0,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    DisposableEffect(viewModel) { onDispose { viewModel.retire() } }
-    LaunchedEffect(viewModel) { viewModel.load() }
+    // A block or profile change on another device can hide a past helper.
+    LifecycleResumeEffect(viewModel, refreshVersion) {
+        viewModel.load()
+        onPauseOrDispose { viewModel.retire() }
+    }
 
     val loaded = state as? RebookRailViewModel.State.Loaded ?: return
     val items = loaded.items

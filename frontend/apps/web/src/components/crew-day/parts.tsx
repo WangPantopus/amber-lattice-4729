@@ -197,12 +197,13 @@ export function DollarInput({ cents, onCents, parse, ...props }: Omit<InputHTMLA
   );
 }
 
-export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false }: {
+export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false, describedBy }: {
+  /** The ids of words elsewhere on the page that this is a yes to. */ describedBy?: string;
   checked: boolean; onChange: () => void; title: ReactNode; detail?: ReactNode; aside?: ReactNode; type?: 'radio' | 'checkbox'; name?: string; disabled?: boolean; /** In the business's own colour. */ crew?: boolean;
 }) {
   return (
     <label className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? (crew ? 'border-app-business bg-app-business-bg' : 'border-primary-600 bg-app-info-bg') : 'border-app-border-strong bg-app-surface hover:bg-app-hover'} ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
-      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
+      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} aria-describedby={describedBy} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
       <span className="min-w-0 flex-1 text-[0.9375rem] font-medium leading-6 text-app-text">{title}{detail && <span className="block text-[0.8125rem] font-normal leading-5 text-app-text-secondary">{detail}</span>}</span>
       {aside && <span className="flex-none text-[0.9375rem] font-semibold leading-6 tabular-nums text-app-text">{aside}</span>}
     </label>
@@ -214,14 +215,14 @@ export function Problem({ children }: { children: ReactNode }) {
 }
 
 /** Small pictures that open in full. `lead`: the first is shown large. */
-export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean }) {
+export function Photos({ photos, label, lead = false, under }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean; /** What stands under one picture. */ under?: (photo: crewDays.CrewDayPhoto, i: number) => ReactNode }) {
   if (!photos.length) return null;
   return (
     <ul className="flex flex-wrap gap-2">
       {photos.map((photo, i) => (
         <li key={photo.path} className={!lead ? undefined : i === 0 ? 'w-full' : 'w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.34rem)]'}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a></li>
+          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a>{under?.(photo, i)}</li>
       ))}
     </ul>
   );
@@ -235,8 +236,8 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
       {steps.map((step, i) => (
         <li key={step.key ?? i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
           {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
-          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
-          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
+          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${(DOTS[step.state] ?? DOTS.next)[0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
+          <span className="min-w-0"><span className="sr-only">{(DOTS[step.state] ?? DOTS.next)[1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
         </li>
       ))}
     </ol>
@@ -247,3 +248,15 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
 export const WhoSees = ({ lines, className = '', children }: { lines: crewDays.CrewDaySees[]; className?: string; children?: ReactNode }) => (
   <Card title="Who sees your address" className={className}><ul className="space-y-2">{lines.map((line) => <li key={line.key} className="flex items-start gap-2 text-sm leading-5 text-app-text-strong"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-text-secondary" aria-hidden />{line.text}</li>)}</ul>{children}</Card>
 );
+
+/** What a home gets back, beside the price. The words are the server's, and the price above stays the price. */
+export function CreditLine({ credit }: { credit: { text: string; note: string | null; payer_name?: string | null; state?: string } }) {
+  return (
+    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+      <p className="text-sm font-semibold leading-5 text-app-text">{credit.text}</p>
+      {credit.state !== 'none' && credit.payer_name && !credit.text.includes(credit.payer_name) && !credit.note?.includes(credit.payer_name)
+        && <p className="mt-1 break-words text-sm text-app-text-strong">Sponsored by {credit.payer_name}</p>}
+      {credit.note && <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">{credit.note}</p>}
+    </div>
+  );
+}

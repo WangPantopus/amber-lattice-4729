@@ -256,15 +256,18 @@ class BusinessOwnerViewModel
                             ?.let { (businesses.publicBusiness(it, source = null, countsView = false) as? NetworkResult.Success)?.data }
                     }
                 val dash = dashboardRead.await()
+                if (!isCurrent(request)) return@coroutineScope
                 if (dash is NetworkResult.Failure) {
+                    waiting?.notePickups(businessId, null)
                     publish(request, mapDashboardFailure(dash.error))
                     return@coroutineScope
                 }
                 val dashboard = (dash as NetworkResult.Success).data
+                val access = dashboard.access ?: BusinessAccessDto()
+                waiting?.notePickups(businessId, dashboard.pickupWaiting.takeIf { access.allows(BusinessPermission.ORDERS_MANAGE) })
                 waiting?.noteRefunds(businessId, dashboard.refundAsks)
                 waiting?.noteTables(businessId, dashboard.tableRequests)
                 waiting?.noteCrewDays(businessId, dashboard.crewDayRequests)
-                val access = dashboard.access ?: BusinessAccessDto()
                 val publicData = publicRead.await()
                 val renderData =
                     publicData ?: when (val result = ownerProfileData(payload, access)) {

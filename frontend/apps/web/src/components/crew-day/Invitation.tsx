@@ -16,7 +16,7 @@ import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
 import { useShown } from './newest';
-import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
+import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 /** On the day itself an opening is offered this long after the last answer, and no longer. */
@@ -104,8 +104,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   useEffect(() => {
     if (!only || startedWith.current) return;
     startedWith.current = true;
-    setDraft((now) => (now.homeId || now.typed || now.address || now.kept ? now : { ...now, homeId: only }));
-  }, [only]);
+    setDraft((now) => (now.homeId || now.typed || now.address || now.kept ? now : { ...now, homeId: only, answers: day.packages?.said.find((one) => one.home_id === only)?.answers }));
+  }, [only, day.packages]);
   const go = (next: Step) => {
     setProblem('');
     setPressed(false);
@@ -160,6 +160,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const options = joins ? day.price_options.filter((one) => today?.option_ids.includes(one.id)) : day.price_options;
   // Nobody can come and look first today.
   const addOns = joins ? day.add_ons.filter((one) => !one.needs_look) : day.add_ons;
+  const waitlist = !isOpen || options.some((option) => option.id === (ready.answer?.fit?.option_id ?? draft.optionId) && option.open === false);
   const crewName = day.crew?.name ?? 'the crew';
   const mine = day.viewer?.role === 'household' && day.viewer.booking_id ? `/app/crew-days/bookings/${day.viewer.booking_id}` : null;
   const crewSide = day.viewer?.role === 'crew' && day.crew ? `/app/businesses/${day.crew.business_user_id}/crew-days/d/${day.id}` : null;
@@ -230,6 +231,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
                 ) : isOpen && !reserved && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
                 {isOpen && !reserved && <BothWays price={price} of={several ? price?.label : null} />}
+                {!reserved && day.credit && <CreditLine credit={day.credit} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
               {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}
@@ -250,7 +252,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             <div className="order-2">{actions}</div>
             {!calledOff && !reserved && (several || day.add_ons.length > 0) && (
               <Card title={withTax ? 'Prices including tax' : 'Prices'} className="order-3">
-                <Rows rows={[...day.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
+                <Rows rows={[...day.price_options.map((o) => ({ label: o.open === false ? `${o.label} · Full for now. You can join the waitlist.` : o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
               </Card>
             )}
             {canPrice && <Card title={joins ? 'Canceling and paying' : 'Rain, canceling and paying'} className="order-5">
@@ -270,14 +272,15 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
           <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{day.service_label} on {day.street_label}, {day.date_text}</p>
           {step === 'price' && (
             <form ref={form} noValidate className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); next(); }}>
-              <HomeDetails code={code} options={options} addOns={addOns} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} pressed={pressed} />
+              <HomeDetails code={code} packages={day.packages} options={options} addOns={addOns} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} pressed={pressed} />
               <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
                 {ready.answer && <PriceCard answer={ready.answer} />}
+                {ready.answer && isOpen && waitlist && <p className="text-sm leading-5 text-app-text-secondary">Full for now. You can join the waitlist.</p>}
                 <div className={`${footBar} space-y-2`}>
                   <Problem>{problem}</Problem>
                   <div className="flex items-center gap-4">
                     {ready.total !== null && !ready.missing && <p className="flex-none text-xl font-bold leading-6 tabular-nums">{dollars(ready.total)}{withTax && <span className="block text-[0.8125rem] font-normal leading-4 text-app-text-secondary">{withTax}</span>}</p>}
-                    <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{signedIn && !isOpen ? 'Join the waitlist' : signedIn && ready.answer?.needs_look ? 'Request my quote' : 'Continue'}</Busy></button>
+                    <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{signedIn && waitlist ? 'Join the waitlist' : signedIn && ready.answer?.needs_look ? 'Request my quote' : 'Continue'}</Busy></button>
                   </div>
                   <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">No card needed yet. This doesn&apos;t reserve a spot.</p>
                 </div>
@@ -297,7 +300,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 </Card>
                 <div className={`${footBar} space-y-2`}>
                   <Problem>{problem}</Problem>
-                  <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{!isOpen ? 'Join the waitlist' : ready.answer?.needs_look ? 'Request my quote' : 'Continue'}</Busy></button>
+                  <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{waitlist ? 'Join the waitlist' : ready.answer?.needs_look ? 'Request my quote' : 'Continue'}</Busy></button>
                   <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">We email you a code. Nothing is reserved yet.</p>
                 </div>
               </div>

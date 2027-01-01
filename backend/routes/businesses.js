@@ -1508,7 +1508,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
     // What stands for a proven phone number, the payment company's number for the account and how it is secured never leave the server.
-    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth']) delete bizUser[field];
+    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth', 'identity_verified_at', 'identity_check']) delete bizUser[field];
 
     // A check that fails answers false: the number stays out then too.
     const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
@@ -1610,6 +1610,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // The business's Wave F switch (business_insights_v2, evaluated for the business as every Wave F route does), so the
     // apps' navigation (Customers, Insights) can decide before Insights loads.
     const insightsV2 = await businessInsights.v2On(businessId).catch(() => false);
+    const { locationPlan } = require('../services/businessMoney/locationPlan');
     // Storefront ordering (Wave D): the ordering settings as this member may see them, and, for those who run the
     // order queue, how many orders wait to be accepted. Left out when they can't be read; the rest still loads.
     const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
@@ -1634,7 +1635,10 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     res.json({
       business: bizUser,
       profile: teamProfile(profile, can('catalog.manage')),
-      locations: locations || [],
+      locations: (locations || []).map((location) => ({
+        ...location,
+        location_plan: locationPlan(location, can('finance.view')),
+      })),
       team: teamMembers || [],
       catalog: catalogItems || [],
       // How many there are: `catalog` is the first 50.
