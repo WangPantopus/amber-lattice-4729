@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
+import { useCrewTeams } from './RouteTeam';
 import { onlyPayouts } from './pilot';
 
 /** What the first action is for, the same on every client. */
@@ -79,6 +80,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
   useEffect(load, [load]);
+  const teams = useCrewTeams(list?.can_edit ? businessId : null);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
   const rows = (days: crewDays.CrewDayCard[]) => <div className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</div>;
   // Today, and what an earlier day still has open, stand apart from what is only coming.
@@ -120,6 +122,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           {filling && <Link href={`/app/businesses/${businessId}/crew-days/grow`} className={quietButton}><TrendingUp className="h-4 w-4" aria-hidden />Fill your coming days</Link>}
           {list.can_edit && <>
             <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
+            {teams.page && <Link href={`/app/businesses/${businessId}/crew-days/teams`} className={quietButton}><Truck className="h-4 w-4" aria-hidden />Teams and equipment</Link>}
             {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
             <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
             {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
