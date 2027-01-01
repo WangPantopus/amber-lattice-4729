@@ -172,7 +172,8 @@ async function pick(businessUserId, body = {}, day = null) {
 // ── What takes a team's time ───────────────────────────────────
 
 /** Of the crew's jobs on a date (./days.js, jobsFor), those that take this day's team, its people or its equipment. Any other day's, or none, reads them all, as before. */
-async function only(day, jobs) {
+async function only(day, all) {
+  const jobs = require('./calendars').others(day, all);
   if (!on() || !day.team_id || !jobs.length) return jobs;
   const [people, equipment] = [idsOf(day.assigned_user_ids), idsOf(day.equipment_ids)];
   const bookings = jobs.filter((job) => job.host).map((job) => job.id);
@@ -275,7 +276,7 @@ const AROUND_MS = 12 * HOUR_MS;
 // ── What the crew's pages read ─────────────────────────────────
 
 /** What a planner has to do about an open day of a team: [text]. Nothing of it was cancelled. */
-async function needsOf(day, { teams, equipment, barriers, members, others }) {
+async function needsOf(day, { teams, equipment, barriers, members, others, calendars, visits }) {
   const team = teams.find((one) => one.id === day.team_id);
   if (!team) return [];
   const out = [];
@@ -291,14 +292,16 @@ async function needsOf(day, { teams, equipment, barriers, members, others }) {
     out.push(found.code === 'TOO_CLOSE' ? `${names}: the way between this day and ${where} needs ${said(found.needs)}${found.around.length ? `, with the way around ${listed(found.around.map((one) => one.name))}` : ''}, and there ${found.has === 1 ? 'is' : 'are'} ${found.has}. Bring something or somebody else, or ask homes about another time.`
       : `${names}: also needed for ${where}. Bring something or somebody else.`);
   }
+  if (calendars) out.push(...require('./calendars').needsOf(day, calendars, visits.get(String(day.id)) || []));
   return out;
 }
 
 async function context(businessUserId, coming = null) {
-  const [teams, equipment, barriers, members, ahead] = await Promise.all([teamsOf(businessUserId, { archived: true }), equipmentOf(businessUserId, { archived: true }), barriersOf(businessUserId), membersOf(businessUserId), coming || comingDays(businessUserId)]);
+  const [teams, equipment, barriers, members, ahead, calendars] = await Promise.all([teamsOf(businessUserId, { archived: true }), equipmentOf(businessUserId, { archived: true }), barriersOf(businessUserId), membersOf(businessUserId), coming || comingDays(businessUserId), require('./calendars').context(businessUserId)]);
+  const visits = calendars?.rows.length ? await store.bookingsByDay(ahead.map((day) => day.id)) : new Map();
   const spans = ahead.map((day) => busy.spanOf(day.service_date, rules.hhmm(day.window_start), rules.hhmm(day.window_end), day.timezone));
   const others = ahead.length ? await busy.spansOf(businessUserId, Math.min(...spans.map((one) => one.startMs)) - AROUND_MS, Math.max(...spans.map((one) => one.endMs)) + AROUND_MS) : [];
-  return { teams, equipment, barriers, members, ahead, others };
+  return { teams, equipment, barriers, members, ahead, others, calendars, visits };
 }
 
 /** `team` on the crew's page of a day: { id, name, equipment, needs }, or null. */
@@ -311,7 +314,7 @@ async function view(day, { canEdit = false } = {}) {
   return { id: team.id, name: team.name, equipment: all.equipment.filter((one) => idsOf(day.equipment_ids).includes(one.id)).map(({ id, name }) => ({ id, name })), needs: canEdit && ahead ? await needsOf(day, all) : [] };
 }
 /** The names of a business's teams, for lists: id → name. Null while it is off. */
-const names = async (businessUserId) => (on() ? new Map((await teamsOf(businessUserId, { archived: true })).map((team) => [team.id, team.name])) : null);
+const names = async (businessUserId, { live = false } = {}) => (on() ? new Map((await teamsOf(businessUserId, { archived: !live })).map((team) => [team.id, team.name])) : null);
 
 const dayRef = (day) => ({ id: day.id, title: day.title, date_text: dayText(day.service_date) });
 
@@ -556,7 +559,8 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   const people = await namesOf(spans.flatMap((one) => one.userIds || []));
   const dates = Array.from({ length: many }, (_, i) => start.plus({ days: i }).toISODate());
   const told = (kind, date, hours, more = {}) => ({ date, date_text: dayText(date), start: hours.start, end: hours.end, time_text: rules.formatWindow(hours.start, hours.end), kind, title: null, crew_day_id: null, shares: [], ...more });
-  const timed = (kind, first, last) => dates.map((date) => [date, days().onDate(Date.parse(first), Date.parse(last), date, zone)]).filter(([, hours]) => hours).map(([date, hours]) => told(kind, date, hours));
+  const ms = (at) => (typeof at === 'number' ? at : Date.parse(at));
+  const timed = (kind, first, last) => dates.map((date) => [date, days().onDate(ms(first), ms(last), date, zone)]).filter(([, hours]) => hours).map(([date, hours]) => told(kind, date, hours));
   const nameOf = new Map(teams.map((team) => [team.id, team.name]));
   const shares = (one) => spans.filter((other) => other.day_id !== one.day_id && other.date === one.date && other.team_id && other.team_id !== one.team_id).map((other) => {
     const both = [...(one.userIds || []).filter((id) => (other.userIds || []).includes(id)).map((id) => people.get(id) || 'Somebody'), ...idsOf(one.equipment_ids).filter((id) => idsOf(other.equipment_ids).includes(id)).map((id) => equipment.find((e) => e.id === id)?.name || 'Something')];
@@ -565,7 +569,8 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   const routes = spans.filter((one) => dates.includes(one.date)).map((one) => ({ team_id: one.team_id, people: one.userIds || [], equipment: idsOf(one.equipment_ids), all: !one.team_id && !one.userIds,
     list: [told(one.moved ? 'moved_visit' : 'crew_day', one.date, { start: rules.hhmm(one.window_start), end: rules.hhmm(one.window_end) }, { title: one.title, crew_day_id: one.day_id, shares: shares(one) })] }));
   const appointments = bookings.map((b) => ({ team_id: null, people: b.host_user_id ? [String(b.host_user_id)] : [], equipment: held.filter((row) => String(row.booking_id) === String(b.id)).map((row) => String(row.unit_id)), all: !b.host_user_id, list: timed('appointment', b.guard_start || b.start_at, b.guard_end || b.end_at) }));
-  const all = [...routes, ...appointments, ...asked.map((d) => ({ team_id: null, people: [], equipment: [], all: true, list: timed('request', d.scheduled_start_at, d.scheduled_end_at) }))];
+  const outside = (await require('./calendars').jobs(businessUserId, start.toMillis(), end.toMillis())).map((job) => ({ team_id: job.team_id, people: job.team, equipment: [], all: false, list: timed('calendar', job.startMs, job.endMs) }));
+  const all = [...routes, ...appointments, ...outside, ...asked.map((d) => ({ team_id: null, people: [], equipment: [], all: true, list: timed('request', d.scheduled_start_at, d.scheduled_end_at) }))];
   const inOrder = (list) => list.flatMap((one) => one.list).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const its = (one, team) => !one.all && (one.team_id ? one.team_id === team.id : one.people.some((id) => idsOf(team.people).includes(id)) || one.equipment.some((id) => idsOf(team.equipment_ids).includes(id)));
   return { from, days: many, teams: teams.map((team) => ({ id: team.id, name: team.name, spans: inOrder(all.filter((one) => its(one, team))) })), business: inOrder(all.filter((one) => one.all)) };
@@ -597,4 +602,4 @@ async function setFar(teamId, operatorId, { allowed, note } = {}) {
   return { team: data };
 }
 
-module.exports = { on, REACHES, AROUND_MS, mustFit, blocks, pick, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
+module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };

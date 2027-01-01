@@ -18,6 +18,7 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const calendars = require('./calendars');
 const teams = require('./teams');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
@@ -583,11 +584,18 @@ const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.wind
 /** Whether two offers would take the same team. One that names none takes the whole business. */
 function sameTeam(a, b) { return !teams.on() || !a.team_id || !b.team_id || a.team_id === b.team_id; }
 
+/** The day this offer would be, with who goes. It has no id yet: what its crew says of a calendar is kept when the day opens. */
+async function dayThatGoes(offer, request) {
+  const its = calendars.on() && offer.team_id ? await teams.pick(offer.business_user_id, { team_id: offer.team_id }) : null;
+  return { ...dayOf(offer, request), business_user_id: offer.business_user_id, timezone: request.timezone, assigned_user_ids: [], team_id: null, ...its, id: null };
+}
+
 /** What stands in the way of opening the day now: { clash, late }, and with teams (./teams.js) { not }: why its team can't go, in words. */
 async function check(offer, request) {
   const all = (await days.jobsFor(offer.business_user_id, offer.service_date, request.timezone)).jobs;
   const its = offer.team_id ? await teams.pick(offer.business_user_id, { team_id: offer.team_id }).catch((err) => { if (err.code !== 'TEAM_NEEDED') throw err; return { not: err.message }; }) : null;
-  const jobs = (its?.team_id ? await teams.only(its, all) : all).map(days.toShow);
+  const as = { ...dayOf(offer, request), timezone: request.timezone };
+  const jobs = (its?.team_id ? await teams.only({ ...as, ...its }, all) : calendars.others(as, all)).map(days.toShow);
   const told = its?.team_id ? await teams.tell({ id: null, busy: [], ...dayOf(offer, request), ...placeOf(offer, request), ...its }) : null;
   return { jobs, not: its?.not || (told?.free === false ? told.text : null), clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
 }
@@ -609,7 +617,7 @@ async function calendar(offerId, userId) {
       text: !works.can_open ? works.open_text : not || (waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.') };
   }
   const mine = forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null });
-  const text = status !== 'chosen' ? mine.text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
+  const text = status !== 'chosen' ? mine.text : clash ? `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : not ? not : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
   return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !not && !waits && paid.open, text };
 }
@@ -624,9 +632,10 @@ async function confirm(offerId, userId, body = {}) {
   const pooled = pool.isPooled(request);
   const from = pooled ? 'pending' : 'chosen';
   if (standing(offer) !== from) throw refuse('OFFER_ENDED', pooled ? 'This offer has ended. Send a fresh one.' : offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
+  await calendars.mustRead(await dayThatGoes(offer, request), { checked: body.calendar_checked, userId });
   if (!pooled && await liftBlocked([offer], new Map([[String(request.id), request]]))) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   const { clash, late } = await check(offer, request);
-  if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
+  if (clash) throw refuse('CALENDAR_CLASH', `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
@@ -663,7 +672,7 @@ async function untaxedOf(offers) {
 }
 
 /** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
-async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null } = {}) {
+async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null, calendar_checked: checked = false } = {}) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
     capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
@@ -679,7 +688,7 @@ async function openFrom(offer, request, userId, { discoverable = false, team_id:
   }
   try {
     await require('./duty').handOver(request, draft, offer.service_date);
-    return await days.openDay(draft.id, userId, {}, { asSent: true });
+    return await days.openDay(draft.id, userId, { calendar_checked: checked }, { asSent: true });
   } catch (err) {
     if (!pooled) await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
     await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');

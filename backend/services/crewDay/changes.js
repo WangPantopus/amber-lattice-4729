@@ -138,6 +138,8 @@ async function proposeDates(dayId, userId, body = {}) {
     if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
   }
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
+  await require('./calendars').mustBeFree(day, { dates });
   // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
   // may move again: its homes go with it from wherever the last rain put them.
   const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b));
@@ -164,6 +166,8 @@ async function proposeForHome(bookingId, userId, body = {}) {
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   for (const to of dates) if (!await require('./moved').hasPlace(day, booking, to.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(to.date)} is full by now. Offer another date.`, { field: 'dates' }); // eslint-disable-line no-restricted-syntax, no-await-in-loop
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
+  await require('./calendars').mustBeFree(day, { dates });
   for (const [i, to] of dates.entries()) { // eslint-disable-line no-restricted-syntax
     if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${rules.formatDay(to.date)}. Offer another date.`, { field: `dates.${i}.date` }); // eslint-disable-line no-await-in-loop -- three at most
   }

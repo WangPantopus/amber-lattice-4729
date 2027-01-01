@@ -207,6 +207,11 @@ async function waitlisted(day, booking) {
   await household(day, booking, { type: visit('waitlisted'), title: `You're on the waitlist for ${day.title}`, push: false,
     body: 'Every spot is taken right now. If one opens, we\'ll email you your price. No card needed.', button: 'See your place' });
 }
+/** The crew's time changed outside Pantopus, and the spot this home was offered doesn't fit any more (./calendars.js). */
+async function backInLine(day, booking) {
+  await household(day, booking, { type: visit('waitlisted'), title: `Back on the waitlist for ${day.title}`,
+    body: 'The crew\'s time changed. The spot we offered you isn\'t open right now. You are still in line, and nothing was charged. If a spot opens again, we\'ll email you your price.', button: 'See your place' });
+}
 async function replyLate(day, booking) {
   await household(day, booking, { type: visit('reply_late'), title: 'Your price is running late', body: `${await crewName(day)} hasn't answered in time. You can keep waiting, ask about another day, or close your request. No spot was reserved and no card was used.`, button: 'Choose what to do' });
   await crew(day, { type: visit('quote_late'), title: 'A home is still waiting for its price', body: `${day.title}: your time to answer has passed.`, booking, mail: true, button: 'Send the quote' });
@@ -873,7 +878,7 @@ module.exports = {
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
-  refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
+  backInLine, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,

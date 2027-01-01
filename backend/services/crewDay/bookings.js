@@ -718,6 +718,8 @@ async function offerSpots(dayId) {
   for (let left = 3 * rules.CAPACITY.max; left > 0; left -= 1) {
     const day = await require('./places').keep(await store.getDay(dayId));
     if (!day || !isTaking(day)) return offered;
+    // Not while a calendar of the crew's can't be read: what stands in it may take the very time (./calendars.js).
+    if (!await require('./calendars').known(day)) return offered;
     const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
       .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
     if (error) throw store.unavailable('waitlist', error);

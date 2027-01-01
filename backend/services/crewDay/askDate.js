@@ -216,6 +216,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   pilot.mustFit(day, to, { field: 'date' });
   if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
