@@ -59,13 +59,57 @@ const cyclesOf = (businessId) => clock.everyRow(() => supabaseAdmin.from('CrewDa
 
 // ── From whoever bills ─────────────────────────────────────────
 
+// The notice identifies a bill. Only the billing owner's verified read can
+// establish the amount paid, the provider version or a subsequent refund.
+const timeKeys = ['starts_at', 'ends_at', 'paid_at', 'refunded_at'];
+const billKeys = ['source', 'ref', 'business_user_id', 'location_id', 'tier', 'price_cents', 'version', 'refunded_cents'];
+const sameBill = (a, b) => billKeys.every(key => a[key] === b[key]) && timeKeys.every(key =>
+  a[key] == null && b[key] == null ? true : Date.parse(a[key]) === Date.parse(b[key]));
+
+function verifiedCycle(notice, receipt, now = Date.now()) {
+  const bill = receipt?.cycle;
+  if (receipt?.verified !== true || receipt.revision !== revision || receipt.currency !== 'usd' || !bill ||
+      !sameBill({ ...notice, refunded_cents: notice.refunded_cents ?? 0 }, bill) ||
+      !/^[a-z_]{2,30}$/.test(bill.source) || typeof bill.ref !== 'string' || !bill.ref.trim() || bill.ref.length > 200 ||
+      !Number.isSafeInteger(bill.version) || bill.version < 0 || !Object.hasOwn(TIERS, bill.tier) ||
+      !Number.isSafeInteger(bill.price_cents) || bill.price_cents <= 0 || !Number.isSafeInteger(bill.refunded_cents) ||
+      bill.refunded_cents < 0 || bill.refunded_cents > bill.price_cents || (bill.refunded_cents === 0) !== (bill.refunded_at == null) ||
+      !timeKeys.every(key => (key === 'refunded_at' && bill[key] == null) ||
+        (typeof bill[key] === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/.test(bill[key]) && Number.isFinite(Date.parse(bill[key])))) ||
+      Date.parse(bill.paid_at) > now || receipt.paidThrough !== Date.parse(bill.ends_at) || Date.parse(bill.starts_at) >= receipt.paidThrough ||
+      (bill.refunded_at && (Date.parse(bill.refunded_at) < Date.parse(bill.paid_at) || Date.parse(bill.refunded_at) > now))) throw stale();
+  return Object.fromEntries([...billKeys, ...timeKeys].map(key => [key, bill[key] ?? null]));
+}
+
+async function readBill(notice) {
+  if (typeof RULES.source?.bill !== 'function') throw notReady();
+  let receipt;
+  try {
+    receipt = await RULES.source.bill({ source: notice.source, ref: notice.ref });
+  } catch {
+    throw notReady();
+  }
+  return verifiedCycle(notice, receipt);
+}
+
 /** A paid month, as its bill says it. Safe to repeat; a newer version tells of an earlier end or of money that went back. */
-async function recordCycle(cycle) {
+async function recordCycle(notice) {
   mustBeOn();
+  const cycle = await readBill(notice);
+  const existing = await funds.read(supabaseAdmin.from('CrewDaySeasonCycle').select('*').eq('source', cycle.source).eq('ref', cycle.ref).maybeSingle(), 'season_existing');
+  if (existing) {
+    if (Date.parse(existing.paid_at) !== Date.parse(cycle.paid_at) || existing.version > cycle.version ||
+        (existing.version === cycle.version && !sameBill(existing, cycle))) throw stale();
+  } else {
+    const location = await funds.read(supabaseAdmin.from('BusinessLocation').select('id').eq('id', cycle.location_id)
+      .eq('business_user_id', cycle.business_user_id).eq('is_active', true).maybeSingle(), 'season_location');
+    if (!location) throw stale();
+  }
   // The same month told twice at one moment can look like a second plan, or the two wait for each other and the database ends one. Nothing is written then, and by the next
   // try the other one stands: it is known, and only another plan is still refused.
   const put = (left) => funds.call('crew_day_season_cycle_put', { p: cycle }).catch((err) => { if (left > 0 && ['PLAN_TWICE', 'UNAVAILABLE'].includes(err.code)) return put(left - 1); throw err; });
   const row = await put(2);
+  if (!row || !sameBill(row, cycle)) throw stale();
   if (row.refunded_cents > 0) await stopFund(row, 'The plan\'s money went back.');
   return row;
 }
@@ -79,7 +123,7 @@ async function stopFund(cycle, reason) {
 // ── Credits for a day ──────────────────────────────────────────
 
 /** The month's fund, made when the crew first gives a credit: never more than the month's price that is really paid. */
-async function openFund(cycle, terms, actor) {
+async function openFund(cycle, terms, actor, verify) {
   const cap = Math.min(terms.cap_cents, cycle.price_cents - cycle.refunded_cents);
   if (cap < terms.home_cents) throw refuse(409, 'FUND_EMPTY', 'This month\'s plan doesn\'t have enough for a credit.');
   let fund = await fundOf(cycle.id);
@@ -88,6 +132,9 @@ async function openFund(cycle, terms, actor) {
     if (error && error.code !== '23505') throw store.unavailable('season_fund', error);
     fund = data || await fundOf(cycle.id);
   }
+  if (!fund || fund.kind !== 'season' || fund.business_user_id !== cycle.business_user_id || fund.home_cents !== terms.home_cents ||
+      fund.crew_cents !== 0 || fund.places * fund.home_cents > cap) throw stale();
+  if (fund.state === 'draft') await verify();
   return fund.state === 'draft' ? funds.move(fund.id, 'funded', fund.places * fund.home_cents, `cycle:${cycle.id}`, { actor }) : fund;
 }
 
@@ -109,16 +156,28 @@ async function setDay(businessId, dayId, userId, body = {}) {
       Date.parse(cycle.starts_at) > Date.now() || !(Date.parse(cycle.starts_at) <= at && at < plan.expected.paidThrough)) {
     throw refuse(409, 'NO_PAID_MONTH', 'Check the paid month and the location of this Crew Day.');
   }
+  const verify = async () => {
+    await readBill(cycle);
+    const latest = await store.getDay(day.id, { kind: 'offer' });
+    if (!latest || latest.updated_at !== day.updated_at || latest.business_user_id !== businessId) throw stale();
+    await forWrite(businessId, userId, body, day.id);
+  };
   if (homes === 0) {
     const existing = await fundOf(cycle.id);
-    if (existing) await funds.places(existing.id, day.id, 0, userId);
+    if (existing) {
+      await verify();
+      await funds.places(existing.id, day.id, 0, userId);
+    }
     return page(businessId, userId);
   }
   if (!['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
   const terms = settings();
   if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
   if (!funds.mayPromise()) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
-  const fund = await openFund(cycle, terms, userId);
+  await verify();
+  const fund = await openFund(cycle, terms, userId, verify);
+  if (fund.state !== 'funded' || fund.funded_cents - fund.returned_cents < fund.home_cents * homes) throw stale();
+  await verify();
   await funds.places(fund.id, day.id, homes, userId);
   return page(businessId, userId);
 }
@@ -233,11 +292,12 @@ async function page(businessId, userId, now = Date.now()) {
     return { ...one, revision, plan_revision: writable ? plan.plan_revision : null,
       can: { pause: writable && one.status === 'active', resume: writable && Boolean(one.resume_text), credits: writable && one.status === 'active' && Boolean(plan.expected.billRef) && Number.isSafeInteger(plan.expected.billVersion) && Boolean(settings()) && funds.mayPromise() } };
   });
+  const eligible = cycles.filter(c => views.some(one => one.can.credits && one.location_id === c.location_id));
   return {
     plans: views,
     text: views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
     cycles: cycles.map((c) => cycleView(c, now)), cycles_text: cycles.length ? 'Each paid month has a statement and a file for your accounting. They stay here when you pause.' : null,
-    credits: { ...await creditView(businessId, cycles, now), can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
+    credits: { ...await creditView(businessId, eligible, now), can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
   };
 }
 
@@ -297,4 +357,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { RULES, on, settings, project, recordCycle, page, act, setDay, statement, run };
+module.exports = { RULES, on, settings, project, verifiedCycle, recordCycle, page, act, setDay, statement, run };
