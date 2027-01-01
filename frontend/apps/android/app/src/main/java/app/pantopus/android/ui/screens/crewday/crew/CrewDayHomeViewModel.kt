@@ -176,6 +176,8 @@ class CrewDayHomeViewModel
                 val read = repository.day(day)
                 if (!stillReading()) return@launch
                 if (read is NetworkResult.Failure) {
+                    // Any other no is about the minutes alone: the price can be sent without them.
+                    if (!read.error.takesAway) return@launch
                     closeHome(read.error)
                     return@launch reports.dayRefused(day, businessId, read.error, asked)
                 }
