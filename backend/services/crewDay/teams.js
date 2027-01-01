@@ -177,6 +177,13 @@ function hostOf(booking, businessUserId) {
   return host && host !== String(businessUserId).toLowerCase() ? host : null;
 }
 
+/** Match the displayed half-open interval, falling back to the appointment itself for each missing bound. */
+function bookingOverlap(start, end) {
+  const beginsBefore = `or(guard_start.lt.${end},and(guard_start.is.null,start_at.lt.${end}))`;
+  const endsAfter = `or(guard_end.gt.${start},and(guard_end.is.null,end_at.gt.${start}))`;
+  return `and(${beginsBefore},${endsAfter})`;
+}
+
 /** Of the crew's jobs on a date (./days.js, jobsFor), those that take this day's team, its people or its equipment. Any other day's, or none, reads them all, as before. */
 async function only(day, all) {
   const jobs = require('./calendars').others(day, all);
@@ -559,7 +566,8 @@ async function schedule(businessUserId, userId, { from, days: count = 7 } = {}) 
   const [startIso, endIso] = [start.toUTC().toISO(), end.toUTC().toISO()];
   const every = (what, query) => require('./clock').everyRow(query, `schedule_${what}`);
   const [teams, equipment, spans, bookings, asked] = await Promise.all([teamsOf(businessUserId), equipmentOf(businessUserId, { archived: true }), busy.spansOf(businessUserId, start.toMillis(), end.toMillis()),
-    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end, host_user_id').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed']).lt('start_at', endIso).gt('end_at', startIso)),
+    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end, host_user_id').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
+      .or(bookingOverlap(startIso, endIso))),
     every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion']).lt('scheduled_start_at', endIso).gt('scheduled_end_at', startIso))]);
   const held = bookings.length ? await claims((q) => q.eq('business_id', businessUserId).not('booking_id', 'is', null).lt('guard_start', endIso).gt('guard_end', startIso)) : [];
   const people = await namesOf(spans.flatMap((one) => one.userIds || []));
@@ -611,4 +619,4 @@ async function setFar(teamId, operatorId, { allowed, note } = {}) {
   return { team: data };
 }
 
-module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
+module.exports = { on, comingDays, without, REACHES, AROUND_MS, mustFit, blocks, pick, hostOf, bookingOverlap, only, clash, view, names, page, save, remove, mark, schedule, tell, setFar, idsOf };
