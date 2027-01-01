@@ -96,7 +96,9 @@ async function linkCheckout(booking, paymentId, intentId) {
   // can only answer for that same payment, never authorize a cancellation.
   const data = await readDecision() || await readDecision();
   if (!data || data.error) return uncertainCheckout();
-  if (data.payment_id && data.payment_id === paymentId && !data.refused) return { success: true, paymentId };
+  if (data.payment_id && data.payment_id === paymentId && !data.refused) {
+    return { success: true, paymentId, reservedUntil: data.reserved_until };
+  }
   if (!data.refused || data.payment_id) return uncertainCheckout();
 
   // A durable refusal excludes concurrent recovery. Only the provider check
@@ -203,7 +205,16 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
   if (!res?.success || !res.paymentId || !res.paymentIntentId || !res.clientSecret) return uncertainCheckout();
   const linked = await linkCheckout(booking, res.paymentId, res.paymentIntentId);
   if (!linked.success) return linked;
-  return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
+  // Derive the version from the reservation returned under the checkout lock.
+  // A later read could pick up another hold, even on the same payment.
+  const couponVersion = coupon && require('../coupons/offerDeliveries').reservationVersion({
+    id: coupon.redemption.id, status: 'reserved', reserved_payment_intent_id: res.paymentIntentId,
+    reserved_until: linked.reservedUntil,
+  });
+  return {
+    success: true, clientSecret: res.clientSecret, paymentId: res.paymentId,
+    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
+  };
 }
 
 const coupons = () => require('../coupons/offerRedemptions');
