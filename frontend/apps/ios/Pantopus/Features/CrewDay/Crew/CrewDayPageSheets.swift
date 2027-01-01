@@ -53,20 +53,21 @@ struct CrewDayPageSheet: View {
     }
 
     private var confirm: some View {
-        page("Go ahead with \(CrewDayCount.homes(day.card.committed))?") {
-            CrewDayWords(
-                text: "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. "
-                    + "New homes can still join."
-            )
+        let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
+        return page(day.confirmWith?.title ?? title) {
+            CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
             if let money = day.money {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])
                 }
             }
+            if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing) }
             CrewDayProblemNote(text: model.problem)
-            main("Confirm the day", "confirm") {
-                await model.run("confirm", CrewDayCrewEndpoints.confirm(day: day.id)) { _ in "Confirmed. We told every home." }
+            if let homes = day.confirmHomes, model.canAskToConfirm {
+                main("Confirm the day", "confirm") {
+                    await model.confirm(day, homes: homes)
+                }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }
         }

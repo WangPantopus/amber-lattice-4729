@@ -21,8 +21,16 @@ enum CrewDayReportFiles {
     }
 
     private static func folder(_ report: CrewDayReport) -> URL {
-        let name = SHA256.hash(data: Data("\(report.account) \(report.homeId)".utf8)).map { String(format: "%02x", $0) }.joined()
+        folder(account: report.account, home: report.homeId)
+    }
+
+    private static func folder(account: String, home: String) -> URL {
+        let name = SHA256.hash(data: Data("\(account) \(home)".utf8)).map { String(format: "%02x", $0) }.joined()
         return root.appendingPathComponent(name, isDirectory: true)
+    }
+
+    static func hasReport(account: String, home: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder(account: account, home: home).appendingPathComponent(words).path)
     }
 
     static func photo(_ id: String, of report: CrewDayReport) -> URL {
@@ -71,7 +79,8 @@ enum CrewDayReportFiles {
         list(stopsFile)
     }
 
-    static func write(_ stops: [CrewDayKeptStop]) {
+    @discardableResult
+    static func write(_ stops: [CrewDayKeptStop]) -> Bool {
         write(list: stops, to: stopsFile)
     }
 
@@ -80,13 +89,18 @@ enum CrewDayReportFiles {
         return (try? JSONDecoder().decode([Row].self, from: data)) ?? []
     }
 
-    private static func write(list rows: [some Encodable], to name: String) {
+    @discardableResult
+    private static func write(list rows: [some Encodable], to name: String) -> Bool {
         let file = root.appendingPathComponent(name)
         if rows.isEmpty {
-            try? FileManager.default.removeItem(at: file)
-        } else if let data = try? JSONEncoder().encode(rows) {
-            _ = write(data, to: file)
+            guard FileManager.default.fileExists(atPath: file.path) else { return true }
+            do {
+                try FileManager.default.removeItem(at: file)
+                return true
+            } catch { return false }
         }
+        guard let data = try? JSONEncoder().encode(rows) else { return false }
+        return write(data, to: file)
     }
 
     // MARK: Reports

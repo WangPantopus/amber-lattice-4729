@@ -23,13 +23,14 @@ extension CrewDayReports {
     /// An unsent stop shows its manager's number on its own card; one whose day has ended has none left to show. A day's
     /// page has only that day's cards, so only they count there, and their number is the one the page would offer.
     func waitingStopHasNumber(on dayId: String?) -> Bool {
-        stops.mine.contains { $0.isWaiting && $0.dayId == dayId ?? $0.dayId && (manager(of: $0.dayId) ?? $0.manager) != nil }
+        stops.mine.contains { stops.canSend($0) && $0.dayId == dayId ?? $0.dayId && (manager(of: $0.dayId) ?? $0.manager) != nil }
     }
 
     /// The server says that this home isn't theirs any more, or that its visit went elsewhere: nothing of it stays among the kept.
     func lost(home homeId: String) {
         closeAddresses(ofHome: homeId)
         leaves(homeId)
+        CrewDayAccessLoss.home(homeId).announce()
     }
 
     /// The server refused a stop as not theirs: also where no route of its day was kept here.
@@ -109,11 +110,30 @@ extension CrewDayReports {
     /// deletes it: "Pantopus hasn't heard yet that someone was hurt." Asks nobody but this phone.
     func holdsUnsentHurt() -> Bool {
         readWhatWasLocked()
-        return stops.mine.contains { $0.reason == .hurt }
+        return stops.mine.contains { $0.reason == .hurt && stops.issue(for: $0) != .received }
+    }
+
+    /// Keep the worker's words, ticks and photos. On a failed write the report stays a draft here and the Stop stays too.
+    func keepDraft(after stop: CrewDayKeptStop) -> Bool {
+        readWhatWasLocked()
+        guard stops.stop(of: stop.homeId) == stop, !CrewDayReportFiles.isLocked else { return false }
+        guard var report = report(of: stop.homeId) else {
+            return !CrewDayReportFiles.hasReport(account: stop.account, home: stop.homeId)
+        }
+        guard report.account == stop.account, report.dayId == stop.dayId else { return false }
+        if report.stage == .waiting {
+            report.stage = .draft
+            report.finishedAt = nil
+            report.said = nil
+        }
+        let saved = replace(report)
+        CrewDayReportReminder.set(for: mine)
+        return saved
     }
 
     /// Another try at one the server refused, or that waits.
     func sendAgain(_ report: CrewDayReport) {
+        guard [.waiting, .needsYou].contains(report.stage), self.report(of: report.homeId) == report else { return }
         _ = finish(report)
     }
 }

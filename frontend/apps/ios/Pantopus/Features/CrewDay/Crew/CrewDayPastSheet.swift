@@ -35,7 +35,7 @@ struct CrewDayPastSheet: View {
                     isLoading: model.busy == "past"
                 ) {
                     pressed = true
-                    guard !picked.isEmpty else { return }
+                    guard !picked.isEmpty, model.sheet == .past, model.day == day, day.canEdit else { return }
                     await model
                         .run("past", CrewDayCrewEndpoints.invite(day: day.id, chosen: picked.sorted())) {
                             $0?.text.map { $0.hasSuffix(".") ? $0 : "\($0)." }
@@ -88,7 +88,7 @@ struct CrewDayPastSheet: View {
 
     private func load() async {
         do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.past(day: day.id)))
+            phase = try await .loaded(model.past(for: day))
             picked.formIntersection(homes.map(\.id))
         } catch is CancellationError {
             return
