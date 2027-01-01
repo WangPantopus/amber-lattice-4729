@@ -70,12 +70,28 @@ function returnVisit(day, body) {
   return { date, window_start: start, window_end: end };
 }
 
+/**
+ * Whether the day's own hours are free again: it is under way and nobody but `booking` is left on its route, as its board says it (words.crewDay).
+ * Until then its hours belong to the homes still to come.
+ */
+async function routeIsOver(day, booking) {
+  if (day.status !== 'in_progress') return false;
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  return !rows.some((b) => b.id !== booking.id && b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+}
+
 /** A crew that may work and is free then. */
-async function mustBeAble(day, to) {
+async function mustBeAble(day, booking, to) {
   if (!require('./pilot').binds(day)) return;
   if (!(await store.readiness(day.business_user_id)).ready) throw refuse('BUSINESS_NOT_READY', 'Your business can\'t take visits right now. Check its documents and payouts first, or offer a lower price.');
   const { jobs } = await days.jobsFor(day.business_user_id, to.date, day.timezone);
-  const clash = jobs.find((job) => job.start < to.window_end && job.end > to.window_start);
+  const during = (job) => job.start < to.window_end && job.end > to.window_start;
+  let clash = jobs.find(during);
+  if (jobs.some((job) => job.id === day.id && during(job)) && await routeIsOver(day, booking)) {
+    // Its hours are free, but not the other jobs the crew noted within them.
+    const noted = (day.busy || []).map((job) => ({ start: rules.hhmm(job.start), end: rules.hhmm(job.end) })).map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) }));
+    clash = [...jobs.filter((job) => job.id !== day.id), ...noted].find(during);
+  }
   if (clash) throw refuse('TIME_TAKEN', `You're busy ${rules.formatDay(to.date)}, ${clash.time_text}. Pick another time.`);
 }
 
@@ -123,7 +139,7 @@ async function propose(bookingId, userId, body = {}) {
   let cover = false;
   if (body.kind === 'finish') {
     terms = returnVisit(day, body);
-    await mustBeAble(day, terms);
+    await mustBeAble(day, booking, terms);
     cover = require('./pilot').needsCover(day, { date: terms.date, window_start: terms.window_start, window_end: terms.window_end });
   }
   else {
@@ -346,6 +362,8 @@ function moneyText(booking, side, seesMoney = true) {
   const you = side === 'household';
   const now = rules.formatReceipt(paysNow(booking));
   if (giveBack().pending(booking)) return giveBack().text(booking, side);
+  // Staff reads about the household and the crew, never as one of them.
+  if (side === 'operator' && isOpen(booking) && booking.status === 'paid') return `The household paid ${now}. The crew's payout waits until this is settled.`;
   if (isOpen(booking)) {
     if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : seesMoney ? 'The household paid. Your payout for this home waits until this is settled.' : 'The household paid.';
     if (settledWork(booking)) return you ? 'Nothing is charged until this is settled.' : 'The charge for this home waits until this is settled.';
@@ -384,8 +402,8 @@ const LINES = {
   problem_agreed: (d) => (d.total_cents === undefined ? 'Said it\'s right now. The report is closed.' : `Accepted ${rules.formatReceipt(d.total_cents)}. The report is closed.`),
   problem_help: () => 'Asked Pantopus for help.',
   problem_appealed: (d) => `Appealed the decision. ${d.note}`,
-  operator_note: (d) => d.note,
-  problem_resolved: (d) => `Decided and closed the case.${d.note ? ` ${d.note}` : ''}`,
+  operator_note: (d, day, side) => (side === 'crew' ? `To the household: ${d.note}` : d.note),
+  problem_resolved: (d, day, side) => `Decided and closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`,
   refunded: (d) => `${rules.formatReceipt(d.amount_cents)} went back to the card.`,
   // For staff only.
   case_taken: (d) => `${d.name} took the case.`,
@@ -448,7 +466,7 @@ async function view(booking, day, side, events, reader = {}) {
       finish_done: works && open && visit?.status === 'booked' && visit.date <= rules.todayIn(day.timezone),
     },
     ...(works ? { return_days: returnDays(day) } : {}),
-    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household', showMoney) : null,
+    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side, showMoney) : null,
     original_total_cents: showMoney ? now.original_total_cents ?? booking.price_cents : null,
   };
 }

@@ -711,7 +711,7 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
   const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
   const { jobs, main_timezone: _main, ...rest } = await jobsFor(businessUserId, date, own?.timezone);
   const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team } });
-  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
+  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
 }
 
 /**
