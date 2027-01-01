@@ -128,13 +128,14 @@ async function wanting(day, room) {
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
   const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
-  const places = require('./places').leftOf(day, card.committed);
+  const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
+  const least = require('./dayTime').shortest(day);
   const { free, longest } = reads.freeOn(day, rows);
-  const enough = day.minutes_per_home ? longest >= day.minutes_per_home : null;
+  const enough = day.minutes_per_home ? longest >= least : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
-  const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, day.minutes_per_home)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
+  const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, least)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
   const canAdd = Boolean(reader.canEdit && waiting && !places && enough && !day.pilot?.places?.wanted && day.capacity < rules.CAPACITY.max);
   // On a full day free minutes only say something to who could add a place.
   const time = day.minutes_per_home && (places || canAdd);

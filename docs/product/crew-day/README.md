@@ -66,6 +66,15 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
     Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
     that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
+    Once a day goes ahead, a home that moves to another date gives its place back: the next in line gets it, the crew's count and
+    projected money are without that home, and it can come back only while a place is there. Before that every home counts. A day
+    that moves as a whole keeps the homes that go with it, and one that had left before stays away
+    (`backend/services/crewDay/moved.js`; the database counts by the same rule).
+    Off (`CREW_DAY_MIXED_LENGTHS`): short and long homes on one day. The day keeps which mixes of its kinds fit, each home in one
+    free stretch, and the database lets nobody in beyond them. Then a free place goes to the first in line whom it fits; a home that
+    needs a longer one keeps its rank, reads why at 9 AM or 5 PM, and comes before anybody new (`backend/services/crewDay/lengths.js`).
+    On such a day a home that moves away gives its time back, so it comes back, or joins others of the day on a rain date, only
+    while the time is there: the server says so before anybody agrees, and the database looks at every new date and new hours.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
@@ -106,6 +115,9 @@ There is no switch: once merged and released it is available, and it does nothin
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
    A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
    gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
+   all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
+   missing is written then, or that yes is shut out for good. It never counts as done because it had begun.
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
