@@ -165,7 +165,9 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const open = commerce?.ordering_enabled === true && !unread;
 
   const bag = useBag(businessId);
-  const places = useMemo(() => pickupPlaces(locations), [locations]);
+  // An older response may omit unknown hours. Use the same answer for the item and its bag.
+  const places = useMemo(() => pickupPlaces(locations).map((one) =>
+    one.is_open_now === undefined ? { ...one, is_open_now: null } : one), [locations]);
   const place = useMemo(() => placeFor(bag, catalog, places), [bag, catalog, places]);
   const lines = useShownLines(bag, catalog, place?.id ?? null);
   const unseen = catalogTotal > onPage.length ? [...new Set(lines.filter((line) => !line.item).map((line) => line.itemId))].sort().join(',') : '';
@@ -180,10 +182,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   // As it is by now: it can sell out while its sheet is open, or have sold out since the page was drawn.
   const choosing = picked && (catalog.find((item) => item.id === picked.id) ?? picked);
   const searchAt = picked?.searchAt;
-  const resultPlace = searchAt && choosing?.is_orderable && !whyNot(choosing) && soldAt(choosing, searchAt)
+  const foundPlace = searchAt && choosing?.is_orderable && !whyNot(choosing) && soldAt(choosing, searchAt)
     ? places.find((one) => one.id === searchAt) : null;
-  // Older answers omit unknown hours. Keep that branch orderable on the same terms as an explicit null.
-  const foundPlace = resultPlace && { ...resultPlace, is_open_now: resultPlace.is_open_now ?? null };
   const pickup = foundPlace && commerce ? commerceAt(commerce, foundPlace) : null;
   const unavailable = searchAt && (!pickup || pausedNow(pickup)
     || (!pickup.open_for_orders_now && !pickup.scheduled_pickup_enabled && !(choosing && batchOf(choosing))));
