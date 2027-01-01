@@ -207,6 +207,8 @@ data class CrewDayStatementDto(
     /** Why the money takes longer than usual; null when it doesn't. */
     @Json(name = "payout_note") val payoutNote: String? = null,
     val homes: List<CrewDayStatementHomeDto> = emptyList(),
+    /** False: this person may see the money, but not the homes, so none of them can be opened. */
+    @Json(name = "homes_open") val homesOpen: Boolean = true,
 )
 
 @JsonClass(generateAdapter = true)

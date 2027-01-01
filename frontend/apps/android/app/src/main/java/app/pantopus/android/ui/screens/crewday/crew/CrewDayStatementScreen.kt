@@ -85,7 +85,7 @@ fun CrewDayStatementScreen(
             page.delayed?.let { late ->
                 CrewDayStateCard("warn", late.text, null) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                        page.homes.filter { it.id.isNotBlank() && it.id in late.homes }.forEach { home ->
+                        page.homes.filter { page.opens(it) && it.id in late.homes }.forEach { home ->
                             CrewDayButton("Open ${home.label}", { onOpenHome(home.id) }, style = CrewDayButtonStyle.Secondary)
                         }
                     }
@@ -98,7 +98,7 @@ fun CrewDayStatementScreen(
             CrewDayCard(title = "By home") {
                 page.homes.forEachIndexed { at, home ->
                     if (at > 0) HorizontalDivider(color = PantopusColors.appBorder)
-                    HomeAmounts(home) { onOpenHome(home.id) }
+                    HomeAmounts(home, { onOpenHome(home.id) }.takeIf { page.opens(home) })
                 }
             }
             CrewDayButton(
@@ -140,13 +140,17 @@ private fun Payout(page: CrewDayStatementDto) {
     }
 }
 
+/** Without an id the server names no home to open either. */
+private fun CrewDayStatementDto.opens(home: CrewDayStatementHomeDto): Boolean = homesOpen && home.id.isNotBlank()
+
 private val HELD = setOf("paused", "disputed")
 
 /** One home's amounts as they come. What waits for a case or a bank isn't "You get": it can still go back. */
 @Composable
 private fun HomeAmounts(
     home: CrewDayStatementHomeDto,
-    onOpen: () -> Unit,
+    /** Null for somebody who may see the money, but not the homes. */
+    onOpen: (() -> Unit)?,
 ) {
     val paid = home.paidCents
     val net = home.netCents
@@ -172,8 +176,7 @@ private fun HomeAmounts(
             home.basisText?.let { CrewDayQuiet(it) }
         }
         CrewDayQuiet("Payout: ${home.payout.text}")
-        // Without an id the server names no home to open: somebody who may see the money, but not the homes.
-        if (home.id.isNotBlank()) CrewDayButton("Open ${home.label}", onOpen, style = CrewDayButtonStyle.Quiet)
+        onOpen?.let { CrewDayButton("Open ${home.label}", it, style = CrewDayButtonStyle.Quiet) }
     }
 }
 
