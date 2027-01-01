@@ -14,6 +14,7 @@
  *  - A price that was agreed never moves by itself. What the crew finds at the door only becomes a proposal the home decides on.
  */
 
+const { createHash } = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
@@ -176,7 +177,7 @@ function chosen(day, body, { before = null, half = false } = {}) {
 const scopeOf = (booking) => (booking.line_items || []).find((item) => item.scope)?.scope || null;
 /** What a home on this day answered already, for `chosen`, or null. `place`: the home that is named now, where one is: answers never go along to another one. */
 function saidFor(booking, place = null) {
-  const same = !place || (place.home_id && String(place.home_id) === String(booking.home_id)) || (place.address_key && place.address_key === booking.address_key);
+  const same = !place || locationRevision(place) === locationRevision(booking);
   return same && scopeOf(booking) ? { ...scopeOf(booking), option_id: booking.option_id } : null;
 }
 /** The lines of a price with what the home answered kept beside the first. */
@@ -207,20 +208,72 @@ async function saidBefore(service, crew, userId) {
   return [...homes].map(([homeId, answers]) => ({ home_id: homeId, answers }));
 }
 
-/**
- * Right before a home reserves: its answers still lead to the package it reads, and the tax at its address is known. Written down beside the price, before
- * any card is used.
- */
-async function mustStillStand(booking, day, who) {
-  const scope = scopeOf(booking);
-  const line = booking.line_items?.find((item) => item.scope);
-  if (scope && line.kind === 'option' && crewOf(day.price_options) && fitOf(day, scope.answers).package !== scope.package) {
-    await require('./bookings').details(booking.id, who, { answers: scope.answers, add_on_ids: booking.add_on_ids, note: booking.request_note });
-    throw new CrewDayError(409, 'QUOTE_CHANGED', 'What this crew offers changed. Check your price and reserve again.');
+// These digests identify a price, never authorize a caller. Household access is checked first.
+// Include the unit and point even when the saved home or normalized street key did not change.
+const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
+const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis);
+const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
+
+// The agreement survives our own writes (tax decision, claim and consent). The revision
+// on the private screen also covers both row versions at the time the price was read.
+function agreement(b, day) {
+  return digest([day.id, day.business_user_id, day.service, day.timezone, day.tax_rate_bp, day.price_options,
+    b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
+    b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
+    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, ...item }) => item)]);
+}
+const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
+const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
+
+function checkRevision(b, day, body) {
+  if (!applies(b, day)) {
+    if (body.package_revision != null) throw changed();
+    return;
   }
-  if (!kindOf(day.service)?.isNew || !(on(day.service) || has(day.price_options))) return;
-  const tax = await require('./workTax').mustKnowHome(day, booking, scope?.package || null);
-  await require('./bookings').transition(booking, ['price_offered'], { line_items: booking.line_items.map((item, i) => (i ? item : { ...item, tax_basis: tax })) }, (q) => q.eq('quote_no', booking.quote_no));
+  const accepted = b.status === 'booked' ? b.line_items?.[0]?.tax_basis : null;
+  if (b.status === 'booked' && accepted?.agreement !== agreement(b, day)) throw changed();
+  if (body.package_revision !== (accepted?.package_revision || revision(b, day)) ||
+      Number(body.quote_no) !== b.quote_no || Number(body.total_cents) !== b.price_cents) throw changed();
+}
+
+function checkOption(b, day) {
+  const line = b.line_items?.[0];
+  const option = day.price_options?.find(o => o.id === b.option_id);
+  if (!line?.scope || !option || option.package !== line.scope.package || !crewOf(day.price_options)) throw changed();
+  if (line.kind === 'quote') return; // The shared lookup refuses private prices.
+  const fit = fitOf(day, line.scope.answers);
+  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id ||
+      line.price_cents !== option.price_cents || (!b.add_on_ids?.length && b.price_cents !== option.price_cents)) throw changed();
+}
+
+// A claim changes updated_at. Check the actual terms and the recorded decision again
+// after it, then condition the final write on the version we just read.
+async function current(b, day, { claimed = false } = {}) {
+  const [now, today] = await Promise.all([require('./bookings').loadBooking(b.id), store.getDay(day.id)]);
+  if (!now || !today || today.updated_at !== day.updated_at || now.status !== b.status ||
+      (!claimed && now.updated_at !== b.updated_at) || agreement(now, today) !== agreement(b, day) ||
+      digest(now.line_items?.[0]?.tax_basis || null) !== digest(b.line_items?.[0]?.tax_basis || null)) throw changed();
+  return now;
+}
+
+/** Recheck the exact private offer and destination before the card is used. */
+async function mustStillStand(b, day, body) {
+  if (!applies(b, day) && !(kindOf(day.service)?.isNew && on(day.service))) return b;
+  checkRevision(b, day, body);
+  if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
+  const tax = await require('./workTax').mustKnowHome(day, b, {
+    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: revision(b, day),
+  });
+  await current(b, day);
+  const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
+  const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
+  const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
+    q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
+    if (err.code === 'CHANGED') throw changed();
+    throw err;
+  });
+  return current(written, day);
 }
 
 // ── What both sides read ───────────────────────────────────────
@@ -307,4 +360,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };

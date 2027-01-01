@@ -463,7 +463,8 @@ async function applyDetails(day, booking, who, details) {
     if (place.quote_expires_at) place.quote_expires_at = sooner(place.quote_expires_at, booking.quote_expires_at, answerBy(day, WAITLIST_ANSWER_HOURS), await toldUntil(booking.id));
     if (place.reply_due_at) place.reply_due_at = sooner(place.reply_due_at, booking.reply_due_at);
   }
-  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place });
+  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place },
+    q => packages.applies(booking, day) ? q.eq('updated_at', booking.updated_at) : q);
   await afterPlaced(day, placed, { actorUserId: who.userId || null });
   return placed;
 }
@@ -533,7 +534,7 @@ async function sendQuote(bookingId, userId, body = {}) {
     status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
     line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total, ...(minutes ? { minutes } : {}), ...(packages.scopeOf(booking) ? { scope: packages.scopeOf(booking) } : {}) }],
     quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(booking),
-  }, (q) => q.eq('quote_no', booking.quote_no));
+  }, (q) => (packages.applies(booking, day) ? q.eq('updated_at', booking.updated_at) : q).eq('quote_no', booking.quote_no));
   await store.addEvent({ day, booking: quoted, actorUserId: userId, actorRole: 'crew', kind: 'quote_sent', visibleTo: 'both',
     data: { quote_no: quoted.quote_no, total_cents: total, tax_cents: quoted.tax_cents, items: lengths.forHome(quoted.line_items), scope, expires_at: quoted.quote_expires_at } });
   await notices.priceReady(day, quoted, { own: true }).catch(() => {});
@@ -562,6 +563,7 @@ async function declineHome(bookingId, userId, body = {}) {
  */
 async function reserve(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
+  if (['price_offered', 'booked'].includes(booking.status)) packages.checkRevision(booking, day, body);
   // The same tap twice: it is reserved, once.
   if (booking.status === 'booked' && booking.quote_no === Number(body.quote_no)) return { booking, approve: null };
   if (booking.status !== 'price_offered') {
@@ -572,12 +574,12 @@ async function reserve(bookingId, who, body = {}) {
   if (Number(body.quote_no) !== booking.quote_no || Number(body.total_cents) !== booking.price_cents) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The price changed. Check it and reserve again.');
   }
-  await packages.mustStillStand(booking, day, who);
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   // An app made before this was asked sends nothing, and nothing is kept as said.
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
   if (walking) await walkUp().mustBeKnown(booking);
-  const card = await cards.chosen(booking, body);
+  const checked = await packages.mustStillStand(booking, day, body);
+  const card = await cards.chosen(checked, body);
   // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
   // One of the same home that still runs is another tap: that one goes on, and this one hears so.
   await claims().mustBeSettled(booking.id, 'home');
@@ -596,8 +598,9 @@ async function reserve(bookingId, who, body = {}) {
   try {
     // Another job may have come onto the crew's calendar since the price was given.
     if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
-      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
+    const fresh = checked !== booking ? await packages.current(checked, day, { claimed: true }) : booking;
+    reserved = await transition(fresh, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
+      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)((checked !== booking ? q.eq('updated_at', fresh.updated_at) : q).eq('quote_no', booking.quote_no)));
   } catch (err) {
     if (err.code !== 'DAY_FULL') {
       await letGo(mark);

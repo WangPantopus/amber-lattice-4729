@@ -5,7 +5,7 @@
  * answer nothing of that work is paid for.
  *
  *  - `source.ask` is where the lookup of Pantopus's money side is connected. Until then it is null, and so every answer is "not known".
- *  - It is asked for the crew's day before the day opens, and again for each home right before it reserves.
+ *  - It is advisory for the day. Only source.resolve and the exact visit lookup can verify an individual price.
  *  - The answer has to be the rate the crew entered. Nothing here corrects a price or picks a rate.
  *  - It gets the kind of work, the package, the date and the place. Never a name or an address.
  */
@@ -15,7 +15,7 @@ const rules = require('./rules');
 
 const { CrewDayError } = rules;
 // ({ service, package, date, latitude, longitude, state, total_cents }) → { rate_bp, basis, as_of } or null.
-const source = { ask: null };
+const source = { ask: null, resolve: null };
 
 /** What the lookup says, or null: no lookup, no answer, or one that can't be used. */
 async function answer(question) {
@@ -24,8 +24,8 @@ async function answer(question) {
     const said = await source.ask(question);
     const good = said && Number.isInteger(said.rate_bp) && said.rate_bp >= 0 && said.rate_bp <= 1500 && typeof said.basis === 'string' && said.basis.trim() && !Number.isNaN(Date.parse(said.as_of));
     return good ? { rate_bp: said.rate_bp, basis: said.basis.trim().slice(0, 200), as_of: new Date(said.as_of).toISOString() } : null;
-  } catch (err) {
-    logger.warn('crewDay.work_tax_unread', { service: question.service, error: err.message });
+  } catch {
+    logger.warn('crewDay.work_tax_unread');
     return null;
   }
 }
@@ -39,11 +39,27 @@ async function mustKnowDay(day) {
   if (said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(422, 'VALIDATION', said.rate_bp ? `The sales tax on ${work} is ${percent(said.rate_bp)} on this street. Enter that rate.` : `There is no sales tax on ${work} on this street. Take the rate out.`, { field: 'tax_rate_bp' });
   return said;
 }
-/** For a home, right before it reserves. */
-async function mustKnowHome(day, booking, chosen) {
-  const said = await answer({ service: day.service, package: chosen, date: booking.service_date, latitude: booking.latitude, longitude: booking.longitude, state: day.state, total_cents: booking.price_cents });
-  if (!said || said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax at your address right now, so you can\'t reserve yet. Nothing was charged. Try again later, or write to the crew.');
-  return said;
+// The day check is advisory. Only the exact destination resolver can authorize a
+// visit. No connector is configured. Neither the point nor a raw answer is saved.
+function unknown() {
+  return new CrewDayError(409, 'TAX_NOT_KNOWN', "We can't confirm the sales tax for this visit yet. Try again later, or write to the crew.");
+}
+
+async function mustKnowHome(day, booking, binding) {
+  if (typeof source.resolve !== 'function') throw unknown();
+  let lookupVisitTax;
+  try {
+    ({ lookupVisitTax } = require('../businessMoney/visitTax'));
+  } catch (err) {
+    if (err.code === 'MODULE_NOT_FOUND') throw unknown();
+    throw err;
+  }
+  const terms = await lookupVisitTax({ day, booking }, async request => {
+    const decision = await source.resolve(Object.freeze({ ...request, ...binding }));
+    return decision && Object.entries(binding).every(([key, value]) => decision[key] === value) ? decision : null;
+  });
+  if (!terms || terms.tax_rate_bp !== day.tax_rate_bp || terms.tax_cents !== booking.tax_cents) throw unknown();
+  return terms;
 }
 
 module.exports = { source, answer, mustKnowDay, mustKnowHome };
