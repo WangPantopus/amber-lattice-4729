@@ -54,7 +54,7 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     // 1. Fetch gig — only owner can view offers
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, engagement_mode, exact_location')
+      .select('id, user_id, status, engagement_mode')
       .eq('id', gigId)
       .single();
 
