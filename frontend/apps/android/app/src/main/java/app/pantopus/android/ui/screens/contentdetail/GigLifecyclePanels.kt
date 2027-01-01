@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -334,11 +335,16 @@ fun GigLifecycleSections(
         }
         // Keep this private draft within the same signed-in session as the receipt.
         if (LaunchFeatures.openGigs && viewModel.isCompletedOwner()) {
-            app.pantopus.android.ui.screens.gigs.GigRepeatVisitPreview(
-                gig = gig,
-                taskId = viewModel.currentGigId(),
-                viewer = viewModel.viewerUserId(),
-            )
+            val session by viewModel.visitDraftSession.collectAsStateWithLifecycle()
+            if (session != null) {
+                key(session) {
+                    app.pantopus.android.ui.screens.gigs.GigRepeatVisitPreview(
+                        gig = gig,
+                        taskId = viewModel.currentGigId(),
+                        viewer = viewModel.viewerUserId(),
+                    )
+                }
+            }
         }
     }
 
