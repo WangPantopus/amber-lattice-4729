@@ -182,11 +182,11 @@ struct BookingPayment {
     func askAgain() async -> Answer {
         switch await confirm() {
         case let .closed(message):
-            return .closed(message: message ?? Self.noLongerAvailable)
+            .closed(message: message ?? Self.noLongerAvailable)
         case .notPaid where AcceptedBookingPayments.shared.contains(bookingId):
-            return await asksForCard()
+            await asksForCard()
         case .paid, .notPaid, .nothing:
-            return .heard
+            .heard
         }
     }
 
