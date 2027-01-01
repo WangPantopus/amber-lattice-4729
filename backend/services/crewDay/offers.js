@@ -27,6 +27,7 @@ const clock = require('./clock');
 const streetBlocks = require('./streetBlocks');
 const days = require('./days');
 const worthwhile = require('./worthwhile');
+const switches = require('./switches');
 const interest = require('./interest');
 const requests = require('./requests');
 const notices = require('./notices');
@@ -351,6 +352,56 @@ function saidToItsCrew(offer, request, { answered = null } = {}) {
 
 // ── The crew sends one ─────────────────────────────────────────
 
+// A yes in advance applies to one offer and one assignment only. Bind the
+// terms after validation, including the final option ids and street. Keep
+// only the digest inside the offer. It is never an input or a public field.
+function approvalOf(offer, request, team) {
+  if (offer.worth?.accepts_itself !== true || !offer.created_by || !offer.id || !offer.business_user_id ||
+      !request?.id || offer.request_id !== request.id || !team?.team_id || team.team_id !== offer.team_id ||
+      !team.assigned_user_ids?.length || !Array.isArray(team.equipment_ids) || !Number.isFinite(Date.parse(offer.expires_at))) return null;
+  const times = [offer.window_start, offer.window_end];
+  if (!times.every(t => /^\d\d:\d\d(:00)?$/.test(t))) return null;
+  return require('./tries').digest('crew-offer-v1', [
+    offer.id, offer.business_user_id, offer.created_by, request.id, request.service, request.timezone,
+    request.street_label, request.city, request.state, request.center_latitude, request.center_longitude,
+    request.request_months, request.pilot?.barriers, offer.radius_m,
+    offer.service_date, times.map(t => rules.hhmm(t)), offer.rain_date, Date.parse(offer.expires_at),
+    offer.commitment, offer.min_homes, offer.capacity, offer.minutes_per_home, offer.tax_rate_bp,
+    offer.price_options, offer.add_ons, offer.included, offer.excluded, offer.outside_only, offer.prep_note, offer.note,
+    worthwhile.fieldsOf(offer), team.team_id, [...team.assigned_user_ids].sort(), [...team.equipment_ids].sort(),
+  ]);
+}
+
+// Only for the internal group worker. An earlier offer or assignment without
+// its own approval can still be confirmed by a current editor in person.
+async function advanceAllowed(offer, request, draft = null) {
+  if (!switches.on('instant') || !switches.on('accepts_itself') || !tripGroups().isOn() || !calendars.on() ||
+      !offer.worth?.approval || !offer.team_id || !pool.isPooled(request) || !pool.takesPart(offer.business_user_id) ||
+      !(Date.now() < Date.parse(offer.expires_at)) || lacksDuty(offer, request)) return false;
+  const business = offer.business_user_id;
+  const team = await teams.pick(business, { team_id: offer.team_id });
+  if (approvalOf(offer, request, team) !== offer.worth.approval) return false;
+  const day = draft || { ...dayOf(offer, request), ...placeOf(offer, request), ...team, busy: [] };
+  if (draft) {
+    const place = dayFrom(request);
+    if (draft.center_latitude !== place.center.latitude || draft.center_longitude !== place.center.longitude ||
+        draft.street_label !== place.street_label || draft.state !== place.state || draft.city !== place.city ||
+        draft.status !== 'draft' || draft.id !== offer.crew_day_id || draft.created_by !== offer.created_by ||
+        draft.business_user_id !== business || draft.service !== request.service || draft.timezone !== request.timezone ||
+        draft.busy?.length || draft.discoverable) return false;
+    const same = { ...offer, ...draft, id: offer.id, expires_at: offer.expires_at, note: offer.note,
+      request_id: offer.request_id, rain_date: draft.pilot?.rain_date, worth: { ...draft.worth, accepts_itself: true } };
+    if (approvalOf(same, request, draft) !== offer.worth.approval) return false;
+  }
+  await days.editorOf(business, offer.created_by);
+  const facts = (await store.crewFacts([business])).get(String(business));
+  if (!facts?.published || !facts.payouts_enabled || !facts.verified) return false;
+  await teams.mustFit(day);
+  await require('./oneRoute').mustBeFree(day);
+  const { clash, late, not } = await check(offer, request);
+  return !clash && !late && !not && calendars.dependable(day);
+}
+
 /** POST /requests/:id/offers { business_id, service_date, window_start, window_end, price_options, … as a day, note?, rain_date?, hours? } */
 async function send(requestId, userId, body = {}) {
   const businessUserId = String(body.business_id || '');
@@ -399,8 +450,14 @@ async function send(requestId, userId, body = {}) {
   // An offer whose time passed is no longer live, whatever the clock's last run says.
   await end({ business: businessUserId, request: request.id });
   const before = (await rowsOf([request.id])).get(String(request.id)).filter((o) => String(o.business_user_id) === businessUserId).pop();
-  const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
-    price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO(), ...(its ? { team_id: its.team_id } : {}) }).select('*').single();
+  const proposal = { ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
+    price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO(), ...(its ? { team_id: its.team_id } : {}) };
+  if (form.worth?.accepts_itself && pooled && switches.on('instant') && tripGroups().isOn() && calendars.on() && its) {
+    proposal.id = require('node:crypto').randomUUID();
+    const approval = approvalOf(proposal, request, its);
+    if (approval) proposal.worth = { ...form.worth, approval };
+  }
+  const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert(proposal).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   // So that Pantopus has as long as the offer runs to find somebody.
@@ -877,4 +934,4 @@ async function run() {
   return result;
 }
 
-module.exports = { load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { approvalOf, advanceAllowed, load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

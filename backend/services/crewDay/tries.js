@@ -456,4 +456,4 @@ async function halfDone(userId, reservationId) {
   return data.map((one) => ({ request_id: one.crew_day_id, try_id: one.data.try_id }));
 }
 
-module.exports = { WAYS, offered, fenced, tell, run, settle, pending, placeOf, runAt, settleAt, halfDone };
+module.exports = { digest, WAYS, offered, fenced, tell, run, settle, pending, placeOf, runAt, settleAt, halfDone };
