@@ -1142,8 +1142,8 @@ router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().v
   }
 }));
 
-router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus

@@ -1382,10 +1382,12 @@ async function letGoCouponCheckout(bookingId, expected) {
   await bookingMoney.settleBillOnCancel(updated);
 }
 
-async function approveBooking(bookingId, actorUserId) {
+async function approveBooking(bookingId, actorUserId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'approve');
+  // The guest may have moved their request since it was opened: nobody is charged, or expected, for a time the host didn't see.
+  const expectedVersion = versionReviewed(ctx.booking, reviewed);
   // Its time is over: there is nothing left to say yes to, and the guest isn't charged for a visit nobody confirmed.
   if (Date.parse(ctx.booking.end_at) <= Date.now()) {
     throw new BookingError("This booking's time has passed, so it can't be approved. Decline it, and any payment goes back.", 409, 'BOOKING_TIME_PASSED');
@@ -1407,7 +1409,9 @@ async function approveBooking(bookingId, actorUserId) {
       throw new BookingError('Could not capture payment; booking left pending.', 402, 'CAPTURE_FAILED');
     }
   }
-  const updated = await transitionBooking(bookingId, ['pending'], { status: 'confirmed' });
+  // Once money is taken only the status decides: a booking that merely moved meanwhile must not be refunded below.
+  const updated = await transitionBooking(bookingId, ['pending'], { status: 'confirmed' }, ctx.booking.payment_id ? undefined : expectedVersion);
+  if (!updated && reviewed && !ctx.booking.payment_id) throw changedSince();
   if (!updated) {
     // Someone declined/cancelled between our capture and the flip — release the funds we
     // just took so the terminal state (declined/cancelled) keeps its refund invariant.
@@ -1609,14 +1613,16 @@ async function giveBack(booking, options) {
 /** A request turned down gives back all of what was taken to book it. */
 const refundDeclined = (booking, actorUserId) => giveBack(booking, { initiatedBy: actorUserId, reason: payments.DECLINED, inFull: true });
 
-async function declineBooking(bookingId, actorUserId, reason) {
+async function declineBooking(bookingId, actorUserId, reason, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'decline');
+  const expectedVersion = versionReviewed(ctx.booking, reviewed);
   const updated = await transitionBooking(bookingId, ['pending'], {
     status: 'declined', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
-  });
+  }, expectedVersion);
+  if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError('Cannot decline: the booking is no longer pending.', 409, 'BAD_STATE');
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.

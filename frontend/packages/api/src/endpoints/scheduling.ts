@@ -538,11 +538,12 @@ export function createBooking(
   );
 }
 
-export function approveBooking(id: string, owner?: SchedulingOwnerRef) {
+export function approveBooking(id: string, owner?: SchedulingOwnerRef, reviewed?: ReviewedBooking) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/approve`,
     {
       ...ownerParams(owner),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -551,12 +552,14 @@ export function declineBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  reviewed?: ReviewedBooking,
 ) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/decline`,
     {
       ...ownerParams(owner),
       reason,
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
