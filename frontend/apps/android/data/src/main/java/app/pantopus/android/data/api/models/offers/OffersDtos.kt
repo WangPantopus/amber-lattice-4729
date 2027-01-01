@@ -47,6 +47,8 @@ data class BidDto(
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
     val status: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     /** "Pantopus, for you": Pantopus wrote it, as this helper allowed. Gone once they change it themselves. */
@@ -129,6 +131,8 @@ data class UpdateBidBody(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     val scope: BidScopeDto? = null,
+    /** The task as it was shown when the form opened. Left out, the offer keeps the one it has. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /**

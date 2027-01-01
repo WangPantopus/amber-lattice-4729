@@ -13,6 +13,7 @@ package app.pantopus.android.ui.screens.offers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.BidderUserDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -509,7 +510,7 @@ class OffersViewModel
                 _toast.value = OffersToast("Gig not found for this offer.", isError = true)
                 return
             }
-            mutate(dto.id, "Offer rejected.", "Couldn't reject this offer.") {
+            mutate(dto.id, { "Offer rejected." }, "Couldn't reject this offer.") {
                 gigsRepo.rejectBid(gigId, dto.id)
             }
         }
@@ -527,14 +528,19 @@ class OffersViewModel
                 _toast.value = OffersToast("Gig not found for this offer.", isError = true)
                 return
             }
-            mutate(dto.id, "Offer withdrawn.", "Couldn't withdraw this offer.") {
-                repo.withdrawBid(gigId, dto.id, WITHDRAW_REASON_OTHER)
+            // While they are being booked the server says what became of it.
+            val isBeingBooked = dto.status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING
+            var answer: String? = null
+            mutate(dto.id, { answer ?: "Offer withdrawn." }, "Couldn't withdraw this offer.") {
+                repo.withdrawBid(gigId, dto.id, WITHDRAW_REASON_OTHER).also {
+                    if (isBeingBooked) answer = (it as? NetworkResult.Success)?.data?.message?.takeIf(String::isNotBlank)
+                }
             }
         }
 
         private fun mutate(
             bidId: String,
-            success: String,
+            success: () -> String,
             failure: String,
             call: suspend () -> NetworkResult<*>,
         ) {
@@ -544,7 +550,7 @@ class OffersViewModel
             viewModelScope.launch {
                 when (val result = call()) {
                     is NetworkResult.Success -> {
-                        _toast.value = OffersToast(success)
+                        _toast.value = OffersToast(success())
                         finishAction(refetch = true)
                     }
                     is NetworkResult.Failure -> {
@@ -637,7 +643,7 @@ class OffersViewModel
                     chips =
                         listOf(
                             RowChip(
-                                text = status.label,
+                                text = dto.badge?.label?.takeIf { dto.beingBooked == true } ?: status.label,
                                 icon = status.icon,
                                 tint = RowChip.Tint.Status(status.chipVariant),
                             ),
@@ -663,6 +669,8 @@ class OffersViewModel
                 onWithdraw: () -> Unit,
             ): RowFooter? {
                 val status = (dto.status ?: "").lowercase(Locale.ROOT)
+                // Pantopus is paying for this one: the poster has nothing to tap.
+                if (dto.beingBooked == true) return null
                 return when (perspective) {
                     OfferPerspective.Received -> {
                         val counterAccepted = dto.counterStatus == "accepted"
@@ -698,7 +706,7 @@ class OffersViewModel
                         }
                     }
                     OfferPerspective.Sent ->
-                        if (status != "pending" && status != "countered") {
+                        if (status !in listOf("pending", "countered", "pending_payment")) {
                             null
                         } else {
                             RowFooter(
@@ -750,6 +758,8 @@ class OffersViewModel
                     (dto.counterAmount ?: 0.0) > 0 || (dto.counterStatus?.isNotEmpty() == true)
                 if (hasLiveCounter && isPending(dto.status)) return OfferStatus.Countered
 
+                // Pantopus is asking the poster's bank for it: neither accepted yet nor declined.
+                if (dto.beingBooked == true) return OfferStatus.Pending
                 return when ((dto.status ?: "").lowercase(Locale.ROOT)) {
                     "accepted", "assigned" -> OfferStatus.Accepted
                     "rejected", "declined" -> OfferStatus.Declined

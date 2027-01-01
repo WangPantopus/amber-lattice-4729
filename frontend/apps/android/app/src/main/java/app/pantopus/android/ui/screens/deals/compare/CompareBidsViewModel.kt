@@ -23,9 +23,12 @@ import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.hold.HoursEnd
+import app.pantopus.android.ui.screens.deals.hold.HoursSaid
 import app.pantopus.android.ui.screens.deals.talk.TalkBeginner
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
+import app.pantopus.android.ui.screens.gigs.stop.GigStopFactory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -59,6 +62,8 @@ data class CompareUi(
     val gone: ReservationDto? = null,
     /** What became of each reservation this page knows of, by bid. */
     val receipts: Map<String, ReservationReceiptDto> = emptyMap(),
+    /** What became of changing the hours in which Pantopus may book. */
+    val hoursEnd: HoursEnd? = null,
 ) {
     val recommended: ComparedBidDto? get() = page?.recommendation?.let { pick -> page.bids.firstOrNull { it.id == pick.bidId } }
 
@@ -85,6 +90,7 @@ class CompareBidsViewModel
         identities: GigPaymentIdentitySource,
         network: NetworkMonitor,
         private val savedState: SavedStateHandle,
+        stopFactory: GigStopFactory,
     ) : ViewModel() {
         val gigId: String = checkNotNull(savedState[GIG_KEY])
 
@@ -171,6 +177,27 @@ class CompareBidsViewModel
 
         fun talkOpened() = _ui.update { it.copy(openTalk = null) }
 
+        /** "Cancel this booking": the sheet that the task itself has. */
+        val taskStop = stopFactory.create(viewModelScope) { load() }
+
+        private var sayingSeen = false
+
+        /** The card of a booking that Pantopus made stood on the screen. It is said until the server has it, and then the page says so. */
+        fun bookingSeen() {
+            if (sayingSeen) return
+            sayingSeen = true
+            viewModelScope.launch {
+                gigs.bookingSeen(gigId)
+                sayingSeen = false
+            }
+        }
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
+
         fun load() {
             reading?.cancel()
             _ui.update { it.copy(loading = true) }
@@ -225,7 +252,8 @@ class CompareBidsViewModel
 
         /** A payment that was begun and not finished ("Finish $85 booking") comes up again by itself, once. */
         private suspend fun resumePayment(page: CompareBidsResponse) {
-            if (resumed || page.bids.none { it.isBegun }) return
+            // Pantopus is paying for that one, not they.
+            if (resumed || page.beforeBooking?.asking == true || page.bids.none { it.isBegun }) return
             resumed = true
             val bids = (gigs.bids(gigId) as? NetworkResult.Success)?.data?.bids ?: return
             checkout.restore(gigId, bids)
