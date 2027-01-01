@@ -25,6 +25,18 @@ begin
     return null;
   end if;
 
+  -- ON DELETE SET NULL: a host's account was deleted. The appointment stands where it
+  -- was, and a day that opened since then must not keep that account from going.
+  if tg_op = 'UPDATE' and old.host_user_id is not null and new.host_user_id is null
+     and not exists (select from public."User" u where u.id = old.host_user_id)
+     and (old.owner_type, old.owner_id, old.status, old.start_at, old.end_at,
+          old.buffer_before_min, old.buffer_after_min, old.guard_start, old.guard_end)
+       is not distinct from
+         (new.owner_type, new.owner_id, new.status, new.start_at, new.end_at,
+          new.buffer_before_min, new.buffer_after_min, new.guard_start, new.guard_end) then
+    return null;
+  end if;
+
   -- booking_guard_range_trg computes these before the write. Never accept a
   -- direct change to the bounds that could hide part of an appointment.
   if new.buffer_before_min < 0 or new.buffer_after_min < 0
