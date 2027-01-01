@@ -255,30 +255,36 @@ async function nudgeItems(read) {
 /** New orders waiting for a yes, for each business where the person has a seat and their role handles orders. */
 async function businessOrderItems(read) {
   const seats = await businessSeats(read);
-  if (!seats.length) return [];
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, business_user_id, placed_at, accept_deadline_at')
-    .in('business_user_id', seats.map((seat) => seat.id)).eq('status', 'placed').order('placed_at', { ascending: true }).limit(500);
-  if (error) throw new Error(`New orders read failed: ${error.message}`);
-  const waiting = seats.map((seat) => ({ seat, orders: (data || []).filter((order) => order.business_user_id === seat.id) })).filter(({ orders }) => orders.length);
-  const allowed = await Promise.all(waiting.map(async ({ seat }) => {
+  // An expired order may still be 'placed' while its worker catches up. Leave it
+  // out before counting. A busy second shop must not crowd this one out of Today.
+  const rows = await Promise.all(seats.map(async (seat) => {
+    const { data, count, error } = await supabaseAdmin.from('BusinessOrder')
+      .select('placed_at, accept_deadline_at', { count: 'exact' })
+      .eq('business_user_id', seat.id).eq('status', 'placed')
+      .or(`accept_deadline_at.is.null,accept_deadline_at.gt."${read.now.toUTC().toISO()}"`)
+      .order('accept_deadline_at', { ascending: true, nullsFirst: false })
+      .order('placed_at', { ascending: true }).limit(1);
+    if (error || !Number.isSafeInteger(count) || Boolean(count) !== Boolean(data?.length)) {
+      throw new Error('New orders read failed');
+    }
+    if (!count) return null;
     const acting = await actingForBusiness({ businessUserId: seat.id, actorUserId: read.userId, permission: 'orders.manage' });
     if (!acting.ok && ![403, 404].includes(acting.status)) throw new Error('Order access check failed');
-    return acting.ok;
-  }));
-  return waiting.filter((_, i) => allowed[i]).map(({ seat, orders }) => {
-    const first = orders[0].placed_at ? inZone(orders[0].placed_at, read.timeZone) : null;
-    const closing = orders.map((order) => order.accept_deadline_at).filter(Boolean).map((at) => inZone(at, read.timeZone)).sort((a, b) => a - b);
-    const next = closing.find((at) => at > read.now) || null;
+    if (!acting.ok) return null;
+    const [first] = data;
+    const placed = first.placed_at ? inZone(first.placed_at, read.timeZone) : null;
+    const next = first.accept_deadline_at ? inZone(first.accept_deadline_at, read.timeZone) : null;
     const link = `pantopus://businesses/${seat.id}/orders`;
     return {
       id: `business_orders:${seat.id}`, type: 'business_orders', step: STEP.closing,
-      title: `${orders.length} new ${orders.length === 1 ? 'order' : 'orders'} at ${seat.name}`,
-      subtitle: first ? `${orders.length === 1 ? 'It' : 'The first'} came in ${daysFrom(first, read.now) === 0 ? `at ${clock(first, read.now)}` : dayAndTime(first, read.now)}` : null,
-      line: next ? `Answer by ${byWords(next, read.now)}, or ${orders.length === 1 ? "it's" : 'the first is'} canceled` : null, deadline: next,
-      hideAfter: closing.length === orders.length ? closing[closing.length - 1] : null,
+      title: `${count} new ${count === 1 ? 'order' : 'orders'} at ${seat.name}`,
+      subtitle: placed && count === 1 ? `It came in ${daysFrom(placed, read.now) === 0 ? `at ${clock(placed, read.now)}` : dayAndTime(placed, read.now)}` : null,
+      line: next ? `${count === 1 ? 'Answer' : 'Next answer due'} by ${byWords(next, read.now)}` : null,
+      deadline: next, hideAfter: next,
       link, subject: { type: 'business', id: seat.id }, actions: [open('See the orders', link)],
     };
-  });
+  }));
+  return rows.filter(Boolean);
 }
 
 /** Refunds a customer asked for, for each business where the person may give one and runs the orders. */

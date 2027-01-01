@@ -12,6 +12,8 @@
  *  - `written`: no bank was asked, and none can be before the next step is written. Left alone for a minute it is given back.
  *  - `asking`: a bank was asked, or may have been. It is given back only once the bank has said what it has, and what it has is
  *    let go. Without an answer it goes on counting, for hours if it must.
+ *  - One that was given back leaves `claim_ended` beside where it stood, { marks, became, at }, until the next attempt: a late answer
+ *    that knows only an old mark reads what became of it. It is no claim, so nothing counts it and nothing waits for it.
  */
 
 const crypto = require('crypto');
@@ -29,10 +31,12 @@ const TRIES = 6;
 const COLUMN = { home: 'proposal', extra: 'extra' };
 
 const nowIso = () => new Date().toISOString();
+/** Every mark an attempt had: its own, and those of whoever settled it. */
+const marksOf = (claim) => [...(claim.marks || []), claim.mark];
 const of = (booking, kind) => booking?.[COLUMN[kind]]?.claim || null;
-/** What it is kept in, without it. */
+/** What it is kept in, without it and without what became of the last one. */
 function without(json) {
-  const { claim: _claim, ...rest } = json || {};
+  const { claim: _claim, claim_ended: _ended, ...rest } = json || {};
   return Object.keys(rest).length ? rest : null;
 }
 const BUSY = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
@@ -45,7 +49,7 @@ async function change(bookingId, kind, next) {
     const now = await money.readBooking(bookingId);
     const claim = now ? next(now) : undefined;
     if (claim === undefined) return null;
-    const done = await money.patch(bookingId, { [COLUMN[kind]]: claim ? { ...(now[COLUMN[kind]] || {}), claim } : without(now[COLUMN[kind]]) }, (q) => q.eq('updated_at', now.updated_at));
+    const done = await money.patch(bookingId, { [COLUMN[kind]]: { ...(without(now[COLUMN[kind]]) || {}), ...(claim ? { claim } : { claim_ended: { marks: marksOf(of(now, kind)), became: 'given_back', at: nowIso() } }) } }, (q) => q.eq('updated_at', now.updated_at));
     if (done) return done;
     /* eslint-enable no-await-in-loop */
   }
@@ -83,11 +87,18 @@ async function settle(bookingId, kind, { mine = null } = {}) {
   if (!own && money.claimLive(booking.hold_claimed_at)) return 'busy';
   // From here on whoever wrote it can do nothing with it, and what a bank said yes to meanwhile is let go by both.
   const mark = crypto.randomUUID();
-  const fenced = await under(bookingId, kind, claim.mark, (was) => ({ ...was, mark, moved_at: nowIso() }));
+  const fenced = await under(bookingId, kind, claim.mark, (was) => ({ ...was, mark, marks: marksOf(was), moved_at: nowIso() }));
   if (!fenced) return 'busy';
-  if (await money.allKnown(fenced, kind === 'extra' ? { cents: fenced.extra.amount_cents, since: claim.since } : {})) return await giveBack(bookingId, kind, mark) ? 'free' : 'busy';
+  if (await money.allKnown(fenced, kind === 'extra' ? { cents: fenced.extra.amount_cents, since: claim.since, fenced: true } : {})) return await giveBack(bookingId, kind, mark) ? 'free' : 'busy';
   await under(bookingId, kind, mark, (was) => ({ ...was, moved_at: null }));
   return 'unknown';
+}
+/** What a row that was read says of an attempt's mark: 'stands', 'given_back', or null when the row knows nothing of it. */
+function became(booking, kind, mark) {
+  const claim = of(booking, kind);
+  if (claim && marksOf(claim).includes(mark)) return 'stands';
+  const ended = booking?.[COLUMN[kind]]?.claim_ended;
+  return ended?.marks?.includes(mark) ? ended.became : null;
 }
 /** Before the same home tries again. */
 async function mustBeSettled(bookingId, kind) {
@@ -115,4 +126,4 @@ async function run() {
   return result;
 }
 
-module.exports = { of, without, write, asking, giveBack, stands, settle, mustBeSettled, UNSURE, run };
+module.exports = { of, without, write, asking, giveBack, stands, became, settle, mustBeSettled, UNSURE, run };

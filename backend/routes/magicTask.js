@@ -43,7 +43,7 @@ const {
   gigScheduleError,
   GIG_SCHEDULE_FIELDS,
 } = require('../utils/moduleSchemas');
-const { fanoutUrgentTask } = require('../services/urgentFanoutService');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -673,8 +673,8 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     const rows = jobScope.requirementRows(gig);
     if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
 
-    // ── Compute nearby helpers + urgent fanout in parallel (with timeout) ──
-    const locationCoords = normalizedLocation
+    // Proximity cannot establish who is available for an urgent request.
+    const locationCoords = normalizedLocation && hasOrdinaryTiming(gigData)
       ? { latitude: normalizedLocation.latitude, longitude: normalizedLocation.longitude }
       : null;
 
@@ -684,9 +684,6 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
       alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
     }
-
-    let nearbyHelpers = null;
-    let notifiedCount = 0;
 
     const HELPER_COUNT_TIMEOUT = 2000;
 
@@ -718,25 +715,10 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       }
     })();
 
-    const fanoutPromise = (gigData.is_urgent || gigData.starts_asap)
-      ? fanoutUrgentTask(gig.id, gigData, userId, locationCoords)
-      : Promise.resolve(0);
-
     const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve('timeout'), HELPER_COUNT_TIMEOUT),
+      setTimeout(() => resolve(null), HELPER_COUNT_TIMEOUT),
     );
-
-    const [helpersResult, fanoutResult] = await Promise.allSettled([
-      Promise.race([nearbyHelpersPromise, timeoutPromise]),
-      Promise.race([fanoutPromise, timeoutPromise]),
-    ]);
-
-    if (helpersResult.status === 'fulfilled' && helpersResult.value !== 'timeout') {
-      nearbyHelpers = helpersResult.value;
-    }
-    if (fanoutResult.status === 'fulfilled' && fanoutResult.value !== 'timeout' && typeof fanoutResult.value === 'number') {
-      notifiedCount = fanoutResult.value;
-    }
+    const nearbyHelpers = await Promise.race([nearbyHelpersPromise, timeoutPromise]);
 
     // Increment user's magic task post count (non-critical if this fails).
     try {
@@ -787,7 +769,8 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
         can_undo: true,
       },
       nearby_helpers: nearbyHelpers,
-      notified_count: notifiedCount,
+      // No notification has been confirmed while the post can still be undone.
+      notified_count: 0,
     });
   } catch (err) {
     if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code });
@@ -827,30 +810,26 @@ router.post('/:gigId/undo', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'This task does not have an undo window' });
     }
 
-    const expiresAt = new Date(gig.undo_expires_at);
-    if (Date.now() > expiresAt.getTime()) {
-      return res.status(400).json({ error: 'Undo window has expired' });
-    }
-
     // Must still be in open status
     if (gig.status !== 'open') {
       return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
     }
 
-    // Delete the gig, only while it is still open: a task accepted since the read above stays.
-    const { data: deleted, error: deleteError } = await supabaseAdmin
-      .from('Gig')
-      .delete()
-      .eq('id', gigId)
-      .eq('status', 'open')
-      .select('id');
+    // The time to undo can end between the read and the delete. Use the same database
+    // clock as publication, with the original cutoff and creator still in place.
+    const removal = supabaseAdmin.from('Gig').delete()
+      .eq('id', gigId).eq('status', 'open').is('accepted_by', null)
+      .eq('undo_expires_at', gig.undo_expires_at).gt('undo_expires_at', 'now');
+    const { data: deleted, error: deleteError } = await (gig.created_by
+      ? removal.eq('created_by', userId)
+      : removal.is('created_by', null).eq('user_id', userId)).select('id');
 
     if (deleteError) {
       logger.error('Undo delete error', { error: deleteError.message, gigId, userId });
       return res.status(500).json({ error: 'Failed to undo task' });
     }
-    if (!Array.isArray(deleted) || deleted.length === 0) {
-      return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
+    if (!Array.isArray(deleted) || deleted.length !== 1 || deleted[0].id !== gig.id) {
+      return res.status(400).json({ error: 'The undo window ended or the task changed. Check the task before trying again.' });
     }
 
     logger.info('Magic task undone', { gigId, userId });

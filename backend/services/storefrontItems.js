@@ -17,11 +17,14 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { money, readByIds } = require('./businessMoney/shared');
 const { inStock, oldCount } = require('./businessCommerce/storefront');
 const { askedTime } = require('./businessDiscovery/askedTime');
+const { askedOf, saysSo } = require('./businessDiscovery/saysSo');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, updated_at';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, details, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, last_synced_at, updated_at';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
+// Things somebody takes away. The rest is done for them, somewhere or at theirs.
+const PICKED_UP = ['product', 'menu_item'];
 const MAX_MATCHES_A_CHUNK = 400;
 
 /** What was typed, as a search text; null when it is too short or too long to search by. */
@@ -52,6 +55,8 @@ function priceLimit(text) {
 
 /** The thing alone: what was typed, without a price limit and without a time it is wanted by. */
 const thingIn = (text) => priceLimit(askedTime(text).words).words;
+/** The same without a day it is wanted on either, for the searches that answer for a day (businessDiscovery/publicItemSearch.js). */
+const soughtIn = (text) => priceLimit(askedTime(text, { days: true }).words).words;
 
 // What somebody says is wrong at home, or who they'd call for it, and the jobs that put it right as a business lists
 // them: "plumber" and "dripping faucet" find "Leaky faucet, $120".
@@ -64,7 +69,7 @@ const JOBS = [
 
 /** The words an item search looks for: what was typed, without its limits, or a job that puts the same thing right. */
 function lookFor(text) {
-  const words = thingIn(text);
+  const words = soughtIn(text);
   const said = words.toLowerCase();
   const jobs = JOBS.filter(([says]) => says.test(said)).flatMap(([, also]) => also);
   return jobs.length ? [words, ...jobs].join(' or ') : words;
@@ -78,12 +83,12 @@ function parseKinds(value) {
 
 /** How well an item's own words carry the search: 3 its name has every word, 2 some, 1 a tag does, 0 the description. */
 function textRank(item, text) {
-  const words = thingIn(text).toLowerCase().split(' ').filter(Boolean);
+  const words = soughtIn(text).toLowerCase().split(' ').filter(Boolean);
   const name = String(item.name || '').toLowerCase();
   // "loaves" finds "loaf" in the index; here a word counts by its first letters.
   const stem = (word) => (word.length > 4 ? word.slice(0, word.length - 2) : word);
   const inName = words.filter((word) => name.includes(stem(word))).length;
-  if (inName === words.length) return 3;
+  if (words.length && inName === words.length) return 3;
   if (inName > 0) return 2;
   const tags = (item.tags || []).join(' ').toLowerCase();
   return words.some((word) => tags.includes(stem(word))) ? 1 : 0;
@@ -91,16 +96,19 @@ function textRank(item, text) {
 
 /**
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
+ * `literal`: the words as they were typed, a day's name included. Where a day and no thing was asked for, everything that could be picked up.
  * `itemIds`: only these items, all of them that match. A price limit in the text is kept: an item without a price can't be
- * said to fit it. Throws when the catalog can't be read.
+ * said to fit it. "Gluten free" or "vegan": only what says so itself (businessDiscovery/saysSo.js). Throws when the catalog can't be read.
  */
-async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null } = {}) {
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null, literal = false } = {}) {
   if (!businessIds.length) return [];
   const { mostCents } = priceLimit(text);
-  return readByIds(itemIds || businessIds, (ids) => {
+  const { anything } = askedTime(text, { days: true });
+  const said = askedOf(text);
+  const rows = await readByIds(itemIds || businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
-      .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active')
-      .textSearch('search_tsv', lookFor(text), { type: 'websearch', config: 'english' });
+      .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active');
+    query = anything ? query.in('kind', PICKED_UP) : query.textSearch('search_tsv', literal ? text : lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
     if (mostCents != null) query = query.lte('price_cents', mostCents);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
@@ -110,6 +118,7 @@ async function matchItems(businessIds, text, { kinds = null, orderableOnly = fal
     if (inStockOnly) query = query.not('in_stock', 'is', false).or('track_inventory.not.is.true,stock_quantity.is.null,stock_quantity.gt.0');
     return query.order('sort_order').limit(MAX_MATCHES_A_CHUNK);
   });
+  return said.length ? rows.filter((item) => saysSo(item, said)) : rows;
 }
 
 /** Which of these businesses take orders (their own setting). Throws when it can't be read. */
@@ -180,8 +189,10 @@ const best = (text) => (a, b) => textRank(b, text) - textRank(a, text)
  */
 async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   // Wanted by a time: which of them can be ready by then is item search's to say (businessDiscovery/readyBy.js), so none is offered here.
-  if (askedTime(text).time) return new Map();
-  const items = await matchItems(businessIds, text);
+  const { time } = askedTime(text, { days: true });
+  if (time && !time.on) return new Map();
+  // For a day the same, but a service is still what they look for: whether it is free then is seen where it is booked.
+  const items = (await matchItems(businessIds, text)).filter((item) => !time || !PICKED_UP.includes(item.kind));
   const byBusiness = new Map();
   for (const item of items.sort(best(text))) {
     const key = String(item.business_user_id);
@@ -193,4 +204,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, priceLimit, thingIn, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, PICKED_UP, soughtIn, searchText, priceLimit, thingIn, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };

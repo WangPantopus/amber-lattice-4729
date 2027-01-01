@@ -1,0 +1,53 @@
+'use strict';
+
+/**
+ * Every switch of Crew Days in one list (docs/product/crew-day/README.md). Each advanced part has one of its own, all of them off. The
+ * founder sets them on the server; nothing here can.
+ *
+ * `pilot: false` is a part of the full product that has no place in the pilot. It stays off while the pilot's limits hold, whatever its
+ * setting says, and staff read both. There is no setting that ends the pilot: that is a change of the code.
+ *
+ * Code asks `on(key)` and never reads such a setting by itself.
+ */
+
+const pilot = require('./pilot');
+
+const isOn = (name) => String(process.env[name] || '').trim() === 'on';
+const RULES = { in_pilot: true };
+const PARTS = {
+  paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },
+  alarms: { setting: 'CREW_DAY_ALARMS', name: 'Waking somebody', pilot: true, text: 'Calls to whoever is on duty. Without it no paid day opens.' },
+  extras: { setting: 'CREW_DAY_PILOT_EXTRAS', name: 'Paid extra work', pilot: true, text: 'Not on Trial A, whatever this says.' },
+  tap_numbers: { setting: 'CREW_DAY_TAP_NUMBERS', name: 'A number for each payment tap', pilot: true, text: 'Only once no server from before it runs any more. Until then the apps go by the visit\'s own page after a lost answer.' },
+  season: { setting: 'CREW_DAY_SEASON_REMINDERS', name: 'Reminders for the next season', pilot: true, text: 'Only to homes that asked for one.' },
+  pool: { setting: 'CREW_DAY_POOL', name: 'A street\'s shared pool and "Works for me"', pilot: true, text: 'Free. Its areas and crews are settings of their own.' },
+  offer_reasons: { setting: 'CREW_DAY_OFFER_REASONS', name: 'Why an offer fits, and orders to choose', pilot: true, text: 'Words and orders for a home that compares. It changes no offer.' },
+  match_watch: { setting: 'CREW_DAY_MATCH_WATCH', name: 'The matcher watching', pilot: true, text: 'Made-up or approved past examples only. It changes nothing, and never runs in production.' },
+  reserve_first: { setting: 'CREW_DAY_RESERVE_FIRST', name: 'Reserving before the crew\'s yes', pilot: false },
+  match_me: { setting: 'CREW_DAY_MATCH_ME', name: '"Let Pantopus match me"', pilot: false },
+  groups: { setting: 'CREW_DAY_GROUPS', name: 'Several days from one street', pilot: false },
+  replacements: { setting: 'CREW_DAY_REPLACEMENTS', name: 'Another home in the place of one that left', pilot: false },
+  least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false },
+  accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false },
+  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false },
+  instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'] },
+  routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false },
+};
+
+/** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */
+function on(key) {
+  const part = Object.hasOwn(PARTS, key) ? PARTS[key] : null;
+  return Boolean(part) && isOn(part.setting) && (part.pilot || !RULES.in_pilot) && (part.needs || []).every(on);
+}
+/** GET /api/admin/street-days/switches: { parts, pilot }. Names of settings and whether they are on, never a value. */
+function page() {
+  const parts = Object.entries(PARTS).map(([key, part]) => {
+    const [set, works] = [isOn(part.setting), on(key)];
+    const without = (part.needs || []).filter((one) => !on(one)).map((one) => PARTS[one].name);
+    const why = works || !set ? null : !part.pilot && RULES.in_pilot ? 'It is set, but the pilot doesn\'t have it.' : `It is set, but needs: ${without.join(', ')}.`;
+    return { key, name: part.name, setting: part.setting, set, on: works, in_pilot: part.pilot, text: part.text || null, why };
+  });
+  return { parts, pilot: pilot.configured() };
+}
+
+module.exports = { RULES, PARTS, on, page };

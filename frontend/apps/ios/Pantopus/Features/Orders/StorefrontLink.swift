@@ -42,6 +42,8 @@ struct StorefrontLink: Equatable {
     var source: BusinessPageSource?
     /// Pantopus's own suggestion (contract 14, section 5): the place it is for, and the price that was shown.
     var suggestion: Suggestion?
+    /// Another shop named beside something sold out (StorefrontElsewhere).
+    var isElsewhere = false
 
     struct Suggestion: Equatable {
         let locationId: String?
@@ -50,6 +52,8 @@ struct StorefrontLink: Equatable {
 
     /// The mark of a suggestion's link: the order keeps it, and the page's own numbers call the visit a direct one.
     static let suggested = "assistant"
+    /// The mark of that shop's link; the page's own numbers call the visit a direct one too.
+    static let elsewhere = "elsewhere"
 
     /// A shop's page with what Pantopus suggested, as the server writes it. Any other address is no button.
     @MainActor
@@ -76,6 +80,7 @@ struct StorefrontLink: Equatable {
         entries = value("prefill").map(Self.entries) ?? []
         pickupAt = StorefrontTime.date(value("pickup_at"))
         source = value("source").flatMap(BusinessPageSource.init(rawValue:)).flatMap { $0 == .businessPage ? nil : $0 }
+        isElsewhere = value("source") == Self.elsewhere
         if value("source") == Self.suggested {
             suggestion = Suggestion(
                 locationId: value("location").flatMap(UUID.init(uuidString:))?.uuidString.lowercased(),
@@ -135,7 +140,7 @@ struct StorefrontLink: Equatable {
         let wanted = Set(entry.options)
         var options: [StorefrontBagOption] = []
         for group in item.options {
-            let picked = group.options.filter { wanted.contains($0.id) }
+            let picked = group.left.filter { wanted.contains($0.id) }
             guard picked.count <= group.maxSelect, !group.required || !picked.isEmpty else { return nil }
             options += picked.map { StorefrontBagOption(id: $0.id, name: $0.name, priceDeltaCents: $0.priceDeltaCents) }
         }

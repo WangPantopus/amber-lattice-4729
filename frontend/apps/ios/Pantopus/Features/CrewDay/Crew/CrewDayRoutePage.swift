@@ -24,9 +24,13 @@ struct CrewDayRouteSections: View {
             CrewDayKeptReports(dayId: day.id, homes: stops).crewDaySection(.leading, 1)
         }
         if day.onRoute != false {
+            if !model.needAnotherDay.isEmpty {
+                CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { onOpen($0, $1) }.crewDaySection(.leading, 1)
+            }
             ForEach(model.stopped) { home in
                 CrewDayStoppedStop(home: home, model: model) { onOpen(home, $0) }.crewDaySection(.leading, 1)
             }
+            if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         }
         if day.onRoute == false {
             CrewDayStateCard(
@@ -54,6 +58,7 @@ struct CrewDayRouteSections: View {
             CrewDayStateCard(tone: day.card.state.tone, title: day.card.state.title, words: day.card.state.body).crewDaySection(.leading, 2)
         }
         if model.isOnDay, day.onRoute != false { others }
+        if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note).crewDaySection(.trailing, 10) }
     }
 
     // MARK: Its parts
@@ -128,6 +133,10 @@ struct CrewDayRouteSections: View {
         if let off = model.route?.offRoute, !off.isEmpty {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
         }
+        if let time = model.route?.timeLeft {
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+                .crewDaySection(.trailing, 9)
+        }
         if let route = model.route, route.done < route.total {
             CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
                 .accessibilityIdentifier("crewDay.day.late")
@@ -182,7 +191,7 @@ struct CrewDayCantNow: View {
             // The next home is often next door: nobody has to say first that they are on the way.
             if let start = action("start"), start.style != "primary" {
                 CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
-                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id)) }
+                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id) }
                 }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.next.alreadyHere")
@@ -196,6 +205,7 @@ struct CrewDayCantNow: View {
             }
             CrewDayIconButton(title: "Message this home", icon: .messageCircle) { onOpen(.messages) }
                 .accessibilityIdentifier("crewDay.next.message")
+            CrewDayCallManager(dayId: model.dayId)
             if home.offers("stop") {
                 CrewDayIconButton(title: "Damage that was already here", icon: .alertCircle) { onOpen(.damage) }
                     .accessibilityIdentifier("crewDay.next.damage")
@@ -208,17 +218,32 @@ struct CrewDayCantNow: View {
     }
 }
 
-/// A home whose work stopped, on the day's page: what it waits for, and going on with it.
+/// A home whose work stopped, on the day's page: what it waits for, and what is still to say about it.
 struct CrewDayStoppedStop: View {
     let home: CrewDayHomeDTO
     let model: CrewDayPageModel
     let onOpen: @MainActor (CrewDayHomeOpening?) -> Void
 
+    /// After an accident nothing asks for a form as if it were the next thing to do.
+    private func steps(_ stop: CrewDayStopDTO) -> [CrewDayActionDTO] {
+        home.actions.filter { ["stop_report", "resume"].contains($0.key) }.map { action in
+            var action = action
+            if stop.waits { action.style = "secondary" }
+            return action
+        }
+    }
+
     var body: some View {
         if let stop = home.stop {
-            CrewDayStoppedWork(stop: stop, place: home.shownName) {
-                if let resume = home.actions.first(where: { $0.key == "resume" }) {
-                    CrewDayActionButton(action: resume, busy: model.busy) { Task { await model.tap(resume.key, home: home.id) } }
+            CrewDayStoppedWork(stop: stop, dayId: model.dayId, place: home.shownName) {
+                ForEach(steps(stop)) { action in
+                    CrewDayActionButton(action: action, busy: model.busy) {
+                        if action.key == "resume" {
+                            Task { await model.tap(action.key, home: home.id) }
+                        } else {
+                            onOpen(.stopReport)
+                        }
+                    }
                 }
                 CrewDayQuietButton(title: "Open this home") { onOpen(nil) }.accessibilityIdentifier("crewDay.stopped.open")
             }

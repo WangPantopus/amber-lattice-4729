@@ -25,7 +25,8 @@ const MAX_UNDO_MS = 10_000;
 
 function undoWindow(gig: Task | null) {
   if (gig?.can_undo !== true || gig.status !== 'open') return 0;
-  return Number.isFinite(gig.undo_window_ms) ? Math.min(gig.undo_window_ms, MAX_UNDO_MS) : MAX_UNDO_MS;
+  if (gig.undo_window_ms == null) return MAX_UNDO_MS;
+  return Number.isFinite(gig.undo_window_ms) ? Math.min(gig.undo_window_ms, MAX_UNDO_MS) : 0;
 }
 
 function undoDeadline(gig: Task | null, sentAt: number) {
@@ -33,15 +34,22 @@ function undoDeadline(gig: Task | null, sentAt: number) {
   const windowMs = undoWindow(gig);
   if (windowMs <= 0) return 0;
   // A slow response must not start a fresh window. Older responses may only have the duration.
-  const expiry = Date.parse(gig.undo_expires_at);
-  if (Number.isFinite(expiry)) return Math.min(expiry, Date.now() + windowMs);
+  if (gig.undo_expires_at != null) {
+    const expiry = Date.parse(gig.undo_expires_at);
+    return Number.isFinite(expiry) ? Math.min(expiry, Date.now() + windowMs) : 0;
+  }
   const created = Date.parse(gig.created_at);
   return Math.min(sentAt, Number.isFinite(created) ? created : sentAt) + windowMs;
 }
 
-export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onEdit, onUndoingChange }: PostConfirmationProps) {
-  const router = useRouter();
-  const heading = useRef<HTMLHeadingElement>(null);
+/** The quick composer and the dialog use the same deadline and removal receipt. */
+export function usePostUndo({ gig, sentAt, onClose, onUndoingChange, onUndone }: {
+  gig: Task | null;
+  sentAt: number;
+  onClose: () => void;
+  onUndoingChange?: (busy: boolean) => void;
+  onUndone?: () => void;
+}) {
   const requested = useRef(false);
   const [undo, setUndo] = useState<UndoState>('idle');
   const [deadline] = useState(() => undoDeadline(gig, sentAt));
@@ -50,10 +58,6 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
   const busy = undo === 'sending';
   const removed = undo === 'undone';
   const uncertain = !gig || undo === 'unknown' || undo === 'refused';
-
-  useEffect(() => {
-    if (!busy) heading.current?.focus();
-  }, [busy]);
 
   useEffect(() => {
     if (!available) return;
@@ -77,17 +81,35 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
     }
     requested.current = true;
     setUndo('sending');
-    onUndoingChange(true);
+    onUndoingChange?.(true);
     try {
       const receipt = await api.magicTask.undoTask(gig.id);
-      setUndo(receipt?.gigId === gig.id ? 'undone' : 'unknown');
+      if (receipt?.gigId !== gig.id) {
+        setUndo('unknown');
+        return;
+      }
+      setUndo('undone');
+      onUndone?.();
     } catch (err) {
       if (codeOf(err) === 'AUTH_SESSION_CHANGED') onClose();
       else setUndo(isRefusal(err) ? 'refused' : 'unknown');
     } finally {
-      onUndoingChange(false);
+      onUndoingChange?.(false);
     }
   };
+
+  return { undo, seconds, available, busy, removed, uncertain, handleUndo };
+}
+
+export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onEdit, onUndoingChange }: PostConfirmationProps) {
+  const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { undo, seconds, available, busy, removed, uncertain, handleUndo } =
+    usePostUndo({ gig, sentAt, onClose, onUndoingChange });
+
+  useEffect(() => {
+    if (!busy) heading.current?.focus();
+  }, [busy]);
 
   const open = (path: string) => {
     router.push(path);

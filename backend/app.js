@@ -663,8 +663,10 @@ app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Plac
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
 app.use('/api/v1', require('./routes/landlordTenant'));            // Landlord portal + tenant flows
 app.use('/api/admin/street-days', require('./routes/adminCrewDays')); // Crew Days: approvals, problems, the pilot's numbers
+app.use('/api/admin/plan-comparison', require('./routes/adminPlanComparison')); // Core, Growth and Pro beside a business's month (reads only)
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
+app.use('/api/admin/orders', require('./routes/adminOrders')); // Support: a customer who can't get their pickup code
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)

@@ -203,6 +203,7 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     public let tableRequests: BusinessDashboardResponse.TableRequests?
     /// Streets that want a Crew Day this business could run.
     public let crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
+    public let pickupLine: String?
 
     /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
     /// Wave F shape.
@@ -228,11 +229,13 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         pendingOrders: Int? = nil,
         refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
         tableRequests: BusinessDashboardResponse.TableRequests? = nil,
-        crewDayRequests: BusinessDashboardResponse.CrewDayRequests? = nil
+        crewDayRequests: BusinessDashboardResponse.CrewDayRequests? = nil,
+        pickupLine: String? = nil
     ) {
         self.refundAsks = refundAsks
         self.tableRequests = tableRequests
         self.crewDayRequests = crewDayRequests
+        self.pickupLine = pickupLine
         self.insightsV2 = insightsV2
         self.pendingOrders = pendingOrders
         self.access = access
@@ -302,7 +305,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
             tableRequests: tableRequests,
-            crewDayRequests: crewDayRequests
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 
@@ -327,7 +331,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
             tableRequests: tableRequests,
-            crewDayRequests: crewDayRequests
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 
@@ -357,7 +362,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
             tableRequests: tableRequests,
-            crewDayRequests: crewDayRequests
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 

@@ -221,7 +221,8 @@ private fun StorefrontRow(
 ) {
     val palette = commercePalette
     val inBag = actions?.bag?.lines?.filter { it.itemId == item.id }?.sumOf { it.quantity } ?: 0
-    val opens = actions != null && item.canAdd
+    // One that is sold out can be watched there.
+    val opens = actions != null && item.opens
     Row(
         modifier =
             Modifier
@@ -258,6 +259,7 @@ private fun StorefrontRow(
             val line =
                 listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
             Text(line.joinToString(" · "), color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            item.batch?.takeIf { item.whyNot == null }?.let { BatchWords(it) }
         }
         // Over the button, so the words keep the row's width.
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -274,7 +276,8 @@ private fun StorefrontRowControl(
     actions: StorefrontActions?,
 ) {
     when {
-        item.orderable && !item.inStock -> CommercePill("Sold out", CommerceTone.Bad)
+        item.orderable && item.whyNot != null ->
+            CommercePill(item.whyNot.orEmpty(), if (item.inStock) CommerceTone.Plain else CommerceTone.Bad)
         actions == null -> Unit
         item.canAdd && item.hasChoices -> RowButton("Options", "storefront.options.${item.id}") { actions.onOpen(item) }
         item.canAdd -> RowButton("Add", "storefront.add.${item.id}", PantopusIcon.Plus) { actions.onAdd(item) }

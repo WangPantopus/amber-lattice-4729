@@ -50,6 +50,7 @@ internal fun ItemSearchHitDto.destination() =
         businessId = business.id,
         itemId = id,
         orderable = isOrderable == true && inStock != false,
+        placeId = business.location?.id,
     )
 
 /** "Items nearby": a few things local businesses sell that fit the search, side by side above the other results. */

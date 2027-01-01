@@ -82,8 +82,14 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let canAskQuote: Bool
         /// The shop counted it by hand a while ago, and it may have run out since.
         public let stockUnsure: Bool
-        /// Searched with a time ("quiche by 5 pm"): when it can be picked up, in words.
+        /// By the rule of the shop's own page; how many they are is never told.
+        public let lowStock: Bool
+        /// Searched with a time or a day ("quiche by 5 pm", "bread on Saturday"): when it can be picked up, in words.
         public let readyText: String?
+        /// With it, until when it can be ordered for then: "Order before 3:45 PM on Saturday".
+        public let orderByText: String?
+        /// Asked for "gluten free" or "vegan": that it is the shop that says so. To be shown with it.
+        public let saysSoText: String?
         public let business: Business
 
         public var id: String {
@@ -95,7 +101,10 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case imageURL = "image_url"
             case canAskQuote = "can_ask_quote"
             case stockUnsure = "stock_unsure"
+            case lowStock = "low_stock"
             case readyText = "ready_text"
+            case orderByText = "order_by_text"
+            case saysSoText = "says_so_text"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -105,7 +114,10 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             imageURL = c.lenient(String.self, forKey: .imageURL)
             canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
             stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+            lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
             readyText = c.lenient(String.self, forKey: .readyText)
+            orderByText = c.lenient(String.self, forKey: .orderByText)
+            saysSoText = c.lenient(String.self, forKey: .saysSoText)
             business = try c.decode(Business.self, forKey: .business)
         }
     }
@@ -121,8 +133,13 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         /// The nearest of its places that sells the thing, which the distance and the hours are about ("East, Washougal").
         /// Nil for a business with one place.
         public let placeName: String?
+        public let placeId: String?
+        /// Its handle and its town, as the answer for another shop beside something sold out gives them.
+        public let username: String?
+        public let town: String?
 
         private struct Place: Decodable {
+            let id: String?
             let name: String?
         }
 
@@ -132,6 +149,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case reviewCount = "review_count"
             case distanceMiles = "distance_miles"
             case openNow = "open_now"
+            case username, town
         }
 
         public init(from decoder: any Decoder) throws {
@@ -143,7 +161,11 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             reviewCount = c.lenient(Int.self, forKey: .reviewCount) ?? 0
             distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
             openNow = c.lenient(Bool.self, forKey: .openNow)
-            placeName = c.lenient(Place.self, forKey: .location)?.name
+            let place = c.lenient(Place.self, forKey: .location)
+            placeName = place?.name
+            placeId = place?.id
+            username = c.lenient(String.self, forKey: .username)
+            town = c.lenient(String.self, forKey: .town)
         }
     }
 
@@ -164,6 +186,11 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         shops = c.contains(.shops) ? c.lossyList(Shop.self, forKey: .shops) : nil
         shopsUnread = c.lenient(Bool.self, forKey: .shopsUnread) ?? false
     }
+}
+
+/// `GET /api/businesses/:businessId/items/:itemId/elsewhere`: one thing like it at one other shop, or none.
+public struct ItemElsewhereResponse: Decodable, Sendable, Hashable {
+    public let item: BusinessItemSearchResponse.Item?
 }
 
 /// The items in the main search's answer (`GET /api/identity/search?include_items=1`); none from a server that doesn't

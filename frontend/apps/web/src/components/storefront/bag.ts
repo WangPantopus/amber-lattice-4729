@@ -1,9 +1,14 @@
 'use client';
 
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { claimBag, isSignedIn, mayOpenBag, meetOwner } from './bagOwner';
+import { whyNot } from './batch';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMe } from '@/lib/me';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
+import { AUTH_SESSION_CHANGE_KEY } from '@pantopus/api/client';
+import { keepShown, signedInAs } from './originMark';
 
 // The bag (Wave D): one for each business, kept in this browser so a reload, or coming back tomorrow, finds it as it was.
 // It holds what was chosen, never what it costs: prices come from the business's page, and the total from the server.
@@ -19,7 +24,14 @@ export interface BagLine {
 }
 
 /** A slot to pick it up in (Phase C1), as the server's list gives it. `end` is null for one a link asked for, not yet looked up. */
-export interface BagPickup { start: string; end: string | null }
+export interface BagPickup {
+  start: string;
+  end: string | null;
+  /** Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible". */
+  batch?: boolean;
+  /** It can't be had any more, or was for another place. It stays until another is chosen or they say "as soon as possible": never dropped for that. */
+  gone?: boolean;
+}
 
 /** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
 export interface PriceMove { title: string; line: string | null }
@@ -28,7 +40,7 @@ export interface Bag {
   lines: BagLine[];
   /** A mail coupon brought here, or picked in the bag: its delivery. */
   offerDeliveryId: string | null;
-  /** What opened the storefront when the bag was started. */
+  /** What opened the storefront when the bag was started, for whoever is signed in now. */
   wayIn: OrderWayIn | null;
   /** Null: as soon as it is ready. */
   pickup: BagPickup | null;
@@ -55,15 +67,21 @@ const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
 
 const listeners = new Set<() => void>();
 // The last text read for each business with what it says, so an unchanged bag is the same object to React.
-const read = new Map<string, { text: string | null; bag: Bag }>();
+const read = new Map<string, { text: string | null; by: string; bag: Bag }>();
 // A browser that keeps nothing (storage off or full) still has a bag for as long as the page is open.
 const inMemory = new Map<string, string>();
 
 const lineKey = (itemId: string, optionIds: string[], note: string) => [itemId, [...optionIds].sort().join('+'), note.trim()].join('|');
 
-function parse(text: string | null): Bag {
+/**
+ * How the one before found this shop is not how the next one did: the way goes when its sign-in is over. A guest's bag stays theirs, way and all, when
+ * they sign in to order. (One kept from before this was written down says nothing of whose it is.)
+ */
+const wayFor = (kept: { wayIn?: OrderWayIn | null; by?: unknown }, by: string) => (!kept.by || kept.by === by ? kept.wayIn ?? null : null);
+
+function parse(text: string | null, by: string): Bag {
   try {
-    const kept = JSON.parse(text || 'null') as (Partial<Bag> & { at?: number }) | null;
+    const kept = JSON.parse(text || 'null') as (Partial<Bag> & { at?: number; by?: unknown }) | null;
     if (!kept || !Array.isArray(kept.lines) || !(Date.now() - Number(kept.at) < KEPT_FOR_MS)) return EMPTY;
     const lines = kept.lines.filter((line) => line && typeof line.itemId === 'string' && Number.isInteger(line.quantity) && line.quantity > 0).map((line) => ({
       key: String(line.key), itemId: line.itemId, name: String(line.name ?? ''), quantity: Math.min(line.quantity, MAX_QUANTITY),
@@ -72,9 +90,9 @@ function parse(text: string | null): Bag {
     const start = typeof kept.pickup?.start === 'string' ? kept.pickup.start : null;
     const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
     const startMs = start ? Date.parse(start) : Number.NaN;
-    // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
-    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
-    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
+    // Kept even once passed, so that the bag stays on Schedule and says so.
+    const pickup = start && Number.isFinite(startMs) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}), ...(kept.pickup?.gone === true ? { gone: true } : {}) } : null;
+    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: wayFor(kept, by), pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
       // An offer brought them, also in a bag from before this was written down.
@@ -85,6 +103,7 @@ function parse(text: string | null): Bag {
 }
 
 function textOf(businessId: string): string | null {
+  if (!mayOpenBag(businessId)) return null;
   const kept = inMemory.get(businessId);
   if (kept !== undefined) return kept;
   try {
@@ -96,18 +115,20 @@ function textOf(businessId: string): string | null {
 
 export function bagOf(businessId: string): Bag {
   const text = textOf(businessId);
+  const by = signedInAs();
   const last = read.get(businessId);
-  if (last && last.text === text) return last.bag;
-  const bag = parse(text);
-  read.set(businessId, { text, bag });
+  if (last && last.text === text && last.by === by) return last.bag;
+  const bag = parse(text, by);
+  read.set(businessId, { text, by, bag });
   return bag;
 }
 
 function save(businessId: string, bag: Bag): void {
-  const text = JSON.stringify({ ...bag, at: Date.now() });
+  const text = JSON.stringify({ ...bag, at: Date.now(), by: signedInAs() });
   try {
     if (bag.lines.length === 0 && !bag.offerDeliveryId) window.localStorage.removeItem(storageKey(businessId));
     else window.localStorage.setItem(storageKey(businessId), text);
+    claimBag(businessId, bag.lines.length === 0 && !bag.offerDeliveryId);
     inMemory.delete(businessId);
   } catch {
     inMemory.set(businessId, text);
@@ -119,13 +140,23 @@ const change = (businessId: string, next: (bag: Bag) => Bag) => save(businessId,
 
 function subscribe(tell: () => void): () => void {
   // Another tab on the same page shares the bag.
-  const onStorage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(PREFIX)) tell(); };
+  const onStorage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(PREFIX) || event.key === AUTH_SESSION_CHANGE_KEY) tell(); };
   listeners.add(tell);
   window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(tell);
     window.removeEventListener('storage', onStorage);
   };
+}
+
+/** The page knows who is signed in: their bag here is shown to them, somebody else's is gone. */
+function bagIsFor(businessId: string, account: string): void {
+  if (!meetOwner(businessId, account)) {
+    inMemory.delete(businessId);
+    try { window.localStorage.removeItem(storageKey(businessId)); } catch { /* Nothing was kept. */ }
+    claimBag(businessId, true);
+  } else if (textOf(businessId)) claimBag(businessId);
+  listeners.forEach((tell) => tell());
 }
 
 export interface NewLine { itemId: string; name: string; quantity: number; optionIds?: string[]; note?: string }
@@ -141,7 +172,9 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, ...UNSAID, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  const from = now.lines.length ? now.wayIn ?? wayIn : wayIn;
+  save(businessId, { ...now, lines, ...UNSAID, wayIn: from });
+  keepShown(businessId, from);
   return true;
 }
 
@@ -186,13 +219,16 @@ export function changeLine(businessId: string, key: string, to: { quantity: numb
   });
 }
 
+/** The time as one that has to be chosen again. */
+export const goneOf = (pickup: BagPickup | null): BagPickup | null => (pickup ? { ...pickup, gone: true } : null);
+
 export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: goneOf(bag.pickup), ...UNSAID }));
 }
 
 /** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
@@ -273,6 +309,8 @@ export const linesFor = (lines: BagLine[]): OrderLineInput[] => lines.map((line)
 }));
 
 export function useBag(businessId: string): Bag {
+  const account = useMe({ enabled: isSignedIn() }).data?.id;
+  useEffect(() => { if (account && isSignedIn()) bagIsFor(businessId, String(account)); }, [businessId, account]);
   const get = useCallback(() => bagOf(businessId), [businessId]);
   return useSyncExternalStore(subscribe, get, () => EMPTY);
 }
@@ -285,6 +323,8 @@ export interface ShownLine extends BagLine {
   optionsText: string;
   /** For the bag's own running figure, from the page; the server prices the order. Null when it has no price. */
   cents: number | null;
+  /** Of its options, the one that is sold out by itself ("Large"). */
+  optionOut: string | null;
   /** Why it can't be ordered as it is. */
   problem: 'gone' | 'not_here' | 'sold_out' | 'options_changed' | null;
 }
@@ -310,7 +350,7 @@ export function placeFor(bag: Bag, catalog: PublicCatalogItem[], places: Busines
 
 export function optionsOk(groups: ModifierGroup[] | null | undefined, optionIds: string[]): boolean {
   const all = groups ?? [];
-  const known = new Set(all.flatMap((group) => group.options.map((option) => option.id)));
+  const known = new Set(all.flatMap((group) => group.options.filter((option) => !option.sold_out).map((option) => option.id)));
   return optionIds.every((id) => known.has(id)) && all.every((group) => {
     const chosen = group.options.filter((option) => optionIds.includes(option.id)).length;
     return chosen <= Math.max(1, group.max_select) && (!group.required || chosen >= 1);
@@ -327,7 +367,8 @@ export function shownLine(line: BagLine, catalog: PublicCatalogItem[], locationI
     name: item?.name || line.name,
     optionsText: chosen.map((option) => option.name).join(', '),
     cents: each == null ? null : each * line.quantity,
-    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : item.in_stock === false ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
+    optionOut: chosen.find((option) => option.sold_out)?.name ?? null,
+    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : whyNot(item) ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
   };
 }
 

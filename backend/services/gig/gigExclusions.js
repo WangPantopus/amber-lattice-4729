@@ -39,27 +39,28 @@ function excludeUserOwnedGigs(gigs, userId) {
   return gigs.filter((gig) => String(gig?.user_id || '') !== String(userId));
 }
 
-/**
- * Leave out tasks from anyone the viewer blocked or who blocked the viewer (UserBlock,
- * both directions), matching the poster (user_id) and whoever created the task
- * (created_by). Anonymous viewers are unaffected. A failed block read throws
- * (blockService's unavailable contract), so a caller never lists unfiltered tasks.
- */
+// Search, maps and recommendation queries can return older projections
+// without a creator or Undo deadline. Check the current row before returning
+// any candidate, including to guests. Preserve the caller's order and shape.
 async function excludeBlockedPosters(gigs, viewerId) {
-  if (!viewerId || !Array.isArray(gigs) || gigs.length === 0) return gigs;
-  const blocked = await blockService.blockedUserIds(viewerId);
-  if (blocked.size === 0) return gigs;
-  const isBlocked = (id) => id != null && blocked.has(String(id));
-  let kept = gigs.filter((gig) => !isBlocked(gig?.user_id) && !isBlocked(gig?.created_by));
-  // List RPCs return user_id only; read created_by for the rest.
-  const unread = kept.filter((gig) => gig && gig.created_by === undefined && gig.id).map((gig) => gig.id);
-  if (unread.length > 0) {
-    const { data, error } = await supabaseAdmin.from('Gig').select('id').in('id', unread).in('created_by', [...blocked]);
-    if (error) throw blockService.blockCheckUnavailable();
-    const drop = new Set((data || []).map((row) => String(row.id)));
-    if (drop.size > 0) kept = kept.filter((gig) => !drop.has(String(gig.id)));
+  if (!Array.isArray(gigs) || gigs.length === 0) return gigs;
+  const blocked = viewerId ? await blockService.blockedUserIds(viewerId) : new Set();
+  const visible = new Map();
+  const ids = [...new Set(gigs.map((gig) => gig?.id).filter(Boolean))];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const { data, error } = await supabaseAdmin.from('Gig')
+      .select('id, user_id, created_by, status')
+      .in('id', ids.slice(offset, offset + 100))
+      .neq('status', 'draft')
+      .or('undo_expires_at.is.null,undo_expires_at.lte.now');
+    if (error || !Array.isArray(data)) throw blockService.blockCheckUnavailable();
+    for (const row of data) {
+      if (!blocked.has(String(row.user_id)) && !blocked.has(String(row.created_by))) visible.set(row.id, row.status);
+    }
   }
-  return kept;
+  return gigs.filter((gig) => gig && gig.status !== 'draft' && visible.has(gig.id)
+    && (gig.status === undefined || gig.status === visible.get(gig.id))
+    && !blocked.has(String(gig.user_id)) && !blocked.has(String(gig.created_by)));
 }
 
 module.exports = { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters };

@@ -58,6 +58,13 @@ export const kindLabel = (kind: string | null | undefined) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** A save refused because the count moved while the form was open: the count it is now (`''`: nobody counts it), else null. */
+export function countNow(error: unknown): string | null {
+  const { code, data } = (error || {}) as { code?: string; data?: { details?: { stock_quantity?: number | null } } };
+  if (code !== 'COUNT_CHANGED') return null;
+  return data?.details?.stock_quantity == null ? '' : String(data.details.stock_quantity);
+}
+
 export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItemForm {
   const stock = item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '';
   const soldAt = item?.available_at_location_ids?.length ? item.available_at_location_ids : null;
@@ -154,8 +161,10 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
         is_orderable: orderable,
         ...(orderable ? {
           prep_minutes: form.prep_minutes.trim() ? Number(form.prep_minutes) : null,
-          // Only a count the owner changed: orders may have moved it while this form was open.
-          ...(count !== form.stock_was.trim() ? { track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count) } : {}),
+          // Only a count the owner changed: orders may have moved it while this form was open. With it, the one it
+          // opened with, so the server doesn't write over one that has moved.
+          ...(count !== form.stock_was.trim() ? { track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count),
+            seen_quantity: form.stock_was.trim() === '' ? null : Number(form.stock_was) } : {}),
           modifiers: options.groups,
         } : {}),
         // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.

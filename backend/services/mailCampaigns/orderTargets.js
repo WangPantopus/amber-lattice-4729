@@ -22,6 +22,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { isOver } = require('../businessCommerce/batch');
 
 const TYPES = ['business_page', 'catalog_item', 'event_type', 'storefront_order'];
 const MAX_ITEM_TARGETS = 50;
@@ -135,7 +136,7 @@ async function takesOrders(businessUserId) {
 }
 
 async function orderableItems(businessUserId, itemId = null) {
-  let query = supabaseAdmin.from('BusinessCatalogItem').select('id, name, price_cents, in_stock')
+  let query = supabaseAdmin.from('BusinessCatalogItem').select('id, name, price_cents, in_stock, details')
     .eq('business_user_id', businessUserId).eq('status', 'active').eq('is_orderable', true);
   if (itemId) query = query.eq('id', itemId);
   const { data, error } = await query.order('sort_order').limit(itemId ? 1 : MAX_ITEM_TARGETS);
@@ -162,7 +163,7 @@ function itemTarget(business, username, item) {
     detail: [item.price_cents != null ? money(item.price_cents) : null, 'order for pickup'].filter(Boolean).join(' · '),
     price_cents: item.price_cents ?? null,
     // Sold out today is back tomorrow: the ticket falls back to the counter meanwhile.
-    available: item.in_stock !== false,
+    available: item.in_stock !== false && !isOver(item),
     url: storefrontUrl(username, item.id), username,
     booking: null,
     storefront: { business_id: String(business.id), username, item_id: item.id },

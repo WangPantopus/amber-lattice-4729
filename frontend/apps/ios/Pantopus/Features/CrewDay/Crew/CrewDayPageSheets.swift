@@ -38,6 +38,7 @@ struct CrewDayPageSheet: View {
         case .message: message
         case .late: late
         case .team: team
+        case .past: CrewDayPastSheet(day: day, model: model)
         case .cancel: cancel
         }
     }
@@ -129,21 +130,12 @@ struct CrewDayPageSheet: View {
     }
 
     private var late: some View {
-        page("Running late", line: "Every home still waiting on this route hears the new time.") {
-            FittingColumns(minimum: 130, spacing: Spacing.s2) {
-                ForEach([15, 30, 60, 90], id: \.self) { minutes in
-                    GhostButton(title: "\(minutes) minutes", isLoading: model.busy == "late\(minutes)", isEnabled: model.busy == nil) {
-                        let date = model.route?.date ?? day.offer.serviceDate
-                        await model.run(
-                            "late\(minutes)",
-                            CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date)
-                        ) { result in "\(CrewDayCount.homes(result?.moved ?? 0)) told." }
-                    }
-                    .accessibilityIdentifier("crewDay.late.\(minutes)")
-                }
-            }
-            CrewDayProblemNote(text: model.problem)
-        }
+        page(
+            "Running late",
+            line: day.runningLate == nil
+                ? "Every home still waiting on this route hears the new time."
+                : "Within the hours it agreed to a home hears the new time. Outside them it is asked first."
+        ) { CrewDayLateForm(day: day, model: model) }
     }
 
     private var team: some View {

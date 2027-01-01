@@ -68,6 +68,7 @@ private struct CrewDayUnsentStop: View {
         let isSending = stops.sending == stop.homeId
         CrewDayStateCard(tone: "error", title: "Not sent yet. Call your manager.", words: nil) {
             CrewDayCall911(isMain: stop.reason == .hurt)
+            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
             CrewDayWords(text: "Nobody is known to have been told. It goes by itself once there is signal, while Pantopus is open.")
             CrewDayQuietLine(
                 icon: .clock,
@@ -142,6 +143,7 @@ private struct CrewDayRefusedStop: View {
     var body: some View {
         CrewDayStateCard(tone: "error", title: "Not sent. Call your manager.", words: nil) {
             if stop.reason == .hurt { CrewDayCall911(isMain: true) }
+            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
             CrewDayWords(
                 text: ["\(name): \(stop.reason.title.lowercasedFirst).", stop.said, "Nobody was told by this phone."]
                     .compactMap { $0 }.joined(separator: " ")
@@ -156,6 +158,7 @@ private struct CrewDayRefusedStop: View {
 /// On a home whose work stopped: why, who was told, whether anybody may go on, and what was done until then.
 struct CrewDayStoppedWork<Buttons: View>: View {
     let stop: CrewDayStopDTO
+    let dayId: String
     /// The home, where the page around it isn't about it alone.
     var place: String?
     @ViewBuilder let buttons: () -> Buttons
@@ -179,6 +182,7 @@ struct CrewDayStoppedWork<Buttons: View>: View {
             // Sent isn't over: help may still have to be called.
             if stop.waits {
                 if stop.reason == CrewDayStopReason.hurt.rawValue { CrewDayCall911() }
+                CrewDayCallManager(dayId: dayId)
             }
             if let note = stop.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let hold = stop.holdText { CrewDayWords(text: hold, isQuiet: true) }

@@ -48,7 +48,8 @@ import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
 import SaveProductButton, { SavedProductsProvider } from '@/components/saved/SaveProduct';
 import OnlyAt from './shared/OnlyAt';
-import { storeLine } from '@/components/storefront/storeWords';
+import { pausedNow, pausedText, storeLine } from '@/components/storefront/storeWords';
+import { useHydrated } from '@/hooks/useHydrated';
 import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
 import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
@@ -831,7 +832,9 @@ const SECOND_BUTTON = 'border border-app-border text-app-text-strong hover:bg-ap
 function OrderingLine({ commerce }: { commerce: StorefrontCommerce }) {
   const now = useStorefront()?.commerce ?? commerce;
   const line = storeLine(now);
-  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{line.text}</p>;
+  // "Back at 5:30 PM" is on this browser's clock, which the server that draws the page first doesn't have.
+  const text = !useHydrated() && pausedNow(now) ? pausedText(null) : line.text;
+  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{text}</p>;
 }
 
 
@@ -1011,7 +1014,8 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     const featured = shop && item === lead;
     const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
     const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
-    const openItem = store && item.is_orderable && item.in_stock !== false;
+    // Sold out opens too: its sheet says so and is where watching it starts. Nothing sold out can go into the bag from there.
+    const openItem = store && item.is_orderable;
     const picture = item.image_url ? (
       <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
         sizes={featured ? '(max-width: 639px) 100vw, 280px' : '(max-width: 639px) 50vw, 300px'} quality={80} />

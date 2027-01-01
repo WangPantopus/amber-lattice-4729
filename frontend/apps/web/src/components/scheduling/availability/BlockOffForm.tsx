@@ -4,19 +4,20 @@
 // offering that window. A reason (private), a date, an all-day toggle or a
 // start/end window, and an optional repeat (mapped to an RRULE). It is NOT a
 // bookable event and NOT a whole-day date override — it posts to
-// /availability/blocks. The parent owns the api call + the created-this-session
-// list (there is no list-blocks endpoint).
+// /availability/blocks. The parent owns the request and the saved list.
 
 import { useState } from "react";
 import { Calendar, ChevronDown, Clock, Lock, Repeat, Sun } from "lucide-react";
 import { Card, FieldLabel, ToggleRow } from "./primitives";
-import { todayISO, formatDateLabel, to12h } from "./format";
+import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
+import { todayISO, toISODate, parseISODate, formatDateLabel, to12h } from "./format";
 
 export interface BlockPayload {
   title?: string;
   start_at: string;
   end_at: string;
   recurrence_rule?: string;
+  timezone: string;
 }
 
 const REPEAT_OPTIONS: Array<{ value: string; label: string; rrule?: string }> =
@@ -27,20 +28,36 @@ const REPEAT_OPTIONS: Array<{ value: string; label: string; rrule?: string }> =
     { value: "monthly", label: "Monthly", rrule: "FREQ=MONTHLY" },
   ];
 
-function toISO(date: string, time: string): string {
-  // Interpret as local wall-clock, store as UTC ISO (block is personal).
-  return new Date(`${date}T${time}`).toISOString();
+// Browsers silently advance a time in the missing spring hour.
+function matchesLocalTime(d: Date, date: string, time: string) {
+  return toISODate(d) === date && d.getHours() === Number(time.slice(0, 2)) &&
+    d.getMinutes() === Number(time.slice(3, 5));
+}
+
+// Date chooses the earlier instant when the clock repeats. Check the later offset too,
+// including zones that move back by less than an hour.
+function repeatsLocalTime(d: Date, date: string, time: string) {
+  const later = new Date(d.getTime() + 24 * 60 * 60_000);
+  const minutes = later.getTimezoneOffset() - d.getTimezoneOffset();
+  return minutes > 0 && matchesLocalTime(new Date(d.getTime() + minutes * 60_000), date, time);
 }
 
 export default function BlockOffForm({
   onCreate,
   creating,
+  initialDate,
 }: {
+  initialDate?: string | null;
   onCreate: (payload: BlockPayload) => Promise<void> | void;
   creating: boolean;
 }) {
   const [reason, setReason] = useState("");
-  const [date, setDate] = useState<string>(() => todayISO());
+  const [date, setDate] = useState(() => {
+    if (initialDate == null) return todayISO();
+    // A malformed link must not silently make a different date busy.
+    return /^\d{4}-\d{2}-\d{2}$/.test(initialDate) &&
+      toISODate(parseISODate(initialDate)) === initialDate ? initialDate : "";
+  });
   const [allDay, setAllDay] = useState(false);
   const [start, setStart] = useState("14:00");
   const [end, setEnd] = useState("15:00");
@@ -55,6 +72,10 @@ export default function BlockOffForm({
       setError("Pick a date for this block.");
       return;
     }
+    if (date < todayISO()) {
+      setError("Choose today or a later date.");
+      return;
+    }
     if (!allDay && (!start || !end)) {
       setError("Set a start and end time, or choose all day.");
       return;
@@ -63,13 +84,29 @@ export default function BlockOffForm({
       setError("The end time must be after the start time.");
       return;
     }
-    const start_at = allDay ? toISO(date, "00:00") : toISO(date, start);
-    const end_at = allDay ? toISO(date, "23:59") : toISO(date, end);
+    const from = new Date(`${date}T${allDay ? "00:00" : start}`);
+    const until = new Date(`${date}T${allDay ? "00:00" : end}`);
+    if (allDay) {
+      // The next local midnight can be 23 or 25 hours away.
+      until.setDate(until.getDate() + 1);
+      until.setHours(0, 0, 0, 0);
+    } else if (!matchesLocalTime(from, date, start) || !matchesLocalTime(until, date, end)) {
+      setError("The clock changes that day. Choose a time that exists in your time zone.");
+      return;
+    } else if (repeatsLocalTime(from, date, start) || repeatsLocalTime(until, date, end)) {
+      setError("The clock shows that time twice. Choose a start and end that each occur once.");
+      return;
+    }
+    if (!(until > from) || toISODate(from) !== date) {
+      setError("Check the date and times for this block.");
+      return;
+    }
     const rrule = REPEAT_OPTIONS.find((r) => r.value === repeat)?.rrule;
     void onCreate({
       title: reason.trim() || undefined,
-      start_at,
-      end_at,
+      start_at: from.toISOString(),
+      end_at: until.toISOString(),
+      timezone: detectTimezone(),
       recurrence_rule: rrule,
     });
   };
@@ -98,6 +135,7 @@ export default function BlockOffForm({
               value={reason}
               disabled={disabled}
               placeholder="Dentist"
+              maxLength={200}
               aria-label="Reason"
               onChange={(e) => setReason(e.target.value)}
               className="w-full rounded-lg border border-app-border bg-app-surface px-2.5 py-2 text-[13px] text-app-text outline-none focus:border-app-personal disabled:opacity-70"
@@ -125,7 +163,6 @@ export default function BlockOffForm({
                 onChange={(e) => setDate(e.target.value)}
                 aria-label="Date"
                 className="absolute inset-0 cursor-pointer opacity-0"
-                tabIndex={-1}
               />
             </div>
           </div>
@@ -158,7 +195,6 @@ export default function BlockOffForm({
                     onChange={(e) => setStart(e.target.value)}
                     aria-label="Start time"
                     className="absolute inset-0 cursor-pointer opacity-0"
-                    tabIndex={-1}
                   />
                 </div>
               </div>
@@ -178,7 +214,6 @@ export default function BlockOffForm({
                     onChange={(e) => setEnd(e.target.value)}
                     aria-label="End time"
                     className="absolute inset-0 cursor-pointer opacity-0"
-                    tabIndex={-1}
                   />
                 </div>
               </div>
@@ -218,7 +253,7 @@ export default function BlockOffForm({
       </Card>
 
       {error && (
-        <p className="flex items-center gap-1.5 text-[12px] font-medium text-app-error">
+        <p role="alert" className="flex items-center gap-1.5 text-[12px] font-medium text-app-error">
           {error}
         </p>
       )}
