@@ -198,6 +198,8 @@ data class BusinessCatalogItemRequest(
     /** How many are left, sent only while [sendsStock]; null then stops counting them. */
     val stockQuantity: Int? = null,
     val sendsStock: Boolean = false,
+    /** The count the editor opened with, written beside a changed one; null where nobody counted. */
+    val seenQuantity: Int? = null,
     /** Its photo, sent only while [sendsPhoto]; null then takes it off. */
     val imageUrl: String? = null,
     val imageFileId: String? = null,

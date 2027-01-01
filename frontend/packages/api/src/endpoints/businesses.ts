@@ -683,6 +683,8 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   /** Both null: the photo is taken off. */
   image_file_id: string | null;
   image_url: string | null;
+  /** Beside a changed count: the one the form opened with (null: uncounted). 409 COUNT_CHANGED when it has moved. */
+  seen_quantity: number | null;
   gallery_file_ids: string[];
   status: string;
   is_featured: boolean;

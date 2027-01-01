@@ -23,6 +23,14 @@ final class CrewDayPageModel {
     let dayId: String
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
+    private var readNumber = 0
+    private var needsConfirmationRead = false
+    private var confirmationClosed = false
+
+    var canAskToConfirm: Bool {
+        !confirmationClosed && !needsConfirmationRead
+    }
+
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -60,16 +68,21 @@ final class CrewDayPageModel {
 
     func load() async {
         guard busy == nil else { return }
+        readNumber += 1
+        let read = readNumber
         do {
             let day: CrewDayDetailDTO = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             }
-            if busy == nil { phase = .loaded(day) }
+            guard read == readNumber, busy == nil else { return }
+            needsConfirmationRead = false
+            phase = .loaded(day)
             CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             comeUp(on: day)
         } catch is CancellationError {
             return
         } catch {
+            guard read == readNumber, busy == nil else { return }
             switch error as? APIError {
             case .forbidden, .notFound: CrewDayReports.shared.forgetRoute(of: dayId)
             default: break
@@ -101,10 +114,11 @@ final class CrewDayPageModel {
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
         guard busy == nil else { return }
+        readNumber += 1
         busy = key
         problem = nil
         problemAt = nil
-        defer { busy = nil }
+        var isOutdated = false
         do {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.crewDay)
@@ -115,7 +129,17 @@ final class CrewDayPageModel {
         } catch {
             problem = CrewDayErrors.message(error)
             problemKey = key
+            let code = CrewDayErrors.code(error)
+            // A lost reply could mean success. A fresh read and a new tap are needed before asking again.
+            if key == "confirm" {
+                sheet = nil
+                needsConfirmationRead = true
+                confirmationClosed = code == "DAY_NOT_OPEN"
+            }
+            isOutdated = key == "confirm" || code == "TIME_TAKEN"
         }
+        busy = nil
+        if isOutdated { await load() }
     }
 
     /// A step at the next stop, straight from the route.
@@ -152,20 +176,39 @@ final class CrewDayPageModel {
         await atStop(key, tap.endpoint(home: id), home: id)
     }
 
-    func readTeam() async {
+    /// The people picked for this route by name, or that nobody is. Nil until the team has been read.
+    func workers(of day: CrewDayDetailDTO) -> String? {
+        if day.assignedUserIds.isEmpty { return "Nobody picked" }
+        let names = (team ?? []).filter { day.assignedUserIds.contains($0.id) }.map(\.name)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
+    /// `quietly` for the line on the page itself: a failed read is said when the sheet asks for it.
+    func readTeam(quietly: Bool = false) async {
         guard team == nil else { return }
         do {
             let read: BusinessTeamMembersResponse = try await APIClient.shared
                 .request(BusinessTeamEndpoints.members(businessId: businessId))
-            team = read.members.compactMap { member in
-                member.user.map { ($0.id, $0.name ?? $0.username ?? "Team member") }
+            let everybody = read.members.compactMap { member in
+                member.user.map { (id: $0.id, name: $0.name ?? $0.username ?? "Team member") }
             }
+            team = await ofDaysTeam(everybody)
         } catch is CancellationError {
             return
         } catch {
+            if quietly { return }
             problemAt = nil
             problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
+    }
+
+    /// A day with a team takes only its people; whoever is on the day already stays on the list.
+    private func ofDaysTeam(_ everybody: [(id: String, name: String)]) async -> [(id: String, name: String)] {
+        guard let day, let its = day.team else { return everybody }
+        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+        guard let members = page?.teams.first(where: { $0.id == its.id })?.people else { return everybody }
+        let may = Set(members.map(\.id)).union(day.assignedUserIds)
+        return everybody.filter { may.contains($0.id) }
     }
 
     // MARK: The route

@@ -28,6 +28,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Items somebody set to other places, which the shop is asked about before they move to the register's. */
+data class PlaceMove(
+    val provider: PosProviderDto,
+    val placeId: String,
+    val count: Int,
+    val place: String,
+    val words: String,
+)
+
 data class BusinessPosUi(
     val providers: List<PosProviderDto>? = null,
     val failed: String? = null,
@@ -38,6 +47,7 @@ data class BusinessPosUi(
     val note: String? = null,
     /** The provider's page just came back here: the panel comes up to say how it went. */
     val returned: Boolean = false,
+    val placeMove: PlaceMove? = null,
 ) {
     val connected: List<PosProviderDto> get() = providers.orEmpty().filter { it.connected }
 }
@@ -188,6 +198,34 @@ class BusinessPosViewModel
                 is NetworkResult.Failure -> result.error
             }
         }
+
+        /** Which of the shop's places the register is at. [seen]: how many items set to other places the shop said may move. */
+        fun choosePlace(
+            provider: PosProviderDto,
+            placeId: String,
+            seen: Int? = null,
+        ) = ask(provider.provider) {
+            _ui.update { it.copy(placeMove = null) }
+            when (val result = pos.update(businessId, provider.provider, PosSettingsRequest(placeId = placeId, replacePlaces = seen))) {
+                is NetworkResult.Success -> {
+                    put(result.data)
+                    _synced.emit(Unit)
+                    null
+                }
+                is NetworkResult.Failure -> {
+                    val problem = result.error.commerceProblem(FAILED)
+                    val set = problem.placesSet?.takeIf { it.count != seen }
+                    if (set == null) {
+                        result.error
+                    } else {
+                        _ui.update { it.copy(placeMove = PlaceMove(provider, placeId, set.count, set.place, problem.message)) }
+                        null
+                    }
+                }
+            }
+        }
+
+        fun leavePlaces() = _ui.update { it.copy(placeMove = null) }
 
         fun disconnect(
             provider: PosProviderDto,

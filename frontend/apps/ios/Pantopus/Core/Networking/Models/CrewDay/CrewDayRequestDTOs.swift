@@ -13,6 +13,13 @@ import Foundation
 struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     struct Opened: Decodable, Hashable {
         @Kept var code: String
+        /// This home's own visit on that day; nil until it has reserved.
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case code
+            case bookingId = "booking_id"
+        }
     }
 
     /// What this reader may do with it now.
@@ -83,6 +90,8 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptList var offers: [CrewDayProposalDTO]
     /// Nil with fewer than two offers that still run.
     @KeptPart var beside: CrewDayBesideDTO?
+    /// Nil with fewer than two offers that still run, and while the server has it switched off.
+    @KeptPart var fitOrder: CrewDayFitDTO?
     @KeptList var steps: [CrewDayStepDTO]
     @Kept var joined: Bool
     /// Nil from a server that has no page for a request.
@@ -90,6 +99,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, beside
+        case fitOrder = "fit_order"
         case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
@@ -235,6 +245,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var bookingOpen: Bool?
     @KeptPart var bookingText: String?
     @KeptPart var openDay: OpenDay?
+    /// Which of the crew's teams the offer is for; only the crew reads it, and its name is on the crew's teams page.
+    @KeptPart var teamId: String?
     /// To its own crew, in a street that shares its offers: "5+ homes say this works", and whether it can open its day now.
     @Kept var isPooled: Bool
     @KeptPart var worksText: String?
@@ -279,6 +291,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case chooseText = "choose_text"
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
+        case teamId = "team_id"
     }
 }
 

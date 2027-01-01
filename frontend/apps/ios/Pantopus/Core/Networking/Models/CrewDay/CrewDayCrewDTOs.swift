@@ -1,10 +1,6 @@
-//
-//  CrewDayCrewDTOs.swift
-//  Pantopus
-//
-//  A crew's side of Crew Day (`backend/services/crewDay/reads.js`): its list, one day with its homes, route and money,
-//  and one home. An address and an access note come only while the server opens them.
-//
+//  CrewDayCrewDTOs.swift · Pantopus
+//  The crew's days, homes, routes and money from backend/services/crewDay/reads.js.
+//  A home's address and access note come only while the server opens them.
 
 import Foundation
 
@@ -36,9 +32,11 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
     @KeptPart var minHomes: Int?
     @Kept var committed: Int
     @Kept var needsReply: Int
+    @KeptPart var teamName: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, city, state, capacity, committed
+        case teamName = "team_name"
         case streetLabel = "street_label"
         case dateText = "date_text"
         case windowText = "window_text"
@@ -161,11 +159,6 @@ struct CrewDayListDTO: Decodable, Hashable {
     }
 }
 
-struct CrewDayPoint: Codable, Hashable {
-    var latitude: Double
-    var longitude: Double
-}
-
 /// One home, as its crew reads it.
 struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     struct State: Decodable, Hashable {
@@ -224,6 +217,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var onDay: CrewDayOnDayDTO?
     /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
     @Kept var skipped: Bool
+    /// "Moved to Tue, Jan 12": it holds no place on this day; nil for a home that didn't move.
+    @KeptPart var movedText: String?
     /// Only on the home's own page.
     @KeptPart var managerPhone: CrewDayPhoneDTO?
 
@@ -255,6 +250,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
         case aboutText = "about_text"
+        case movedText = "moved_text"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -422,7 +418,11 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var managerPhone: CrewDayPhoneDTO?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
+    @KeptPart var team: CrewDayDayTeamDTO?
     @KeptPart var money: CrewDayMoneyDTO?
+    /// Nil where no home is sure, and from a server that doesn't say.
+    @KeptPart var confirmWith: CrewDayConfirmWithDTO?
+    let usesLegacyCount: Bool
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
     @KeptPart var runningLate: CrewDayRunningLateDTO?
@@ -444,7 +444,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, capacity, discoverable, money, groups, routes, rain, can, pilot
+        case status, capacity, discoverable, team, money, groups, routes, rain, can, pilot
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
@@ -454,6 +454,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
+        case confirmWith = "confirm_with"
         case assignedUserIds = "assigned_user_ids"
         case pastCustomers = "past_customers"
         case rainCheck = "rain_check"
@@ -477,7 +478,10 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _managerPhone = try container.decode(KeptPart<CrewDayPhoneDTO>.self, forKey: .managerPhone)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
+        _team = try container.decode(KeptPart<CrewDayDayTeamDTO>.self, forKey: .team)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
+        usesLegacyCount = !container.contains(.confirmWith)
+        _confirmWith = try container.decode(KeptPart<CrewDayConfirmWithDTO>.self, forKey: .confirmWith)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
         _runningLate = try container.decode(KeptPart<CrewDayRunningLateDTO>.self, forKey: .runningLate)

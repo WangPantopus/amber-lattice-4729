@@ -82,7 +82,7 @@ function of(request, shown, offers, fit) {
     ['extras', 'Extras', each(extrasText), null, 'None listed'],
     ['rain', 'Rain date', each((o) => (o.rain_date ? `${o.rain_date.date_text}, ${o.rain_date.window_text}` : null)), null, 'No date named'],
     ['at_home', 'At home', running.every((o) => o.outside_only) ? each(() => null) : each((o) => (o.outside_only ? 'You don\'t need to be there' : 'Not all of the work is outside'))],
-    ['crew', 'Crew', each(crewText)], ['ends', 'Until', each((o) => o.expires_text)],
+    ['crew', 'Crew', each(crewText)], ['insurance', 'Insurance', each((o) => o.insurance_text ?? null)], ['ends', 'Until', each((o) => o.expires_text)],
   ];
   const differs = [];
   const same = [];
@@ -99,4 +99,4 @@ function of(request, shown, offers, fit) {
   };
 }
 
-module.exports = { of, withPrices };
+module.exports = { of, withPrices, stillOpen };

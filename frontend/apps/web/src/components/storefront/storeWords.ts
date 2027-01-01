@@ -58,14 +58,18 @@ export function commerceAt(commerce: StorefrontCommerce, place: BusinessLocation
 /** How far ahead, in words: "1 hour", "90 min", "24 hours". */
 export const noticeText = (minutes: number) => (minutes % 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : minutes > 1440 && minutes % 1440 === 0 ? `${minutes / 1440} days` : `${minutes / 60} hours`);
 
+/** `batch_open`: something on the menu has a pickup time of its own and can be ordered for it, whether the shop is open or not. */
+export type ShopCommerce = StorefrontCommerce & { batch_open?: boolean };
+
 /**
  * "Open for orders · Ready in about 15 min", or why not. `prep`: how long this bag takes; null while that isn't known, so that no
  * shorter time is promised first. Without it, the shop's usual.
  */
-export function storeLine(commerce: StorefrontCommerce, prep: number | null = commerce.default_prep_minutes): { open: boolean; text: string } {
+export function storeLine(commerce: ShopCommerce, prep: number | null = commerce.default_prep_minutes): { open: boolean; text: string } {
   if (!commerce.ordering_enabled) return { open: false, text: 'Not taking orders right now.' };
   if (pausedNow(commerce)) return { open: false, text: pausedText(commerce.paused_until) };
   if (!commerce.open_for_orders_now && commerce.scheduled_pickup_enabled) return { open: false, text: 'Closed right now. You can schedule a pickup for later.' };
+  if (!commerce.open_for_orders_now && commerce.batch_open && (commerce.prepaid_available || commerce.pay_at_pickup_available)) return { open: false, text: 'Closed right now. You can still order what shows a pickup time.' };
   if (!commerce.open_for_orders_now) return { open: false, text: 'Closed for orders right now. You can still fill your bag.' };
   return { open: true, text: `Open for orders${prep ? ` · Ready in about ${prep} min` : ''}` };
 }

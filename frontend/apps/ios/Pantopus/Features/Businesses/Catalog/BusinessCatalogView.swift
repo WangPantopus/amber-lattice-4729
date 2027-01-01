@@ -425,6 +425,7 @@ private extension BusinessCatalogView {
             places: viewModel.places,
             isSaving: viewModel.isMutating,
             errorMessage: error,
+            countNow: viewModel.countNow,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
             takesOrders: viewModel.takesOrders,

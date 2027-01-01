@@ -422,7 +422,8 @@ const createCatalogItemSchema = Joi.object({
 const updateCatalogItemSchema = createCatalogItemSchema.fork(
   ['name'],
   (schema) => schema.optional()
-).min(1);
+// Sent beside a changed count: the one the form opened with, null where nobody counted (itemSaves.saveForm).
+).keys({ seen_quantity: Joi.number().integer().optional().allow(null) }).min(1);
 
 // The creates also take a client key (null from Android's full-form item body), so a retry answers with the row the
 // first attempt made. Updates don't: an unknown key is stripped there.
@@ -3157,7 +3158,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    // A size marked sold out while the form was open, or while it is saved, stays marked.
+    // A size marked sold out while the form was open, or while it is saved, stays marked; a count that changed meanwhile isn't written over.
     const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body);
 
     if (error) {
@@ -3165,6 +3166,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
       if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
+      if (error.code === 'COUNT_CHANGED') return res.status(409).json({ error: error.message, code: 'COUNT_CHANGED', details: { stock_quantity: error.stock_quantity } });
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
@@ -3172,7 +3174,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
     await serviceBooking.syncServiceBooking(item);
     // The team's activity list has always had a line for this. Which fields were sent, never what they say.
-    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body) });
+    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body).filter((key) => key !== 'seen_quantity') });
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
