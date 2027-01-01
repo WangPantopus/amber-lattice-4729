@@ -168,11 +168,11 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onRefresh, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onBehind, onLoadNew, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
-  /** What this form started from changed on the server: it starts again, and says why. */ onRefresh?: (message: string) => void;
+  /** What this form started from changed on the server. What is typed stays. */ onBehind?: () => void; /** Given once that happened: starts again from what stands there now. */ onLoadNew?: () => void;
   onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
@@ -385,7 +385,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const refusedWrite = (error: unknown) => {
     const { status, code, message } = apiError(error);
     if (status === 401 || status === 403 || status === 404 || status === 410) onDenied?.();
-    else if (code === 'CHANGED' || code === 'NOT_EDITABLE') onRefresh?.(message);
+    else if (code === 'CHANGED' || code === 'NOT_EDITABLE') onBehind?.();
   };
   const onSubmit = async (data: Form, open: boolean, said: Parameters<typeof save>[2]) => {
     try { await save({ ...data, ...assignment }, open, said, verify); }
@@ -601,6 +601,13 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   );
   // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
   const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
+  const trouble = <>
+    <Problem>{problem}</Problem>
+    {onLoadNew && <div className="space-y-1.5">
+      <button type="button" className={secondaryButton} disabled={busy !== null} onClick={onLoadNew}>Load the new version</button>
+      {!keepAs && <p className="text-sm leading-5 text-app-text-secondary">It replaces what you typed here. Until then, changes can't be saved.</p>}
+    </div>}
+  </>;
   const draft = draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>;
 
   if (!steps) {
@@ -617,7 +624,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <Card title="What homes should know"><div className="space-y-5">{know}</div></Card>
         <Card title="Who can find it">{find}</Card>
         {cancelLine}
-        <Problem>{problem}</Problem>
+        {trouble}
         <div className="flex flex-col gap-2.5 sm:flex-row-reverse"><button type="submit" className={crewButton} disabled={busy !== null}><Busy on={busy === 'open'}>{submitLabel}</Busy></button>{draft}</div>
       </form>
     );
@@ -650,7 +657,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
   const foot = (label: string, extra: ReactNode = null) => (
     <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-      <Problem>{problem}</Problem>
+      {trouble}
       {earliest && <button type="button" className={secondaryButton} onClick={() => {
         // Hours or a rain date set for the other day have to be looked at again; otherwise only the date changes.
         const again = useTime || Boolean(form.rain_date);
@@ -721,7 +728,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
             {cancelLine}
             {blocked && offering ? null : blocked || paused ? (
-              <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>
+              <div className={`${footBar} ${besidePlus} space-y-2.5`}>{trouble}<button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>
             ) : foot(submitLabel, draft)}
           </div>
         </div>

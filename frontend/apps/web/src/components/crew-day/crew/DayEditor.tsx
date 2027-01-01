@@ -69,6 +69,8 @@ function Editor({ businessId, dayId, notice, reload }: {
     setList(null);
     setProblem('You no longer have access to edit this day.');
   }, []);
+  // Somebody else changed the day meanwhile: what is typed stands, and the new version comes only when asked for.
+  const [behind, setBehind] = useState(false);
   const { ask, revoke, current } = useCrewAccess(denied);
   const from = dayId ?? repeat;
   const read = useCallback(async () => {
@@ -112,8 +114,13 @@ function Editor({ businessId, dayId, notice, reload }: {
   }, [read, current, dayId, request, offerTo, date, from0, to0, fill]);
   const before = async (service: string, verify: () => Promise<void>) => {
     const { found, saved } = await read();
-    if (!list || dayKey(saved) !== dayKey(original) || listKey(found, service, request) !== listKey(list, service, request)) {
-      throw Object.assign(new Error('The prices, terms or assignment changed. Check the updated details.'), { code: 'CHANGED' });
+    const changed = (message: string) => Object.assign(new Error(message), { code: 'CHANGED' });
+    if (!list || dayKey(saved) !== dayKey(original)) throw changed('Somebody changed this day while you were typing. Nothing was saved.');
+    if (request && !dayId && !found.requests.some((one) => one.id === request)) throw changed('This request changed while you were typing. Nothing was sent.');
+    if (listKey(found, service, request) !== listKey(list, service, request)) {
+      // Only what stands around the form is new: the next press is measured against that.
+      setList(found);
+      throw new Error('Your usual prices or the terms for Crew Days changed while you were typing. What you typed is still here. Check it, then press again.');
     }
     await verify();
   };
@@ -132,11 +139,12 @@ function Editor({ businessId, dayId, notice, reload }: {
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm onDenied={revoke} onRefresh={reload}
+        <DayForm onDenied={revoke} onBehind={() => setBehind(true)}
+          onLoadNew={behind ? () => reload('This is the version as it stands now. Check it before you save.') : undefined}
           onSaveTemplate={async (service, values, verify) => {
             await before(service, verify);
             const { template } = await ask(() => crewDays.saveTemplate(businessId, service, values));
-            if (template?.service !== service) throw Object.assign(new Error('Check the saved template again.'), { code: 'CHANGED' });
+            if (template?.service !== service) throw new Error('Check the saved template again.');
             setList({ ...list, templates: [...(list.templates ?? []).filter((item) => item.service !== service), template] });
             return template;
           }} initialTeam={day ? { team_id: day.team?.id, assigned_user_ids: day.assigned_user_ids, equipment_ids: day.team?.equipment.map((one) => one.id) } : undefined} businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} pool={offerTo ? asked?.pool?.days ?? null : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
