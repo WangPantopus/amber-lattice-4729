@@ -27,6 +27,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let pickupPlace: String?
     /// Accepted for later, and nothing to do for it yet.
     public let isHeldForLater: Bool
+    /// The punch-card reward the customer used on it, for a member who may refund. Not on a socket event's order.
+    public let rewardBack: RewardBack?
     /// The customer asked for the money back, or left a note; for a member who may refund.
     public let refundAsk: OrderRefundAskDTO?
     /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
@@ -53,6 +55,22 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public subscript<Value>(dynamicMember path: KeyPath<StorefrontOrderCore, Value>) -> Value {
         core[keyPath: path]
+    }
+
+    /// "Give their $5 reward back too", and what that means: for a refund of all that can still go back.
+    public struct RewardBack: Decodable, Sendable, Hashable {
+        public let title: String
+        public let text: String
+        /// False once the reward has run out.
+        public let canGive: Bool
+        /// A refund of less leaves something paid, and the line out.
+        public let allBackCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case title, text
+            case canGive = "can_give"
+            case allBackCents = "all_back_cents"
+        }
     }
 
     public struct Customer: Decodable, Sendable, Hashable {
@@ -83,9 +101,11 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         public let provider: String
         public let externalOrderId: String?
         public let error: String?
+        /// The order ended, and somebody has to cancel it in the register too.
+        public let todo: String?
 
         private enum CodingKeys: String, CodingKey {
-            case provider, error
+            case provider, error, todo
             case externalOrderId = "external_order_id"
         }
     }
@@ -99,6 +119,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case startPrepAt = "start_prep_at"
         case pickupPlace = "pickup_place"
         case isHeldForLater = "scheduled_hold"
+        case rewardBack = "reward_back"
         case refundAsk = "refund_ask"
         case returnedNote = "returned_note"
         case pickupCodeLockedUntil = "pickup_code_locked_until"
@@ -115,6 +136,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         startPrepAt = c.lenient(String.self, forKey: .startPrepAt)
         pickupPlace = c.lenient(String.self, forKey: .pickupPlace)
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
+        rewardBack = c.lenient(RewardBack.self, forKey: .rewardBack)
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
         pickupCodeLockedUntil = c.lenient(String.self, forKey: .pickupCodeLockedUntil)
@@ -144,6 +166,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
     public let counts: Counts?
     public let nextCursor: String?
     public let settings: CommerceSettingsDTO?
+    public let serverTime: String?
 
     public struct Counts: Decodable, Sendable, Hashable {
         public let placed: Int
@@ -174,6 +197,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         case orders, counts
         case nextCursor = "next_cursor"
         case settings = "commerce_settings"
+        case serverTime = "server_time"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -182,6 +206,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         counts = c.lenient(Counts.self, forKey: .counts)
         nextCursor = c.lenient(String.self, forKey: .nextCursor)
         settings = c.lenient(CommerceSettingsDTO.self, forKey: .settings)
+        serverTime = c.lenient(String.self, forKey: .serverTime)
     }
 }
 
@@ -301,9 +326,12 @@ public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
     public let askId: String?
     /// The order's `refunded_cents` as the page showed it: nothing goes back when somebody refunded meanwhile.
     public let expectedRefundedCents: Int?
+    /// Whether the reward the customer used comes back too; nil where nobody was asked.
+    public let giveRewardBack: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case note
+        case giveRewardBack = "give_reward_back"
         case askId = "ask_id"
         case expectedRefundedCents = "expected_refunded_cents"
         case amountCents = "amount_cents"
@@ -319,9 +347,11 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
         public let id: String
         public let inStock: Bool
         public let stockQuantity: Int?
+        /// Its choices, as they are marked now; nil from an older server.
+        public let modifiers: [StorefrontModifierGroupDTO]?
 
         private enum CodingKeys: String, CodingKey {
-            case id
+            case id, modifiers
             case inStock = "in_stock"
             case stockQuantity = "stock_quantity"
         }
@@ -330,8 +360,34 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
 
 public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     public let inStock: Bool
+    /// Only this size or extra; nil is the whole item.
+    public let option: Option?
+    /// How many there are, typed in or said to be still right; nil leaves the count.
+    public var stockQuantity: Int?
+    /// The number they saw: the server refuses (409 `COUNT_CHANGED`) when something was sold since.
+    public var seenQuantity: Int?
+
+    public init(inStock: Bool, option: Option? = nil, stockQuantity: Int? = nil, seenQuantity: Int? = nil) {
+        self.inStock = inStock
+        self.option = option
+        self.stockQuantity = stockQuantity
+        self.seenQuantity = seenQuantity
+    }
+
+    public struct Option: Encodable, Sendable, Hashable {
+        public let groupId: String
+        public let optionId: String
+
+        private enum CodingKeys: String, CodingKey {
+            case groupId = "group_id"
+            case optionId = "option_id"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
+        case option
         case inStock = "in_stock"
+        case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
     }
 }

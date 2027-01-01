@@ -131,7 +131,7 @@ struct CrewDaysMineView: View {
         if !list.nearby.isEmpty {
             group("Coming near your home") {
                 ForEach(list.nearby) { day in
-                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code))) }
+                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code, via: .nearby))) }
                 }
             }
             .crewDaySection(.trailing, 3)
@@ -167,17 +167,21 @@ struct CrewDaysMineView: View {
             CrewDayWords(text: request.crew?.name ?? "Any local crew", isQuiet: true)
             CrewDayChip(text: request.statusText, tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info")
             if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
+            if let word = request.nextWord, !word.text.isEmpty { CrewDayWords(text: word.text, isQuiet: true) }
             // A server that has a page for it keeps every step there.
             if request.can != nil, request.offer == nil, request.status != "no_crew" {
                 let live = request.offers.filter { $0.status == "pending" }.count
-                if live > 0 {
+                if let opened = request.openDaysTitle {
+                    PrimaryButton(title: opened) { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else if live > 0 {
                     PrimaryButton(title: live == 1 ? "See the offer" : "Compare \(live) offers") { openRequest(request.id) }
                         .accessibilityIdentifier("crewDay.request.open")
                 } else {
                     GhostButton(title: "Open this request") { openRequest(request.id) }.accessibilityIdentifier("crewDay.request.open")
                 }
             } else if let offer = request.offer {
-                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code))) }
+                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code, via: .request))) }
             } else {
                 if request.status == "no_crew" { GhostButton(title: "Ask again") { ask() } }
                 CrewDayQuietButton(

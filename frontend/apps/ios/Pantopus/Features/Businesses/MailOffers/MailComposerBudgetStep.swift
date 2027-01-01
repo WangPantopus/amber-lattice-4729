@@ -17,6 +17,7 @@ struct MailComposerBudgetStep: View {
     /// What the forecast is about: read again a moment after either changes.
     private var forecastKey: String {
         "\(viewModel.budgetCents ?? 0)|\(viewModel.deliversNextRound ? "" : MailOffersFormat.dayKey(viewModel.deliverDate))"
+            + (viewModel.pausesWhenSoldOut ? "|pauses" : "")
     }
 
     var body: some View {
@@ -33,9 +34,12 @@ struct MailComposerBudgetStep: View {
             // On a wide sheet: the budget and the morning on the left, what they buy against paper and the lock notice
             // on the right. Elsewhere one column, in this order.
             WideColumns {
-                budgetCard
-                    .disabled(viewModel.fundingStarted)
-                    .placeColumn(.leading, order: 0)
+                VStack(spacing: Spacing.s3) {
+                    budgetCard
+                    if viewModel.sellItemId != nil { MailComposerPauseSoldOut(viewModel: viewModel) }
+                }
+                .disabled(viewModel.fundingStarted)
+                .placeColumn(.leading, order: 0)
                 deliveryCard
                     .disabled(viewModel.fundingStarted)
                     .padding(.top, Spacing.s3)

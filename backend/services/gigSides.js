@@ -12,14 +12,28 @@ const { hasPermission, getTeamMembersWithPermissions } = require('../utils/busin
 
 // Direct reads and new offers follow the same boundary as discovery.
 // PostgreSQL compares the full timestamp against its own clock.
+function onlyReleasedGigs(query) {
+  return query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
+}
+
 function releasedGigs(columns) {
-  return supabaseAdmin.from('Gig').select(columns)
-    .neq('status', 'draft')
-    .or('undo_expires_at.is.null,undo_expires_at.lte.now');
+  return onlyReleasedGigs(supabaseAdmin.from('Gig').select(columns));
 }
 
 function releasedGig(id, columns) {
   return releasedGigs(columns).eq('id', id).maybeSingle();
+}
+
+// Who else was asked to do a task, what was offered back, and the repeat it belongs to. Nobody reads these from the task
+// itself: a page that shows one of them to the poster or to the invited helper asks for it by name and says who may.
+const INVITE_AND_SERIES_FIELDS = ['direct_invite_status', 'direct_invite_expires_at', 'direct_invite_counter',
+  'series_id', 'series_occurrence_index', 'wants_recurring'];
+/** A task as it leaves the server, without them. A database that has no such columns yet reads the same. */
+function withoutInviteAndSeries(gig) {
+  if (!gig) return gig;
+  const shown = { ...gig };
+  for (const key of INVITE_AND_SERIES_FIELDS) delete shown[key];
+  return shown;
 }
 
 /**
@@ -121,4 +135,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, withoutInviteAndSeries };

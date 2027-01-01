@@ -110,7 +110,7 @@ class OrderBookShopRoutes(
     /** A business's own page. */
     val onBusiness: (businessId: String) -> Unit,
     /** Its page on one thing it sells, with the bag next when that can be ordered now. */
-    val onItem: (businessId: String, itemId: String, orderable: Boolean) -> Unit,
+    val onItem: (businessId: String, itemId: String, orderable: Boolean, placeId: String?) -> Unit,
     /** The business map, on a place or on the words typed here; null while its switch is off for the person. */
     val onMap: ((BusinessMapOpening) -> Unit)?,
     /** "What do you need?"; null while it is off for the person. */

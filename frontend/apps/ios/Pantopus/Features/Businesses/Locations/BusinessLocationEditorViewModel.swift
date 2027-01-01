@@ -78,6 +78,8 @@ final class BusinessLocationEditorViewModel {
     var toast: ToastMessage?
     /// Set once the location is gone: the sheet closes.
     private(set) var isRemoved = false
+    /// What it leaves to be done, said before the sheet closes (`finishRemoval`).
+    private(set) var leftToDo: String?
 
     private(set) var locationId: String?
     private(set) var canEdit = false
@@ -262,18 +264,25 @@ final class BusinessLocationEditorViewModel {
         isSaving = true
         defer { isSaving = false }
         do {
-            _ = try await api.request(
+            let gone = try await api.request(
                 BusinessesEndpoints.deleteLocation(businessId: businessId, locationId: locationId),
-                as: BusinessMutationMessageResponse.self
+                as: BusinessLocationRemovedResponse.self
             )
-            onChanged()
-            isRemoved = true
+            leftToDo = gone.leftToDo
+            if leftToDo == nil { finishRemoval() }
         } catch {
             toast = ToastMessage(
                 text: MoneyErrorBody.message(for: error, fallback: "Couldn't remove this location. Try again."),
                 kind: .error
             )
         }
+    }
+
+    /// The list behind reads again only now: beside it, that closes the editor of a location that is gone.
+    func finishRemoval() {
+        leftToDo = nil
+        onChanged()
+        isRemoved = true
     }
 
     // MARK: - Hours

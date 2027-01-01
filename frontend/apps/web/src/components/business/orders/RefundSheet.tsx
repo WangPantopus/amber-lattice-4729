@@ -19,6 +19,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [part, setPart] = useState(unsettled?.amount_cents != null);
   const [amount, setAmount] = useState(unsettled?.amount_cents != null ? (unsettled.amount_cents / 100).toFixed(2) : '');
   const [note, setNote] = useState(unsettled?.note ?? '');
+  /** Whether the punch-card reward they used comes back too. */
+  const [rewardToo, setRewardToo] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   /** The request this refund names; null once the shop refunds by itself. */
@@ -27,19 +29,29 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [gone, setGone] = useState<{ title: string; line: string | null; yes: string; no: string } | null>(null);
   /** Something else was refunded meanwhile: said before anything can be sent again. */
   const [changed, setChanged] = useState<string | null>(null);
+  /** Refused, and nothing is left to refund here: what the server said of it, which may be that the money did go back. */
+  const [said, setSaid] = useState<string | null>(null);
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
   const cents = part ? parseDollars(amount) : null;
-  const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
+  const tip = order.tip_cents || 0;
+  /** The most a part can be: what is left without the tip, which goes back only with all of it. A refund that was sent already keeps its own amount: it is sent again as it was. */
+  const most = Math.max(0, order.total_cents - (order.refunded_cents ?? 0) - tip);
+  const tooMuch = part && cents !== null && cents > most;
+  const canPart = most >= 50;
+  const ok = !part || (cents !== null && cents >= 50 && !tooMuch);
   const before = (order.refunded_cents ?? 0) > 0;
-  /** Refunded meanwhile by somebody else, so that nothing more can go back here. */
+  const all = before ? 'All that is left' : 'All of it';
+  /** Asked only of a refund that brings back all there is. */
+  const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
+  /** Refunded meanwhile, by somebody else or by this very refund, so that nothing more can go back here. */
   const nothingLeft = order !== opened && !order.can_refund;
   const allBack = (order.refunded_cents ?? 0) >= order.total_cents;
   /** A part of this refund may have reached the gift card before it was refused: the server's sentence says it. */
   const onGiftCard = (order.gift_card?.refunded_cents ?? 0) > (opened.gift_card?.refunded_cents ?? 0);
 
   // The question comes where the button was, and the sheet itself under the finger that opened it: a double click answers neither.
-  const shown = unsettled ? 'unsettled' : gone ? 'gone' : changed ? 'changed' : 'form';
+  const shown = unsettled ? 'unsettled' : gone ? 'gone' : said ? 'said' : changed ? 'changed' : 'form';
   const acted = useRef(true);
   const settling = useSettling(`${shown}:${order.refunded_cents ?? 0}`, acted);
   const question = useRef<HTMLParagraphElement>(null);
@@ -50,7 +62,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
     const again = unsettled !== null;
     const { id, ...body } = unsettled ?? { id: requestId(), amount_cents: part ? cents : null, note: note.trim() || null, ...(answers ? { ask_id: answers } : {}),
       // Never on top of a refund that isn't on the screen.
-      ...(typeof order.refunded_cents === 'number' ? { expected_refunded_cents: order.refunded_cents } : {}) };
+      ...(typeof order.refunded_cents === 'number' ? { expected_refunded_cents: order.refunded_cents } : {}),
+      ...(reward?.can_give ? { give_reward_back: rewardToo } : {}) };
     acted.current = true;
     keepRefund(order.id, { id, ...body });
     setBusy(true);
@@ -83,6 +96,13 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         const asks = refused.code === 'ASK_GONE' && confirm ? confirm : null;
         setGone(asks);
         if (asks) setAnswers(null); else setProblem(refused.text);
+        // Any other no: once nothing is left to refund, the button goes and the server's sentence stays. Where a part still can go back, both stay.
+        if (!asks && !now && [409, 422].includes(status)) {
+          const stands = await storefrontOrders.getQueueOrder(businessId, order.id).then((answer) => answer.order, () => null);
+          // What somebody else refunded meanwhile isn't slipped in here: the next try asks about it first.
+          if (stands && (!stands.can_refund || stands.refunded_cents === order.refunded_cents)) setOrder(stands);
+          if (stands && !stands.can_refund) setSaid(refused.text);
+        }
         // The order as it stands, for the lists behind this sheet.
         if (status === 409) onStale();
       }
@@ -119,7 +139,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         footer={(
           <div {...settling} className="flex flex-wrap gap-2">
             <button type="button" onClick={onClose} className={plain}>Close</button>
-            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); }} data-testid="refund-start-again" className={plain}>Start again</button>}
+            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); setRewardToo(true); }} data-testid="refund-start-again" className={plain}>Start again</button>}
           </div>
         )}>
         <p ref={question} tabIndex={-1} role="alert" className="text-[15px] font-semibold leading-6 text-app-text outline-none" data-testid="refund-changed">{changed}
@@ -130,7 +150,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   if (nothingLeft) {
     return (
       <BottomSheet open overTable onClose={onClose} title={`Refund ${order.order_number}`} footer={<button {...settling} type="button" onClick={onClose} className={`${plain} w-full`}>Close</button>}>
-        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{onGiftCard && !changed ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`}</span></p>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{said ?? (onGiftCard && !changed ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`)}</span></p>
       </BottomSheet>
     );
   }
@@ -145,17 +165,28 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         {order.returned_note && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="refund-returned-note">{order.returned_note}</p>}
         <div role="radiogroup" aria-label="How much to refund" className="grid grid-cols-2 gap-2">
           {[false, true].map((isPart) => (
-            <button key={String(isPart)} type="button" role="radio" aria-checked={part === isPart} onClick={() => setPart(isPart)}
-              className={`h-11 rounded-xl border text-sm font-semibold ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : before ? 'All that is left' : 'All of it'}</button>
+            <button key={String(isPart)} type="button" role="radio" aria-checked={part === isPart} disabled={isPart && !canPart && !part} onClick={() => setPart(isPart)}
+              className={`h-11 rounded-xl border text-sm font-semibold disabled:opacity-50 ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : all}</button>
           ))}
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
+        {!part && tip > 0 && <p className="text-sm text-app-text-secondary" data-testid="refund-tip">{canPart ? `The ${order.tip_text} tip goes back too.` : `Only the ${order.tip_text} tip is left to go back${most > 0 ? `, and ${formatCents(most)}` : ''}.`}</p>}
         {part && (
           <div>
-            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>
-            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount, up to {formatCents(most)}.{tip > 0 ? ` The ${order.tip_text} tip stays with the business.` : ''}</label>
+            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={tooMuch || undefined} aria-describedby={tooMuch ? 'order-refund-most' : undefined} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            {tooMuch && <p id="order-refund-most" role="alert" className="mt-1 text-sm text-red-600" data-testid="refund-too-much">{tip > 0 ? `A part can be up to ${formatCents(most)}. To give the tip back too, choose “${all}”.` : `Only ${formatCents(most)} is left to refund.`}</p>}
           </div>
+        )}
+        {reward && (
+          <label className={`flex min-h-[44px] items-start gap-3 rounded-xl border border-app-border p-3 ${reward.can_give ? 'cursor-pointer hover:bg-app-hover' : ''}`} data-testid="refund-reward">
+            <input type="checkbox" checked={reward.can_give && rewardToo} disabled={busy || !reward.can_give} onChange={(e) => setRewardToo(e.target.checked)} aria-describedby="order-refund-reward" className="mt-0.5 h-5 w-5 shrink-0 accent-violet-600" />
+            <span className="min-w-0">
+              <span className={`block text-sm font-semibold ${reward.can_give ? 'text-app-text' : 'text-app-text-secondary'}`}>{reward.title}</span>
+              <span id="order-refund-reward" className="mt-0.5 block text-sm text-app-text-secondary">{reward.text}</span>
+            </span>
+          </label>
         )}
         <input aria-label="Note (optional)" placeholder="Note (optional, for your records)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
         {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}

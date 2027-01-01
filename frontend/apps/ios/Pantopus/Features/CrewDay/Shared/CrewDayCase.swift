@@ -13,7 +13,7 @@ struct CrewDayCaseHistory: View {
     let problem: CrewDayProblemDTO
 
     var body: some View {
-        if !problem.history.isEmpty || problem.moneyText != nil {
+        if !problem.history.isEmpty || problem.moneyText != nil || problem.caseNo != nil {
             CrewDayPanel(title: "What happened", identifier: "crewDay.case.history") {
                 ForEach(Array(problem.history.enumerated()), id: \.offset) { _, entry in
                     VStack(alignment: .leading, spacing: 2) {
@@ -23,7 +23,45 @@ struct CrewDayCaseHistory: View {
                     .accessibilityElement(children: .combine)
                 }
                 if let money = problem.moneyText, !money.isEmpty { CrewDayQuietLine(icon: .creditCard, text: money) }
+                if !facts.isEmpty { CrewDayRows(rows: facts) }
+                if let number = problem.caseNo, !number.isEmpty { CrewDayCaseNumber(number: number) }
             }
+        }
+    }
+
+    private var facts: [CrewDayRows.Row] {
+        var rows: [CrewDayRows.Row] = []
+        if let next = problem.next, !next.text.isEmpty { rows.append(.init(label: "Next", value: next.text, under: next.byText)) }
+        if let owner = problem.ownerText, !owner.isEmpty { rows.append(.init(label: "Who has it", value: owner)) }
+        return rows
+    }
+}
+
+/// The number to name when somebody calls or writes.
+private struct CrewDayCaseNumber: View {
+    let number: String
+    @State private var isCopied = false
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            CrewDayRows(rows: [.init(label: "Case", value: number)])
+            Button {
+                UIPasteboard.general.string = number
+                isCopied = true
+            } label: {
+                Icon(isCopied ? .check : .copy, size: 17, color: Theme.Color.appTextSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isCopied ? "Copied" : "Copy case number")
+            .accessibilityIdentifier("crewDay.case.copy")
+        }
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { isCopied = false }
         }
     }
 }
@@ -55,10 +93,15 @@ struct CrewDayCaseOffer: View {
         offer.status == "open"
     }
 
+    /// Another time than the usual one goes to Pantopus first: the household hears of it once somebody is on duty then.
+    private var isAsked: Bool {
+        !["checking", "no_cover"].contains(offer.status)
+    }
+
     private var title: String {
         let they = isOpen ? "They offer" : "They offered"
         return switch offer.kind {
-        case "finish": isHousehold ? "\(they) to come back" : "You offered to come back"
+        case "finish": isHousehold ? "\(they) to come back" : isAsked ? "You offered to come back" : "You want to come back"
         case "lower_price": isHousehold ? "\(they) a lower price" : "You offered a lower price"
         default: isHousehold ? "What the crew says" : "What you told them"
         }
@@ -69,6 +112,12 @@ struct CrewDayCaseOffer: View {
         if offer.kind == "finish", let visit = offer.visitText { rows.append(.init(label: "Return visit", value: visit)) }
         if offer.kind == "lower_price", let total = offer.totalCents {
             let tax = offer.taxCents ?? 0
+            if let agreed = problem.originalTotalCents {
+                rows.append(.init(label: "Agreed total", value: CrewDayMoney.text(agreed)))
+                // What went back before this offer: without it the sums don't add up.
+                let before = agreed - total - (offer.backCents ?? agreed - total)
+                if before > 0 { rows.append(.init(label: "Already given back", value: CrewDayMoney.text(-before))) }
+            }
             rows.append(.init(
                 label: isHousehold ? "You pay in all" : "They pay in all",
                 value: CrewDayMoney.text(total),
@@ -89,6 +138,8 @@ struct CrewDayCaseOffer: View {
         case "accepted": isHousehold ? "You agreed." : "They agreed."
         case "declined": isHousehold ? "You said no." : "They said no."
         case "open": offer.answerByText
+        case "checking": "Pantopus says whether somebody is on duty that day. The household isn't asked yet."
+        case "no_cover": "Nobody at Pantopus is on duty then, so the household wasn't asked. Offer another day."
         default: nil
         }
     }
@@ -99,6 +150,7 @@ struct CrewDayCaseOffer: View {
             CrewDayPhotoGrid(photos: offer.photos, label: "Photo from the crew")
             if !rows.isEmpty { CrewDayRows(rows: rows) }
             if let stands { CrewDayQuietLine(icon: .clock, text: stands) }
+            if let unsure = problem.returning?.unsureText, !unsure.isEmpty { CrewDayQuietLine(icon: .info, text: unsure) }
             if let returning = problem.returning, returning.status == "reported" {
                 CrewDayHeading(text: isHousehold ? "They came back" : "You went back")
                 CrewDayPhotoGrid(photos: returning.photos, label: "Photo of the return visit", leads: true)
@@ -117,19 +169,28 @@ struct CrewDayCaseAnswer: View {
         problem.returning?.status == "reported"
     }
 
+    /// What a yes asks of the card: after a return visit the visit's own sentence, for a lower price the offer's.
+    private var pay: CrewDayPayDTO? {
+        isBack ? model.visit?.payBeside("answer") : problem.offer?.pay
+    }
+
     private func yes(_ offer: CrewDayProblemDTO.Offer) -> String {
         if isBack { return "It's right now" }
+        if let pay { return pay.button }
         guard offer.kind == "lower_price", let total = offer.totalCents else { return "Yes, come back" }
         return total == 0 ? "Agree, I pay nothing" : "Agree to \(CrewDayMoney.text(total)) in all"
     }
 
     var body: some View {
         let can = problem.can
-        if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true {
+        if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true || model.caseProblem != nil {
             VStack(spacing: Spacing.s3) {
-                if can?.answer == true, let offer = problem.offer {
+                CrewDayProblemNote(text: model.caseProblem)
+                if can?.answer == true, model.unsure == nil, let offer = problem.offer {
+                    let shown = pay
+                    if let shown { CrewDayPayWords(pay: shown) }
                     PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
-                        await model.answer(offer, "accept")
+                        await model.answer(offer, "accept", shown: shown)
                     }
                     .accessibilityIdentifier("crewDay.case.accept")
                     GhostButton(

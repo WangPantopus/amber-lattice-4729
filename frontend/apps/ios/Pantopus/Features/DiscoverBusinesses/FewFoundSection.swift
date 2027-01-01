@@ -15,6 +15,8 @@ struct FewFoundSection: View {
     let around: UserCoordinate?
     let openMap: (@MainActor (BusinessMapOpening?) -> Void)?
     @State private var model = FewFoundModel()
+    @State private var watches = ShopWatches()
+    @State private var showsWatches = false
     @Environment(\.openURL) private var openURL
 
     private var ask: FewFoundModel.Ask {
@@ -173,13 +175,16 @@ struct FewFoundSection: View {
     // MARK: Watch for this
 
     private var watch: some View {
-        let elsewhere = model.isElsewhere(ask), running = model.watch != nil && !elsewhere
+        let elsewhere = model.isElsewhere(ask), paused = model.isPaused && !elsewhere
+        let running = model.watch != nil && !elsewhere && !paused
         return VStack(alignment: .leading, spacing: Spacing.s2) {
             small(watchWords(elsewhere: elsewhere))
             Button {
-                Task { if running { await model.stop() } else { await model.start(ask) } }
+                Task {
+                    if paused { await model.goOn(ask) } else if running { await model.stop() } else { await model.start(ask) }
+                }
             } label: {
-                Text(elsewhere ? "Watch here" : running ? "Stop watching" : "Watch for this")
+                Text(elsewhere ? "Watch here" : paused ? "Go on" : running ? "Stop watching" : "Watch for this")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(running ? Theme.Color.appText : Theme.Color.appTextInverse)
                     .padding(.horizontal, Spacing.s4)
@@ -191,6 +196,10 @@ struct FewFoundSection: View {
             .buttonStyle(.plain)
             .disabled(model.changing || !model.knowsWatches)
             .accessibilityIdentifier("fewFound.watch")
+            if model.watch != nil || model.problem == ShopWatches.full {
+                ShopWatchButton(title: "Your watches", isBusy: false) { showsWatches = true }
+                    .accessibilityIdentifier("fewFound.watches")
+            }
             if let problem = model.problem {
                 Text(problem)
                     .scaledFont(13, weight: .medium)
@@ -201,13 +210,26 @@ struct FewFoundSection: View {
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showsWatches, onDismiss: { Task { await model.readWatch(ask) } }, content: {
+            ShopWatchesSheet(watches: watches) { link in
+                showsWatches = false
+                Task {
+                    // Once the sheet is off the page.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    DeepLinkRouter.shared.handle(path: link)
+                }
+            }
+        })
     }
 
     private func watchWords(elsewhere: Bool) -> String {
         let miles = Int(FewFoundModel.miles)
         if elsewhere {
-            return "You\u{2019}re watching for \u{201C}\(words)\u{201D} around another area. "
-                + "Watch here to move it, for \(FewFoundModel.days) more days."
+            return "Your watch for \u{201C}\(words)\u{201D} is around another area\(model.isPaused ? ", and paused" : ""). "
+                + "Watch here to move it, for \(FewFoundModel.days) days."
+        }
+        if model.isPaused, let end = model.endText {
+            return "Your watch for \u{201C}\(words)\u{201D} is paused. It ends \(end) either way."
         }
         if let end = model.endText {
             return "Watching for \u{201C}\(words)\u{201D} until \(end). "

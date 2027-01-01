@@ -6,6 +6,7 @@
 // ============================================================
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const express = require('express');
 const Joi = require('joi');
 
@@ -20,6 +21,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
+const { IANAZone } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
@@ -673,34 +675,44 @@ const blockSchema = Joi.object({
 
 // The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
 router.get('/availability/blocks', asyncHandler(async (req, res) => {
-  const { data, error } = await supabaseAdmin
-    .from('AvailabilityBlock')
-    .select('*')
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const blocks = await readAllRows((from, to) => supabaseAdmin.from('AvailabilityBlock')
+    .select('*', { count: 'exact' })
     .eq('user_id', req.user.id)
-    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
-    .order('start_at', { ascending: true })
-    .limit(200);
-  if (error) throw error;
-  res.json({ blocks: data || [] });
+    .or(`end_at.gte.${now},recurrence_rule.not.is.null`)
+    .order('start_at').order('id').range(from, to));
+  res.json({ blocks });
 }));
 
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
+  if (!(Date.parse(req.body.end_at) > Date.parse(req.body.start_at))) {
+    return res.status(400).json({ error: 'BAD_INTERVAL', message: 'Choose an end time after the start.' });
+  }
+  if (req.body.timezone && !IANAZone.isValidZone(req.body.timezone)) {
+    return res.status(400).json({ error: 'BAD_TIMEZONE', message: 'Choose a valid time zone.' });
+  }
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
   // timezone — the zone their working hours already live in.
   let timezone = req.body.timezone || null;
   if (!timezone) {
-    const { data: sched } = await supabaseAdmin
+    const { data: sched, error } = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('timezone')
       .eq('user_id', req.user.id)
       .eq('is_default', true)
       .maybeSingle();
+    if (error) throw error;
     timezone = (sched && sched.timezone) || 'UTC';
+  }
+  const repeat = req.body.recurrence_rule?.trim() || null;
+  if (repeat && !availabilityService.validBlockRepeat(repeat, timezone, req.body.start_at)) {
+    return res.status(400).json({ error: 'BAD_RECURRENCE', message: 'Check the repeat schedule and time zone.' });
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilityBlock')
-    .insert({ ...req.body, timezone, user_id: req.user.id })
+    .insert({ ...req.body, recurrence_rule: repeat, timezone, user_id: req.user.id })
     .select('*')
     .single();
   if (error) throw error;
@@ -708,9 +720,11 @@ router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (r
 }));
 
 router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('AvailabilityBlock').select('user_id').eq('id', req.params.blockId).maybeSingle();
-  if (!data || data.user_id !== req.user.id) return res.status(404).json({ error: 'NOT_FOUND' });
-  await supabaseAdmin.from('AvailabilityBlock').delete().eq('id', req.params.blockId);
+  if (Joi.string().uuid().validate(req.params.blockId).error) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { data, error } = await supabaseAdmin.from('AvailabilityBlock')
+    .delete().eq('user_id', req.user.id).eq('id', req.params.blockId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json({ error: 'NOT_FOUND' });
   res.json({ ok: true });
 }));
 
@@ -1087,10 +1101,17 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
   }
 }));
 
+// The time and the person the booking showed when its change was decided. Another one by now: 409 BOOKING_CHANGED, and nothing is
+// changed. Optional: an app that doesn't send it is served as before.
+const reviewedSchema = Joi.object({
+  start_at: Joi.string().isoDate().required(),
+  host_user_id: Joi.string().uuid().allow(null),
+});
 const actionSchema = Joi.object({
   reason: Joi.string().max(500).allow('', null),
   start_at: Joi.string().isoDate(),
   host_user_id: Joi.string().uuid(),
+  reviewed: reviewedSchema,
 }).unknown(true);
 
 async function lifecycleHandler(req, res, fn) {
@@ -1121,8 +1142,8 @@ router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().v
   }
 }));
 
-router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
@@ -1145,10 +1166,10 @@ function paymentForBusiness(booking, outcome, canChange = true) {
 // Asked again on a booking already cancelled or declined, it answers how its refund stands now and tries what is still owed
 // once more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
-  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
+  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host', { reviewed: req.body.reviewed });
   return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
-router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
 const collectSchema = Joi.object({
   extra_lines: Joi.array().max(20).items(Joi.object({
@@ -1173,7 +1194,7 @@ router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(colle
 }));
 router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
-router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
+router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 
 // RSVP — attendee self-service (not owner-gated): the signed-in user updates their own response.
 const rsvpSchema = Joi.object({ status: Joi.string().valid('going', 'maybe', 'declined', 'pending').required() });
@@ -1642,9 +1663,14 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 // INVOICES (reuse BusinessInvoice — business owner only). A business's team reads them with finance.view and sends
 // them with finance.manage, as on its Money screens.
 // ============================================================
-// What nobody reads from these routes: the pay-link's secret (the Money screens hand out its URL instead) and who is at
-// its checkout.
-function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkout_hold_until: _hold, ...invoice }) {
+// Keep pay-link secrets, checkout state and the visit's internal pricing record out of both invoice views.
+function invoiceRow({
+  pay_link_token: _token,
+  checkout_payer_id: _payer,
+  checkout_hold_until: _hold,
+  crew_visit_terms: _terms,
+  ...invoice
+}) {
   return invoice;
 }
 // A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
@@ -1901,12 +1927,152 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
   res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
 }));
 
+// A person's own business day. Even a manager cannot ask for someone else's.
+const dayQuery = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  visit_id: Joi.string().uuid(),
+  date: Joi.string().length(10).required(),
+  tz: Joi.string().max(128).pattern(/^[A-Za-z]/).required(),
+});
+
+// Resolve one stop on demand. A business admin looking at their own day
+// follows the same assignment and end-time checks as any other worker.
+async function dayDestination(visit, businessId, workerId, stillOnTeam) {
+  const read = () => supabaseAdmin.from('Booking')
+    .select('id, owner_type, owner_id, host_user_id, cohost_of_booking_id, event_type_id, location_mode, location_detail')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .eq('start_at', visit.start_at).eq('end_at', visit.end_at);
+  const { data, error } = await read().eq('id', visit.id).is('cohost_of_booking_id', null).maybeSingle();
+  if (error) throw error;
+  const places = data && await describeBookings([data], { viewer: 'business' });
+  // Resolve the primary and shadow together after the location lookup. A
+  // cancellation, changed time or lost assignment retires the old stop.
+  const [allowed, current] = await Promise.all([
+    stillOnTeam(), read().or(`id.eq.${visit.id},cohost_of_booking_id.eq.${visit.id}`),
+  ]);
+  if (!allowed) throw Object.assign(new Error('Forbidden'), { statusCode: 403, code: 'FORBIDDEN' });
+  if (current.error) throw current.error;
+  const primary = current.data.find((row) => row.id === visit.id && !row.cohost_of_booking_id);
+  if (!data || !primary || data.event_type_id !== primary.event_type_id ||
+      data.location_mode !== primary.location_mode || data.location_detail !== primary.location_detail ||
+      !current.data.some((row) => row.host_user_id === workerId && row.event_type_id === primary.event_type_id)) return null;
+  return places.get(visit.id)?.where_text || null;
+}
+
+router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { ownerType, ownerId } = req.scheduling;
+  if (ownerType !== 'business' || Object.keys(req.body || {}).length || dayQuery.validate(req.query).error) {
+    return res.status(400).json({ error: 'BAD_DAY' });
+  }
+  const businessId = ownerId.toLowerCase();
+  const workerId = req.user.id;
+  const membership = () => getActiveMembership(businessId, workerId, { throwOnError: true });
+  const seat = businessId !== workerId && await membership();
+  if (!seat?.id || getRoleRank(seat.role_base) < getRoleRank('staff')) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  const stillOnTeam = async () => {
+    const current = await membership();
+    return current?.id === seat.id && current.role_base === seat.role_base;
+  };
+  const { date, tz } = req.query;
+  // A summary is optional. Never give the reader a stop, branch, or worker
+  // from the request. Read the manual calendar last so it wins any race.
+  let brief = null;
+  if (!req.query.visit_id && typeof availabilityService.dayBrief === 'function') {
+    try {
+      const { readWorkerDay } = require('../services/ai/readToolsSchedule');
+      brief = await readWorkerDay?.({
+        userId: workerId, businessId, membershipId: seat.id, role: seat.role_base, purpose: 'my_day',
+      }, { date, tz });
+    } catch {
+      // The independently authorized calendar remains available.
+    }
+  }
+  const day = await availabilityService.myDay({ businessId, workerId, date, tz });
+  if (!day) return res.status(400).json({ error: 'BAD_DAY' });
+  const visit = day.visits.find((v) => v.id === req.query.visit_id?.toLowerCase());
+  if (visit && Date.parse(visit.end_at) > Date.now()) {
+    const where = await dayDestination(visit, businessId, workerId, stillOnTeam);
+    if (where && Date.parse(visit.end_at) > Date.now()) visit.where_text = where;
+  } else if (!(await stillOnTeam())) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  if (brief) {
+    const current = availabilityService.dayBrief(day, Date.now());
+    if (current && isDeepStrictEqual(brief, current)) day.brief = current;
+  }
+  res.json(day);
+}));
+
 // ============================================================
 // MY BOOKINGS (invitee/customer list across owners)
 // ============================================================
 
 router.get('/my-bookings', asyncHandler(async (req, res) => {
   res.json({ bookings: await myBookings.listMine(req.user) });
+}));
+
+// A waitlist place belongs to the account recorded at join. Never infer it from
+// an email address, an overlapping request, or membership of the host business.
+router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const entries = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, owner_id, desired_from, desired_to, created_at, '
+      + 'event:EventType!event_type_id(owner_id, owner_type, name, visibility, is_active, '
+      + 'page:BookingPage!page_id(owner_id, owner_type, is_live))', { count: 'exact' })
+    .eq('invitee_user_id', req.user.id).eq('owner_type', 'business')
+    .eq('status', 'waiting').is('notified_at', null)
+    .or(`desired_to.is.null,desired_to.gt.${now}`)
+    .order('created_at').order('id').range(from, to));
+
+  // Keep withdrawal available after delisting without showing an unpublished name.
+  const published = await readByIds(entries.map(e => e.owner_id), ids => supabaseAdmin.from('BusinessProfile')
+    .select('business_user_id').eq('is_published', true).in('business_user_id', ids));
+  const names = await readByIds(published.map(p => p.business_user_id), ids => supabaseAdmin.from('User')
+    .select('id, name').eq('account_type', 'business').in('id', ids));
+  const businesses = new Map(names.map(row => [row.id, row.name]));
+  const waitlist = entries.map(({ id, owner_id, created_at, desired_from, desired_to, event }) => {
+    const page = event?.page;
+    const visible = businesses.has(owner_id) && event?.owner_type === 'business' && event.owner_id === owner_id
+      && event.is_active && event.visibility === 'public' && page?.owner_type === 'business' && page.owner_id === owner_id && page.is_live;
+    return {
+      id, desired_from, desired_to, created_at,
+      service_name: visible ? event.name : null,
+      business_name: visible ? businesses.get(owner_id) : null,
+    };
+  });
+  res.json({ waitlist });
+}));
+
+router.post('/my-waitlist/:id/leave', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'NOT_FOUND', message: 'We couldn’t find that waitlist request.' });
+  if (Joi.string().uuid().validate(req.params.id).error) return missing();
+  if (Object.keys(req.body || {}).length) return res.status(400).json({ error: 'BAD_REQUEST' });
+  const mine = query => query.eq('id', req.params.id).eq('invitee_user_id', req.user.id).eq('owner_type', 'business');
+  const unavailable = () => res.status(503).json({
+    error: 'WAITLIST_UNCONFIRMED', message: 'We couldn’t confirm whether you left. Check your waitlist again.',
+  });
+  // Promotion and withdrawal compete for the same waiting row. A notice already
+  // claimed may still arrive. Never promise it has been recalled or cancel a visit.
+  const change = await mine(supabaseAdmin.from('SchedulingWaitlist').update({ status: 'cancelled' }))
+    .eq('status', 'waiting').is('notified_at', null).select('id, status').maybeSingle();
+  if (!change.error && change.data) return res.json({ waitlist: change.data });
+
+  // A previous request or a lost reply may already have removed this exact place.
+  const current = await mine(supabaseAdmin.from('SchedulingWaitlist').select('id, status, notified_at')).maybeSingle();
+  if (current.error) return unavailable();
+  if (!current.data) return missing();
+  const { id, status, notified_at } = current.data;
+  if (status === 'cancelled' && !notified_at) return res.json({ waitlist: { id, status } });
+  if (status === 'waiting' && !notified_at) return unavailable();
+  return res.status(409).json({
+    error: 'WAITLIST_CHANGED', message: 'An opening notice may already be on its way. Check your waitlist again.',
+  });
 }));
 
 // Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
@@ -1967,7 +2133,7 @@ router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ me
   }
   res.json({ ok: true });
 }));
-router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid() })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id))));
+router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // Customer applies a package credit to their own booking (not owner-gated).
 router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.string().uuid().required() })), asyncHandler(async (req, res) => {
   const { data: booking } = await supabaseAdmin
@@ -1997,6 +2163,7 @@ const recurringSchema = Joi.object({
   owner_id: Joi.string(),
   event_type_id: Joi.string().uuid().required(),
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
+  client_request_id: Joi.string().uuid(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
@@ -2014,6 +2181,7 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
+      clientRequestId: req.body.client_request_id,
       invitee: {
         user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,

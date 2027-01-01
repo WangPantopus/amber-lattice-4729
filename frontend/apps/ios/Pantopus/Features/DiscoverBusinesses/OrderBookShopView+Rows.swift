@@ -98,7 +98,8 @@ extension OrderBookShopView {
     }
 
     private func open(_ item: BusinessItemSearchResponse.Item) {
-        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        let place = item.match.isOrderable && item.match.inStock ? item.business.placeId : nil
+        StorefrontOpening.want(.item(item.id, at: place), businessId: item.business.id)
         show(business: item.business.id, from: item.id)
     }
 
@@ -115,6 +116,23 @@ extension OrderBookShopView {
         }
     }
 
+    /// What is said below them: when it can be picked up and until when ordered, and how sure it is to be there.
+    private func more(_ item: BusinessItemSearchResponse.Item) -> [String] {
+        // The shop's own page says it of an old count too.
+        [
+            item.readyText,
+            item.orderByText,
+            item.lowStock ? "Few left" : nil,
+            item.stockUnsure ? "May have run out" : nil,
+            item.saysSoText
+        ].compactMap(\.self)
+    }
+
+    /// How many lines they may take: a long name and place take two, and never the price's, and so may each of the longer sentences.
+    private func lines(_ item: BusinessItemSearchResponse.Item) -> Int {
+        (item.business.placeName == nil ? 2 : 3) + more(item).count + [item.orderByText, item.saysSoText].compactMap(\.self).count
+    }
+
     /// "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it.
     private func facts(_ item: BusinessItemSearchResponse.Item) -> String {
         let shop = item.business
@@ -122,8 +140,7 @@ extension OrderBookShopView {
             words.compactMap(\.self).joined(separator: " \u{00B7} ")
         }
         let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
-        // The shop's own page says it of an old count too.
-        let last = [item.readyText, item.stockUnsure ? "May have run out" : nil].compactMap(\.self)
+        let last = more(item)
         guard let place = shop.placeName else {
             return ([joined([shop.name, item.match.priceText, miles])] + last).joined(separator: "\n")
         }
@@ -135,8 +152,7 @@ extension OrderBookShopView {
             row(
                 title: item.match.name,
                 subtitle: facts(item),
-                // A long name and place take two lines, and never the price's.
-                lines: (item.business.placeName == nil ? 2 : 3) + (item.stockUnsure ? 1 : 0) + (item.readyText == nil ? 0 : 1),
+                lines: lines(item),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )
