@@ -80,7 +80,7 @@ const untilSettled = (late, held) => {
 /** Pure: the statement of `homes`, as they come from homeOf. */
 function statementOf(day, homes) {
   const nobodyPaid = !homes.some((one) => one.counted);
-  const priced = homes.filter((one) => one.net_cents !== null);
+  const priced = homes.filter((one) => one.net_cents !== null && !one.moved_text);
   const counted = nobodyPaid ? priced : homes.filter((one) => one.counted);
   const late = counted.filter((one) => DELAYED.includes(one.payout.key) && one.net_cents > 0);
   const held = add(late, 'net_cents');
@@ -132,6 +132,8 @@ async function of(day, rows) {
   const paidBy = (b) => payments.get(String(b.id)) || [];
   await require('../businessStatement').markInWallet(day.business_user_id, [...payments.values()].flat());
   const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && paidBy(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), paidBy(b)) : null)).filter(Boolean);
+  // On another date by now: in no estimate of this one until its work is done (./moved.js).
+  for (const one of homes) { const b = rows.find((row) => row.id === one.id); one.moved_text = require('./moved').later(b, day) ? require('./moved').text(b, day) : null; }
   return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
 }
 

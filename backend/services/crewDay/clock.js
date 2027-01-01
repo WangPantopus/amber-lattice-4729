@@ -54,4 +54,4 @@ async function through(what, rows, step, { ms, later }) {
   return left;
 }
 
-module.exports = { everyRow, through };
+module.exports = { everyRow, lanes, through };

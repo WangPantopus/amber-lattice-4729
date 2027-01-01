@@ -50,6 +50,8 @@ async function patch(bookingId, given, guard = (q) => q) {
   const { fields, still, wrote } = tries.fenced(bookingId, given);
   const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId)))
     .select('*').maybeSingle();
+  // Its new time was taken meanwhile, on a day that mixes lengths: the database let nothing move.
+  if (/CREW_DAY_FULL/.test(error?.message)) throw new CrewDayError(409, 'DAY_FULL', 'That time just filled up. The visit stays as it is.');
   if (error) throw store.unavailable('money_write', error);
   wrote(data);
   return data || null;
@@ -58,15 +60,24 @@ async function patch(bookingId, given, guard = (q) => q) {
 // ── What the crew keeps ────────────────────────────────────────
 
 /** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
-async function basisFor(day, booking) {
+async function basisFor(day, booking, strict) {
   const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: await require('./links').firstAddress(booking) } } : { id: booking.household_user_id };
-  return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
+  const links = require('../businessMoney/crewDayLinks');
+  const row = { business_user_id: day.business_user_id, crew_day_link_id: 'none' };
+  if (!strict) return links.basisFor(row, viewer);
+  try {
+    return await links.paidBefore(row, viewer) ? 'own' : 'pantopus';
+  } catch {
+    throw settlementUnknown();
+  }
 }
 
 /** Pantopus's fee and the crew's share of one home's total, at the rate a new customer pays. */
-async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus') {
-  const priced = await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
-  return { fee_cents: totalCents - priced.amountToPayeeCents, net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct, card_fee_cents: priced.businessCardFeeCents };
+async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus', visit = null) {
+  if (visit && (visit.quote?.feeBasis !== basis || visit.quote.chargeCents !== totalCents || visit.tax?.tax_cents !== taxCents ||
+      visit.quote.taxCollectedBy !== visit.tax.tax_collected_by)) throw settlementUnknown();
+  const priced = visit ? visit.quote : await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
+  return { fee_cents: totalCents - priced.amountToPayeeCents - (priced.withheldTaxCents || 0), net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct, card_fee_cents: priced.businessCardFeeCents };
 }
 
 /** Every invoice a home points at: its own, then each extra's. */
@@ -84,6 +95,7 @@ async function paymentsOf(rows) {
 }
 
 /** Why a home pays the rate it does, for its crew. */
+const settlementUnknown = () => new CrewDayError(409, 'SETTLEMENT_UNKNOWN', 'We need to verify this payment before showing the amount the crew keeps.');
 const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: ${pct}%${cardFee ? ' and the card\'s fee' : ''}` : `New to you through Pantopus: ${pct}%${cardFee ? ' and the card\'s fee' : '. Pantopus pays the card\'s fee.'}`);
 /**
  * What the crew has of one payment that was taken, after everything that went back: { left, net, platform }. A share worked out
@@ -94,6 +106,26 @@ function keptOf(payment, recovery) {
   const { amount_total: total, amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
   const left = total - back;
+  // A Crew Day payment with any destination term needs the complete, reported
+  // settlement. Reprice the cumulative balance even before recovery is recorded.
+  const terms = payment.metadata;
+  if (terms && (terms.crew_day_booking_id || payment.sold_type === 'invoice') &&
+      ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some(key => Object.hasOwn(terms, key))) {
+    const { hasVisitTerms, repricedShare } = require('../businessMoney/refunds');
+    const atPayout = Object.hasOwn(terms, 'repriced_refunded_amount') ? terms.repriced_refunded_amount : 0;
+    if (!hasVisitTerms?.(terms) || !Number.isSafeInteger(atPayout) || atPayout < 0 || atPayout > back || atPayout >= total) throw settlementUnknown();
+    let original;
+    let next;
+    try {
+      original = repricedShare({ ...payment, refunded_amount: atPayout });
+      next = repricedShare(payment);
+    } catch {
+      throw settlementUnknown();
+    }
+    if (payee !== original.toPayeeCents || fee !== original.platformFeeCents ||
+        (recovery && payee - recovery.target_amount !== next.toPayeeCents)) throw settlementUnknown();
+    return { left, net: next.toPayeeCents, platform: next.platformFeeCents, withheld: next.withheldTaxCents };
+  }
   if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
@@ -111,10 +143,16 @@ async function shareOfHome(day, b, paid, recoveries) {
   const basis = taken ? paid[0].fee_basis || 'pantopus' : await agreedBasis(day, b);
   let share;
   if (taken) {
-    const kept = paid.map((payment) => keptOf(payment, recoveries.get(payment.id)));
-    const sum = (key) => kept.reduce((total, one) => total + one[key], 0);
-    share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform')), fee_pct: Number(paid[0].fee_pct) };
-  } else share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
+    const kept = paid.map((payment) => {
+      if (payment.metadata?.crew_day_booking_id && payment.metadata.crew_day_booking_id !== b.id) throw settlementUnknown();
+      return keptOf(payment, recoveries.get(payment.id));
+    });
+    const sum = (key) => kept.reduce((total, one) => total + (one[key] ?? 0), 0);
+    share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net') - sum('withheld'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform') - sum('withheld')), fee_pct: Number(paid[0].fee_pct) };
+  } else {
+    const visit = b.quote_accepted_at ? await require('./packages').recheck(b, day) : null;
+    share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis, visit), pays_cents: b.price_cents };
+  }
   return { ...share, basis, taken, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
@@ -128,15 +166,17 @@ async function sharesOf(day, rows) {
   return { payments, recoveries, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], recoveries)]))) };
 }
 
-/** A day's money, projected and real kept apart. `rates`: one line for each rate its homes pay. */
+/** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone. One that moved to another date stands in `moved` (./moved.js). `rates`: one line for each rate its homes pay. */
 async function summary(day, rows, known = null) {
-  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
+  const moved = require('./moved');
+  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
+    if (rules.cardRefused(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
     const paid = payments.get(String(b.id)) || [];
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
@@ -162,8 +202,8 @@ async function summary(day, rows, known = null) {
     }
     // One that waits for its household's yes isn't charged yet either. That is all the crew reads of it.
     if (['done', 'payment_failed'].includes(b.status)) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
-    if (b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
   }
+  out.moved = moved.moneyOf(day, rows, shares);
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
   if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
   return out;
@@ -181,14 +221,18 @@ function linesBeforeTax(items, totalCents, taxCents) {
 }
 
 /** The rate a home's money is priced at, settled by its first invoice: an extra, or a hold made again, never changes it. */
-async function agreedBasis(day, booking) {
+async function agreedBasis(day, booking, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('fee_basis').eq('crew_day_booking_id', booking.id).order('created_at').limit(1).maybeSingle();
   if (error) throw store.unavailable('agreed_basis', error);
-  return data?.fee_basis || basisFor(day, booking);
+  if (strict && data && !['own', 'pantopus'].includes(data.fee_basis)) throw settlementUnknown();
+  return data?.fee_basis || basisFor(day, booking, strict);
 }
 
 /** What the crew keeps of another total for this home, at the rate it was agreed at. */
-const keeps = async (day, booking, totalCents, taxCents) => (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking))).net_cents;
+async function keeps(day, booking, totalCents, taxCents) {
+  const visit = await require('./packages').recheck(booking, day);
+  return (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking), visit)).net_cents;
+}
 
 /**
  * The id of the bill for a card check, worked out from what it is for: `extra`, the extra work and the mark of its claim; `hold` and `charge`, this very reservation and the number of the
@@ -199,15 +243,31 @@ function billOf(booking, what, mark = booking.extra?.claim?.mark) {
   return why ? rail().uuidFrom(['crew-day-bill', booking.id, what, ...why].join(':')) : null;
 }
 
+// Only the positive server allowlist leaves the visit. Previous obligations
+// without a verified destination stay on their original invoice. Never guess a
+// replacement invoice from a street rate or from a new determination alone.
+async function invoiceTerms(day, booking) {
+  const visit = await require('./packages').recheck(booking, day);
+  if (!visit) throw new CrewDayError(409, 'PRIOR_TERMS_REQUIRED', 'We need to check the original agreement before making another invoice.');
+  const { quote, tax, package_revision, quote_no, location_revision } = visit;
+  const basis = quote.feeBasis;
+  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis, visit);
+  const terms = {
+    v: 1, day_id: day.id, day_version: day.updated_at, booking_id: booking.id, booking_version: booking.updated_at,
+    option_id: booking.option_id, package_revision, quote_no, location_revision,
+    fee_basis: basis, fee_pct: quote.feePct, card_fee_by: quote.cardFeeBorneBy, tax,
+  };
+  return { basis, share, terms };
+}
+
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
 async function makeInvoice(day, booking, { part = false, id: given = null } = {}) {
   const whose = !part ? (claimLive(booking.charge_claimed_at) ? 'charge' : 'hold') : booking.line_items[0]?.id === booking.extra?.id ? 'extra' : null;
   const id = given || (whose && billOf(booking, whose)) || crypto.randomUUID();
   const asGuest = cards.paysAsGuest(booking);
-  const basis = await agreedBasis(day, booking);
-  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis);
+  const { basis, share, terms } = await invoiceTerms(day, booking);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').insert({
-    id,
+    id, crew_visit_terms: terms,
     business_user_id: day.business_user_id,
     recipient_user_id: asGuest ? null : booking.household_user_id,
     ...(asGuest ? { guest_email: booking.contact_email, guest_name: booking.contact_name,
@@ -216,7 +276,7 @@ async function makeInvoice(day, booking, { part = false, id: given = null } = {}
     subtotal_cents: booking.price_cents - booking.tax_cents,
     tax_cents: booking.tax_cents,
     tips_on: false,
-    fee_cents: share.fee_cents,
+    fee_cents: share.fee_cents - share.card_fee_cents,
     fee_basis: basis,
     total_cents: booking.price_cents,
     currency: 'usd',
@@ -229,8 +289,8 @@ async function makeInvoice(day, booking, { part = false, id: given = null } = {}
   // The same attempt asks once more (an approval after a refusal): a bill of its own, which its visit names.
   if (error?.code === '23505') return makeInvoice(day, booking, { part, id: crypto.randomUUID() });
   if (error) {
-    logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
-    throw store.unavailable('invoice', error);
+    logger.error('crewDay.invoice_not_made');
+    throw new CrewDayError(503, 'UNAVAILABLE', 'We could not verify the invoice. Try again later.');
   }
   // Beside it, for staff: who brought this home. No price waits for it or goes by it.
   require('./brought').record(day, booking, basis);
@@ -357,6 +417,12 @@ function covers(booking, day, { spare = 0 } = {}) {
   const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
   return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.LATE_REPORT_HOURS + rules.CHARGE_DELAY_HOURS + spare }).toMillis();
 }
+
+/**
+ * Whether the hold goes along when its visit has another time (`next`: the visit with it). One rule for what the page says and for what is done (./paymentYes.js, moves). Never one that its bank is
+ * asked to let go, however long it would last, and never beside extra work with a hold of its own.
+ */
+const goesAlong = (next, day) => !rules.extraHolds(next).length && !(next.proposal?.letting_go && next.proposal.letting_go.invoice_id === next.invoice_id) && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
 function fixBy(booking, day, now = new Date()) {
@@ -542,11 +608,15 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
   // Only on the visit the card was asked for: the same date, and not missed since.
   const asAsked = (q) => (booking.missed_at ? q : q.is('missed_at', null)).eq('service_date', booking.service_date);
+  let full = null;
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? asRead(booking)(q.eq('status', 'booked').is('started_at', null)) : asAsked(q.in('status', rules.ON_ROUTE)).eq('hold_attempts', booking.hold_attempts || 0)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at).is('proposal->letting_go', null));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? asRead(booking)(q.eq('status', 'booked').is('started_at', null)) : asAsked(q.in('status', rules.ON_ROUTE)).eq('hold_attempts', booking.hold_attempts || 0)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at).is('proposal->letting_go', null))
+    .catch((err) => { if (err.code !== 'DAY_FULL') throw err; full = err; return null; });
   if (!held) {
     // Cancelled, moved or priced anew while the card was being asked, or its first hold is being let go for another reason: this hold is nobody's.
-    return cameTooLate(booking, invoice);
+    const now = await cameTooLate(booking, invoice);
+    if (full) throw full;
+    return now;
   }
   if (before && before !== invoice.id) await closeInvoice(before);
   await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'hold_placed', data: { amount_cents: invoice.total_cents }, visibleTo: 'both' });
@@ -742,24 +812,19 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
  */
 async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
   const next = { ...booking, ...fields };
+  await require('./packages').recheck(booking, day, next);
   const apart = rules.extraHolds(booking).length > 0;
-  const keeps = !apart && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
+  const keeps = goesAlong(next, day);
   // Too few homes yet, or nobody there for that date: nothing is asked now, as for a date that is far ahead.
   const soon = await holdsNow(next, day);
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) return { failure: 'busy' };
   if (keeps || apart || !soon) {
     if (covered && !keeps && !await covered(booking)) return { failure: 'yes', booking };
-    // Moving and giving up the hold of the old date are one write: a server that stops right after it leaves no visit that still names that hold. The clock goes on with it (askDate.js, finishMoves).
-    const holds = rules.extraHolds(booking);
-    const gives = !keeps && booking.hold_state === 'placed' && !holds.some((hold) => hold.paid);
-    const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((hold) => !holds.some((one) => one.invoice_id === hold.invoice_id)) });
     // Moving takes a turn too: whoever read the visit on its old day can't write on it any more.
     const turned = { ...fields, hold_attempts: (booking.hold_attempts || 0) + 1 };
-    const moved = await patch(booking.id, gives ? { ...turned, ...givenUp({ ...booking, ...fields }, booking, { also: holds.map((hold) => hold.invoice_id), without }) } : turned,
-      (q) => asRead(booking)(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null))));
+    const moved = await patch(booking.id, keeps ? turned : withoutHold(booking, turned), (q) => asRead(booking)(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null))));
     if (!moved) return { failure: 'busy' };
-    if (gives) await finishLost(moved).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: moved.id, error: err.message }));
-    else if (!keeps && moved.hold_state) await letGo(moved);
+    if (!keeps && booking.hold_state) await finishRelease(booking, moved);
     const now = keeps ? moved : await readBooking(moved.id);
     return { booking: apart && soon ? (await placeHold(now, day, { yes: agreed }).catch(() => null)) || now : now };
   }
@@ -793,8 +858,26 @@ async function moveVisit(booking, day, fields, { agreed = null, covered = null }
   return held?.invoice_id === asked.invoice.id ? { booking: held } : { failure: 'busy' };
 }
 
+/** Whether a visit's holds can be given up in one write. One whose extra work was charged already can't: that money goes back first (letGo), and nobody is told meanwhile that its hold stays (goesAlong). */
+const givesUp = (booking) => booking.hold_state === 'placed' && !rules.extraHolds(booking).some((hold) => hold.paid);
 /**
- * Lets a home's holds go in full (it was cancelled, or its day changed). An extra it approved stays part of what it agreed
+ * `fields` of a write that ends a visit's holds while the visit goes on (moved, offered other dates, missed), with the holds given up in that very write. Nobody can come in between with a yes to a
+ * hold that is about to go, and a server that stops right after it leaves no visit that still names one. The write asks for the row as it was read (asRead). After it: finishRelease.
+ */
+function withoutHold(booking, fields) {
+  if (!givesUp(booking)) return fields;
+  const holds = rules.extraHolds(booking);
+  const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((hold) => !holds.some((one) => one.invoice_id === hold.invoice_id)) });
+  return { ...fields, ...givenUp({ ...booking, ...fields }, booking, { also: holds.map((hold) => hold.invoice_id), without }) };
+}
+/** After such a write its bank is asked: `booking` as it was read, `written` as it is since. Never throws: the clock goes on with it (askDate.js, finishMoves). */
+async function finishRelease(booking, written) {
+  if (givesUp(booking)) await finishLost(written).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: written.id, error: err.message }));
+  else await letGo(written);
+}
+
+/**
+ * Lets the holds go in full of a visit that is over (cancelled, waived), and whatever is left of one that goes on (finishRelease). An extra it approved stays part of what it agreed
  * to, and of the next hold. Never throws: the sweep tries again.
  */
 async function letGo(booking) {
@@ -822,7 +905,8 @@ async function letGo(booking) {
       await patch(booking.id, FREE, (q) => q.eq('invoice_id', booking.invoice_id));
       await closeInvoice(booking.invoice_id);
     } else if (booking.hold_state) {
-      await patch(booking.id, { hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null });
+      // Only what was read: its home may have given a card since, and that hold is the visit's.
+      await patch(booking.id, { hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null }, (q) => q.is('invoice_id', null).eq('hold_state', booking.hold_state).eq('hold_attempts', booking.hold_attempts || 0));
     }
   } catch (err) {
     logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message });
@@ -1725,7 +1809,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, invoiceTerms, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.

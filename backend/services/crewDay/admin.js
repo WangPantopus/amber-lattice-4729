@@ -23,6 +23,10 @@ const caseFile = require('./caseFile');
 const proof = require('./proof');
 const lostHolds = require('./lostHolds');
 
+function pilotNotesForStaff({ explicit_rain_places: _internal, ...notes }) {
+  return notes;
+}
+
 const { CrewDayError } = rules;
 const TABS = ['waiting', 'problems', 'payments', 'open', 'requests', 'done'];
 
@@ -181,7 +185,7 @@ async function detail(dayId, operatorId) {
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
   // Null when it can't be read: the rest of the day's page comes all the same.
   const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
-  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */
@@ -197,7 +201,7 @@ async function notePilot(dayId, body = {}) {
   }
   if (body.note !== undefined) pilotNotes.note = bookings.text(body.note, 1000);
   await require('./days').update(day, { pilot: pilotNotes });
-  return pilotNotes;
+  return pilotNotesForStaff(pilotNotes);
 }
 
 /** POST / { crew, …the form }: a day set up for a crew by its business username. The crew approves it before it opens. */

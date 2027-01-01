@@ -25,6 +25,9 @@ const extraCard = (b, hold) => (b.status === 'payment_failed' || again.payOf(b)?
 const extraCardText = (b, hold) => { const card = extraCard(b, hold); return card ? cards.label(card) : again.payOf(b) ? 'your card' : 'an earlier card'; };
 /** Whether a hold with this end can't be called certain: its time is over, or its end is missing or can't be read. */
 const ranOut = (at) => !(Date.parse(at) > Date.now());
+/** Beside a hold whose end is known and has passed. Whether anything of it still stands only its bank knows, so nobody says that it is gone. */
+const OVER = ' (its time is over)';
+const timeOver = (at) => Date.parse(at) <= Date.now();
 /**
  * What is held for this visit and on which card, the visit's own first: [{ label, card, what, cents, ended }]. Extra work can be on another card: approved with it, or left there when the
  * visit got a new one. Two parts are one only where they are on the very same card: two cards can have the same brand and last four. `ended`: its time is over, or nobody can
@@ -64,15 +67,16 @@ function cardLine(b) {
 }
 /**
  * The holds that a new date takes the place of, where extra work is held apart: on the new date the whole is one hold on the visit's card (./money.js, moveVisit). { text, count, same } or null when
- * there is only the visit's own. Each as its bank has it, "$217.60 on Visa ending 4242 and $30.00 on Visa ending 1881"; `same`: all of them are on the very card the visit has.
+ * there is only the visit's own. Each as its bank has it, "$217.60 on Visa ending 4242 and $30.00 on Visa ending 1881 (its time is over)"; `same`: all of them are on the very card the visit has.
  */
 function replaced(b) {
   const extras = rules.extraHolds(b).filter((hold) => !hold.paid);
   if (!extras.length) return null;
   const sum = rules.formatReceipt;
-  const all = [...(b.hold_state === 'placed' ? [[rules.basePart(b).price_cents, cards.label(b)]] : []), ...extras.map((hold) => [hold.amount_cents, extraCardText(b, hold)])];
+  const all = [...(b.hold_state === 'placed' ? [[rules.basePart(b).price_cents, cards.label(b), b.hold_expires_at]] : []), ...extras.map((hold) => [hold.amount_cents, extraCardText(b, hold), hold.expires_at])]
+    .map(([cents, label, until]) => [sum(cents), label, timeOver(until) ? OVER : '']);
   const same = Boolean(b.payment_method_id) && extras.every((hold) => extraCard(b, hold)?.payment_method_id === b.payment_method_id);
-  return { text: same ? `${inOne(all.map(([cents]) => sum(cents)))} on ${cards.label(b)}` : inOne(all.map(([cents, label]) => `${sum(cents)} on ${label}`)), count: all.length, same };
+  return { text: same ? `${inOne(all.map(([held, , over]) => `${held}${over}`))} on ${cards.label(b)}` : inOne(all.map(([held, label, over]) => `${held} on ${label}${over}`)), count: all.length, same };
 }
 /** Whether the visit has holds to speak of, certain or not: one that was charged, or that its bank is being asked about, has words of its own. */
 const hasHolds = (b) => b.hold_state === 'placed' && !['paid', 'refunded'].includes(b.status) && !again.asksBank(b);
@@ -441,7 +445,7 @@ function cardChange(b) {
 
 /** Where a whole day stands, for its crew. */
 function crewDay(day, rows, { onRoute = false } = {}) {
-  const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  const committed = rows.filter((b) => require('./moved').holds(b, day)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
@@ -468,21 +472,29 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');
   }
+  // The title names the homes a crew can count on, as its button does (./sure.js); one whose card was refused is said beside them.
+  // A home that already moved to another date is no question for this day's title.
+  const { fixing: refused, fixing_text: fixing } = require('./sure').sureHomes(day, rows.filter((b) => b.service_date === day.service_date));
+  const sure = Math.max(0, committed - refused);
+  const beside = fixing ? `${fixing} ` : '';
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
-    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`);
+    const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
+    if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };
     if (rules.byHeldCards(day)) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       // What the bar under it counts: the same as its title.
-      const progress = { done: Math.min(near ? held : committed, day.min_homes), of: day.min_homes };
-      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
-        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
+      const progress = { done: Math.min(near ? held : sure, day.min_homes), of: day.min_homes };
+      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${sure} of ${day.min_homes} homes committed`,
+        `${near ? '' : beside}Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
     }
-    return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`);
+    return { ...state('forming', 'Forming', 'info', `${sure} of ${day.min_homes} homes committed`, `${beside}${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`), ...bar };
   }
   if (day.status === 'in_progress') {
-    const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
+    const still = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+    // Those that moved to another date only once the day's own are done.
+    const todo = still.filter((b) => !require('./moved').later(b, day)).length || still.length;
     if (todo) return state('in_progress', 'Under way', 'good', onRoute ? 'You\'re on the route' : 'The crew is on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
@@ -490,8 +502,8 @@ function crewDay(day, rows, { onRoute = false } = {}) {
         ? 'Each household has 24 hours to look before its card is charged.' : 'The route is finished.');
   }
   const left = require('./places').leftOf(day, committed);
-  return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
-    pilot.takesNone(day) ? 'It takes no new homes. Every reservation stands.' : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
+  return state('open', 'Confirmed', 'good', sure ? `Confirmed with ${count(sure, 'home')}` : 'You\'re committed to this day',
+    beside + (pilot.takesNone(day) ? 'It takes no new homes. Every reservation stands.' : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.'));
 }
 
 /** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. `money` false: no amounts. */
@@ -515,6 +527,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'date_agreed': return `${the} can come ${require('./askDate').timeText(d.to)}.`;
     case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
     case 'date_kept': return `${them} kept the visit as it is.`;
+    case 'other_day_moved': return `${them} moved the visit to ${rules.formatDay(d.to.date)}.`;
     case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
     case 'date_waits': return `The visit is to move to ${require('./askDate').timeText(d.to)}. We're finishing it.`;
     case 'date_ask_ended': return d.by === 'bank' ? 'Moving the visit couldn\'t be finished in time. It stays as it is.' : d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
@@ -564,4 +577,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
