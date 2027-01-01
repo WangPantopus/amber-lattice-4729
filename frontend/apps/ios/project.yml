@@ -277,6 +277,8 @@ targets:
         product: StripePaymentSheet
       - package: Stripe
         product: StripeApplePay
+      - package: Stripe
+        product: StripeFinancialConnections
       - package: SocketIO
         product: SocketIO
       - package: KeychainAccess

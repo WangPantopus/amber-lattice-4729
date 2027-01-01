@@ -90,7 +90,7 @@ struct CrewDayWalkUpCard: View {
                     tone: "good",
                     title: visit.quote.map { "A visit fits today for \(CrewDayMoney.text($0.totalCents))" } ?? visit.state.title,
                     words: "\(when)There's no visit until your card is held.",
-                    deadline: visit.state.deadlineLine
+                    deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
                 ) { EmptyView() }
             case "closed":
                 CrewDayStateCard(

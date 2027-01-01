@@ -38,6 +38,7 @@ struct CrewDayCardSheet: View {
             isBusy: isBusy,
             onClose: model.close
         ) {
+            if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
             CrewDayProblemNote(text: model.card.problem)
             if let card = terms.cardNow {
                 CrewDayQuietLine(icon: .creditCard, text: "This visit now uses \(card).")
@@ -86,6 +87,6 @@ struct CrewDayCardSheet: View {
     }
 
     private func choose() async {
-        await model.card.choose(visitId: visit.id) { model.sheet == .card }
+        await model.chooseCard(for: visit)
     }
 }
