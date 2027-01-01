@@ -128,7 +128,7 @@ fun CrewDayHomeScreen(
             StoppedWork(home)
             HowToGetIn(home)
             home.timeText?.let { CrewDayCaution(it, icon = PantopusIcon.Clock) }
-            if (home.state.group in AGREED_GROUPS) ExtraNow(home)
+            if (home.state.group in AGREED_GROUPS) ExtraNow(home) { open("extra") }
             HomeAsks(home, busy, viewModel::endAsk) { open(it) }
             // Stopped on this phone and not sent yet: nothing here asks to go on.
             if (home.id !in held) {

@@ -184,7 +184,10 @@ private fun Longer(
 
 /** On a home's page: what a colleague found, the answer still to come, or how the last one ended. */
 @Composable
-internal fun ExtraNow(home: CrewDayHomeDto) {
+internal fun ExtraNow(
+    home: CrewDayHomeDto,
+    onPrice: () -> Unit,
+) {
     val extra = home.extra ?: home.extraWaiting
     val note = home.extraNote
     val last = home.extraLast?.text?.takeIf(String::isNotBlank)
@@ -203,6 +206,10 @@ internal fun ExtraNow(home: CrewDayHomeDto) {
                 CrewDayPhotos(note.photos, "Photo of what was found", lead = true)
                 Text(note.description, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
                 note.minutes?.let { CrewDayQuiet("$it minutes more.") }
+                // Where a price can be proposed, it is proposed from here, beside what was found.
+                home.actions.firstOrNull { it.key == "extra" }?.let {
+                    CrewDayButton(it.label, onPrice, Modifier.testTag("crewDay.extraNote.price"))
+                }
             }
         last != null -> CrewDayStateCard(if (home.extraLast?.status == "approved") "good" else "neutral", last, null)
     }

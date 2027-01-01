@@ -15,12 +15,29 @@ struct CrewDayFormCheck: View {
 
     var body: some View {
         if let sky = read?.daylight, !sky.text.isEmpty {
-            CrewDayQuietLine(icon: sky.fits == false ? .alertCircle : .sun, text: sky.text)
+            line(sky.text, icon: .sun, isCaution: sky.fits == false)
                 .accessibilityIdentifier("\(identifier).daylight")
         }
         if let people = read?.team, !people.text.isEmpty {
-            CrewDayQuietLine(icon: people.free ? .users : .alertCircle, text: people.text)
+            line(people.text, icon: .users, isCaution: !people.free)
                 .accessibilityIdentifier("\(identifier).team")
+        }
+    }
+
+    /// A caution stands out of the form; the rest is said quietly.
+    @ViewBuilder
+    private func line(_ text: String, icon: PantopusIcon, isCaution: Bool) -> some View {
+        if isCaution {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Icon(.alertCircle, size: 14, color: Theme.Color.warning).accessibilityHidden(true)
+                CrewDayWords(text: text)
+            }
+            .padding(Spacing.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .accessibilityElement(children: .combine)
+        } else {
+            CrewDayQuietLine(icon: icon, text: text)
         }
     }
 }

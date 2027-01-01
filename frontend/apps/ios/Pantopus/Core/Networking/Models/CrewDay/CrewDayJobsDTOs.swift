@@ -21,10 +21,16 @@ struct CrewDayJobsDTO: Decodable, Hashable {
         @Kept var start: String
         @Kept var end: String
         @Kept var timeText: String
+        /// The team that has it, where the business has several.
+        @KeptPart var teamName: String?
+        /// It is another team's: it doesn't take this one's time.
+        @Kept var otherTeam: Bool
 
         private enum CodingKeys: String, CodingKey {
             case id, what, start, end
             case timeText = "time_text"
+            case teamName = "team_name"
+            case otherTeam = "other_team"
         }
     }
 

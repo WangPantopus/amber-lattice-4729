@@ -238,6 +238,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var bookingOpen: Bool?
     @KeptPart var bookingText: String?
     @KeptPart var openDay: OpenDay?
+    /// Which of the crew's teams the offer is for; only the crew reads it, and its name is on the crew's teams page.
+    @KeptPart var teamId: String?
     /// To its own crew, in a street that shares its offers: "5+ homes say this works", and whether it can open its day now.
     @Kept var isPooled: Bool
     @KeptPart var worksText: String?
@@ -282,6 +284,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case chooseText = "choose_text"
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
+        case teamId = "team_id"
     }
 }
 
