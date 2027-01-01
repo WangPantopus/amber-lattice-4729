@@ -40,6 +40,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReadyGroupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
@@ -168,9 +169,18 @@ open class CrewDayCrewRepository
             discoverable: Boolean,
             teamId: String? = null,
             calendarChecked: Boolean? = null,
+            group: CrewDayReadyGroupDto? = null,
         ): NetworkResult<String> =
             crewDayCall {
-                val body = CrewDayConfirmOfferBody(discoverable, teamId, calendarChecked)
+                val body =
+                    CrewDayConfirmOfferBody(
+                        discoverable = discoverable,
+                        teamId = teamId,
+                        calendarChecked = calendarChecked,
+                        stops = group?.stops,
+                        totalCents = group?.totalCents,
+                        version = group?.version,
+                    )
                 requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
             }
 

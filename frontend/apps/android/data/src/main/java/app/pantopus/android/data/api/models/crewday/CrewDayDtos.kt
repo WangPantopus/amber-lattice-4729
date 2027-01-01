@@ -1005,6 +1005,7 @@ data class CrewDayRequestDto(
     val steps: List<CrewDayStepDto>? = null,
     /** To a crew: its own offer for it, and whether it may make one. */
     @Json(name = "my_offer") val myOffer: CrewDayMyOfferDto? = null,
+    @Json(name = "my_offers") val myOffers: List<CrewDayMyOfferDto>? = null,
     @Json(name = "asked_again") val askedAgain: Boolean = false,
     @Json(name = "can_offer") val canOffer: Boolean = false,
     /** To a crew: what suits all its homes together ("Two stories, weekends suit them"). */

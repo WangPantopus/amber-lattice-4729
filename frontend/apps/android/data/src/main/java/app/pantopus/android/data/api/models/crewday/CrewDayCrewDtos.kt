@@ -146,6 +146,27 @@ data class CrewDayMyOfferCanDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayMyOfferDto(
     val id: String = "",
+    @Json(name = "request_id") val requestId: String? = null,
+    @Json(name = "service_date") val serviceDate: String? = null,
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
+    @Json(name = "tax_included") val taxIncluded: Boolean? = null,
+    @Json(name = "outside_only") val outsideOnly: Boolean? = null,
+    val included: List<String>? = null,
+    val excluded: List<String>? = null,
+    val note: String? = null,
+    @Json(name = "prep_note") val prepNote: String? = null,
+    @Json(name = "confirm_by") val confirmBy: String? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    @Json(name = "price_options") val priceOptions: List<CrewDayOptionDto> = emptyList(),
+    @Json(name = "add_ons") val addOns: List<CrewDayOptionDto> = emptyList(),
+    @Json(name = "min_homes") val minHomes: Int? = null,
+    val commitment: String? = null,
+    val capacity: Int? = null,
+    val worth: CrewDayTripTermsDto? = null,
+    @Json(name = "worth_text") val worthText: List<String>? = null,
+    val group: CrewDayReadyGroupDto? = null,
     val status: String = "",
     val title: String? = null,
     val text: String? = null,
@@ -177,9 +198,50 @@ data class CrewDayMyOfferResponse(
     val offer: CrewDayMyOfferDto? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupDto(
+    /** Goes back with the yes: the server takes none to another group. */
+    val version: String? = null,
+    /** `checking`: it waits for the yes. `short`: a home left, and the crew may come for fewer. */
+    val state: String = "",
+    val title: String = "",
+    val text: String? = null,
+    @Json(name = "changed_text") val changedText: String? = null,
+    val stops: Int = 0,
+    val minutes: Int? = null,
+    @Json(name = "minutes_text") val minutesText: String? = null,
+    val work: List<CrewDayReadyGroupWorkDto> = emptyList(),
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "net_cents") val netCents: Int? = null,
+    @Json(name = "net_text") val netText: String? = null,
+    @Json(name = "answer_by_text") val answerByText: String? = null,
+    val short: CrewDayReadyGroupShortDto? = null,
+    val can: CrewDayReadyGroupCanDto = CrewDayReadyGroupCanDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupWorkDto(
+    val label: String = "",
+    val homes: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupShortDto(
+    @Json(name = "until_text") val untilText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupCanDto(
+    val accept: Boolean = false,
+    /** To come for the homes that are left. */
+    val guarantee: Boolean = false,
+    val decline: Boolean = false,
+)
+
 /** `GET /api/crew-days/offers/:id/calendar`: what this crew has that day, as far as Pantopus knows. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCalendarCheckDto(
+    @Json(name = "business_user_id") val businessUserId: String? = null,
     val offer: CrewDayMyOfferDto = CrewDayMyOfferDto(),
     val jobs: List<CrewDayJobDto> = emptyList(),
     @Json(name = "can_confirm") val canConfirm: Boolean = false,
@@ -192,6 +254,9 @@ data class CrewDayCalendarCheckDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmOfferBody(
     val discoverable: Boolean,
+    val stops: Int? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    val version: String? = null,
     /** Only when another team than the offer named goes. */
     @Json(name = "team_id") val teamId: String? = null,
     @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,

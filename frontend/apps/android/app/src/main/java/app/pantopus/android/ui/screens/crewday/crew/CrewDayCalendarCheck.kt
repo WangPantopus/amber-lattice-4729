@@ -107,13 +107,14 @@ class CrewDayCalendarViewModel
         val heard: StateFlow<String?> = _heard.asStateFlow()
 
         fun confirm(discoverable: Boolean) {
-            if (busy.value != null) return
+            val check = state.value.loaded ?: return
+            if (busy.value != null || !check.opens) return
             working(OPENED)
             clearProblem()
             _heard.value = null
             viewModelScope.launch {
                 val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
-                val day = calendarReview.submit { repository.confirmOffer(id, discoverable, other, it) }
+                val day = calendarReview.submit { repository.confirmOffer(id, discoverable, other, it, check.offer.group) }
                 working(null)
                 when (day) {
                     is NetworkResult.Success -> {
@@ -218,8 +219,7 @@ fun CrewDayCalendarScreen(
             val covered = declining || (withdrawing && offer.waitsForHomes)
             CrewDayBottomBar {
                 CalendarFoot(
-                    // With another team picked, the button shows: the server checks that team's time.
-                    if (other == null) check else check.copy(canConfirm = true),
+                    check,
                     busy,
                     problem.takeUnless { covered },
                     heard,
@@ -260,7 +260,11 @@ private fun CalendarFoot(
     DutyNotice(heard)
     if (check.opens) {
         CrewDayButton(
-            if (offer.waitsForHomes) "Open this day" else "We're free. Open the day",
+            when {
+                offer.group != null -> "Confirm this group"
+                offer.waitsForHomes -> "Open this day"
+                else -> "We're free. Open the day"
+            },
             onConfirm,
             Modifier.testTag("crewDay.calendarCheck.open"),
             if (offer.waitsForHomes && !offer.enough) CrewDayButtonStyle.Secondary else CrewDayButtonStyle.Primary,
@@ -271,7 +275,7 @@ private fun CalendarFoot(
     if (offer.waitsForHomes && offer.can.withdraw) {
         CrewDayButton("Take it back", onWithdraw, Modifier.testTag("crewDay.calendarCheck.withdraw"), CrewDayButtonStyle.Quiet)
     }
-    if (offer.can.decline) {
+    if (offer.mayDecline) {
         CrewDayButton("We can't do it", onDecline, Modifier.testTag("crewDay.calendarCheck.no"), CrewDayButtonStyle.Secondary)
     }
 }
