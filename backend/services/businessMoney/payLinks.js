@@ -344,7 +344,7 @@ async function emailHeld(email, businessId) {
 /**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
- * @param {{ id: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
@@ -418,8 +418,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     try {
       await bill.onMade(invoice);
     } catch (err) {
-      const { error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
-      if (voidError) logger.error('payLinks.unsent_not_voided', { invoiceId: invoice.id, error: voidError.message });
+      await shared.voidUnlinkedBookingBill(bill.bookingId, businessId, invoice.id);
       throw err;
     }
   }

@@ -281,6 +281,7 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
  *
  * @param {object} opts
  * @param {'pantopus'|'own'|null} [opts.basis]  who brought the customer, when the caller already knows
+ * @param {string} [opts.bookingId]  balance bill identified by the scheduling service
  * @param {'booking'} [opts.soldType]  only for a bill with a verified booking deposit
  * @param {object} [opts.columns]  more of the row, e.g. what it is the bill of
  * @param {boolean} [opts.agreed]  the customer accepted the job this bills (see mayBeSentTo)
@@ -291,7 +292,7 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
 async function sendInvoice({
   businessId, actorId: userId, recipientId: recipient_user_id, gigId: gig_id = null, lineItems: line_items, dueDate: due_date = null,
   memo = null, clientRequestId: client_request_id = null, tipsOn: wantsTips = false, taxCents: wantsTax = 0,
-  basis: knownBasis = null, soldType = null, columns = {}, agreed = false, onMade = null, bookedAt = null,
+  basis: knownBasis = null, soldType = null, columns = {}, agreed = false, onMade = null, bookedAt = null, bookingId = null,
 }) {
   const recipient = await readRecipient(recipient_user_id);
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
@@ -396,10 +397,17 @@ async function sendInvoice({
     try {
       await onMade(invoice);
     } catch (err) {
-      const { error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
-      if (error) logger.error('Unsent invoice not voided', { invoiceId: invoice.id, error: error.message });
-      // A retry that ran beside this send may have put its bill in the payer's Mail already: it reads Void.
-      if (!error) void invoiceBills.onInvoiceVoid(invoice.id);
+      if (!columns.quote_id) {
+        if (await shared.voidUnlinkedBookingBill(bookingId, businessId, invoice.id)) {
+          void invoiceBills.onInvoiceVoid(invoice.id);
+        }
+      } else {
+        // A quote's final invoice has its own attachment contract.
+        const { error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
+        if (error) logger.error('Unsent invoice not voided', { invoiceId: invoice.id, error: error.message });
+        // A retry that ran beside this send may have put its bill in the payer's Mail already: it reads Void.
+        if (!error) void invoiceBills.onInvoiceVoid(invoice.id);
+      }
       throw err;
     }
   }

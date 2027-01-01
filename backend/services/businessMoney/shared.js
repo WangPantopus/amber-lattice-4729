@@ -119,6 +119,23 @@ function bookingBillBasis(bill) {
   return bookingBasis(bill.soldType, bill.basis);
 }
 
+// The attachment may have committed even when its reply never arrived.
+// Let the same booking lock decide. A missing booking id (old caller), a
+// failed read or a lost cleanup reply must not broaden the void or resend.
+async function voidUnlinkedBookingBill(bookingId, businessId, invoiceId) {
+  if (!bookingId || !businessId || !invoiceId) return false;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('void_unlinked_booking_bill', {
+      p_booking_id: bookingId, p_business_id: businessId, p_invoice_id: invoiceId,
+    });
+    if (!error) return data === true;
+  } catch {
+    // Keep the original attachment failure for the caller.
+  }
+  logger.warn('booking_bill.cleanup_unknown', { invoiceId });
+  return false;
+}
+
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
 async function payoutAccountReady(businessUserId) {
   const { data, error } = await supabaseAdmin.from('StripeAccount')
@@ -228,5 +245,5 @@ async function readByIds(ids, read, size = 100) {
 
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, paymentCheckFailed, bookingBasis, bookingBillBasis,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };
