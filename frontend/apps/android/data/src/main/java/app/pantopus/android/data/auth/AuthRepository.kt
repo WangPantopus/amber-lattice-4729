@@ -35,6 +35,7 @@ import app.pantopus.android.data.api.models.auth.VerifyEmailRequest
 import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.models.users.UserProfile
 import app.pantopus.android.data.api.services.AuthApi
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.feed.FeedModerationStore
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.notifications.DeliveredNotifications
@@ -132,6 +133,16 @@ data class SessionEndReason(
     val code: String?,
     val isSecurity: Boolean,
 ) {
+    // The banner and local retention have different rules. Inactivity permits a
+    // same-account retry. A rejected device proof must retire the unsent work.
+    internal val discardsReports: Boolean
+        get() =
+            when (code) {
+                AuthErrorCodes.SESSION_EXPIRED_INACTIVE -> false
+                AuthErrorCodes.DPOP_INVALID, AuthErrorCodes.DPOP_REPLAY -> true
+                else -> isSecurity || code in AuthErrorCodes.SECURITY_SIGN_OUT
+            }
+
     val message: String
         get() =
             if (code == ACCOUNT_DELETION_UNCONFIRMED) {
@@ -213,6 +224,7 @@ class AuthRepository
         private val accountDeviceData: AccountDeviceCleanup,
         private val network: NetworkMonitor,
         private val pushTokens: dagger.Lazy<PushTokenSyncer>,
+        private val reports: dagger.Lazy<CrewDayReports>,
     ) {
         /**
          * Outcome of a token refresh. The distinction matters: only
@@ -352,6 +364,27 @@ class AuthRepository
         private val refreshMutex = Mutex()
         private val deviceRegistrationMutex = Mutex()
 
+        // Serialize local credential changes, never the network refresh itself.
+        private val sessionWrites = Mutex()
+
+        @Volatile
+        private var sessionGeneration = 0L
+
+        @Volatile
+        private var lockdownGeneration: Long? = null
+
+        @Volatile
+        private var deletionGeneration: Long? = null
+
+        /** A competing 401 may sign out the account before the deletion reply arrives. */
+        fun beginAccountDeletion(): Long = sessionGeneration.also { deletionGeneration = it }
+
+        fun endAccountDeletion(generation: Long) {
+            if (deletionGeneration == generation) deletionGeneration = null
+        }
+
+        fun hasReplacementSession(generation: Long): Boolean = sessionGeneration != generation && _state.value is State.SignedIn
+
         // A normal logout can trigger a revocation signal before its HTTP
         // response arrives. Keep that expected signal from becoming a warning.
         private val manualLogoutInProgress = AtomicBoolean(false)
@@ -366,6 +399,7 @@ class AuthRepository
 
         /** Called once at app start to hydrate session from persisted tokens. */
         suspend fun restore() {
+            val generation = sessionGeneration
             val token = tokenStorage.accessToken()
             if (token.isNullOrBlank()) {
                 restoreFromHints()
@@ -379,24 +413,29 @@ class AuthRepository
                 // wait for the same single-flight refresh (AuthInterceptor renews a lapsing token before sending),
                 // and the restore below finishes in the background: a fresh profile replaces the saved one and a
                 // rejected session still signs out. With no connection, online requests check the session later.
-                finishSignedIn(cached, token)
-                if (network.isOnline.value) restoreSignedIn(token, cached)
+                sessionWrites.withLock {
+                    if (generation != sessionGeneration) return
+                    finishSignedIn(cached, token)
+                }
+                if (network.isOnline.value) restoreSignedIn(token, cached, generation)
                 return
             }
             // No saved identity to open on: the splash stays until the server answers.
-            restoreSignedIn(token, null)
+            restoreSignedIn(token, null, generation)
         }
 
         /** L1: renew a lapsing access token, then hydrate the profile; the cached identity covers outages. */
         private suspend fun restoreSignedIn(
             token: String,
             cached: UserDto?,
+            generation: Long,
         ) {
+            if (generation != sessionGeneration) return
             // L1 proactive refresh: no 401 tax on cold start when the access
             // token is about to expire (CONTRACT §"Client behaviour").
             when (val proactive = refreshIfExpiringSoon()) {
                 is RefreshOutcome.AuthRejected -> {
-                    signOut(reason = proactive.reason)
+                    finishLocalSignOut(proactive.reason, null, generation)
                     return
                 }
                 else -> Unit
@@ -406,8 +445,11 @@ class AuthRepository
                 // silent refresh; we only land in catch if even refresh failed.
                 val profile = api.me().user
                 val user = profile.toSessionUser()
-                persistCachedUser(user)
-                finishSignedIn(user, tokenStorage.accessToken() ?: token)
+                sessionWrites.withLock {
+                    if (generation != sessionGeneration || (cached != null && user.id != cached.id)) return
+                    persistCachedUser(user)
+                    finishSignedIn(user, tokenStorage.accessToken() ?: token)
+                }
                 rememberAccount(user, method = null)
                 observability.track("auth.session_restore_ok")
                 // App update / FCM rotation re-registration (CONTRACT §"Client
@@ -425,18 +467,24 @@ class AuthRepository
                     // clear and require a fresh sign-in. TokenAuthenticator may
                     // already have signed us out with the backend code; keep it.
                     val reason = _sessionEndReason.value ?: SessionEndReason.fromCode(AuthErrorBodyParser.code(e.errorBodyString()))
-                    signOut(reason = reason)
-                } else if (cached != null) {
-                    // 403/5xx on a valid token — keep the cached session.
-                    finishSignedIn(cached, token)
+                    finishLocalSignOut(reason, null, generation)
                 } else {
-                    _state.value = State.SignedOut
+                    keepCachedSession(generation, cached, token)
                 }
             } catch (t: Throwable) {
-                // Transient/offline error (IOException, etc.) — never wipe a
-                // session over a flaky connection; keep the cached identity.
+                keepCachedSession(generation, cached, token)
+            }
+        }
+
+        private suspend fun keepCachedSession(
+            generation: Long,
+            cached: UserDto?,
+            token: String,
+        ) {
+            sessionWrites.withLock {
+                if (generation != sessionGeneration) return
                 if (cached != null) {
-                    finishSignedIn(cached, token)
+                    finishSignedIn(cached, tokenStorage.accessToken() ?: token)
                 } else {
                     _state.value = State.SignedOut
                 }
@@ -561,6 +609,8 @@ class AuthRepository
             socketManager.connect(token)
             _loginStartsBlank.value = false
             _state.value = State.SignedIn(user)
+            // Start the account observer on every entry, including offline restore.
+            reports.get()
         }
 
         private suspend fun persistCachedUser(user: UserDto) {
@@ -715,22 +765,27 @@ class AuthRepository
             val access = response.accessToken?.takeIf { it.isNotBlank() } ?: throw AuthError.Unknown
             val user = response.user.toSessionUser()
             val context = response.session?.context ?: if (interactive) SESSION_CONTEXT_INTERACTIVE else SESSION_CONTEXT_RESTORED
-            tokenStorage.save(
-                accessToken = access,
-                refreshToken = response.refreshToken,
-                userId = response.user.id,
-                expiresAt = response.expiresAt,
-                sessionId = response.sessionId ?: response.session?.id,
-                sessionContext = context,
-            )
-            persistCachedUser(user)
-            // Every interactive entry point (email/password + both OAuth
-            // exchanges) funnels through here; `restore()` and `resume()`
-            // deliberately do not stamp the interactive marker.
-            if (interactive) _lastInteractiveSignInAt.value = System.currentTimeMillis()
-            pendingSignIn = null
-            _sessionEndReason.value = null
-            finishSignedIn(user, access)
+            sessionWrites.withLock {
+                val previous = (_state.value as? State.SignedIn)?.user?.id
+                if (previous != null && previous != user.id) reports.get().clearAccount()
+                tokenStorage.save(
+                    accessToken = access,
+                    refreshToken = response.refreshToken,
+                    userId = response.user.id,
+                    expiresAt = response.expiresAt,
+                    sessionId = response.sessionId ?: response.session?.id,
+                    sessionContext = context,
+                )
+                sessionGeneration++
+                persistCachedUser(user)
+                // Every interactive entry point (email/password + both OAuth
+                // exchanges) funnels through here; `restore()` and `resume()`
+                // deliberately do not stamp the interactive marker.
+                if (interactive) _lastInteractiveSignInAt.value = System.currentTimeMillis()
+                pendingSignIn = null
+                _sessionEndReason.value = null
+                finishSignedIn(user, access)
+            }
             observability.track("auth.signed_in", mapOf("context" to context))
             // Non-secret hint first so the grant below attaches to a known account.
             rememberAccount(user, method)
@@ -949,10 +1004,17 @@ class AuthRepository
          * the display hint. Throws [AuthError] on failure.
          */
         suspend fun revokeAllSessions(stepUpToken: String) {
-            mappingAuthFailures { authApi.revokeAllSessions(stepUpToken) }
-            observability.track("auth.sessions_revoke_all")
-            signOut(reason = SessionEndReason.expired(code = REASON_LOCKDOWN))
-            _sessionEndReason.value = null
+            val generation = sessionGeneration
+            lockdownGeneration = generation
+            try {
+                mappingAuthFailures { authApi.revokeAllSessions(stepUpToken) }
+                observability.track("auth.sessions_revoke_all")
+                if (finishLocalSignOut(SessionEndReason.expired(code = REASON_LOCKDOWN), null, generation)) {
+                    _sessionEndReason.value = null
+                }
+            } finally {
+                if (lockdownGeneration == generation) lockdownGeneration = null
+            }
         }
 
         /**
@@ -977,8 +1039,9 @@ class AuthRepository
          */
         suspend fun confirmSessionRevoked() {
             if (manualLogoutInProgress.get() || _state.value !is State.SignedIn) return
+            val generation = sessionGeneration
             when (val outcome = refreshTokens()) {
-                is RefreshOutcome.AuthRejected -> signOut(reason = outcome.reason)
+                is RefreshOutcome.AuthRejected -> finishLocalSignOut(outcome.reason, null, generation)
                 else -> Unit
             }
         }
@@ -1148,20 +1211,25 @@ class AuthRepository
          * access token instead of spending a second rotation.
          */
         suspend fun refreshTokens(): RefreshOutcome {
+            val generation = sessionGeneration
             val seen = tokenStorage.refreshToken()
             if (seen.isNullOrBlank()) return RefreshOutcome.AuthRejected()
             return refreshMutex.withLock {
+                if (generation != sessionGeneration) return@withLock RefreshOutcome.Transient
                 val stored = tokenStorage.refreshToken()
                 if (stored.isNullOrBlank()) return@withLock RefreshOutcome.AuthRejected()
                 if (stored != seen) {
                     val access = tokenStorage.accessToken()
                     if (!access.isNullOrBlank()) return@withLock RefreshOutcome.Rotated(access)
                 }
-                performRefresh(stored)
+                performRefresh(stored, generation)
             }
         }
 
-        private suspend fun performRefresh(stored: String): RefreshOutcome {
+        private suspend fun performRefresh(
+            stored: String,
+            generation: Long,
+        ): RefreshOutcome {
             return try {
                 val proof =
                     runCatching {
@@ -1177,9 +1245,9 @@ class AuthRepository
                         proof,
                     )
                 val newAccess = response.accessToken
-                if (newAccess.isNullOrBlank()) {
-                    RefreshOutcome.AuthRejected()
-                } else {
+                sessionWrites.withLock {
+                    if (generation != sessionGeneration) return@withLock RefreshOutcome.Transient
+                    if (newAccess.isNullOrBlank()) return@withLock RefreshOutcome.AuthRejected()
                     tokenStorage.updateTokens(
                         accessToken = newAccess,
                         refreshToken = response.refreshToken,
@@ -1198,6 +1266,7 @@ class AuthRepository
                 // lands here too — do NOT report it to Sentry as an error. Any
                 // other status (403/429/5xx) is a server hiccup — keep the session.
                 if (e.code() == 401 || e.code() == 400) {
+                    if (generation != sessionGeneration) return RefreshOutcome.Transient
                     val code = AuthErrorBodyParser.code(e.errorBodyString())
                     observability.track("auth.session_invalidated", mapOf("code" to code.orEmpty()))
                     RefreshOutcome.AuthRejected(SessionEndReason.fromCode(code))
@@ -1242,14 +1311,15 @@ class AuthRepository
          * hard sign-out. Delegates to [refreshTokens].
          */
         suspend fun refreshSession() {
+            val generation = sessionGeneration
             when (val outcome = refreshTokens()) {
                 is RefreshOutcome.Rotated -> Unit
                 is RefreshOutcome.AuthRejected -> {
-                    signOut(reason = outcome.reason)
+                    finishLocalSignOut(outcome.reason, null, generation)
                     throw AuthError.InvalidCredentials
                 }
                 RefreshOutcome.Transient -> {
-                    signOut(reason = SessionEndReason.expired())
+                    finishLocalSignOut(SessionEndReason.expired(), null, generation)
                     throw AuthError.InvalidCredentials
                 }
             }
@@ -1267,12 +1337,16 @@ class AuthRepository
          * beats dropping the session.
          */
         suspend fun refreshSessionUser(): UserDto? {
-            if (_state.value !is State.SignedIn) return null
+            val generation = sessionGeneration
+            val signedIn = _state.value as? State.SignedIn ?: return null
             return try {
                 val user = api.me().user.toSessionUser()
-                persistCachedUser(user)
-                _state.value = State.SignedIn(user)
-                user
+                sessionWrites.withLock {
+                    if (generation != sessionGeneration || signedIn.user.id != user.id) return null
+                    persistCachedUser(user)
+                    _state.value = State.SignedIn(user)
+                    user
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -1305,14 +1379,32 @@ class AuthRepository
         /** A failed protected handoff leaves this account signed in and allows retry. */
         suspend fun signOutReturningToContent(path: String): Boolean = finishLocalSignOut(null, path)
 
+        private fun shouldEraseReports(
+            reason: SessionEndReason?,
+            generation: Long? = null,
+        ): Boolean {
+            if (reason == null || reason.code in ERASE_REASONS || reason.discardsReports) return true
+            // Only the session still being closed can have a pending lockdown or deletion.
+            return generation != null && (lockdownGeneration == generation || deletionGeneration == generation)
+        }
+
+        private suspend fun stopReports(erase: Boolean) {
+            // A failure cleaning local files must not strand the session or skip other device cleanup.
+            runCatching {
+                val queue = reports.get()
+                if (erase) queue.clearAccount() else queue.sessionEnded()
+            }.onFailure { Timber.w("Could not finish Crew Day report cleanup") }
+        }
+
         private suspend fun finishLocalSignOut(
             reason: SessionEndReason?,
             loginArrival: String?,
+            generation: Long = sessionGeneration,
         ): Boolean {
             val manual = reason == null
             if (manual) {
                 if (!manualLogoutInProgress.compareAndSet(false, true)) return false
-            } else if (manualLogoutInProgress.get() || _state.value == State.SignedOut) {
+            } else if (manualLogoutInProgress.get()) {
                 return false
             }
             return try {
@@ -1323,30 +1415,43 @@ class AuthRepository
                         val stashed = withContext(PendingDeepLinkStore.ioDispatcher) { PendingDeepLinkStore.stash(loginArrival) }
                         if (!stashed) return@withContext false
                     }
-                    val access = tokenStorage.accessToken()
-                    val refresh = tokenStorage.refreshToken()
-                    val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
-                    socketManager.disconnect()
-                    tokenStorage.clear()
-                    // The next person on this device must not read the last account's notifications.
-                    notifications.clearDelivered()
-                    // Nor keep getting its pushes: the logout below may never reach the server.
-                    pushTokens.get().deleteTokenAfterSignOut()
-                    accountDeviceData.clear()
-                    deviceIdentity.clearRegistration()
-                    observability.identify(userId = null)
-                    Analytics.identify(userId = null)
-                    observability.track("auth.signed_out", mapOf("reason" to (reason?.code ?: "user")))
-                    PlacePendingStore.clear()
-                    reconcileLoginArrival(loginArrival, manual, userId)
-                    DeepLinkRouter.clearPending()
-                    feedModeration.clear()
-                    runCatching { accountHints.clearGrant() }
-                    _rememberedAccounts.value = runCatching { accountHints.read() }.getOrNull()?.accounts.orEmpty()
-                    _lastInteractiveSignInAt.value = null
-                    _sessionEndReason.value = reason
-                    _state.value = State.SignedOut
-                    if (loginArrival != null) DeepLinkRouter.requestLoginPresentation()
+                    val (access, refresh) =
+                        sessionWrites.withLock {
+                            // Another 401 can finish before deletion or lockdown returns.
+                            if (!manual && _state.value == State.SignedOut) {
+                                if (shouldEraseReports(reason)) stopReports(erase = true)
+                                return@withContext false
+                            }
+                            if (generation != sessionGeneration) return@withContext false
+                            val access = tokenStorage.accessToken()
+                            val refresh = tokenStorage.refreshToken()
+                            val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
+                            // Settle outgoing work before its credentials can be replaced or removed.
+                            stopReports(shouldEraseReports(reason, generation))
+                            socketManager.disconnect()
+                            tokenStorage.clear()
+                            sessionGeneration++
+                            // The next person on this device must not read the last account's notifications.
+                            notifications.clearDelivered()
+                            // Nor keep getting its pushes: the logout below may never reach the server.
+                            pushTokens.get().deleteTokenAfterSignOut()
+                            accountDeviceData.clear()
+                            deviceIdentity.clearRegistration()
+                            observability.identify(userId = null)
+                            Analytics.identify(userId = null)
+                            observability.track("auth.signed_out", mapOf("reason" to (reason?.code ?: "user")))
+                            PlacePendingStore.clear()
+                            reconcileLoginArrival(loginArrival, manual, userId)
+                            DeepLinkRouter.clearPending()
+                            feedModeration.clear()
+                            runCatching { accountHints.clearGrant() }
+                            _rememberedAccounts.value = runCatching { accountHints.read() }.getOrNull()?.accounts.orEmpty()
+                            _lastInteractiveSignInAt.value = null
+                            _sessionEndReason.value = reason
+                            _state.value = State.SignedOut
+                            if (loginArrival != null) DeepLinkRouter.requestLoginPresentation()
+                            access to refresh
+                        }
                     if (manual && !(access.isNullOrBlank() && refresh.isNullOrBlank())) revokeOnServer(access, refresh)
                     true
                 }
@@ -1452,6 +1557,7 @@ class AuthRepository
             const val SESSION_CONTEXT_INTERACTIVE = "interactive"
             const val SESSION_CONTEXT_RESTORED = "restored"
             const val REASON_LOCKDOWN = "LOCKDOWN"
+            private val ERASE_REASONS = setOf(REASON_LOCKDOWN, "ACCOUNT_DELETED", SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED)
         }
     }
 

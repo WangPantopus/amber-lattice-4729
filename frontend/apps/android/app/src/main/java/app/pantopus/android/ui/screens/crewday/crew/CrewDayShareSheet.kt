@@ -45,7 +45,10 @@ private fun cardWords(day: CrewDayDetailDto): CrewDayCardWords {
         if (day.confirmed) {
             "${day.crew?.name ?: "The crew"} is coming that day."
         } else {
-            "It goes ahead with ${day.minHomes ?: 0} homes by ${day.decideByText.orEmpty()}. No charge if it falls through."
+            day.publicMinimum?.let { homes ->
+                val deadline = day.decideByText?.let { " by $it" }.orEmpty()
+                "It goes ahead with $homes homes$deadline. No charge if it falls through."
+            } ?: day.publicCondition
         }
     return CrewDayCardWords(
         title = day.serviceLabel,
