@@ -95,12 +95,15 @@ private fun walletEnvironment(key: String): GooglePayEnvironment? =
         else -> null
     }
 
-/** A fresh device check after setup and any notice. The server still checks the actual hold at save. */
+/**
+ * Whether Google Pay may stand in the sheet. Without `pay_with` the sheet is as it always was; with it, only what it lists, after a fresh
+ * device check behind setup and any notice. The server still checks the actual hold at save.
+ */
 internal suspend fun CrewDayCardAsk.Form.recheck(
     context: Context,
     wallet: CrewDayWallet,
 ): Boolean {
-    val offered = setup.payWith ?: return false
+    val offered = setup.payWith ?: return true
     if (offered.use != "now" || "google_pay" !in offered.wallets) return false
     if (ready?.matches(context, setup.publishableKey) != true) return false
     return wallet.ready()?.matches(context, setup.publishableKey) == true
@@ -116,7 +119,7 @@ internal fun CrewDayCardAsk.Form.configuration(
         customerId = null,
         ephemeralKey = null,
         buttonLabel = button,
-        allowGooglePay = rechecked && ready?.matches(context, setup.publishableKey) == true,
+        allowGooglePay = rechecked && (setup.payWith == null || ready?.matches(context, setup.publishableKey) == true),
     )
 }
 
