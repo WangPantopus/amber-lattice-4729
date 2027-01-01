@@ -20,9 +20,12 @@ enum CrewDayPhase<Value: Sendable & Equatable>: Equatable {
 
     /// What a failed read leaves on the page: what was read before stays, unless it is gone.
     static func after(_ error: any Error, showing: CrewDayPhase) -> CrewDayPhase {
-        if CrewDayErrors.isGone(error) { return .gone }
         if case .forbidden = error as? APIError { return .kept(CrewDayErrors.message(error)) }
-        return showing.value == nil ? .failed(CrewDayErrors.message(error)) : showing
+        if CrewDayErrors.deniesAccess(error) { return .gone }
+        switch showing {
+        case .loaded, .gone, .kept: return showing
+        case .loading, .failed: return .failed(CrewDayErrors.message(error))
+        }
     }
 
     var value: Value? {
