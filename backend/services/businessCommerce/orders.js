@@ -383,12 +383,16 @@ async function transition(orderId, from, to, patch = {}) {
 }
 
 /**
- * An order with no card payment (paid at pickup, or covered by a gift card) is a visit its customer made: counted when
- * it is picked up, and taken back when it is called off. A card order's visit is its payment's. Never waited for,
- * never throws, and changes no fee (BusinessCustomer.visit_count).
+ * Recount visits after a handover or cancellation. A card can be captured before pickup, so its payment
+ * alone cannot refresh the visit. A timer closing an order is no handover.
+ * Keep the existing non-card recount and leave other card purchases to their payment flow.
  */
 function countVisitAgain(order) {
-  if (!order?.customer_user_id || order.payment_id) return;
+  if (!order?.customer_user_id) return;
+  if (order.payment_id) {
+    if (!['pickup', 'curbside'].includes(order.fulfillment_mode)) return;
+    if (order.status !== 'cancelled' && !tender.wasPickedUp(order)) return;
+  }
   void require('../businessCustomers').recountBusinessCustomer(order.business_user_id, order.customer_user_id);
 }
 

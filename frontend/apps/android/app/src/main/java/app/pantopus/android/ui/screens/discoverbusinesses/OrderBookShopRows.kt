@@ -132,7 +132,7 @@ private fun LazyListScope.itemRows(
     if (items.isEmpty()) return
     item(key = "items") { SectionHeading("Items") }
     items(if (state.showsAllItems) items else items.take(FIRST_ITEMS), key = { "item.${it.id}" }) { hit ->
-        ItemCard(hit) { routes.onItem(hit.business.id, hit.id, hit.isOrderable == true) }
+        ItemCard(hit) { routes.onItem(hit.business.id, hit.id, hit.isOrderable == true, hit.business.location?.id) }
     }
     val folded = !state.showsAllItems && items.size > FIRST_ITEMS
     if (folded || state.hasMoreItems) {
