@@ -376,15 +376,14 @@ async function keepHours(now = Date.now()) {
     after = data[data.length - 1].id;
   }
 }
-/** Its hours are held, now or already; or they are gone, and so is the yes. Answers whether it stands. */
+/** A changed bid can already be in checkout. Only a successful withdrawal settles a refusal. */
 async function holdOrTakeBack(bid) {
   const { data: answer, error } = await supabaseAdmin.rpc('hold_bid_by_rule', { p_bid_id: bid.id });
   if (error) throw new Error(error.message);
-  if (answer?.held === true) return true;
-  if (answer?.error === 'OVER') return false;
+  if (answer?.held === true) return 'held';
+  if (answer?.error === 'OVER') return 'changed';
   if (!TOOK_BACK[answer?.error]) throw new DealError(503, 'SCHEDULE_UNAVAILABLE', 'We couldn’t check that time. Please try again.');
-  await takeBack(bid, answer.error);
-  return false;
+  return takeBack(bid, answer.error);
 }
 // A slot claim only protects against other claims. An appointment or a crew
 // visit can have taken the time since, even when the bid still holds its slot.
@@ -412,13 +411,16 @@ async function assertStands(bidId) {
     // A failed read proves no conflict. Keep the bid and let the poster retry.
     throw new DealError(503, 'SCHEDULE_UNAVAILABLE', 'We couldn’t check that time. Please try again.');
   }
-  if (!allowed) {
-    await takeBack(bid, 'TASK_CHANGED');
-    throw new DealError(409, 'BID_CHANGED', 'You changed the task after this one was sent, so it was taken back. They can answer it again.');
+  let outcome;
+  if (!allowed) outcome = await takeBack(bid, 'TASK_CHANGED');
+  else if (!free) outcome = await takeBack(bid, 'HOURS_TAKEN');
+  else outcome = await holdOrTakeBack(bid);
+  if (outcome === 'held') return;
+  if (outcome !== 'withdrawn') {
+    // A manual edit or a concurrent Pick won. Recover that operation before offering another choice.
+    throw new DealError(503, 'SCHEDULE_UNAVAILABLE', 'We couldn’t confirm this offer. Check the task again.');
   }
-  if (!free) await takeBack(bid, 'HOURS_TAKEN');
-  else if (await holdOrTakeBack(bid)) return;
-  // Other BID_CHANGED responses can follow payment setup. This check runs before it.
+  if (!allowed) throw new DealError(409, 'BID_CHANGED', 'You changed the task after this one was sent, so it was taken back. They can answer it again.');
   throw new DealError(409, 'BID_CHANGED', 'They can’t make that time any more. Choose someone else.', { reason: 'SCHEDULE_CHANGED' });
 }
 async function takeBack(bid, reason) {
@@ -427,12 +429,13 @@ async function takeBack(bid, reason) {
     .eq('sent_by_rule', bid.sent_by_rule).is('by_hand_at', null).eq('updated_at', bid.updated_at).select('id');
   if (error) throw new Error(`Yes not taken back: ${error.message}`);
   // Picked, or taken back by hand, in the same moment: that stands.
-  if (!data?.length) return;
+  if (data?.length !== 1) return 'changed';
   const title = bid.gig.title || 'a job';
   const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
   if (row) await standing.recordRun({ ...row, kind: 'deal_took_back' }, { ok: true, name: 'deal_took_back', summary: `Withdrew the offer: ${title}`, outcome: { gig_id: bid.gig_id, bid_id: bid.id, about: title, price: priceOf(bid), reason } });
   await standing.notify(bid.user_id, { title: `I withdrew the offer: ${title}`, body: TOOK_BACK[reason], link: `pantopus://gigs/${bid.gig_id}`, key: `deal:${bid.id}:took-back`, ruleId: bid.sent_by_rule, kind: 'deal_took_back', expiresAt: Date.now() + DAY_MS });
   await require('../gigSides').tellPoster({ ...bid.gig, id: bid.gig_id }, { type: 'bid_withdrawn', title: `Bid withdrawn on "${title}"`, body: `${await loadTaskPersonName(bid.user_id, 'A bidder', bid.gig.user_id)} withdrew their bid.`, icon: '↩️', link: `/gigs/${bid.gig_id}`, metadata: { gig_id: bid.gig_id }, idempotencyKey: `bid-taken-back:${bid.id}` });
+  return 'withdrawn';
 }
 
 /** What it has said yes to and still stands, for the deal's page: [{ gig_id, bid_id, title, line, state, state_line, link }]. */
