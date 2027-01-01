@@ -150,6 +150,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var payment: some View {
+        if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
         if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
