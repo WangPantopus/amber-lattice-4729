@@ -287,12 +287,13 @@ data class CreateRecurringRequest(
     @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
-/** Body for `POST /bookings/:id/decline` and `…/cancel` (optional reason). */
+/** Body for `POST /bookings/:id/approve`, `…/decline` and `…/cancel` (optional reason, which an approve has none of). */
 @JsonClass(generateAdapter = true)
 data class BookingReasonRequest(
     val reason: String? = null,
     /** Cancel on a quote's visit only: `unschedule` or `cancel_job`. */
     val intent: String? = null,
+    val reviewed: ReviewedBooking? = null,
 )
 
 /** Body for `POST /bookings/:id/reschedule` (host). */
@@ -301,6 +302,7 @@ data class HostRescheduleRequest(
     @Json(name = "start_at") val startAt: String,
     @Json(name = "host_user_id") val hostUserId: String? = null,
     val reason: String? = null,
+    val reviewed: ReviewedBooking? = null,
 )
 
 /** Body for `POST /bookings/:id/reassign`. */
@@ -308,6 +310,7 @@ data class HostRescheduleRequest(
 data class ReassignRequest(
     @Json(name = "host_user_id") val hostUserId: String,
     val reason: String? = null,
+    val reviewed: ReviewedBooking? = null,
 )
 
 /** Body for `POST /bookings/:id/nudge` (optional message). */

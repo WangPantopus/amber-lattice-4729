@@ -5,9 +5,12 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.data.api.models.scheduling.reviewed
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -97,10 +100,13 @@ class RescheduleReassignViewModel
 
         private val _notice = MutableStateFlow<String?>(null)
 
-        /** Something to say once the sheet has closed: it moved, and the person picked couldn't take it. */
+        /** Something to say once the sheet has closed: it moved without the person picked, or had changed before this. */
         val notice: StateFlow<String?> = _notice.asStateFlow()
 
         private var owner: SchedulingOwner = SchedulingOwner.Personal
+
+        /** The booking the sheet was opened on: the yes is for that one only. */
+        private var reviewed: ReviewedBooking? = null
         private var slotsJob: Job? = null
 
         /** Everyone the server named for this booking (who it's with, who could take it); null: the team is read for names. */
@@ -118,8 +124,10 @@ class RescheduleReassignViewModel
             offered: List<MemberOption>? = null,
             /** Who it's with now, by the server's name for them. */
             assigned: MemberOption? = null,
+            reviewed: ReviewedBooking? = null,
         ) {
             this.owner = owner
+            this.reviewed = reviewed
             named = offered?.let { listOfNotNull(assigned) + it }
             val tz = ZoneId.systemDefault().id
             val sheet =
@@ -251,7 +259,7 @@ class RescheduleReassignViewModel
                         repo.reassignBooking(
                             owner,
                             bookingId,
-                            ReassignRequest(hostUserId = host),
+                            ReassignRequest(hostUserId = host, reviewed = reviewed),
                         )
                 ) {
                     is NetworkResult.Success -> commit()
@@ -271,10 +279,10 @@ class RescheduleReassignViewModel
                         repo.rescheduleBooking(
                             owner,
                             bookingId,
-                            HostRescheduleRequest(startAt = start, hostUserId = host),
+                            HostRescheduleRequest(startAt = start, hostUserId = host, reviewed = reviewed),
                         )
                 ) {
-                    is NetworkResult.Success -> handOver(current, movedWith = r.data.booking.hostUserId)
+                    is NetworkResult.Success -> handOver(current, moved = r.data.booking)
                     is NetworkResult.Failure -> applyError(r.error, reassign = false)
                 }
             }
@@ -287,11 +295,12 @@ class RescheduleReassignViewModel
          */
         private suspend fun handOver(
             current: RescheduleSheetUiState,
-            movedWith: String?,
+            moved: BookingDto,
         ) {
-            val picked = current.selectedMemberId?.takeIf { it != movedWith }
+            val picked = current.selectedMemberId?.takeIf { it != moved.hostUserId }
             if (picked != null) {
-                val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked))
+                // The booking as the move left it, not as the sheet opened on it.
+                val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked, reviewed = moved.reviewed()))
                 if (handed is NetworkResult.Failure) {
                     val name = current.members.firstOrNull { it.id == picked }?.label ?: "them"
                     _notice.value = listOfNotNull("Moved, but it couldn't go to $name.", refusal(handed.error)).joinToString(" ")
@@ -304,6 +313,13 @@ class RescheduleReassignViewModel
             error: NetworkError,
             reassign: Boolean,
         ) {
+            val changed = errors.bookingChanged(error)
+            if (changed != null) {
+                // Someone else changed it first: back to the booking, read again.
+                _notice.value = changed
+                commit()
+                return
+            }
             val conflict = errors.decode(error) as? SchedulingError.Conflict
             val message = if (conflict == null) refusal(error) ?: genericError(reassign) else null
             _state.update { it?.copy(submitting = false, conflict = conflict, errorMessage = message) }

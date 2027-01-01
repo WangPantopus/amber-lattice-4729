@@ -50,7 +50,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
   const readAgain = async () => {
     setUnknown('asking');
     try {
-      const { booking } = await crewDays.readVisit(id, who);
+      const { booking } = await read();
       setUnknown('');
       onVisit(booking);
       sent.current = false;
@@ -67,12 +67,13 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
     } catch (error) {
       const { status, message: said, code } = apiError(error);
       const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : said;
-      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      const changed = code === 'QUOTE_CHANGED' || code === 'NOT_POSSIBLE';
+      const now = await read().then((r) => r.booking).catch(() => null);
       if (now?.agreement) return { booking: now };
-      if (!now && (!status || code === 'QUOTE_CHANGED')) { setUnknown('waiting'); throw error; }
+      if (!now && (!status || changed)) { setUnknown('waiting'); throw error; }
       if (now) onVisit(now);
       // Nothing is left to reserve: no price, or no time today.
-      if (now && (!canReserve(now) || code === 'QUOTE_CHANGED')) onClose(message);
+      if (now && (!canReserve(now) || changed)) onClose(message);
       sent.current = false;
       throw error;
     }
