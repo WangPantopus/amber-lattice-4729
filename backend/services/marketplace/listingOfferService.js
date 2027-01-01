@@ -948,7 +948,7 @@ async function tellAcceptedIfUntold(offer, title) {
 /**
  * The seller puts an item back on sale, or away, marks it sold themself, or is about to delete it: `to` is active, archived, draft, sold or gone. An
  * offer that was accepted for it ends in the same step (take_listing_back), so nobody can pay for an item that someone else can have. Its buyer is
- * told, and what they had begun to pay is let go. Answers { listing }, or null when the item isn't `from` any more. Throws PAYMENT_PENDING while a
+ * told, and what they had begun to pay is let go. An accepted trade that it is part of ends in that step too, and its other side is told. Answers { listing }, or null when the item isn't `from` any more. Throws PAYMENT_PENDING while a
  * buyer's card is being charged for it: that comes first.
  */
 async function takeListingBack({ listingId, sellerId, from, to }) {
@@ -966,6 +966,7 @@ async function takeListingBack({ listingId, sellerId, from, to }) {
     await tellAbout({ id: one.id, listing_id: listingId }, one.buyer_id, to === 'sold' ? { type: 'listing_offer_declined', icon: '↩️', title: `${title} was marked sold`, body: 'Your card isn’t charged for it. If it was held, we’ve released that hold. Your bank may take a few days to show it.' }
       : { type: 'listing_offer_declined', icon: '↩️', title: to === 'active' ? `${title} is back on sale` : `${title} isn’t for sale any more`, body: 'The seller took it back, so your accepted offer has ended. If your card was held for it, we’ve released that hold. Your bank may take a few days to show it.' });
   }
+  for (const trade of done.trades || []) await require('./tradeService').tellCalledOff(trade, sellerId, to === 'sold' ? title : null);
   return { listing: done.listing };
 }
 
