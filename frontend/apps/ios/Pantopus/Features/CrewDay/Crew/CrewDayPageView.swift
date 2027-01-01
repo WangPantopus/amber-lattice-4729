@@ -96,7 +96,13 @@ struct CrewDayPageView: View {
         }
         // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
         .sheet(item: $model.writing) { writing in
-            CrewDayFinishSheet(work: writing.work, onUnfinished: unfinished(writing.home)) { model.writing = nil }
+            CrewDayFinishSheet(
+                work: writing.work,
+                isLate: writing.home?.isAfterItsDay(in: model.day?.offer.timezone) == true,
+                onUnfinished: unfinished(writing.home)
+            ) {
+                model.writing = nil
+            }
         }
         .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
@@ -138,7 +144,7 @@ struct CrewDayPageView: View {
         if opens == .report {
             let asked = model.day?.offer.included ?? []
             model.writing = CrewDayWriting(
-                work: .init(homeId: home.id, dayId: model.dayId, place: home.shownName, asked: asked),
+                work: .init(home, dayId: model.dayId, asked: asked),
                 home: home
             )
         } else if beside {
@@ -203,6 +209,7 @@ struct CrewDayPageView: View {
         .crewDaySection(.trailing, 21)
         }
         facts(day).crewDaySection(.trailing, 22)
+        if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }

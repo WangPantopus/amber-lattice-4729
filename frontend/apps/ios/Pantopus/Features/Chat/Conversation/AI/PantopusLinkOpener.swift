@@ -20,6 +20,16 @@ struct PantopusLinkOpener {
         open(url)
     }
 
+    /// An order in an Ask reply returns to its conversation like an order card.
+    /// The separate Ask sheet keeps its own dismissal and link handler.
+    static func inMessages(_ tabs: RootTabModel?) -> Self {
+        Self { url in
+            let router = DeepLinkRouter.shared
+            guard let tabs, case .order = router.resolve(url: url) else { return router.handle(url: url) }
+            tabs.openFromChat(url.absoluteString, sheetRoomId: nil)
+        }
+    }
+
     /// Only links the router can open: an unknown link gets no button.
     @MainActor
     static func url(_ raw: String) -> URL? {

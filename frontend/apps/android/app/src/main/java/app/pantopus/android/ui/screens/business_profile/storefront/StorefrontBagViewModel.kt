@@ -83,6 +83,32 @@ class StorefrontBagViewModel
             )
         }
 
+        /** Check the bag in the same update that adds the first line. Never move an existing bag. */
+        suspend fun addFromSearch(
+            owner: String?,
+            businessId: String,
+            line: BagLine,
+            wayIn: String?,
+            placeId: String,
+            places: StorefrontPlaces,
+        ): Boolean {
+            if (owner == null || business.value != businessId) return false
+            var previous: Int? = null
+            store.updateFor(owner, businessId) { bag ->
+                if (!bag.isEmpty && (bag.locationId ?: places.placeFor(bag)?.id) != placeId) return@updateFor bag
+                previous = bag.lines.firstOrNull { it.key == line.key }?.quantity ?: 0
+                bag.adding(line).copy(
+                    wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn,
+                    locationId = if (bag.isEmpty) placeId else bag.locationId,
+                )
+            }
+            val before = previous ?: return false
+            if (account != owner) return false
+            val saved = current(businessId)
+            return (saved.locationId ?: places.placeFor(saved)?.id) == placeId &&
+                saved.lines.any { it.key == line.key && it.quantity > before }
+        }
+
         fun step(
             key: String,
             delta: Int,

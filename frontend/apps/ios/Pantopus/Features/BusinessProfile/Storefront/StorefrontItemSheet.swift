@@ -151,7 +151,7 @@ struct StorefrontItemSheet: View {
                 .padding(.top, isBeside ? Spacing.s4 : Spacing.s0)
                 .placeColumn(isSoldOut ? .leading : places.words, order: 1, trimsTop: Spacing.s4)
             if isSoldOut {
-                watch
+                nextSteps
                     .placeColumn(.trailing, order: 2, trimsTop: Spacing.s5)
             } else {
                 toOrder(places, order: 2)
@@ -192,6 +192,8 @@ struct StorefrontItemSheet: View {
         .padding(.top, Spacing.s5)
         .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
         watch
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { watchHeight = $0 }
+            .padding(.top, shop != nil && before == nil ? Spacing.s5 : Spacing.s0)
             .placeColumn(places.rest, order: rest + 3, trimsTop: Spacing.s5)
     }
 
@@ -203,18 +205,9 @@ struct StorefrontItemSheet: View {
                 shop: shop,
                 optionIds: line.options.map(\.id),
                 missing: missing?.name,
-                onLeave: { link in
-                    dismiss()
-                    Task {
-                        // Once this sheet is off the page.
-                        try? await Task.sleep(for: .milliseconds(500))
-                        DeepLinkRouter.shared.handle(path: link)
-                    }
-                },
+                onLeave: { leave($0) },
                 choices: { ForEach(item.options) { options($0) } }
             )
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { watchHeight = $0 }
-            .padding(.top, Spacing.s5)
         }
     }
 
@@ -341,13 +334,17 @@ struct StorefrontItemSheet: View {
         if let missing { return "Choose \(missing.name)" }
         return "\(before != nil ? "Update bag" : "Add to bag") \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
     }
+}
 
-    private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
+private extension StorefrontItemSheet {
+    func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s1)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
@@ -358,6 +355,31 @@ struct StorefrontItemSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+}
+
+// MARK: - What has gone
+
+extension StorefrontItemSheet {
+    /// What can be done about what has gone: the same thing at another shop, and the watch.
+    private var nextSteps: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            if let shop, before == nil {
+                StorefrontElsewhere(item: item, shop: shop, onOpen: leave)
+            }
+            watch
+                .padding(.top, shop != nil && before == nil ? Spacing.s5 : Spacing.s0)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { watchHeight = $0 }
+    }
+
+    /// Off this sheet, and to a link once the sheet is off the page.
+    private func leave(_ link: String) {
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            DeepLinkRouter.shared.handle(path: link)
+        }
     }
 }
 

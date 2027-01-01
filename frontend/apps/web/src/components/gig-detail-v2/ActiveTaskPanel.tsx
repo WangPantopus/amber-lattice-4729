@@ -18,6 +18,7 @@ import {
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import ReportModal from '@/components/ui/ReportModal';
 import { confirmStore } from '@/components/ui/confirm-store';
 import type { Socket } from 'socket.io-client';
 
@@ -94,10 +95,14 @@ export default function ActiveTaskPanel({
     useState<FulfillmentStatus>(null);
   const [helperEta, setHelperEta] = useState<number | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [reportFor, setReportFor] = useState<string | null>(null);
   const session = useGigListSession();
   const isUrgent = Boolean(gig.is_urgent || gig.starts_asap);
   const { isCurrent: isSessionCurrent } = session;
-  const binding = JSON.stringify([gig.id, currentUserId, isOwner, isWorker, gig.status, gig.completion_review, isUrgent]);
+  const binding = JSON.stringify([
+    gig.id, currentUserId, isOwner, isWorker, asBusiness, gig.user_id, gig.accepted_by,
+    gig.accepted_at, gig.status, gig.completion_review, isUrgent,
+  ]);
   const latestBinding = useRef(binding);
   latestBinding.current = binding;
   const isCurrent = useCallback(() => isSessionCurrent() && latestBinding.current === binding, [isSessionCurrent, binding]);
@@ -107,6 +112,7 @@ export default function ActiveTaskPanel({
 
   useEffect(() => {
     updateAttempt.current++; updatingNow.current = false; setUpdating(false);
+    setReportFor(null);
   }, [binding]);
 
   // Parse initial status from gig.urgent_details
@@ -234,6 +240,28 @@ export default function ActiveTaskPanel({
       if (isCurrent()) toast.error(getErrorMessage(error));
     }
   }, [gig.id, gig.completion_review, gig.status, gig.owner_confirmed_at, onStatusChange, isCurrent, isOwner]);
+
+  // This is a moderation report. The completion dispute and no-show
+  // actions have their own consequences and are never submitted here.
+  const submitReport = async (reason: string, details?: string) => {
+    if (!isCurrent() || reportFor !== binding || !currentUserId || (!isOwner && !isWorker)) return;
+    try {
+      const result = await api.gigs.reportGig(gig.id, reason, details);
+      if (!isCurrent()) return;
+      if (!result || result.error || result.success === false
+        || !('already_reported' in result) || typeof result.already_reported !== 'boolean') {
+        throw new Error('Missing task report receipt');
+      }
+      if (result.already_reported) {
+        toast.info('You already reported this task. No new details were added.');
+      } else {
+        toast.success('Report sent to Pantopus for review.');
+      }
+    } catch (error) {
+      if (isCurrent()) toast.error('We couldn’t confirm your report. Please try again.');
+      throw error; // Keep the reason and details open for retry.
+    }
+  };
 
   if (!session.active) return null;
 
@@ -447,20 +475,22 @@ export default function ActiveTaskPanel({
             Emergency: 911
           </a>
           <button
-            onClick={() =>
-              confirmStore.open({
-                title: 'Report Issue',
-                description:
-                  'Report a safety concern with this task?',
-                confirmLabel: 'Report',
-                variant: 'destructive',
-              })
-            }
+            type="button"
+            onClick={() => { if (isCurrent()) setReportFor(binding); }}
             className="flex-1 py-2.5 bg-red-50 rounded-lg text-center text-sm font-semibold text-red-600 hover:bg-red-100 transition"
           >
             <ShieldAlert className="w-4 h-4 inline-block mr-1" />
             Report issue
           </button>
+          {reportFor === binding && (
+            <ReportModal
+              open
+              entityType="gig"
+              disclosure="Pantopus reviews this report. It won’t change the task or payment. Leave out addresses and entry codes."
+              onSubmit={submitReport}
+              onClose={() => { if (isCurrent()) setReportFor(null); }}
+            />
+          )}
         </div>
       </div>
     </div>

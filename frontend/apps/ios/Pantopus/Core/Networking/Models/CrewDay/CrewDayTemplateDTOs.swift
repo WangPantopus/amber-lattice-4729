@@ -42,11 +42,13 @@ struct CrewDayTemplateAnswer: Decodable {
 struct CrewDayCalendarCheckDTO: Decodable, Hashable {
     let offer: CrewDayProposalDTO
     @KeptList var jobs: [CrewDayJobsDTO.Job]
+    /// The job that is in the way.
+    @KeptPart var clash: CrewDayJobsDTO.Job?
     @Kept var canConfirm: Bool
     @Kept var text: String
 
     private enum CodingKeys: String, CodingKey {
-        case offer, jobs, text
+        case offer, jobs, clash, text
         case canConfirm = "can_confirm"
     }
 }
@@ -61,9 +63,11 @@ struct CrewDayOfferBody: Encodable {
     let businessId: String
     let fields: CrewDayFormBody.Fields
     let note: String?
+    /// How long it stands, only for a street that shares its offers.
+    var days: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case note
+        case note, days
         case businessId = "business_id"
     }
 
@@ -72,6 +76,7 @@ struct CrewDayOfferBody: Encodable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(businessId, forKey: .businessId)
         try container.encodeIfPresent(note, forKey: .note)
+        try container.encodeIfPresent(days, forKey: .days)
     }
 }
 

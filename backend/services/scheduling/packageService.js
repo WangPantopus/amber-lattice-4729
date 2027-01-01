@@ -393,7 +393,8 @@ async function describeCredits(credits) {
       owners.length ? supabaseAdmin.from('User').select('id, name').in('id', owners) : none,
       owners.length && schedulingOn() ? supabaseAdmin.from('BookingPage').select('id, slug, owner_id').eq('owner_type', 'business').eq('is_live', true)
         .in('owner_id', owners).order('created_at', { ascending: true }) : none,
-      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id').eq('is_active', true).in('id', services) : none,
+      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id, owner_id')
+        .eq('owner_type', 'business').eq('is_active', true).in('id', services) : none,
       Promise.all(owners.map(async (id) => ((await isUnpublishedBusiness(id)) ? id : null))),
     ]);
     for (const { error } of [users, live, types]) if (error) throw error;
@@ -408,7 +409,7 @@ async function describeCredits(credits) {
     const service = owner ? offered.get(credit.BookingPackage.event_type_id) : null;
     const open = pages.get(owner) || [];
     // A package for one service opens the page that service is on.
-    const page = service ? open.find((p) => p.id === service.page_id) : open[0];
+    const page = credit.BookingPackage?.event_type_id ? open.find((p) => p.id === service?.page_id && service.owner_id === owner) : open[0];
     return {
       ...credit,
       usable: credit.remaining > 0 && !(credit.expires_at && Date.parse(credit.expires_at) <= Date.now()),

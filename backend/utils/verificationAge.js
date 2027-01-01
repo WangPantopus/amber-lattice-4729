@@ -73,7 +73,14 @@ function describe(verifiedAt, now = Date.now()) {
   };
 }
 
+// For server-only actions which also check residency inside a transaction.
+// Pass the window, never a yes/no answer about a particular person.
+function verificationPolicy() {
+  return { enforce: getRolloutFlag('enforceVerificationExpiry'), days: validityDays() };
+}
+
 module.exports = {
+  verificationPolicy,
   validityDays,
   expiryFor,
   ageInDays,

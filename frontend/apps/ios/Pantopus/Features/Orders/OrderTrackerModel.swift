@@ -254,7 +254,7 @@ enum StorefrontReorder {
 enum StorefrontOpening {
     enum Wanted: Equatable {
         case bag
-        case item(String)
+        case item(String, at: String? = nil)
         case link(StorefrontLink)
         case again([StorefrontBagLine])
     }
