@@ -44,10 +44,17 @@ public struct WaitlistResponse: Decodable, Sendable, Hashable {
 /// Send exactly the opening that the host checked, including the original ISO timestamps.
 public struct WaitlistOpeningResponse: Codable, Sendable {
     public let opening: Opening
+    public let requestedHostName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case opening
+        case requestedHostName = "requested_host_name"
+    }
 
     public struct Opening: Codable, Sendable {
         public let eventTypeId: String
         public let assignmentMode: String?
+        public let requestedHostId: String?
         public let startAt: String
         public let endAt: String
         public let priceCents: Int
@@ -58,6 +65,7 @@ public struct WaitlistOpeningResponse: Codable, Sendable {
         enum CodingKeys: String, CodingKey {
             case eventTypeId = "event_type_id"
             case assignmentMode = "assignment_mode"
+            case requestedHostId = "requested_host_id"
             case startAt = "start_at"
             case endAt = "end_at"
             case priceCents = "price_cents"
