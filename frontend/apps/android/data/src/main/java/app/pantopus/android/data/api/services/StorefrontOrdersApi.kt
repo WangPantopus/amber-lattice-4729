@@ -2,6 +2,8 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
@@ -12,6 +14,8 @@ import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.DeliveryExampleResponse
+import app.pantopus.android.data.api.models.orders.DeliverySettingsResponse
 import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchResponse
@@ -263,4 +267,36 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: RequestBody,
     ): CommerceSettingsResponse
+
+    // ---- the shop's own delivery ----
+
+    /** The ordering settings again, for their `delivery`. `orders.manage` or `catalog.edit`. */
+    @GET("api/businesses/{businessId}/commerce-settings")
+    suspend fun deliverySettings(
+        @Path("businessId") businessId: String,
+    ): DeliverySettingsResponse
+
+    /** `{ delivery: { … } }`, only the keys that change. `catalog.manage`; what it costs, and whether it is on, `finance.manage` too. */
+    @PATCH("api/businesses/{businessId}/commerce-settings")
+    suspend fun updateDeliverySettings(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): DeliverySettingsResponse
+
+    /** One example order with amounts that aren't saved yet: whole cents, or `none`. Writes nothing. */
+    @GET("api/businesses/{businessId}/commerce-settings/delivery-example")
+    suspend fun deliveryExample(
+        @Path("businessId") businessId: String,
+        @Query("fee_cents") feeCents: Int,
+        @Query("free_from_cents") freeFromCents: String,
+        @Query("min_order_cents") minOrderCents: String,
+        @Query("with_offer") withOffer: Int,
+    ): DeliveryExampleResponse
+
+    /** `catalog.edit`: which items the shop brings itself. */
+    @POST("api/businesses/{businessId}/catalog/items/brought")
+    suspend fun chooseBrought(
+        @Path("businessId") businessId: String,
+        @Body body: BroughtItemsRequest,
+    ): BroughtItemsResponse
 }

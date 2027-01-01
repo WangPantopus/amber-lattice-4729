@@ -2,6 +2,8 @@ package app.pantopus.android.data.orders
 
 import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
@@ -14,6 +16,9 @@ import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.DeliveryExampleDto
+import app.pantopus.android.data.api.models.orders.DeliveryHoursDto
+import app.pantopus.android.data.api.models.orders.DeliverySettingsOwnerDto
 import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchResponse
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -374,6 +380,53 @@ open class StorefrontOrdersRepository
             (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
             return result
         }
+
+        // ---- the shop's own delivery ----
+
+        open suspend fun deliverySettings(businessId: String): NetworkResult<DeliverySettingsOwnerDto> =
+            safeApiCall { api.deliverySettings(businessId).commerceSettings }
+
+        /** Sends only the keys in [changes], by the server's names; a null value goes as an explicit null, which is "none". */
+        open suspend fun updateDeliverySettings(
+            businessId: String,
+            changes: Map<String, Any?>,
+        ): NetworkResult<DeliverySettingsOwnerDto> =
+            safeApiCall {
+                val delivery = JSONObject()
+                changes.forEach { (key, value) ->
+                    val sent =
+                        when (value) {
+                            null -> JSONObject.NULL
+                            is List<*> -> JSONArray(value.filterIsInstance<DeliveryHoursDto>().map(::hours))
+                            else -> value
+                        }
+                    delivery.put(key, sent)
+                }
+                val body = JSONObject().put("delivery", delivery).toString().toRequestBody(JSON)
+                api.updateDeliverySettings(businessId, body).commerceSettings
+            }
+
+        private fun hours(one: DeliveryHoursDto) = JSONObject().put("day", one.day).put("from", one.from).put("to", one.to)
+
+        /** Null for [freeFromCents]: never free; for [minOrderCents]: no smallest order. */
+        open suspend fun deliveryExample(
+            businessId: String,
+            feeCents: Int,
+            freeFromCents: Int?,
+            minOrderCents: Int?,
+            withOffer: Boolean,
+        ): NetworkResult<DeliveryExampleDto> =
+            safeApiCall {
+                val (line, least) = listOf(freeFromCents, minOrderCents).map { it?.toString() ?: "none" }
+                api.deliveryExample(businessId, feeCents, line, least, if (withOffer) 1 else 0).example
+            }
+
+        /** The items the shop brings from now on, and those it doesn't any more; answers how many it brings then. */
+        open suspend fun chooseBrought(
+            businessId: String,
+            add: List<String>,
+            remove: List<String>,
+        ): NetworkResult<BroughtItemsResponse> = safeApiCall { api.chooseBrought(businessId, BroughtItemsRequest(add, remove)) }
 
         // ---- the business's live room ----
 

@@ -152,6 +152,8 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let details: Details?
     /// Its batch, open or over; nil for an item that has none.
     public let batch: ItemBatchDTO?
+    /// How it can be had: `pickup`, `local_delivery`.
+    public let fulfillmentModes: [String]?
     /// Its count is too old to go by; nil while it isn't, and from an older server.
     public let oldCount: OldCount?
     /// Counted by hand, and nobody has said when.
@@ -187,6 +189,7 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers, details, batch
+        case fulfillmentModes = "fulfillment_modes"
         case oldCount = "old_count"
         case countUndated = "count_undated"
         case soldAt = "available_at_location_ids"

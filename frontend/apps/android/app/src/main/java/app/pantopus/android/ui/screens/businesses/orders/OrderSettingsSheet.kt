@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.LocationWordsDto
 import app.pantopus.android.ui.components.PantopusFieldState
@@ -170,7 +173,7 @@ private const val HOUR = 60
 private const val DAY = 1_440
 
 /** "45 min", "1 hour", "2 hours", "1 day". */
-private fun lengthWords(minutes: Int): String =
+internal fun lengthWords(minutes: Int): String =
     when {
         minutes % DAY == 0 -> if (minutes == DAY) "1 day" else "${minutes / DAY} days"
         minutes % HOUR == 0 -> if (minutes == HOUR) "1 hour" else "${minutes / HOUR} hours"
@@ -189,7 +192,10 @@ internal fun OrderSettingsSheet(
     /** What differs from what is saved, by the server's names. */
     onSave: (Map<String, Any?>) -> Unit,
     onDismiss: () -> Unit,
+    deliverySettings: DeliverySettingsViewModel = hiltViewModel(),
 ) {
+    val delivery by deliverySettings.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { deliverySettings.look() }
     var form by remember(saved) { mutableStateOf(OrderSettingsForm(saved)) }
     val canEdit = saved.canEdit == true
     val canEditMoney = canEdit && saved.canEditMoney == true
@@ -322,6 +328,7 @@ internal fun OrderSettingsSheet(
             )
         }
         if (saved.carSideEnabled != null) CarSideSetting(form, canEdit) { form = it }
+        DeliverySettingsWayIn(delivery, onOpen = deliverySettings::open)
         // Here once somebody has turned them off (contract 15, section 6.4).
         if (saved.tableRequestsOff != null) {
             CommerceCard {
@@ -367,6 +374,7 @@ internal fun OrderSettingsSheet(
             )
         }
     }
+    if (delivery.open) DeliverySettingsSheet(delivery, deliverySettings)
 }
 
 /** Pickup on a later day: how far ahead, how much notice, how long each window is and how many orders it takes. */
