@@ -54,7 +54,9 @@ function noMatchMessage(error: unknown) {
 // Use the service's clock, including the date on each side of an overnight visit.
 function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening, providerName?: string): Review {
   if (opening.requested_host_id !== undefined || providerName !== undefined) {
-    if (!opening.requested_host_id?.trim() || !providerName?.trim()) throw new Error("Incomplete provider choice");
+    if (opening.assignment_mode !== "round_robin" || !opening.requested_host_id?.trim() || !providerName?.trim()) {
+      throw new Error("Incomplete provider choice");
+    }
   }
   const { start_at, end_at, timezone, currency, price_cents } = opening;
   if (opening.event_type_id !== entry.event_type_id || !opening.service_name?.trim()

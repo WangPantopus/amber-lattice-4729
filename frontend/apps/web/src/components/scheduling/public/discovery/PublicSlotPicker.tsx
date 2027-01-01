@@ -369,6 +369,17 @@ export default function PublicSlotPicker({
     return slots;
   }, [slug, eventTypeSlug, eventType, hostId, linkedMinutes, calendarMinutes]);
 
+  // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
+  // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
+  const choice = useRef({ hostId: requestedHost, tz, finishBy, changed: false, picked: false });
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+
   const joinWaitlist = async ({
     client_request_id,
     email,
@@ -382,7 +393,9 @@ export default function PublicSlotPicker({
     desired_from?: string;
     desired_to?: string;
   }) => {
-    if (!listed || authSessionMarker() !== session || choice.current.hostId !== hostId) {
+    const current = choice.current;
+    if (!onScreen.current || !listed || authSessionMarker() !== session || current.hostId !== hostId
+      || current.tz !== tz || current.finishBy !== finishBy) {
       throw new Error("Waitlist context changed");
     }
     let result;
@@ -428,17 +441,6 @@ export default function PublicSlotPicker({
       /* Only a count. */
     });
   }, [slug, eventTypeSlug, tz, linkedMinutes]);
-
-  // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
-  // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
-  const choice = useRef({ hostId: requestedHost, tz, finishBy, changed: false, picked: false });
-  const onScreen = useRef(false);
-  useEffect(() => {
-    onScreen.current = true;
-    return () => {
-      onScreen.current = false;
-    };
-  }, []);
 
   const changeHost = (id: string | null) => {
     // Even choosing the current person by hand cancels an outstanding assistant suggestion.
