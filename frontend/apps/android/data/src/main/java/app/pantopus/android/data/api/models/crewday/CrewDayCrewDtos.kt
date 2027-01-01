@@ -716,6 +716,8 @@ data class CrewDayDetailDto(
 ) {
     val hasTripConditions: Boolean get() = worth !== absentTerms || worthText !== absentText
 
+    val savedTerms: CrewDayTripTermsDto? get() = worth.takeUnless { it === absentTerms }
+
     val publicMinimum: Int? get() = minHomes?.takeIf { !hasTripConditions && commitment == "conditional" && it >= 2 }
 
     val publicCondition: String
