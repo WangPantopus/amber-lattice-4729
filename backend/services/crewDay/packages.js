@@ -397,4 +397,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, quoteFields, checkRevision, current, recheck, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, recheck, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };

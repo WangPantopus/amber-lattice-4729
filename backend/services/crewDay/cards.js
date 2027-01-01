@@ -57,7 +57,9 @@ async function chosen(booking, body = {}) {
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
-    return { payment_method_id: intent.payment_method.id, card_brand: require('./wallets').named(card, intent.metadata.wallets), card_last4: card?.last4 || null };
+    if (!card) throw notSaved();
+    const brand = await require('./wallets').named(card, intent, booking);
+    return { payment_method_id: intent.payment_method.id, card_brand: brand, card_last4: card.last4 || null };
   }
   if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
     const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
@@ -79,7 +81,11 @@ async function chosenFor(userId, about, body = {}) {
     const intent = /^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id)) ? await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] }).catch(() => null) : null;
     const theirs = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id;
     if (!intent || theirs !== customer || Object.entries(about).some(([key, value]) => intent.metadata?.[key] !== String(value)) || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
-    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: intent.payment_method.card?.brand || 'card', card_last4: intent.payment_method.card?.last4 || null };
+    // An advance reservation has no visit wallet offer.
+    const { card } = intent.payment_method;
+    if (!card) throw notSaved();
+    const brand = await require('./wallets').named(card, intent);
+    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: brand, card_last4: card.last4 || null };
   }
   const saved = body.payment_method_id ? await store.savedCard(userId, String(body.payment_method_id)) : null;
   if (!saved) throw notSaved();
