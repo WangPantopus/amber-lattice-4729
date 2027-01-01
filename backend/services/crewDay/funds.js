@@ -175,6 +175,13 @@ async function ofVisit(booking) {
   return text ? { state: credit.state === 'used' ? (credit.home_sent_at && credit.reason !== NOT_TAKEN ? 'sent' : 'on_its_way') : credit.state === 'claimed' ? 'promised' : 'none', cents: credit.home_cents, payer_name: credit.fund.kind === 'sponsor' ? credit.fund.payer_name : null, text,
     note: credit.state === 'claimed' ? `Your card is still held and charged for the full price. ${NAMED}` : null } : null;
 }
+/** Which of these visits were promised a credit, as a Set of ids. Also with the switch off: what was promised stands. */
+async function promisedTo(ids) {
+  if (!ids.length) return new Set();
+  const { data, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('CrewDayCredit').select('booking_id').in('booking_id', some).in('state', LIVE));
+  if (error) throw store.unavailable('credits_promised', error);
+  return new Set((data || []).map((one) => String(one.booking_id)));
+}
 /** On the crew's day, one line for each fund: counts and sums, never which home. `money` false: without the bonus. */
 async function ofDay(day, { money = true } = {}) {
   if (!on()) return [];
@@ -378,4 +385,4 @@ async function run() {
   return result;
 }
 
-module.exports = { toSettle, stillSends, unsettled, settle, on, mayPromise, call, read, move, set, end, freeOf, places, claim, reserved, offerOn, ofVisit, ofDay, settled, nextOf, reverse, run, LIVE, FRAUD };
+module.exports = { toSettle, stillSends, unsettled, settle, on, mayPromise, call, read, move, set, end, freeOf, places, claim, reserved, offerOn, ofVisit, promisedTo, ofDay, settled, nextOf, reverse, run, LIVE, FRAUD };

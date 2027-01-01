@@ -13,6 +13,8 @@
  *    was, so that nobody asks for a second one. The one clock for every visit goes on with it (./askDate.js, finishMoves), also after a server that stopped halfway, and
  *    right after it the run of the holds decides whether the new day needs one.
  *  - After the move the visit has its place, whatever a bank says. A card that is refused is repaired as after any refused hold.
+ *  - A credit was put aside for the day it was promised on, so a visit that has one stays there. One that its bank account pays moves only to a day that goes ahead
+ *    whoever else books: the bank is asked for no other (./debitBank.js, ask).
  *  - Off, unless CREW_DAY_ANOTHER_DAY=on. It needs the database's step for it, so it goes on after that.
  */
 
@@ -43,6 +45,8 @@ const CHANGED = () => new CrewDayError(409, 'CHANGED', 'This visit just changed.
 // The other day, not this visit: NOT_FOUND means that the visit itself is gone, and an app closes its page then.
 const NO_SUCH_DAY = () => new CrewDayError(404, 'OTHER_DAY_GONE', 'We couldn\'t find that day.');
 const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t move to another day now. You can still cancel free, or write to the crew.');
+const HAS_CREDIT = () => new CrewDayError(409, 'NOT_MOVABLE', 'The credit for this visit belongs to this day, so the visit can\'t move to another one. You can still cancel free, or write to the crew.');
+const BANK_PAYS = () => new CrewDayError(409, 'NOT_MOVABLE', 'Your bank account can pay only for a day that goes ahead whoever else books, and that one isn\'t certain yet. Go back to your card first, then move.');
 const GONE = (code, message) => new CrewDayError(409, code, message);
 const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved and nothing was charged. Please try again in a few minutes.');
 
@@ -81,6 +85,19 @@ function sameWork(b, there) {
   const found = items.map((item) => ({ kind: item.kind, id: like(item.kind === 'option' ? there.price_options : there.add_ons, item)?.id }));
   if (found.some((one) => !one.id)) return null;
   return { option_id: found.find((one) => one.kind === 'option').id, add_on_ids: found.filter((one) => one.kind === 'add_on').map((one) => one.id) };
+}
+
+/** What hangs on these visits beside their card: { credits, banks }, two Sets of ids. Nothing moves on a read that failed. */
+async function tiesOf(ids) {
+  const [credits, debits] = await Promise.all([require('./funds').promisedTo(ids), require('./debits').ofMany(ids)]);
+  return { credits, banks: new Set(debits.keys()) };
+}
+/** Whether its bank account keeps this visit from going to that day. */
+const bankStays = (ties, b, there) => ties.banks.has(String(b.id)) && there.commitment !== 'guaranteed';
+async function mustBeUntied(b, there) {
+  const ties = await tiesOf([b.id]);
+  if (ties.credits.has(String(b.id))) throw HAS_CREDIT();
+  if (bankStays(ties, b, there)) throw BANK_PAYS();
 }
 
 /** Places for somebody new there, as the crew's calendar leaves them (./places.js). */
@@ -167,13 +184,13 @@ function forCard(b, here, { there, rows }) {
 /** What the household's page shows: at most three days, each with its `yes` (./paymentYes.js), [] when there is none or this visit can't move. */
 async function offered({ booking, day }) {
   if (!isOn() || !mayMove(booking, day) || !(await paidRoutes().mayMove())) return [];
-  const days = await openDays(day);
-  if (!days.length) return [];
+  const [days, ties] = await Promise.all([openDays(day), tiesOf([booking.id])]);
+  if (!days.length || ties.credits.has(String(booking.id))) return [];
   const paymentYes = require('./paymentYes');
   const [rows, hidden, { yeses, full }] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom([booking.id]), paymentYes.together(booking.id)]);
   const out = [];
   if (full) return out;
-  for (const there of days) {
+  for (const there of days.filter((one) => !bankStays(ties, booking, one))) {
     const homes = rows.get(String(there.id)) || [];
     const yes = hidden.has(`${booking.id} ${there.id}`) ? null : paymentYes.offer('instead', booking, day, yeses.length, dayOf(there), { there, rows: homes });
     // eslint-disable-next-line no-await-in-loop -- three at most are asked about places that are kept
@@ -196,14 +213,17 @@ async function hide({ booking, day, code, who }) {
 /** For the crew: the one day of its own that has room for the most of these homes, { homes, date, text }, or null. Nobody is moved by it, and no home is named. */
 async function couldGo({ day, rows }) {
   if (!isOn()) return null;
-  const waiting = rows.filter((b) => (b.status === 'new_dates' || b.missed_at || b.cant_get_in_at) && mayMove(b, day));
-  if (!waiting.length || !(await paidRoutes().mayMove())) return null;
+  const asking = rows.filter((b) => (b.status === 'new_dates' || b.missed_at || b.cant_get_in_at) && mayMove(b, day));
+  if (!asking.length || !(await paidRoutes().mayMove())) return null;
+  const ties = await tiesOf(asking.map((b) => b.id));
+  const waiting = asking.filter((b) => !ties.credits.has(String(b.id)));
+  if (!waiting.length) return null;
   const days = await openDays(day);
   if (!days.length) return null;
   const [there, hidden] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom(waiting.map((b) => b.id))]);
   const found = await Promise.all(days.map(async (one) => {
     const homes = there.get(String(one.id)) || [];
-    const fit = waiting.filter((b) => !hidden.has(`${b.id} ${one.id}`) && !whyNot(b, day, one, homes)).length;
+    const fit = waiting.filter((b) => !hidden.has(`${b.id} ${one.id}`) && !bankStays(ties, b, one) && !whyNot(b, day, one, homes)).length;
     const free = fit ? placesLeft(one, homes) - await require('./moved').kept(one.id) : 0;
     return { day: one, homes: Math.max(0, Math.min(fit, free)) };
   }));
@@ -274,6 +294,7 @@ async function move({ booking, day, to, yes, who }) {
   if (why && rows.some((one) => one.id === booking.id)) return { booking: await money.readBooking(booking.id), day: there, hold: 'later', approve: null, moved: false };
   if (why === 'full') throw GONE('DAY_FULL', 'That day filled up. Your visit stays as it is.');
   if (why) throw GONE('DAY_CLOSED', 'That day doesn\'t take this visit any more. Your visit stays as it is.');
+  await mustBeUntied(booking, there);
   // Which attempt of its card was read has to be known: a missing one is never taken for none.
   if (!Number.isInteger(booking.hold_attempts)) throw CHANGED();
   if (!(await bankIsKnown(booking))) throw UNSURE();
@@ -290,6 +311,8 @@ async function move({ booking, day, to, yes, who }) {
   // From here on the visit as its yes found it.
   const visit = agreed.booking;
   const shown = view(visit, there, rows);
+  // Once more: a credit or a bank account can have come to it while the home read that day.
+  await mustBeUntied(visit, there);
 
   const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: visit.id, p_updated_at: visit.updated_at, p_hold_attempts: visit.hold_attempts, p_to: there.id, p_proposal: takenAlong(visit, shown.hold, there) });
   if (error) {
