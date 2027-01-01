@@ -93,11 +93,22 @@ export default async function PublicSlotPickerPage({
   searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<DayParams & { host?: string } & FinishParams>;
+  searchParams: Promise<DayParams & { host?: string | string[]; minutes?: string | string[] } & FinishParams>;
 }) {
   const { slug, eventType } = await params;
   const query = await searchParams;
   const { host: requestedHost } = query;
+  if (requestedHost !== undefined) {
+    const namedTime = query.opening !== undefined || query.minutes !== undefined;
+    const exact = typeof query.opening === "string" && typeof query.minutes === "string"
+      && /^\d{1,4}$/.test(query.minutes)
+      && Object.keys(query).every((key) => ["host", "opening", "minutes"].includes(key));
+    // Next returns repeated parameters as arrays. A malformed provider choice must never open as Anyone.
+    if (typeof requestedHost !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestedHost)
+      || (namedTime && !exact)) {
+      return <UnavailableView title="Check this booking link" message="Open the original link to check the provider and time." />;
+    }
+  }
   const finish = readFinishBy(query);
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
@@ -195,7 +206,7 @@ export default async function PublicSlotPickerPage({
           listed={Boolean(listed)}
           initialFinish={finish}
           preferredDay={preferredDay}
-          requestedHost={requestedHost || null}
+          requestedHost={requestedHost?.toLowerCase() ?? null}
           placeTimezone={page.timezone}
           slug={slug}
           eventTypeSlug={eventType}

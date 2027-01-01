@@ -290,7 +290,7 @@ export default function PublicSlotPicker({
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
   const [finishBy, setFinishBy] = useState<string | null>(initialFinish?.time ?? null);
-  const recipientLink = listed && !!linkedMinutes && !!requestedHost && query.get("host") === requestedHost;
+  const recipientLink = listed && !!linkedMinutes && !!requestedHost && query.get("host")?.toLowerCase() === requestedHost;
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [accountOnly, setAccountOnly] = useState(false);
   const [waitlistDay, setWaitlistDay] = useState("");
