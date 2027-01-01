@@ -24,13 +24,16 @@ async function customerOf(booking) {
 
 /** POST /bookings/:id/card-setup: what the card form opens with. */
 async function setup(booking) {
-  const customer = await customerOf(booking);
+  return setupFor(await customerOf(booking), { crew_day_booking_id: booking.id });
+}
+/** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
+async function setupFor(customer, about) {
   let intent;
   try {
     intent = await stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'],
-      metadata: { type: 'crew_day_card', crew_day_booking_id: booking.id } });
+      metadata: { type: 'crew_day_card', ...about } });
   } catch (err) {
-    require('../../utils/logger').error('crewDay.card_setup_failed', { bookingId: booking.id, error: err.message });
+    require('../../utils/logger').error('crewDay.card_setup_failed', { ...about, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
   }
   const ephemeral = await stripeService().createEphemeralKey(customer).catch(() => null);
@@ -41,7 +44,7 @@ async function setup(booking) {
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
 
 /** The card the household chose: { payment_method_id, card_brand, card_last4 } to keep on the booking. */
-async function chosen(booking, body = {}) {
+async function chosen(booking, body = {}, { readRepeat = false } = {}) {
   if (body.setup_intent_id) {
     if (!/^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id))) throw notSaved();
     let intent;
@@ -54,7 +57,15 @@ async function chosen(booking, body = {}) {
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
-    return { payment_method_id: intent.payment_method.id, card_brand: card?.brand || 'card', card_last4: card?.last4 || null };
+    if (!card) throw notSaved();
+    let walletSetup;
+    // Only once wallets are on. Until then a wallet in the form is a card like any other, as it always was.
+    if (readRepeat && card.wallet && body.yes && require('./switches').on('pay_wallets')) {
+      walletSetup = await require('./paymentYes').walletAttempt(booking, body);
+      if (!walletSetup) return { statusOnly: true };
+    }
+    const brand = await require('./wallets').named(card, intent, booking);
+    return { payment_method_id: intent.payment_method.id, card_brand: brand, card_last4: card.last4 || null, ...(walletSetup ? { walletSetup } : {}) };
   }
   if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
     const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
@@ -69,11 +80,32 @@ function label(booking) {
   return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
 }
 
+/** The card of an account that reserves before its day is open: { payment_method_id, card_customer_id, card_brand, card_last4 }. `about` as when the form was opened. */
+async function chosenFor(userId, about, body = {}) {
+  if (body.setup_intent_id) {
+    const customer = await stripeService().getOrCreateCustomer(userId);
+    const intent = /^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id)) ? await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] }).catch(() => null) : null;
+    const theirs = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id;
+    if (!intent || theirs !== customer || Object.entries(about).some(([key, value]) => intent.metadata?.[key] !== String(value)) || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
+    // An advance reservation has no visit wallet offer.
+    const { card } = intent.payment_method;
+    if (!card) throw notSaved();
+    const brand = await require('./wallets').named(card, intent);
+    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: brand, card_last4: card.last4 || null };
+  }
+  const saved = body.payment_method_id ? await store.savedCard(userId, String(body.payment_method_id)) : null;
+  if (!saved) throw notSaved();
+  return { payment_method_id: saved.stripe_payment_method_id, card_customer_id: null, card_brand: saved.card_brand || 'card', card_last4: saved.card_last4 || null };
+}
+/** The form for it. */
+const openFor = async (userId, about) => setupFor(await stripeService().getOrCreateCustomer(userId), about);
 /**
  * What a paid visit was charged and to which card, the visit's own payment first: [{ card, label, what, cents }], joined where it was the very same card. Extra work is paid by itself, and after a
  * charge that was refused another card may have paid either: only the payment itself knows its card. `label` is null where that isn't on record; nobody guesses one.
  */
 async function paidParts(booking) {
+  booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
+  if (!booking) return [];
   const extras = rules.extraHolds(booking);
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
@@ -99,6 +131,7 @@ async function paidParts(booking) {
 /** Beside "Paid with": the card, or each card with its sum, and what it paid for where the card alone doesn't tell them apart. */
 async function paidWith(booking) {
   const parts = await paidParts(booking);
+  if (!parts.length) return 'Payment method private';
   if (parts.length === 1 && parts[0].label) return parts[0].label;
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
@@ -137,6 +170,30 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
 
 // When a hold is charged, in the words every yes uses.
 const WHEN = 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+
+/** The same, said before there is a day: for a home that reserves before its crew has said yes (./reservations.js). By how the offer goes ahead, as the day will carry it once it opens. */
+function holdText(totalCents, commitment) {
+  const day = { commitment, pilot: rules.holdRule(commitment) };
+  return `Hold ${rules.formatMoney(totalCents)} ${holdFrom(day)}${rules.byHeldCards(day) ? '' : ','} and charge it when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.`;
+}
+
+/** The hold of a visit that is booked, told to its household: that it stands, when it comes on this very day, or what is wrong with it, in the words of the visit's own page (./words.js). */
+function heldLine(day, booking) {
+  const sum = rules.formatMoney(booking.price_cents);
+  // Its bank is being asked at this moment: no word about what was before.
+  if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
+  if (booking.hold_state === 'failed') {
+    const { LOST, CONFIRM } = require('./again');
+    const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
+    if (booking.hold_failure === CONFIRM) return `Please confirm your new card${by} to keep your spot. The earlier hold is gone, and nothing was charged.`;
+    return booking.hold_failure === LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card${by} to keep your spot.`
+      : `Your card needs attention. The ${sum} hold didn't go through. Update your card${by} to keep your spot. Nothing was charged.`;
+  }
+  if (booking.proposal?.letting_go?.lost) return `We couldn't confirm the hold of ${sum} on ${label(booking)}, so we're asking your bank. You don't have to do anything yet.`;
+  if (booking.hold_state === 'placed') return `${sum} is held on ${label(booking)}. Nothing is charged before the work is done. You don't have to do anything.`;
+  return `We'll hold ${sum} on ${label(booking)} ${holdFrom(day).replace(/,$/, '')}. You don't have to do anything.`;
+}
+
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
 function extraConsent(booking, extra, card = null) {
   const m = rules.formatMoney;
@@ -187,4 +244,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, WHEN, check, paysAsGuest, setup, chosen, label, paidWith, chargedText, refundedText, consentText, extraConsent, payText, heldWhen, heldWhenTexts };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
