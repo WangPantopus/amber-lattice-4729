@@ -52,10 +52,12 @@ function cardOffer(page: Visit) {
     || !Array.isArray(page.actions) || !page.actions.some((action) => action.key === 'fix_card')
     || page.actions.some((action) => action.key === 'approve_extra') || page.problem?.status === 'open' || waitsForBank(page)
     || !['booked', 'on_the_way', 'payment_failed'].includes(page.status)) return null;
-  if (walk ? walk.state !== 'asking' || page.status !== 'booked' || walk.total_cents !== terms.total_cents : !page.agreement) return null;
+  // Closing new reservations leaves existing payments due. At the truck, only a visit that
+  // already joined can owe one. Its original price and the amount still due may differ.
+  if (!page.agreement || (walk != null && (walk.state !== 'joined' || page.status !== 'payment_failed'))) return null;
   if (page.pay && (page.pay.with !== 'pay' || page.pay.total_cents !== terms.total_cents)) return null;
   return JSON.stringify([page.id, page.is_guest, page.day.id, page.status, page.visit.date, page.visit.window_start, page.visit.window_end,
-    terms.shown, terms.total_cents, terms.currency, terms.text, walk?.state, walk?.card_text, page.agreement, page.pay, page.bank]);
+    terms.shown, terms.total_cents, terms.currency, terms.text, walk?.state, walk?.total_cents, walk?.card_text, page.agreement, page.pay, page.bank]);
 }
 
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */

@@ -80,7 +80,8 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consen
   const [untouched, setUntouched] = useState(false);
   const tick = useRef<HTMLDivElement>(null);
   // A tick is for the words and the quote it was given to: a new price asks again.
-  useEffect(() => { setAgreed(false); setUntouched(false); }, [consent, consentTo]);
+  const typedTerms = checkTyped ? terms?.shown : undefined;
+  useEffect(() => { setAgreed(false); setUntouched(false); }, [consent, consentTo, typedTerms]);
   useEffect(() => { setMayArrange(false); }, [permission]);
   const unticked = (permission && !mayArrange) || (consent && !agreed);
   const [busy, setBusy] = useState(false);
@@ -168,7 +169,7 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, consen
       <div className={page ? `${footBar} ${who ? '' : besidePlus} space-y-2.5` : 'space-y-4'}>
         <Problem>{problem || unloaded || missing}</Problem>
         {note && !problem && !unloaded && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
-        {terms && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
+        {terms && !checkTyped && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
         {!waits && <button type="submit" className={primaryButton} disabled={busy || !stripe || !elements}><Busy on={busy}>{busy ? 'One moment' : typeof button === 'function' ? button(terms) : button}</Busy></button>}
         {waits && onClose && <button type="button" className={secondaryButton} onClick={onClose}>Close</button>}
       </div>
@@ -232,7 +233,7 @@ export default function CardForm({ bookingId, who, setupFor, read, cardReady, ch
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
       {cardOnly && <Problem>{cardOnly}</Problem>}
-      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      <Form cardReady={cardReady} checkTyped={cardOnly ? checkTyped : undefined} setupId={setup.setup_intent_id} payWith={setup.pay_with} consent={typedOnly ? terms?.text ?? null : consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
