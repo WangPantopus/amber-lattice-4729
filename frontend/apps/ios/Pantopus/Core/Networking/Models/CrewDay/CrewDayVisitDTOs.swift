@@ -156,7 +156,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var status: String
     let day: CrewDayOfferDTO
     let state: CrewDayStateDTO
-    @KeptList var actions: [CrewDayActionDTO]
+    @KeptPart var bank: CrewDayDebitDTO?
+    @KeptList private var offeredActions: [CrewDayActionDTO]
+    var actions: [CrewDayActionDTO] {
+        waitsForBank ? offeredActions.filter { !["looks_good", "pay", "fix_card"].contains($0.key) } : offeredActions
+    }
+
     let visit: When
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var request: Request?
@@ -205,7 +210,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var whoSees: [CrewDayLineOfWordsDTO]
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
+        case offeredActions = "actions"
+        case id, status, day, state, bank, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
         case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder, package
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
@@ -250,6 +256,13 @@ struct CrewDayApproveDTO: Decodable, Hashable {
 }
 
 struct CrewDayCardSetupDTO: Decodable, Hashable {
+    struct Offer: Decodable, Hashable {
+        let use: String
+        let wallets: [String]
+        let text: String?
+    }
+
+    @KeptPart var payWith: Offer?
     let setupIntentId: String
     let clientSecret: String
     @KeptPart var customerId: String?
@@ -259,6 +272,7 @@ struct CrewDayCardSetupDTO: Decodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case setupIntentId = "setup_intent_id"
         case clientSecret = "client_secret"
+        case payWith = "pay_with"
         case customerId = "customer_id"
         case ephemeralKey = "ephemeral_key"
         case publishableKey = "publishable_key"

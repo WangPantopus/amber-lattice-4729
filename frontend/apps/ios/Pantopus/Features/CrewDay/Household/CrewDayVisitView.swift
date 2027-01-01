@@ -149,6 +149,9 @@ struct CrewDayVisitView: View {
         case .receipt: receipt(visit, proxy: proxy)
         }
         if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
+        if let bank = visit.bank {
+            CrewDayDebitPanel(model: model, visit: visit, bank: bank).crewDaySection(.leading, 2)
+        }
     }
 
     @ViewBuilder
@@ -319,15 +322,6 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func standing(_ visit: CrewDayVisitDTO) -> some View {
         if let walk = visit.joining { CrewDayWalkUpCard(walk: walk, visit: visit) } else { state(visit) }
-    }
-
-    private func state(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let standing = visit.day.standing, !standing.label.isEmpty {
-                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
-            }
-            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
-        }
     }
 
     private func messages(_ visit: CrewDayVisitDTO) -> some View {
