@@ -83,12 +83,13 @@ class CrewDayBoardViewModel
         /** Check the displayed count once more in case a read arrived between composition and the tap. */
         fun confirm(shown: CrewDayDetailDto) {
             val now = state.value.loaded ?: return
-            val changed = shown.confirmWith != now.confirmWith || shown.committed != now.committed
-            if (!now.can.confirmEarly || changed || shown.money?.projectedNetCents != now.money?.projectedNetCents) {
+            val count = shown.confirmHomes
+            val changed = count != now.confirmHomes || shown.confirmWith != now.confirmWith
+            if (count == null || changed || shown.money?.projectedNetCents != now.money?.projectedNetCents) {
                 return say("The day changed. Check it again before confirming.")
             }
             step(CONFIRM, "Day confirmed.") {
-                when (val result = repository.confirm(dayId, shown.confirmWith?.homes)) {
+                when (val result = repository.confirm(dayId, count)) {
                     is NetworkResult.Success -> NetworkResult.Success(result.data.day)
                     is NetworkResult.Failure -> {
                         // Refusals already trigger a refresh. A lost reply may hide a committed decision.

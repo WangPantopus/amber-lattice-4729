@@ -126,19 +126,19 @@ private fun ConfirmSheet(
     onClose: () -> Unit,
 ) {
     // A quiet refresh may change the count or projection underneath the open sheet.
-    val count = day.confirmWith?.homes ?: day.committed
-    val shown = rememberSaveable(day.id) { count }
+    val count = day.confirmHomes
+    val shown by rememberSaveable(day.id) { mutableStateOf(count) }
     val projected by rememberSaveable(day.id) { mutableStateOf(day.money?.projectedNetCents) }
     val changed = count != shown || projected != day.money?.projectedNetCents
     val title =
         when {
             day.confirmed -> "Day confirmed"
-            !day.can.confirmEarly -> "Confirmation unavailable"
+            count == null -> "Confirmation unavailable"
             changed -> "The day changed"
-            else -> day.confirmWith?.title ?: "Go ahead with ${homes(count)}?"
+            else -> day.confirmWith?.title?.takeIf(String::isNotBlank) ?: "Go ahead with ${homes(count)}?"
         }
     CrewDaySheet(title, onClose, "crewDay.confirmSheet") {
-        if (!day.can.confirmEarly || changed || problem != null) {
+        if (count == null || changed || problem != null) {
             CrewDayProblem(problem)
             if (problem == null) CrewDayQuiet(if (changed) "Check the day again before confirming." else day.state.title)
             CrewDayButton("Back to the day", onClose)
