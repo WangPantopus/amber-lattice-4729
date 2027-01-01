@@ -263,7 +263,7 @@ struct CrewDayHomeRow: View {
         Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
         // The server still says "Working": what is finished and waits on this device is said first.
         if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage)
-            || CrewDayReports.shared.stops.waits(home.id) {
+            || CrewDayReports.shared.stops.isUnconfirmed(home.id) {
             CrewDayChip(text: "Not sent", tone: "warn")
         } else {
             CrewDayChip(text: home.state.label, tone: home.state.tone)

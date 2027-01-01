@@ -111,6 +111,12 @@ struct CrewDayProblemSheet: View {
         } + [Way(key: "messages", opening: .messages, title: "Message this home", icon: .messageCircle)]
     }
 
+    private var unsaved: CrewDayKeptStop? {
+        guard isSent, let place, let stop = reports.stops.stop(of: place.homeId),
+              reports.stops.issue(for: stop) != nil else { return nil }
+        return stop
+    }
+
     private var reasons: [CrewDayStopReason] {
         place?.reasons ?? []
     }
@@ -129,7 +135,9 @@ struct CrewDayProblemSheet: View {
             CrewDayCallManager(dayId: place?.dayId ?? dayId)
             if let reason { about(reason) } else if home == nil, place == nil { which } else { choices }
         } dock: {
-            if let reason {
+            if let unsaved, let issue = reports.stops.issue(for: unsaved) {
+                CrewDayStopSaveWarning(stop: unsaved, issue: issue)
+            } else if let reason {
                 CrewDayProblemNote(text: problem)
                 if reason == .hurt {
                     CrewDayIconButton(title: "Tell Pantopus and my manager", icon: .send, isBusy: isSent) { stop(reason) }
@@ -144,11 +152,11 @@ struct CrewDayProblemSheet: View {
         .environment(\.mainButtonKind, .business)
         // With signal the page behind can say who was told, so this waits for it, a few seconds at most: without an answer
         // that page says that nobody is known to have been told.
-        .onChange(of: isSent && reports.stops.sending != place?.homeId) { _, isOver in if isOver { onClose() } }
-        .task(id: isSent) {
-            guard isSent else { return }
+        .onChange(of: isSent && unsaved == nil && reports.stops.sending != place?.homeId) { _, isOver in if isOver { onClose() } }
+        .task(id: isSent && unsaved == nil) {
+            guard isSent, unsaved == nil else { return }
             try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { onClose() }
+            if !Task.isCancelled, unsaved == nil { onClose() }
         }
     }
 
