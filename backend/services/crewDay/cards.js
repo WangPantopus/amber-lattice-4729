@@ -93,6 +93,7 @@ const openFor = async (userId, about) => setupFor(await stripeService().getOrCre
  */
 async function paidParts(booking) {
   booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
+  if (!booking) return [];
   const extras = rules.extraHolds(booking);
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
   // One payment, on the card the visit has: it can't get another one once it is paid.
@@ -112,6 +113,7 @@ async function paidParts(booking) {
 /** Beside "Paid with": the card, or each card with its sum, and what it paid for where the card alone doesn't tell them apart. */
 async function paidWith(booking) {
   const parts = await paidParts(booking);
+  if (!parts.length) return 'Payment method private';
   if (parts.length === 1 && parts[0].label) return parts[0].label;
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
