@@ -21,6 +21,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayCredit
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -58,6 +59,7 @@ internal fun CrewDayWorkerRoute(
                 listOfNotNull(day.title, route?.total?.takeIf { it > 0 }?.let(::stops), day.windowText).joinToString(", "),
             )
             AddressNote(day)
+            day.credits.forEach { CrewDayCredit(it) }
         }
         CrewDayProblem(problem)
         OutOfReach(day, viewModel, actions)

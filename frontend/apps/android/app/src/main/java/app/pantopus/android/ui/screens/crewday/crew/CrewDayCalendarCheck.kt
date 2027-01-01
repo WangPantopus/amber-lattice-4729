@@ -43,9 +43,11 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +63,8 @@ class CrewDayCalendarViewModel
         private val crews: CrewTeamsRepository,
         private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayCalendarCheckDto>() {
+        internal val calendarReview = CrewCalendarReview { state.value.loaded != null }
+
         private val id: String = kept.get<String>(OFFER_ID_KEY).orEmpty()
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
@@ -73,6 +77,7 @@ class CrewDayCalendarViewModel
         val picked: StateFlow<String?> = kept.getStateFlow(PICKED_KEY, null)
 
         private var askedForTeams = false
+        private var askingForTeams: Job? = null
 
         fun pick(teamId: String) {
             kept[PICKED_KEY] = teamId
@@ -81,18 +86,32 @@ class CrewDayCalendarViewModel
         private fun lookForTeams() {
             if (askedForTeams) return
             askedForTeams = true
-            viewModelScope.launch {
-                when (val result = crews.teams(businessId)) {
-                    is NetworkResult.Success -> _teams.value = result.data.takeIf { it.on && it.teams.size > 1 }?.teams.orEmpty()
-                    // Refused (a 404 from an older server): no teams here. No answer: asked again.
-                    is NetworkResult.Failure -> askedForTeams = result.error.code in REFUSALS
+            askingForTeams =
+                viewModelScope.launch {
+                    when (val result = crews.teams(businessId)) {
+                        is NetworkResult.Success -> _teams.value = result.data.takeIf { it.on && it.teams.size > 1 }?.teams.orEmpty()
+                        // Refused (a 404 from an older server): no teams here. No answer: asked again.
+                        is NetworkResult.Failure -> askedForTeams = result.error.code in REFUSALS
+                    }
                 }
-            }
         }
 
         /** The day that opened; set right before [OPENED] is told. */
         var opened: String? = null
             private set
+
+        /** The offer itself is gone, or isn't this person's to answer. A team that is missing closes nothing. */
+        override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() {
+            askingForTeams?.cancel()
+            askedForTeams = false
+            _teams.value = emptyList()
+            kept[PICKED_KEY] = null
+            _heard.value = null
+            calendarReview.drop()
+            clearProblem()
+        }
 
         override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> {
             lookForTeams()
@@ -111,7 +130,7 @@ class CrewDayCalendarViewModel
             _heard.value = null
             viewModelScope.launch {
                 val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
-                val day = repository.confirmOffer(id, discoverable, other)
+                val day = calendarReview.submit { repository.confirmOffer(id, discoverable, other, it) }
                 working(null)
                 when (day) {
                     is NetworkResult.Success -> {
@@ -164,6 +183,7 @@ fun CrewDayCalendarScreen(
     onOpened: (dayId: String) -> Unit,
     viewModel: CrewDayCalendarViewModel = hiltViewModel(),
 ) {
+    CrewCalendarPrompt(viewModel.calendarReview)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
@@ -174,6 +194,11 @@ fun CrewDayCalendarScreen(
     var discoverable by rememberSaveable { mutableStateOf(false) }
     var declining by rememberSaveable { mutableStateOf(false) }
     var withdrawing by rememberSaveable { mutableStateOf(false) }
+    CrewDayWhenClosed(state) {
+        declining = false
+        withdrawing = false
+        discoverable = false
+    }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
