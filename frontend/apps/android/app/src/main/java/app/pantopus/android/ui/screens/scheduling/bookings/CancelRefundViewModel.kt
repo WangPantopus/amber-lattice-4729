@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.CancellationPaymentDto
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -112,7 +113,15 @@ class CancelRefundViewModel
         private val _committed = MutableStateFlow(false)
         val committed: StateFlow<Boolean> = _committed.asStateFlow()
 
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** Something to say once the sheet has closed: the booking had changed before this, and wasn't cancelled. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+
         private var owner: SchedulingOwner = SchedulingOwner.Personal
+
+        /** The booking the sheet was opened on: one somebody moved meanwhile isn't cancelled on this yes. */
+        private var reviewed: ReviewedBooking? = null
 
         fun open(
             owner: SchedulingOwner,
@@ -123,8 +132,10 @@ class CancelRefundViewModel
             alreadyCancelled: Boolean = false,
             refundIssued: Boolean = false,
             choices: List<CancelChoiceDto> = emptyList(),
+            reviewed: ReviewedBooking? = null,
         ) {
             this.owner = owner
+            this.reviewed = reviewed
             val paid = hasPayment && flags.paidSchedulingEnabled
             val credit = creditRedeemed && flags.paidSchedulingEnabled
             _state.value =
@@ -163,6 +174,10 @@ class CancelRefundViewModel
             _committed.value = false
         }
 
+        fun noticeConsumed() {
+            _notice.value = null
+        }
+
         fun selectReason(reason: String) {
             _state.update { it?.copy(selectedReason = reason, errorMessage = null) }
         }
@@ -195,7 +210,7 @@ class CancelRefundViewModel
             _state.update { it?.copy(submitting = true, errorMessage = null, errorSupportUrl = null) }
             val reason = composeReason(current)
             viewModelScope.launch {
-                when (val r = repo.cancelBooking(owner, bookingId, reason, current.selectedChoice)) {
+                when (val r = repo.cancelBooking(owner, bookingId, reason, current.selectedChoice, reviewed)) {
                     is NetworkResult.Success -> {
                         // Only the server knows what became of the money: a refund can still be on its way.
                         val money = r.data.booking.cancellationPayment
@@ -271,6 +286,12 @@ class CancelRefundViewModel
         }
 
         private fun applyError(error: NetworkError) {
+            val changed = errors.bookingChanged(error)
+            if (changed != null) {
+                _notice.value = changed
+                done()
+                return
+            }
             when (val decoded = errors.decode(error)) {
                 is SchedulingError.Generic ->
                     when (decoded.code) {

@@ -1,0 +1,52 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.data.api.models.scheduling
+
+import com.squareup.moshi.FromJson
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import com.squareup.moshi.ToJson
+
+/**
+ * The time and the person a booking showed when its change was decided (`reviewed` in the request). Another one by now
+ * answers `409 BOOKING_CHANGED`, and nothing is changed. An older server ignores it.
+ */
+data class ReviewedBooking(
+    val startAt: String,
+    /** Nobody has it yet: sent as null, or the server would compare the time alone. */
+    val hostUserId: String?,
+)
+
+/** What this booking shows now, to send with a change to it. */
+fun BookingDto.reviewed(): ReviewedBooking? = startAt?.let { ReviewedBooking(startAt = it, hostUserId = hostUserId) }
+
+/** Writes `host_user_id: null`, which Moshi leaves out by default. */
+class ReviewedBookingJsonAdapter {
+    @ToJson
+    fun toJson(
+        writer: JsonWriter,
+        value: ReviewedBooking?,
+    ) {
+        if (value == null) {
+            writer.nullValue()
+            return
+        }
+        val previous = writer.serializeNulls
+        writer.serializeNulls = true
+        try {
+            writer.beginObject()
+            writer.name("start_at").value(value.startAt)
+            writer.name("host_user_id").value(value.hostUserId)
+            writer.endObject()
+        } finally {
+            writer.serializeNulls = previous
+        }
+    }
+
+    /** Requests only; Moshi wants both directions. */
+    @FromJson
+    fun fromJson(reader: JsonReader): ReviewedBooking? {
+        reader.skipValue()
+        return null
+    }
+}

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
-import CouponField from '@/components/money/CouponField';
+import { businessMoney, getAuthToken, guestCheckout } from '@pantopus/api';
+import CouponField, { bindCoupon, type CouponSheet } from '@/components/money/CouponField';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -33,7 +33,7 @@ export default function CounterClient({ username }: { username: string }) {
   const [memo, setMemo] = useState('');
   const [quote, setQuote] = useState<businessMoney.Quote | null>(null);
   const [choice, setChoice] = useState<TipChoice>(null);
-  const [sheet, setSheet] = useState<businessMoney.PaymentSheet | null>(null);
+  const [sheet, setSheet] = useState<CouponSheet | null>(null);
   const [paid, setPaid] = useState<businessMoney.PaidScreen | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -230,7 +230,7 @@ export default function CounterClient({ username }: { username: string }) {
       const started = await businessMoney.startCounterPay(page.business.id, { amount_cents: amount, tip_cents: tipCents, memo: memo || null,
         expected_total_cents: totalCents, client_request_id: mine.key, ...(couponId ? { offer_redemption_id: couponId } : {}) });
       keepAttempt({ ...mine, invoiceId: started.invoice_id ?? null });
-      setSheet(started);
+      setSheet(bindCoupon(started, mine.coupon, mine.offer));
     } catch (error) {
       const problem = apiError(error);
       // It went through before, and only the answer was lost: its paid screen, not another payment.
@@ -342,8 +342,7 @@ export default function CounterClient({ username }: { username: string }) {
               purchaseScope={mineScope} confirm={() => confirmAsMe(sheet.invoice_id as string)} onPaid={() => setSheet(null)}
               onCancel={() => {
                 setSheet(null);
-                // Backing out lets the coupon go, so it can be used in store or on another try.
-                if (couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+                sheet.releaseCoupon?.();
               }} />
           )}
         </section>

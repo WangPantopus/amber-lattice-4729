@@ -144,8 +144,8 @@ enum CrewDayEndpoints {
     }
 
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
-    static func read(visit id: String) -> Endpoint {
-        Endpoint(method: .get, path: visit(id))
+    static func read(visit id: String, fresh: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: visit(id), cachePolicy: fresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy)
     }
 
     /// `POST /visits/:id/details`: which home, what fits it and its note. Route `backend/routes/crewDays.js:86`.

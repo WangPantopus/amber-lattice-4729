@@ -556,10 +556,15 @@ function startJobs(options = {}) {
   // left half done is finished with Stripe's word for it. And apart from that, once an hour, a second look at all of them that shares no code with it.
   scheduleCron('*/2 * * * *', wrapJob('item-holds', () => require('./jobLock').withJobLock('item-holds', 10 * 60, async () => {
     // What finishes a hold never waits for what sends an offer.
-    const [sent, swept] = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep()]);
-    for (const one of [sent, swept]) if (one.status === 'rejected') throw one.reason;
+    // And a helper whom Pantopus books by itself: what a stop left of that, and what the clock does after a booking (21-hiring-hold-contract.md).
+    const bookings = async () => { await require('../services/deals/spend/taskHold').sweep(); await require('../services/deals/spend/taskWatchman').settleStops(); await require('../services/deals/spend/taskAfter').sweep(); };
+    const all = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep(), bookings()]);
+    for (const one of all) if (one.status === 'rejected') throw one.reason;
   })), { scheduled: true, timezone: 'UTC' });
-  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, () => require('../services/marketplace/holdWatchman').watch())), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, async () => {
+    const both = await Promise.allSettled([require('../services/marketplace/holdWatchman').watch(), require('../services/deals/spend/taskWatchman').watch()]);
+    for (const one of both) if (one.status === 'rejected') throw one.reason;
+  })), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace handovers that wait for a person ───
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
@@ -1251,6 +1256,14 @@ function startJobs(options = {}) {
   // Hourly, after the travel dates are brought up to date: forgets what was kept of trips that are long over
   // (services/away). Whatever the switch home_while_away says.
   scheduleCron('40 * * * *', wrapJob('homeWhileAway', () => require('../services/away').tidy()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // Cleanup depends on the stored deadline and holds, even when delivery
+  // has since been switched off or the key is unavailable. The database
+  // locks each due order and skips rows another worker is processing.
+  scheduleCron('34 * * * *', wrapJob('orderAddressSweep', () => require('../services/businessCommerce/orderAddress').sweep()), {
     scheduled: true,
     timezone: 'UTC',
   });

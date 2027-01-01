@@ -91,6 +91,13 @@ const unscheduled = (row) => row.quote.status === 'accepted' && ['cancelled', 'd
 /** An accepted job with a visit on the calendar now. */
 const visitBooked = (row) => ['pending', 'confirmed'].includes(row.visit?.status);
 
+// A quote's time goes on the calendar right after it is accepted, tried again for about ten seconds (quotes.bookVisit).
+const BOOKING_MS = 20 * 1000;
+
+/** An accepted job whose coming time never got on the business's calendar: it was taken, or couldn't be put there. */
+const notBooked = (row, now) => row.quote.status === 'accepted' && !row.quote.booking_id && Date.parse(row.quote.start_at) > now
+  && require('../scheduling/schedulingShared').schedulingOn();
+
 /** For a coming visit at the customer's: { address } as they gave it, null until they do. Null for any other visit. */
 function visitAddressOf(row, now = Date.now()) {
   const comesToThem = visitBooked(row) && Date.parse(row.visit.end_at) > now && require('../scheduling/bookingPlace').whereOf(row.visit) === 'customer';
@@ -248,6 +255,13 @@ function visitTextFor(row, role, zone) {
   return `No new time is booked yet. Pick a new visit by ${day}, or ${first}'s ${held} deposit will automatically be refunded.`;
 }
 
+/** What the card says of a time that isn't on the calendar; null while it is still being put there. */
+function notBookedTextFor(row, role, now, businessName) {
+  if (!notBooked(row, now) || now - Date.parse(row.quote.accepted_at) < BOOKING_MS) return null;
+  return role === 'customer' ? `This time isn't booked yet. ${businessName || 'The business'} needs to book it or pick another time.`
+    : "This visit isn't booked yet. Pick a time for it.";
+}
+
 /** The card for the `customer` or the `business` side. */
 function cardFromRow(row, role, now = Date.now()) {
   const { quote } = row;
@@ -300,7 +314,7 @@ function cardFromRow(row, role, now = Date.now()) {
     withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel job',
     // What calling the job off gives back, for the confirmation of the button that does it.
     cancel_text: (withdraw && state === 'accepted') || cancelJob ? cancelTextFor(row, role) : null,
-    visit_text: off ? visitTextFor(row, role, zone) : null,
+    visit_text: off ? visitTextFor(row, role, zone) : notBookedTextFor(row, role, now, business.name),
     // While an unscheduled job's deposit is held: when it comes back by itself.
     refund_deadline: refundDeadlineOf(row),
     // The customer's button: the founder's words while there is a deposit to give back.
@@ -319,7 +333,7 @@ function cardFromRow(row, role, now = Date.now()) {
       withdraw,
       bill: staff && row.can_bill && state === 'accepted' && balanceState === 'not_billed',
       done: staff && row.can_quote && state === 'accepted' && balanceState === 'none',
-      add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now,
+      add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now && !notBooked(row, now),
       // Only while the customer can really post one (can_review_job); a business's own block doesn't stop it.
       review: role === 'customer' && state === 'done' && row.can_review === true,
       book_visit: bookVisit,
@@ -377,6 +391,6 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 }
 
 module.exports = {
-  visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
   cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };
