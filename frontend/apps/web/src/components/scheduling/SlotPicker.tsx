@@ -29,6 +29,7 @@ import {
 import clsx from "clsx";
 import type { BookingSlot } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
+import { useHydrated } from "@/hooks/useHydrated";
 import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 import { Toggle } from "./hub/ui";
 import ErrorState from "@/components/ui/ErrorState";
@@ -83,10 +84,10 @@ interface SlotPickerProps {
   /** Disable picking (e.g. past the reschedule cutoff). */
   disabled?: boolean;
   /**
-   * "Get notified when times open" in an empty month. The button renders only
+   * "Get notified when times open" in an empty month or on a day with no times. The button renders only
    * when a handler is passed, so it never shows without doing anything.
    */
-  onNotifyMe?: () => void;
+  onNotifyMe?: (day?: string) => void;
   /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
   onAskDay?: (day: string) => void;
   /**
@@ -369,7 +370,21 @@ function SlotGroup({
   );
 }
 
-export default function SlotPicker({
+// The server's clock may show a different day or month. Mount the calendar
+// with the browser's actual zone or the one already chosen for this visit.
+export default function SlotPicker(props: SlotPickerProps) {
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div role="status" className="h-64 rounded-2xl bg-app-surface-muted motion-safe:animate-pulse">
+        <span className="sr-only">Loading times</span>
+      </div>
+    );
+  }
+  return <BookingCalendar {...props} />;
+}
+
+function BookingCalendar({
   slug,
   eventTypeSlug,
   manageToken,
@@ -404,10 +419,9 @@ export default function SlotPicker({
   // The general waitlist does not promise to respect a private calendar filter.
   const onNotifyMe = limited ? undefined : notify;
 
-  const now = new Date();
-  const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: initialDay ? Number(initialDay.slice(0, 4)) : now.getFullYear(),
-    month: initialDay ? Number(initialDay.slice(5, 7)) - 1 : now.getMonth(),
+  const [cursor, setCursor] = useState(() => {
+    const day = initialDay || todayKeyInTz(tz);
+    return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) - 1 };
   });
 
   const [slotsByDay, setSlotsByDay] = useState<Record<string, BookingSlot[]>>(
@@ -831,8 +845,9 @@ export default function SlotPicker({
               {onNotifyMe && (
                 <button
                   type="button"
-                  onClick={onNotifyMe}
-                  className="inline-flex h-10 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
+                  onClick={() => onNotifyMe()}
+                  disabled={disabled}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
                 >
                   <Bell className="h-[14px] w-[14px]" aria-hidden />
                   Get notified when times open
@@ -938,6 +953,17 @@ export default function SlotPicker({
             >
               See next available
             </button>
+            {onNotifyMe && selectedDay && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onNotifyMe(selectedDay)}
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface text-sm font-semibold text-app-text"
+              >
+                <Bell className="h-4 w-4" aria-hidden />
+                Join the waitlist for this day
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

@@ -6,9 +6,10 @@ import { AlertCircle, ChevronRight, Gift, Store } from 'lucide-react';
 import type { GiftCard } from '@pantopus/api/endpoints/giftCards';
 import type { LoyaltyCard } from '@pantopus/api/endpoints/loyalty';
 import ClaimGiftCard from '@/components/giftCards/ClaimGiftCard';
+import LowBalanceSwitch from '@/components/giftCards/LowBalanceSwitch';
 import { dealText, rewardsText } from '@/components/loyalty/loyaltyWords';
 import PunchCard from '@/components/loyalty/PunchCard';
-import { useMyGiftCards, useMyLoyaltyCards } from '@/components/loyalty/useRewards';
+import { useMyGiftCardList, useMyLoyaltyCards } from '@/components/loyalty/useRewards';
 import { HEADING, Spinner } from './transactions';
 import { EmptyWays } from './WarmEmpty';
 
@@ -76,18 +77,19 @@ function Money({ card }: { card: GiftCard }) {
 /** What a person has at businesses: their loyalty cards, with the rewards that are ready, and, while they are on, gift cards. */
 export default function RewardsList({ signedIn, nothing }: { signedIn: boolean; nothing: ReactNode }) {
   const cards = useMyLoyaltyCards({ enabled: signedIn });
-  const money = useMyGiftCards({ enabled: signedIn });
+  const money = useMyGiftCardList({ enabled: signedIn });
   const none = cards.data === null && money.data === null;
   // A read that failed with nothing to show from before. (Null is an answer: this server, or this person, has none.)
   const cardsFailed = cards.isError && cards.data === undefined;
   const moneyFailed = money.isError && money.data === undefined;
   const tryAgain = () => { if (cards.isError) void cards.refetch(); if (money.isError) void money.refetch(); };
   // A link to the gift cards lands on them once they are here.
-  const here = Array.isArray(money.data);
+  const gifts = money.data?.gift_cards ?? null;
+  const here = gifts !== null;
   useEffect(() => { if (here && window.location.hash === '#gift-cards') document.getElementById('gift-cards')?.scrollIntoView(); }, [here]);
 
   if (!signedIn || cards.isPending || money.isPending) return <Spinner tone="violet" />;
-  if ((cardsFailed || moneyFailed) && !Array.isArray(cards.data) && !Array.isArray(money.data)) {
+  if ((cardsFailed || moneyFailed) && !Array.isArray(cards.data) && !gifts) {
     // Nothing of either came: the whole segment says so.
     return (
       <div className="py-16 text-center" role="alert" data-testid="rewards-failed">
@@ -120,11 +122,13 @@ export default function RewardsList({ signedIn, nothing }: { signedIn: boolean; 
           )}
         </section>
       )}
-      {money.data && (
+      {gifts && (
         <section id="gift-cards" aria-labelledby="my-gift-cards" className="scroll-mt-20">
           <h2 id="my-gift-cards" className={HEADING}>Gift cards</h2>
           <div className="space-y-3">
-            {money.data.length > 0 && <ul className="space-y-3">{money.data.map((card) => <Money key={card.id} card={card} />)}</ul>}
+            {gifts.length > 0 && money.data?.about_text && <p className="text-sm text-app-text-secondary" data-testid="gift-cards-about">{money.data.about_text}</p>}
+            {gifts.length > 0 && <ul className="space-y-3">{gifts.map((card) => <Money key={card.id} card={card} />)}</ul>}
+            {money.data?.low_balance && (gifts.length > 0 || money.data.low_balance.on) && <LowBalanceSwitch reminder={money.data.low_balance} />}
             <ClaimGiftCard />
           </div>
         </section>

@@ -544,11 +544,12 @@ function refundText(eventType) {
   const { money } = require('../businessMoney/shared');
   const paid = chargeNowCents(eventType);
   if (!paid) return null;
-  if (eventType.allow_invitee_cancel === false) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.`;
   const visit = { owner_type: 'business', status: 'confirmed', start_at: new Date(0).toISOString(), policy_snapshot: eventType };
   const late = cancelRefundCents(visit, paid, 0);
   const missed = missedRefundCents(visit, paid);
-  const ifMissed = missed >= late ? '' : ` If you miss it, ${missed > 0 ? `you get ${money(missed)} back` : "it isn't refunded"}.`;
+  const noCancel = eventType.allow_invitee_cancel === false;
+  const ifMissed = !noCancel && missed >= late ? '' : ` If you miss it, ${missed > 0 ? `you get ${money(missed)} back` : "it isn't refunded"}.`;
+  if (noCancel) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.${ifMissed}`;
   if (late >= paid) return `Cancel any time before your visit and get your ${money(paid)} back.${ifMissed}`;
   const inTime = `up to ${spanText(-freeCancelUntilMs(eventType, 0) / 60000)} before your visit${eventType.requires_approval ? ', or before the business accepts,' : ''}`;
   const after = late > 0 ? `you get ${money(late)} back, or all of it if the business cancels` : "it isn't refunded unless the business cancels";

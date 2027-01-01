@@ -50,7 +50,8 @@ final class CrewDayFormModel {
         var until = CrewDayClock.time("14:00")
         var hasOtherWork = false
         var busy: [Hours] = []
-        var minutesPerHome = 45
+        /// Nil until the crew says it: here, or in its usual terms.
+        var minutesPerHome: Int?
         var hasRainDate = false
         var rainDate: Date?
         var rainFrom = CrewDayClock.time("08:00")
@@ -61,6 +62,8 @@ final class CrewDayFormModel {
         var decideBy: Date?
         var isDiscoverable = false
         var replyHours = 24
+        /// How long an offer to a shared street stands; nil until the crew picks something else than usual.
+        var offerDays: Int?
         var tax = ""
         /// Minutes for one trip, as typed: driving there and back, and setting up. Nobody has to say them.
         var drive = ""
@@ -77,11 +80,10 @@ final class CrewDayFormModel {
         var addOns: [CrewDayPriceInput] = []
         /// To the homes, with an offer.
         var note = ""
+        /// Which team goes and what it brings; nil until picked, and for all the team has.
+        var teamId: String?
+        var equipment: [String]?
     }
-
-    static let reach: [(value: Int, words: String)] = [
-        (200, "Just this street"), (400, "A few blocks"), (800, "About half a mile")
-    ]
 
     let businessId: String
     let start: CrewDayStart
@@ -89,10 +91,14 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
     var onDate: CrewDayJobsDTO?
+    /// Daylight and the people, asked for the hours as they stand: of the visit, and of its rain date.
+    var check: CrewDayDateLook?
+    var rainCheck: CrewDayDateLook?
     /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
     var onRainDate: CrewDayJobsDTO?
     /// The hours the form began with, and the last ones a date brought: as long as they stand, nobody chose any.
@@ -115,11 +121,6 @@ final class CrewDayFormModel {
         self.start = start
         self.editing = editing
         if isGap { draft.hasOtherWork = true }
-    }
-
-    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
-    var isGap: Bool {
-        start == .remaining
     }
 
     var list: CrewDayListDTO? {
@@ -159,10 +160,13 @@ final class CrewDayFormModel {
             if let from {
                 let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(from))
                 draft = Self.draft(of: day, repeats: editing == nil)
+                // In the pilot the minutes are said by every crew, and don't stand for other work.
+                if list.pilot?.isOn == true, list.pilot?.takesPart == true { draft.hasOtherWork = !draft.busy.isEmpty }
                 saved = editing == nil ? nil : day
             } else {
                 begin(list)
             }
+            await readTeams(list)
             phase = .loaded(list)
             fillPlaces()
             original = draft
@@ -213,6 +217,7 @@ final class CrewDayFormModel {
             }
         }
         startAsNextRoute(list.pilot)
+        startMinutes(list)
         given = terms
     }
 
@@ -236,7 +241,7 @@ final class CrewDayFormModel {
         draft.until = CrewDayClock.time(form.windowEnd)
         draft.busy = repeats ? [] : form.busy.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         draft.hasOtherWork = !draft.busy.isEmpty || form.minutesPerHome != nil
-        draft.minutesPerHome = form.minutesPerHome ?? 45
+        draft.minutesPerHome = form.minutesPerHome
         if let rain = day.offer.rainDate, !repeats {
             draft.hasRainDate = true
             draft.rainDate = CrewDayClock.date(rain.date)
@@ -296,7 +301,7 @@ final class CrewDayFormModel {
         }
         if draft.date == nil { return "Pick the date." }
         if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
-        return nil
+        return missingTeam ?? missingMinutes
     }
 
     /// What is missing before it can be sent; nil once nothing is.
@@ -305,6 +310,7 @@ final class CrewDayFormModel {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
         if !hasPrice { return "Set at least one price." }
+        if let unpriced { return "Give \(unpriced) a price, or choose the private quote." }
         if hasUnsaidCatalogTax { return "Say whether sales tax is in your catalog price." }
         return goesOut && !isTaxSaid ? "Say how much sales tax is inside your prices, or that this work isn't taxed." : nil
     }
@@ -349,7 +355,8 @@ final class CrewDayFormModel {
             }
             if let offered {
                 let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
-                let body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                var body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                if pool != nil { body.days = offerDays }
                 let answer: CrewDayProposalAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.offer(toRequest: offered, body))
                 changed()
                 return answer.offer.id
@@ -362,6 +369,7 @@ final class CrewDayFormModel {
             return day.id
         } catch {
             problem = CrewDayErrors.message(error)
+            await askTeamAgain(after: error)
             return nil
         }
     }
@@ -420,7 +428,8 @@ extension CrewDayFormModel {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
-        return taxRateBp == nil || (hasPrice && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
+        if missingMinutes != nil { return CrewDayFormMinutes.place }
+        return taxRateBp == nil || (hasPrice && unpriced == nil && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
     /// The offer as homes will read it.
@@ -439,7 +448,7 @@ extension CrewDayFormModel {
             outsideOnly: draft.isOutside,
             prices: (draft.prices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
                 .filter { !$0.0.label.trimmingCharacters(in: .whitespaces).isEmpty }
-                .map { .init(label: $0.1 + $0.0.label, cents: $0.0.needsLook ? nil : $0.0.priceCents) },
+                .map { .init(typed: $0.0, before: $0.1) },
             taxRateBp: taxRateBp ?? 0,
             feePct: list?.feePct,
             rain: draft.hasRainDate ? draft.rainDate.map {
@@ -482,5 +491,6 @@ extension CrewDayFormModel {
             draft.included = included(for: service, in: list).map(Line.init(text:))
         }
         draft.service = service
+        startMinutes(list)
     }
 }
