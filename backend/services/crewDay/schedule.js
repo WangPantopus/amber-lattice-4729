@@ -188,6 +188,8 @@ async function runDeadlines({ now = new Date() } = {}) {
   Object.assign(result, await require('./offers').run());
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
   Object.assign(result, await require('./pool').run(now.getTime()));
+  Object.assign(result, await require('./reservations').run(now.getTime()).catch((err) => { logger.warn('crewDay.reservations_later', { error: err.message }); return { reservations_ended: 0 }; }));
+  Object.assign(result, await require('./tripGroups').run(now).catch((err) => { logger.warn('crewDay.groups_later', { error: err.message }); return { groups_sent: 0 }; }));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
