@@ -11,10 +11,12 @@ import SwiftUI
 struct CrewDayActionButton: View {
     let action: CrewDayActionDTO
     var busy: String?
+    /// False while something else on the page has to be answered first: one main button at a time.
+    var mayBeMain = true
     let perform: @MainActor () -> Void
 
     var body: some View {
-        switch action.style {
+        switch !mayBeMain && action.style == "primary" ? "secondary" : action.style {
         case "primary":
             PrimaryButton(title: action.label, isLoading: busy == action.key, isEnabled: busy == nil) { perform() }
                 .accessibilityIdentifier("crewDay.action.\(action.key)")
@@ -65,10 +67,12 @@ struct CrewDayIconButton: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    /// Chosen: drawn like a ticked box.
+    var isOn = false
     let perform: @MainActor () -> Void
 
     var body: some View {
-        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy) }
+        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy, isOn: isOn) }
             .buttonStyle(.plain)
             .disabled(isBusy)
     }
@@ -78,6 +82,7 @@ struct CrewDayIconLabel: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    var isOn = false
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -95,8 +100,11 @@ struct CrewDayIconLabel: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 46)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+        .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOn ? Theme.Color.primarySolid : Theme.Color.appBorderStrong, lineWidth: isOn ? 1.5 : 1)
+        )
         .contentShape(Rectangle())
         .pointerLift(cornerRadius: Radii.lg)
     }
@@ -239,6 +247,7 @@ struct CrewDayTextBox: View {
     var keyboard: UIKeyboardType = .default
     var identifier: String
     @FocusState private var isTyping: Bool
+    @Environment(CrewDaySheetTyping.self) private var inSheet: CrewDaySheetTyping?
 
     var body: some View {
         CrewDayField(label: label, hint: hint, problem: problem) {
@@ -252,7 +261,12 @@ struct CrewDayTextBox: View {
                 .accessibilityIdentifier(identifier)
                 .crewDayBox(isTyping: $isTyping, isWrong: problem != nil)
         }
-        .onChange(of: text) { _, now in if now.count > limit { text = String(now.prefix(limit)) } }
+        .id(identifier)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in if isTyping { inSheet?.show(identifier) } }
+        .onChange(of: text) { _, now in
+            if now.count > limit { text = String(now.prefix(limit)) }
+            if isTyping { inSheet?.show(identifier) }
+        }
     }
 }
 
@@ -262,6 +276,10 @@ struct CrewDayDollarBox: View {
     @Binding var cents: Int?
     var placeholder = ""
     var hint: String?
+    /// Nothing at all is an answer here: "$0".
+    var takesZero = false
+    /// Something is typed that is no amount.
+    var isUnread: Binding<Bool>?
     var identifier: String
     @State private var typed = ""
     @FocusState private var isTyping: Bool
@@ -284,7 +302,9 @@ struct CrewDayDollarBox: View {
         .onChange(of: typed) { _, now in
             let amount = now.filter { $0.isNumber || $0 == "." || $0 == "," }
             if amount != now { typed = amount }
-            cents = BusinessMoneyFormat.cents(fromDollars: amount)
+            let isZero = amount.contains("0") && !amount.contains { $0.isNumber && $0 != "0" }
+            cents = takesZero && isZero ? 0 : BusinessMoneyFormat.cents(fromDollars: amount)
+            isUnread?.wrappedValue = !amount.isEmpty && cents == nil
         }
     }
 }

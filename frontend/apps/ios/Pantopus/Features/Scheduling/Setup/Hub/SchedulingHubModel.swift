@@ -282,7 +282,7 @@ final class SchedulingHubModel {
             phase = .error("Couldn't load your bookings. Try again.")
         } else {
             phase = eventTypes.isEmpty ? .empty : .loaded
-            if !eventTypes.isEmpty { await refreshPreviewTimes(owner: fetchOwner, generation: generation) }
+            if isLive, !eventTypes.isEmpty { await refreshPreviewTimes(owner: fetchOwner, generation: generation) }
         }
     }
 
@@ -348,7 +348,7 @@ final class SchedulingHubModel {
     // MARK: Pause / resume
 
     func setPaused(_ paused: Bool) async {
-        guard canEdit else { return }
+        guard canEdit, isLive else { return }
         let requestOwner = owner
         let generation = fetchGeneration
         let previous = isPaused
@@ -447,7 +447,12 @@ final class SchedulingHubModel {
         return slug.isEmpty ? "pantopus.com/book/…" : "pantopus.com/book/\(slug)"
     }
 
+    var isLive: Bool {
+        page?.isLive == true
+    }
+
     var bookingShareURL: String {
+        guard isLive else { return "" }
         let slug = page?.slug ?? ""
         return slug.isEmpty ? "" : "https://pantopus.com/book/\(slug)"
     }
@@ -732,5 +737,17 @@ extension SchedulingTime {
     static func timeZoneOrCurrent(_ identifier: String?) -> TimeZone {
         if let identifier, let tz = TimeZone(identifier: identifier) { return tz }
         return .current
+    }
+}
+
+extension SchedulingHubModel {
+    var repeatServices: [EventTypeDTO] {
+        guard owner == .personal, canEdit else { return [] }
+        return eventTypes.filter { $0.isActive == true && ($0.defaultDuration ?? 0) > 0 }
+    }
+
+    func openRepeatVisits(for service: EventTypeDTO) {
+        guard repeatServices.contains(service) else { return }
+        push(.recurringSetup(owner: owner, eventTypeId: service.id))
     }
 }

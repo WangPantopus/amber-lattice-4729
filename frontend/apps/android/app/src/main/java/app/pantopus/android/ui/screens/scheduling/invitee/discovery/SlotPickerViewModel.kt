@@ -15,6 +15,8 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,22 +71,27 @@ class SlotPickerViewModel
         private var selectedHostId: String? = null
 
         fun start(pickerArgs: SlotPickerArgs) {
-            if (started && this::args.isInitialized && args == pickerArgs) return
+            if (started && this::args.isInitialized && args == pickerArgs) {
+                if (args.opening != null) fetchMonth()
+                return
+            }
             started = true
             opened = false
             args = pickerArgs
-            monthSlots = emptyList()
-            takenSlotStart = null
             tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
-            visibleMonth = YearMonth.now(zone())
-            selectedDay = null
+            val preferred = pickerArgs.preferredDay
+            visibleMonth = preferred?.let { YearMonth.from(it) } ?: YearMonth.now(zone())
+            selectedDay = preferred?.dayOfMonth
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
+            monthSlots = emptyList()
+            takenSlotStart = null
             val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
             // A time already gone, or further off than anybody books, is no time to look up: this month as usual.
             val now = Instant.now()
             val near = wanted != null && wanted.isAfter(now) && wanted.isBefore(now.plus(WANTED_WITHIN_DAYS, ChronoUnit.DAYS))
+            if (args.opening != null) takenSlotStart = args.wantedStart.takeUnless { near }
             if (wanted != null && near) fetchWanted(wanted) else fetchMonth()
         }
 
@@ -98,7 +105,9 @@ class SlotPickerViewModel
                     emitContent(slotsLoading = true)
                     val slots = loadSlots(visibleMonth) ?: return@launch
                     val slot = slots.firstOrNull { startOf(it) == wanted }
-                    if (slot == null && visibleMonth != thisMonth) {
+                    if (slot == null && args.opening != null) {
+                        takenSlotStart = args.wantedStart
+                    } else if (slot == null && visibleMonth != thisMonth) {
                         visibleMonth = thisMonth
                         fetchMonth()
                         return@launch
@@ -151,11 +160,13 @@ class SlotPickerViewModel
                     to = day.plusDays(2).toString(),
                     tz = tzId,
                     asked = day.toString(),
+                    durationMin = args.opening?.minutes,
                 )
             }
         }
 
         fun selectSlot(slot: SlotDto) {
+            if (args.opening != null && !canChoose(slot)) return
             selectedSlotStart = slot.start
             takenSlotStart = null // selecting a new slot dismisses any prior taken-badge
             emitContent(slotsLoading = false)
@@ -233,6 +244,11 @@ class SlotPickerViewModel
                 }
         }
 
+        private fun keepPreferredDay(): Boolean {
+            val day = args.preferredDay ?: return false
+            return tzId == args.placeTimezone && visibleMonth == YearMonth.from(day) && selectedDay == day.dayOfMonth
+        }
+
         private fun fetchMonth() {
             fetchJob?.cancel()
             fetchJob =
@@ -242,8 +258,13 @@ class SlotPickerViewModel
                     if (slots == null) return@launch
                     monthSlots = slots
                     val available = availableDaysIn(visibleMonth, offered(slots))
+                    if (args.opening != null && selectedSlotStart != null && offered(slots).none { it.start == selectedSlotStart }) {
+                        takenSlotStart = selectedSlotStart
+                        selectedSlotStart = null
+                    }
                     selectedDay =
                         when {
+                            keepPreferredDay() -> selectedDay
                             selectedDay != null && selectedDay in available -> selectedDay
                             available.isNotEmpty() -> available.min()
                             else -> null
@@ -274,7 +295,20 @@ class SlotPickerViewModel
             } else {
                 val asked = "page".takeUnless { opened }
                 opened = true
-                when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId, asked)) {
+                val service = args.eventTypeSlug.orEmpty()
+                val result = repo.publicGetSlots(args.slug.orEmpty(), service, from, to, tzId, asked, args.opening?.minutes)
+                currentCoroutineContext().ensureActive()
+                val link = args.opening
+                if (link != null && result is NetworkResult.Success) {
+                    val slots = link.slots(result.data, service, selectedHostId)
+                    if (slots == null) {
+                        _state.value = SlotPickerUiState.Error("This opening changed. Go back to check the service again.")
+                    } else {
+                        readHosts(result.data.hosts)
+                    }
+                    return slots
+                }
+                when (val r = result) {
                     is NetworkResult.Success -> {
                         readHosts(r.data.hosts)
                         if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots
@@ -340,7 +374,16 @@ class SlotPickerViewModel
         }
 
         /** The chosen slot object (for the hand-off), resolved from the stored UTC start. */
-        fun selectedSlot(): SlotDto? = selectedSlotStart?.let { start -> monthSlots.firstOrNull { it.start == start } }
+        fun selectedSlot(): SlotDto? =
+            selectedSlotStart?.let { start ->
+                monthSlots.firstOrNull { it.start == start && (args.opening == null || canChoose(it)) }
+            }
+
+        private fun canChoose(slot: SlotDto): Boolean {
+            val content = _state.value as? SlotPickerUiState.Content ?: return false
+            if (selectedHostId != null && hosts.none { it.id == selectedHostId }) return false
+            return !content.slotsLoading && slot in content.daySlots && startOf(slot)?.isAfter(Instant.now()) == true
+        }
 
         private fun zone(): ZoneId = runCatching { ZoneId.of(tzId) }.getOrDefault(ZoneId.systemDefault())
 

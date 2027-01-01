@@ -88,7 +88,16 @@ enum CheckoutLinks {
         case let .bookPage(slug): path = ["book", slug]
         case let .bookService(slug, service, _, slot):
             path = ["book", slug, service]
-            if let slot { query = [URLQueryItem(name: "slot", value: slot.formatted(.iso8601))] }
+            if let slot, let minutes = slot.minutes {
+                let format = ISO8601DateFormatter()
+                format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                query = [
+                    URLQueryItem(name: "opening", value: format.string(from: slot.start)),
+                    URLQueryItem(name: "minutes", value: String(minutes))
+                ]
+            } else if let slot {
+                query = [URLQueryItem(name: "slot", value: slot.start.formatted(.iso8601))]
+            }
         case let .bookOnce(token): path = ["book", "o", token]
         case let .manageBooking(token): path = ["booking", token]
         default: return
@@ -113,7 +122,7 @@ enum CheckoutLinks {
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
-            if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
+            if let slot { BookingSlotAsk.want(slot.start, slug: slug, eventTypeSlug: service, minutes: slot.minutes) }
             shown.coupon = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,

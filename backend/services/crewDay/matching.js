@@ -7,11 +7,16 @@
  * crew's calendar (its phone jobs are its own) or how reliable somebody is.
  *
  * Asking by hand and the daily look (requests.keepLooking) follow one rule: three crews at a time, three more after a day.
+ *
+ * Homes hear from us in time, also when there is no news: two days after the last thing they heard, and once they heard that there is
+ * none, a week after. With CREW_DAY_NEXT_WORD=on they read that time on their page, and the clock keeps it when nobody at Pantopus did.
+ * Anything else: it is staff's deadline alone, homes read no time, and nothing is sent by itself.
  */
 
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
 const crews = require('./crews');
@@ -28,6 +33,12 @@ const nowIso = () => new Date().toISOString();
 const SHOWN = 12;
 // Homes hear from us within this long of the last thing they heard.
 const UPDATE_HOURS = 48;
+const AGAIN_HOURS = 7 * 24;
+// Between these hours, where the street is. The clock sends within the last hour before the time that was said.
+const WORD = { from: 9, to: 18 };
+const SEND_BEFORE_MS = 60 * 60 * 1000;
+const AT_ONCE = 50;
+const promises = () => String(process.env.CREW_DAY_NEXT_WORD || '').trim() === 'on';
 const TELL_AGAIN_HOURS = 12;
 const HEARD = ['request_created', 'offer_sent', 'offer_declined', 'offer_opened', 'request_told_homes'];
 
@@ -77,26 +88,45 @@ async function reasonsOf(request, found) {
   });
 }
 
-/** When the homes of these requests last heard from us: request id → when. */
+/** What the homes of these requests last heard from us: request id → { at, kind }. */
 async function heardOf(requests_) {
   const heard = new Map();
-  const pages = await Promise.all(crews.chunks(requests_.map((r) => String(r.id)), 50).map((ids) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, created_at').in('crew_day_id', ids).in('kind', HEARD).order('created_at', { ascending: false }).limit(1000)));
+  const pages = await Promise.all(crews.chunks(requests_.map((r) => String(r.id)), 50).map((ids) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, created_at').in('crew_day_id', ids).in('kind', HEARD).order('created_at', { ascending: false }).limit(1000)));
   for (const { error } of pages) if (error) throw store.unavailable('request_heard', error);
-  for (const { crew_day_id: id, created_at: at } of pages.flatMap((one) => one.data)) if (!heard.has(String(id))) heard.set(String(id), at);
-  return new Map(requests_.map((r) => [String(r.id), heard.get(String(r.id)) || r.created_at]));
+  for (const { crew_day_id: id, created_at: at, kind } of pages.flatMap((one) => one.data)) if (!heard.has(String(id))) heard.set(String(id), { at, kind });
+  return new Map(requests_.map((r) => [String(r.id), heard.get(String(r.id)) || { at: r.created_at, kind: 'request_created' }]));
 }
 
+/** When the next word is due after the last one, never outside the hours of the day: rather earlier. */
+function dueAfter({ at, kind }, timezone) {
+  if (!promises()) return DateTime.fromISO(at).plus({ hours: UPDATE_HOURS });
+  const due = DateTime.fromISO(at).setZone(timezone).plus({ hours: kind === 'request_told_homes' ? AGAIN_HOURS : UPDATE_HOURS });
+  const evening = (day) => day.set({ hour: WORD.to, minute: 0, second: 0, millisecond: 0 });
+  if (due.hour < WORD.from) return evening(due.minus({ days: 1 }));
+  return due > evening(due) ? evening(due) : due;
+}
 /** By when its homes should hear from us again. Null once it ended, while it is for a later month, and while offers are with them: then it is their turn. */
-function nextUpdate(request, live, heardAt) {
+function nextUpdate(request, live, heard) {
   if (request.status !== 'requested' || live.length || !requests.active(request)) return null;
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
-  const due = DateTime.fromISO(heardAt).plus({ hours: UPDATE_HOURS }).toUTC().toISO();
-  return { due_at: due, text: `Next update by ${at(due)}`, last_text: `They last heard from us ${at(heardAt)}.`, late: Date.parse(due) <= Date.now() };
+  const due = dueAfter(heard, request.timezone).toUTC().toISO();
+  return { due_at: due, text: `Next update by ${at(due)}`, last_text: `They last heard from us ${at(heard.at)}.`, late: Date.parse(due) <= Date.now() };
 }
 /** The same for a list of open requests: request id → next update. */
 async function nextUpdates(open) {
   const [heard, offersBy] = await Promise.all([heardOf(open), offers.rowsOf(open.map((r) => r.id))]);
   return new Map(open.map((r) => [String(r.id), nextUpdate(r, offersBy.get(String(r.id)).filter(offers.isLive), heard.get(String(r.id)))]));
+}
+
+/** For the homes themselves: request id → { by, text }, only where the clock keeps it. A time that is over is said as today, never as a promise that was missed. */
+async function wordsFor(open) {
+  if (!promises() || !open.length) return new Map();
+  const due = await nextUpdates(open);
+  return new Map(open.map((r) => {
+    const next = due.get(String(r.id));
+    if (!next) return [String(r.id), null];
+    return [String(r.id), { by: next.due_at, text: next.late ? 'You hear from us today or tomorrow, also when there is no news.' : `You hear from us by ${rules.formatDeadline(next.due_at, r.timezone)}, also when there is no news.` }];
+  }));
 }
 
 /** What its homes read when staff tells them where it stands: { title, body }, true of this request now. Null when there is nothing to tell. */
@@ -124,7 +154,7 @@ async function read(request) {
   const story = stories.get(id);
   const found = request.business_user_id ? [] : await crews.forRequest(request, { limit: SHOWN + new Set([...story.told, ...story.passed, ...story.offered, ...story.started.keys()]).size });
   const fresh = found.filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id) && !story.offered.has(crew.id) && !story.started.has(crew.id)).slice(0, SHOWN);
-  return { story, live: offersBy.get(id).filter(offers.isLive), offered: new Set(offersBy.get(id).map((o) => String(o.business_user_id))), rows: rows.get(id), homes: homesOf(request, rows.get(id), keys.get(id)), heardAt: heard.get(id), fresh };
+  return { story, live: offersBy.get(id).filter(offers.isLive), offered: new Set(offersBy.get(id).map((o) => String(o.business_user_id))), rows: rows.get(id), homes: homesOf(request, rows.get(id), keys.get(id)), heard: heard.get(id), fresh };
 }
 
 /** How many more crews may be asked now, and why none when it is 0. */
@@ -157,7 +187,7 @@ function stateOf(request, { story, live, homes, fresh }, askText) {
 async function page(requestId) {
   const request = await load(requestId);
   const now = await read(request);
-  const { story, live, homes, fresh, offered, heardAt } = now;
+  const { story, live, homes, fresh, offered, heard } = now;
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
   const [ask, askText] = mayAsk(request, now);
   const askedIds = [...story.told].sort((a, b) => String(story.toldAt.get(b)).localeCompare(String(story.toldAt.get(a))));
@@ -170,7 +200,7 @@ async function page(requestId) {
     id: request.id, title: request.title, service_label: (rules.SERVICES[request.service] || rules.SERVICES.other).label, area_text: [request.city, request.state].filter(Boolean).join(', '),
     months_text: cap(interest.monthsText(request.request_months)), status: request.status, note: rules.withoutContact(request.request_note) || null, created_at: request.created_at,
     state: stateOf(request, now, askText), homes_text: homesText(request, homes), homes: homes.map(({ main: _main, ...home }) => home),
-    next_update: nextUpdate(request, live, heardAt),
+    next_update: nextUpdate(request, live, heard),
     // What goes out, to read before pressing. The distance is the first crew's; each reads its own.
     tell_title: words?.title || null, tell_text: words?.body || null, ask_preview: near ? `${near.title}. ${near.body}` : null,
     set_up: setUp ? { ...offers.dayFrom(request), months: request.request_months || [] } : null, set_up_text: setUpText,
@@ -231,6 +261,35 @@ async function tellHomes(requestId, operatorId, body = {}) {
   return page(requestId);
 }
 
+/** The clock's run: homes whose next word is due and whom nobody at Pantopus told. Answers how many streets heard. */
+async function keepWord(now = new Date()) {
+  if (!promises()) return { homes_told: 0 };
+  // Every open request, however many there are: the newest is owed its word as well.
+  const open = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').is('fulfilled_by', null), 'request_words');
+  const awake = open.filter((r) => { const { hour } = DateTime.fromJSDate(now).setZone(r.timezone); return requests.active(r) && hour >= WORD.from && hour < WORD.to; });
+  const due = await nextUpdates(awake);
+  const ready = awake.filter((r) => { const next = due.get(String(r.id)); return next && Date.parse(next.due_at) - now.getTime() <= SEND_BEFORE_MS; })
+    .sort((a, b) => Date.parse(due.get(String(a.id)).due_at) - Date.parse(due.get(String(b.id)).due_at));
+  let told = 0;
+  for (const request of ready.slice(0, AT_ONCE)) {
+    /* eslint-disable no-await-in-loop -- one street after the other */
+    try {
+      const mine = await take(request);
+      const seen = await read(mine);
+      const words = tellWords(mine, seen);
+      if (!words) continue; // eslint-disable-line no-continue -- a crew was faster
+      const again = seen.heard.kind === 'request_told_homes';
+      await store.addEvent({ day: mine, actorRole: 'system', kind: 'request_told_homes', data: { by_clock: true }, visibleTo: 'operator' });
+      await notices.noCrewYet(mine, [...new Set(seen.rows.map((row) => String(row.user_id)))].filter((id) => id !== String(mine.created_by)), { ...words, mail: !again }).catch(() => {});
+      told += 1;
+    } catch (err) {
+      if (err.code !== 'CHANGED') logger.warn('crewDay.word_later', { requestId: request.id, error: err.message });
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return { homes_told: told };
+}
+
 /** Whether staff may set up a day that answers it, and why not. */
 function maySetUp(request, { story, live }) {
   if (request.status !== 'requested') return [false, 'This request isn\'t open any more.'];
@@ -258,4 +317,4 @@ async function forDay(requestId, crewId, { service_date: date } = {}) {
   return offers.dayFrom(request);
 }
 
-module.exports = { page, askCrews, tellHomes, nextUpdates, forDay };
+module.exports = { page, askCrews, tellHomes, nextUpdates, wordsFor, keepWord, forDay };

@@ -66,7 +66,85 @@ const SEND = 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-wh
  */
 type QuoteLine = LineDraft & { serviceId?: string };
 
+// The quote and its price cover one visit. Future terms travel as part of the same private
+// note on every client, never as another line item, booking, or authorization to charge.
+const FIRST_VISIT = 'The quoted total covers the first visit only.';
+interface VisitTerms {
+  included: string;
+  excluded: string;
+  setup: string;
+  cadence: string;
+  repeatTotal: string;
+  team: string;
+  changes: string;
+}
+
+const newTerms = (): VisitTerms => ({
+  included: '', excluded: '', setup: '', cadence: '', repeatTotal: '', team: '', changes: '',
+});
+
+function visitNote(terms: VisitTerms, scheduled: boolean) {
+  const amount = parseDollars(terms.repeatTotal);
+  const price = amount ? formatCents(amount) + ' total per visit'
+    : terms.repeatTotal.trim() ? 'check the repeat price' : 'price pending a separate quote';
+  return [
+    FIRST_VISIT,
+    'Work per visit — ' + terms.included.trim(),
+    'Excluded — ' + terms.excluded.trim(),
+    'First visit only — ' + terms.setup.trim(),
+    ...(!scheduled ? ['Time to be agreed.'] : []),
+    terms.cadence ? 'Optional repeats — ' + terms.cadence + ', ' + price + '. Each visit needs separate approval and an available time.' : 'No repeats offered.',
+    'Team — ' + (terms.team.trim() || 'To be confirmed'),
+    'Changes and cancellations — ' + terms.changes.trim(),
+  ].join('\n');
+}
+
+function VisitFields({ terms, change, remove, invalid }: {
+  terms: VisitTerms;
+  change: (next: VisitTerms) => void;
+  remove: () => void;
+  invalid?: string | null;
+}) {
+  const field = (key: keyof VisitTerms, label: string, placeholder?: string) => (
+    <label className="block text-xs text-app-text-secondary">
+      {label}
+      <input data-field={key} id={`quote-${key}`} value={terms[key]} placeholder={placeholder} autoComplete="off"
+        maxLength={key === 'repeatTotal' ? 14 : 250} inputMode={key === 'repeatTotal' ? 'decimal' : 'text'}
+        aria-invalid={invalid === key} className={`${FIELD} mt-1`}
+        onChange={(e) => change({ ...terms, [key]: e.target.value })} />
+    </label>
+  );
+  return (
+    <OptionalField label="Visit terms" htmlFor="quote-included" onRemove={remove}>
+      <div className="space-y-3 rounded-lg border border-app-border p-3">
+        <p className="text-xs text-app-text-secondary">
+          Price the first visit above, including any required setup or deep clean. Leave out addresses and entry instructions.
+        </p>
+        {field('included', 'What’s included each visit', 'Rooms and work you can offer')}
+        {field('excluded', 'What’s excluded', 'Other rooms or tasks')}
+        {field('setup', 'First visit setup', 'Describe it or enter “None”')}
+        <label className="block text-xs text-app-text-secondary">
+          Visits you offer
+          <select className={`${FIELD} mt-1`} value={terms.cadence} onChange={(e) => change({
+            ...terms, cadence: e.target.value, repeatTotal: e.target.value ? terms.repeatTotal : '',
+          })}>
+            <option value="">One visit only</option>
+            <option>Weekly</option>
+            <option>Every two weeks</option>
+            <option>Every four weeks</option>
+            <option>Monthly</option>
+          </select>
+        </label>
+        {terms.cadence && field('repeatTotal', 'Total per repeat visit, including tax', 'Leave blank for a separate quote')}
+        {field('team', 'Who will come, if known', 'Same team or subject to availability')}
+        {field('changes', 'Moving, skipping or canceling a visit')}
+      </div>
+    </OptionalField>
+  );
+}
+
 interface Draft {
+  visits?: VisitTerms;
   title?: string;
   lines: QuoteLine[];
   // An optional field that isn't open is null.
@@ -285,6 +363,8 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
     return () => { live = false; window.clearTimeout(timer); };
   }, [businessId, customer.id, previewKey, inviteId]);
 
+  const terms = draft.visits;
+  const note = [terms && visitNote(terms, Boolean(draft.when)), draft.note?.trim()].filter(Boolean).join('\n\n');
   const hasPrice = pricedLines(draft.lines).length > 0;
   const hasDeposit = draft.deposit !== null && Boolean(parseDollars(draft.deposit));
   const payoutsMissing = hasDeposit && (payoutsRefused || (preview !== null && !preview.payouts_ready));
@@ -301,6 +381,16 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
     if (deposit === null) return fail('deposit', 'Enter the deposit as a dollar amount, or remove it.');
     const tax = draft.tax?.trim() ? parseDollars(draft.tax) : 0;
     if (tax === null) return fail('tax', 'Enter the sales tax as a dollar amount, or remove it.');
+    if (terms) {
+      if (!terms.included.trim()) return fail('included', 'Describe the work covered by this quote.');
+      if (!terms.excluded.trim()) return fail('excluded', 'Say what is excluded or enter “None”.');
+      if (!terms.setup.trim()) return fail('setup', 'Describe the first visit setup or enter “None”.');
+      if (terms.cadence && terms.repeatTotal.trim() && !parseDollars(terms.repeatTotal)) {
+        return fail('repeatTotal', 'Enter a positive total or leave it blank for a separate quote.');
+      }
+      if (!terms.changes.trim()) return fail('changes', 'Explain how to move, skip or cancel a visit.');
+      if (note.length > 1000) return fail('included', `Shorten the visit terms and note by ${note.length - 1000} characters.`);
+    }
     let startAt: string | null = null;
     let where = zone;
     if (draft.when) {
@@ -331,7 +421,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
         ...(tax ? { tax_cents: tax } : {}),
         ...(deposit ? { deposit_cents: deposit } : {}),
         ...(startAt ? { proposed_window: { start_at: startAt, end_at: new Date(Date.parse(startAt) + minutesTaken * 60_000).toISOString() } } : {}),
-        ...(draft.note?.trim() ? { quote_scope_notes: draft.note.trim() } : {}),
+        ...(note ? { quote_scope_notes: note } : {}),
         ...(draft.goodUntil ? { expires_at: draft.goodUntil } : {}),
       };
       const inviteSignature = JSON.stringify(inviteBody);
@@ -372,7 +462,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
       ...(tax ? { tax_cents: tax } : {}),
       ...(deposit ? { deposit_cents: deposit } : {}),
       ...(startAt ? { start_at: startAt, ...(draft.when?.minutes ? { duration_min: Number(draft.when.minutes) } : {}) } : {}),
-      ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
+      ...(note ? { note } : {}),
       ...(draft.goodUntil ? { expires_at: draft.goodUntil } : {}),
       ...(serviceId ? { catalog_item_id: serviceId } : {}),
       ...(replacing ? { replaces_quote_id: replacing.id } : {}),
@@ -469,6 +559,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
             </div>
           </OptionalField>
         )}
+        {terms && <VisitFields terms={terms} change={(visits) => patch({ visits })} remove={() => patch({ visits: undefined })} invalid={problem?.field} />}
         {draft.note !== null && (
           <OptionalField label="Note" htmlFor="quote-note" onRemove={() => patch({ note: null })}>
             <textarea id="quote-note" data-field="note" rows={3} maxLength={1000} value={draft.note} onChange={(e) => patch({ note: e.target.value })} className={`${FIELD} resize-none`} />
@@ -492,11 +583,21 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
           {draft.lines.length < MAX_LINES && <AddChip label="Add a line" testId="quote-add-line" onClick={() => openField(`line-${draft.lines.length}-what`, { lines: [...draft.lines, emptyLine()] })} />}
           {draft.deposit === null && <AddChip label="Deposit" testId="quote-add-deposit" onClick={() => openField('deposit', { deposit: '' })} />}
           {draft.when === null && <AddChip label="When" testId="quote-add-when" onClick={() => openField('when', { when: { date: '', time: '09:00', minutes: '' } })} />}
+          {!terms && !draft.note?.includes(FIRST_VISIT) && (
+            <AddChip label="Visit terms" onClick={() => openField('included', { visits: newTerms() })} />
+          )}
           {draft.note === null && <AddChip label="Note" testId="quote-add-note" onClick={() => openField('note', { note: '' })} />}
           {draft.goodUntil === null && <AddChip label={`Good until ${shortDate(dateFromToday(14, zone))}`} testId="quote-add-until" onClick={() => openField('goodUntil', { goodUntil: dateFromToday(14, zone) })} />}
           {draft.tax === null && hub?.switches.invoice_tips && <AddChip label="Sales tax" testId="quote-add-tax" onClick={() => openField('tax', { tax: '' })} />}
         </div>
 
+        {terms && (
+          <div className="rounded-lg bg-app-surface-sunken p-3 text-sm text-app-text">
+            <p className="font-semibold">What the customer will see</p>
+            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{note.length} of 1,000 characters</p>
+          </div>
+        )}
         {invite?.wantedText ? <p className="text-xs text-app-text-muted" data-testid="invite-quote-wanted">{`They asked for: ${invite.wantedText}`}</p> : null}
         {payoutsMissing && <PayoutsFirst businessId={businessId} text="A deposit is paid by card, and Stripe pays the business. You can also send this quote without one." />}
         {hasPrice && preview?.quote && !payoutsMissing && (

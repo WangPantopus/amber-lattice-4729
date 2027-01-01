@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Drawer from '@/components/storefront/Drawer';
 import { priceLine } from '@/components/businessMap/format';
 import { matchesTyped } from '@/lib/searchText';
+import OptionStock from '../catalog/OptionStock';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import { useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog';
 
@@ -34,6 +35,7 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-app-text">{item.name}</p>
                       <p className="flex items-center gap-2 text-xs text-app-text-secondary">{priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)} <SyncedPill item={item} /></p>
+                      <OptionStock businessId={businessId} item={item} />
                     </div>
                     <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => void stock.toggle(item, inStock)} />
                   </li>

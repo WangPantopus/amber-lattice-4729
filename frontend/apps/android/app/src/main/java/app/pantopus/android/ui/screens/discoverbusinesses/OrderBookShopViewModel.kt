@@ -39,6 +39,8 @@ data class OrderBookShopState(
     val chip: String = DiscoverBusinessesChip.ALL,
     val filters: DiscoverBusinessFilters = DiscoverBusinessFilters.Default,
     val showsFilters: Boolean = false,
+    /** The words were brought here by a tap elsewhere ([ShopDraft]) and nobody searched for them yet. */
+    val isDraft: Boolean = false,
     /** The words the rows on screen are for. */
     val searched: String = "",
     /** Nothing to show yet, or the last read left nothing on screen: the rows' skeleton. */
@@ -49,7 +51,7 @@ data class OrderBookShopState(
     /** Nowhere to look: no home the server can look around, and the phone's place isn't shared. */
     val needsPlace: Boolean = false,
     /** Where someone with no home looks, kept for the visit: the phone forgets its last place within minutes. */
-    val near: ReinventedPoint? = null,
+    val area: ShopArea? = null,
     /** "Use my location" is reading the phone's place. */
     val locating: Boolean = false,
     /** Why "Use my location" found nowhere. */
@@ -99,6 +101,8 @@ data class OrderBookShopState(
                 items.isEmpty() && businesses.isEmpty() && (closestBusinesses.isNotEmpty() || places.isNotEmpty())
             }
 
+    val near: ReinventedPoint? get() = area?.point
+
     /** The item search takes no category, rating or hours: the items follow the businesses those leave. */
     val shownItems: List<ItemSearchHitDto>
         get() {
@@ -135,8 +139,8 @@ data class OrderBookShopState(
 
 /** Why "Use my location" found nowhere, as the page says it. */
 enum class NoLocation(val words: String) {
-    Refused("Location is off for Pantopus. You can add your home instead."),
-    NotFound("We couldn't find where you are. Try again, or add your home."),
+    Refused("Location is off for Pantopus. Choose an area, or add your home."),
+    NotFound("We couldn't find where you are. Try again, choose an area, or add your home."),
 }
 
 /** One search of the businesses and of what they sell. */
@@ -205,7 +209,7 @@ private fun plainName(text: String): String =
 
 private fun OrderBookShopState.ask(): ShopAsk =
     ShopAsk(
-        words = text.trim(),
+        words = if (isDraft) "" else text.trim(),
         // The chip and the sheet's categories add up (the server matches any of them), as in Discover businesses.
         categories = (filters.categories + setOf(chip).minus(DiscoverBusinessesChip.ALL)).sorted(),
         miles = miles,
@@ -257,6 +261,8 @@ class OrderBookShopViewModel
         private val repo: BusinessDiscoveryRepository,
         private val things: SearchItemsRepository,
         private val map: BusinessMapFeature,
+        private val areas: ShopAreas,
+        private val draft: ShopDraft,
     ) : ViewModel() {
         private val _state = MutableStateFlow(OrderBookShopState())
         val state: StateFlow<OrderBookShopState> = _state.asStateFlow()
@@ -266,15 +272,16 @@ class OrderBookShopViewModel
         private var moreJob: Job? = null
         private var moreItemsJob: Job? = null
 
-        private var near: ReinventedPoint?
-            get() = _state.value.near
-            set(value) = _state.update { it.copy(near = value) }
+        private var area: ShopArea?
+            get() = _state.value.area
+            set(value) = _state.update { it.copy(area = value) }
+        private val near: ReinventedPoint? get() = area?.point
 
         /** The phone was asked for its place already: it isn't asked again with every letter. */
         private var looked = false
 
         /** Where it was before it is asked again: that stands when no new place comes, as indoors. */
-        private var lastNear: ReinventedPoint? = null
+        private var lastArea: ShopArea? = null
         private var hadHome: Boolean? = null
 
         /** The search the rows on screen answer; reading the same one again and failing keeps them. */
@@ -296,17 +303,28 @@ class OrderBookShopViewModel
 
         fun type(text: String) {
             val changed = text.trim() != _state.value.text.trim()
-            _state.update { it.copy(text = text) }
+            _state.update { it.copy(text = text, isDraft = it.isDraft && !changed) }
             if (changed) read(after = TYPING_RESTS_MS)
         }
 
         fun clearText() {
-            _state.update { it.copy(text = "") }
+            _state.update { it.copy(text = "", isDraft = false) }
             read()
         }
 
+        /** The page came up for words left for it: they stand in the box unsearched, and what an earlier search found goes. */
+        fun takeDraft() {
+            val words = draft.take() ?: return
+            val before = _state.value.ask()
+            _state.update { it.copy(text = words, isDraft = true) }
+            if (_state.value.ask() != before) read()
+        }
+
         /** The keyboard's Search key. */
-        fun submit() = read()
+        fun submit() {
+            _state.update { it.copy(isDraft = false) }
+            read()
+        }
 
         /** An intent sorts what is already here; only the nearby places are read again for it. */
         fun pick(intent: ShopIntent?) {
@@ -347,8 +365,8 @@ class OrderBookShopViewModel
 
         /** The same search around where the person is now. */
         private fun lookAfresh() {
-            lastNear = near ?: lastNear
-            near = null
+            lastArea = area ?: lastArea
+            area = null
             looked = false
             hadHome = null
             read(again = true)
@@ -359,13 +377,22 @@ class OrderBookShopViewModel
             if (_state.value.locating) return
             _state.update { it.copy(locating = true, noLocation = null) }
             viewModelScope.launch {
-                val place = things.placeToLook(ASKED_FIX_MS)
+                val place = areas.here(ASKED_FIX_MS)
                 val nowhere = NoLocation.NotFound.takeIf { place == null }
                 _state.update { it.copy(locating = false, noLocation = nowhere, needsPlace = place == null) }
                 if (place != null) {
-                    near = place
+                    area = place
                     read()
                 }
+            }
+        }
+
+        /** Another area was chosen: the same search around that one. */
+        fun areaChanged() {
+            viewModelScope.launch {
+                areas.find()?.let { area = it }
+                looked = true
+                read(again = true)
             }
         }
 
@@ -403,7 +430,7 @@ class OrderBookShopViewModel
         /** True when there is now a place to look around. Asked of the phone once a visit, without a question to the person. */
         private suspend fun lookFromHere(): Boolean {
             if (near == null && !looked) {
-                near = things.placeToLook() ?: lastNear
+                area = areas.find() ?: lastArea
                 // Only once it answered: the next letter typed meanwhile starts this read over.
                 looked = true
             }

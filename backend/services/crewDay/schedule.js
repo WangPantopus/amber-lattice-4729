@@ -48,6 +48,12 @@ async function runReminders({ now = new Date() } = {}) {
   return { sent };
 }
 
+/** From 7 in the morning, where the visit is, on the day a trip is decided. */
+function isMorningOf(day, now) {
+  const [here, decided] = [DateTime.fromJSDate(now), DateTime.fromISO(day.decide_by)].map((at) => at.setZone(day.timezone));
+  return here.hour >= 7 && here.toISODate() === decided.toISODate();
+}
+
 /** Everything with a time to answer by, and the days and visits that are over. */
 async function runDeadlines({ now = new Date() } = {}) {
   const at = now.toISOString();
@@ -71,7 +77,38 @@ async function runDeadlines({ now = new Date() } = {}) {
 
   // Conditional days whose deadline passed short of the minimum.
   const short = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('commitment', 'conditional').is('confirmed_at', null).lte('decide_by', at), 'short_days');
-  await step('days_fell_through', short, (day) => require('./days').closeShort(day, now));
+  await step('days_fell_through', short.filter((day) => !rules.byHeldCards(day)), (day) => require('./days').closeShort(day, now));
+  // Those whose minimum is counted in cards that hold: one decision, a day before. Asked a little early, so that no older server
+  // closes one at the minute itself (it knows only saved cards).
+  const forming = (await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('commitment', 'conditional').eq('pilot->>minimum', 'held').is('confirmed_at', null)
+    .lte('decide_by', new Date(now.getTime() + (rules.DECIDE_BEFORE_HOURS - rules.DECIDE_HELD_HOURS) * HOUR).toISOString()).order('decide_by'), 'forming_days'));
+  // While nobody at Pantopus is on duty for that date no card is asked, so none can hold: the trip isn't short then, it isn't sure. It is decided once somebody
+  // is there, or called off at noon of the day before (./duty.js).
+  await step('days_decided', forming.filter((day) => Date.parse(day.decide_by) <= now.getTime() + 20 * 60 * 1000 && !require('./pilot').unsure(day, day.service_date)), (day) => require('./days').decide(day));
+  // 48 hours before, the reservations are counted: the crew hears once if they are short.
+  await step('days_short_so_far', forming.filter((day) => !day.pilot.counted_at && Date.parse(day.decide_by) > now.getTime() + 20 * 60 * 1000), async (day) => {
+    const { data: mine, error } = await supabaseAdmin.from('CrewDay').update({ pilot: { ...day.pilot, counted_at: at }, updated_at: at }).eq('id', day.id).eq('updated_at', day.updated_at).is('confirmed_at', null).select('*').maybeSingle();
+    if (error) throw store.unavailable('demand_counted', error);
+    const homes = mine ? await bookings.committedCount(day.id) : day.min_homes;
+    if (homes >= day.min_homes) return false;
+    await notices.demandShort(mine, homes).catch(() => {});
+    return true;
+  });
+  // The morning a trip is decided: a home whose card still can't is reminded, once and alone.
+  const undecided = new Map(forming.filter((day) => Date.parse(day.decide_by) > now.getTime() + 30 * 60 * 1000 && isMorningOf(day, now)).map((day) => [String(day.id), day]));
+  const unrepaired = undecided.size ? await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards') : [];
+  await step('cards_reminded', unrepaired, async (b) => {
+    const { data: events, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('booking_id', b.id).in('kind', ['hold_failed', 'card_reminded']).order('created_at', { ascending: false });
+    if (error) throw store.unavailable('card_events', error);
+    // Told within the last two hours, or reminded already.
+    if (events.some((e) => e.kind === 'card_reminded') || events.some((e) => Date.parse(e.created_at) > now.getTime() - 2 * HOUR)) return false;
+    const mine = await money.patch(b.id, {}, (q) => q.eq('updated_at', b.updated_at).eq('hold_state', 'failed'));
+    if (!mine) return false;
+    const day = undecided.get(String(b.crew_day_id));
+    await store.addEvent({ day, booking: mine, actorRole: 'system', kind: 'card_reminded', visibleTo: 'operator' });
+    await notices.cardStill(day, mine).catch(() => {});
+    return true;
+  });
   // A day confirmed by its last reservation whose news never went out (the server stopped in between).
   const untold = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').not('confirmed_at', 'is', null).is('confirm_notified_at', null)
     .lte('confirmed_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'untold_days');
@@ -88,8 +125,9 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
   // Another day that a home asked for: nobody answered in time, and the visit stands.
   await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
+  await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
-    (b, day) => endFor('no_new_date', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
+    (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b)),
     async (b, day) => {
       const after = await money.checkCard(b.id); // the bank may have said yes with nobody told
@@ -148,8 +186,15 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.crews_reminded = waited.reminded;
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
+  Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
+  Object.assign(result, await require('./pool').run(now.getTime()));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
+
+  // Another job on the crew's calendar takes places away, and gives them back when it goes.
+  const counted = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).not('minutes_per_home', 'is', null).gte('service_date', at.slice(0, 10)).order('service_date').order('id').limit(200), 'counted_days');
+  await step('places_kept', counted, async (day) => (await require('./places').keep(day)).capacity !== day.capacity);
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
@@ -176,12 +221,16 @@ async function runDeadlines({ now = new Date() } = {}) {
       if (!missed) return false;
       await money.letGo(missed);
       await store.addEvent({ day, booking: missed, actorRole: 'system', kind: 'visit_missed', data: { blocked: Boolean(b.cant_get_in_at) }, visibleTo: 'both' });
-      await notices.missed(day, missed).catch(() => {});
+      // As it is after its hold was let go: whether the bank has answered.
+      await notices.missed(day, await money.readBooking(missed.id).catch(() => null) || missed).catch(() => {});
       return true;
     }
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
     return endFor('missed')(b, day);
   });
+
+  // Days of the pilot nobody was on duty for by noon the day before.
+  result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
 
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
   result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });

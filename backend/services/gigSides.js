@@ -10,6 +10,20 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { hasPermission, getTeamMembersWithPermissions } = require('../utils/businessPermissions');
 
+// Direct reads and new offers follow the same boundary as discovery.
+// PostgreSQL compares the full timestamp against its own clock.
+function onlyReleasedGigs(query) {
+  return query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
+}
+
+function releasedGigs(columns) {
+  return onlyReleasedGigs(supabaseAdmin.from('Gig').select(columns));
+}
+
+function releasedGig(id, columns) {
+  return releasedGigs(columns).eq('id', id).maybeSingle();
+}
+
 /**
  * Check whether actor can operate as gig owner.
  * Supports direct owner access and business team delegation.
@@ -109,4 +123,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs };

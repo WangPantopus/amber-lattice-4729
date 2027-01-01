@@ -16,7 +16,7 @@ const { publicHours } = require('../scheduling/businessHours');
 /**
  * @param {object[]} items  catalog rows with `business_user_id` and `available_at_location_ids`
  * @param {{ lat: number, lon: number }} from
- * @returns {Promise<(item: object) => object|null>}  { id, name, main, meters, timezone }, or { nowhere: true } when none of the
+ * @returns {Promise<(item: object) => object|null>}  { id, name, town, main, meters, timezone }, or { nowhere: true } when none of the
  *   shop's places sells it any more; null for a shop with one place to go to. Its `toPickUp(item)`: every place that sells it,
  *   the nearest first, also of a shop with one place or that shows no address. Throws when the places can't be read.
  */
@@ -33,7 +33,7 @@ async function placesOf(items, { lat, lon }) {
     // Where somebody can go: an address that is shown, and its point.
     if (shown.address && shown.location) {
       const meters = haversineMiles(lat, lon, shown.location.latitude, shown.location.longitude) * MILES_TO_METERS;
-      shop.places.push({ id: row.id, name: placeName(shown), main: row.is_primary === true, meters, timezone: row.timezone });
+      shop.places.push({ id: row.id, name: placeName(shown), town: shown.city || null, main: row.is_primary === true, meters, timezone: row.timezone });
     }
   }
   for (const { places } of shops.values()) places.sort((a, b) => a.meters - b.meters);
