@@ -50,6 +50,8 @@
  *   POST  /:orderId/not-here                          tapped too early
  *   POST  /:orderId/help                              { reason, words?, items?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
+ *   GET|POST|DELETE /:orderId/reorder-reminder        "Remind me to order this again": read, set or change, end; POST …/skip, /pause, /resume
+ *   GET   /reorder-reminders                          the person's own list of them
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
  * and never read from a query string. The token alone answers an outline with `needs_proof`: the shop and how far the order is.
@@ -81,6 +83,7 @@ const deliverySteps = require('../services/businessCommerce/deliverySteps');
 const deliveryProof = require('../services/businessCommerce/deliveryProof');
 const deliverySeal = require('../services/businessCommerce/deliverySeal');
 const orderAddress = require('../services/businessCommerce/orderAddress');
+const orderReminders = require('../services/ai/orderReminders');
 const catalogItems = require('../services/businessCatalogItems');
 const batches = require('../services/businessCommerce/batch');
 
@@ -627,6 +630,15 @@ buyerRouter.get('/mine', verifyToken, async (req, res) => {
   }
 });
 
+/** Their reminders to order again, all of them (docs/product/order-again-reminder/api.md). */
+buyerRouter.get('/reorder-reminders', verifyToken, async (req, res) => {
+  try {
+    res.json({ limit: orderReminders.LIMIT, reminders: await orderReminders.list(req.user.id) });
+  } catch (err) {
+    sendError(res, err, 'Order reminders error');
+  }
+});
+
 buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, res) => {
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
@@ -828,5 +840,25 @@ const helpRoute = (act) => async (req, res) => {
 
 buyerRouter.post('/:orderId/help', verifyToken, helpLimiter, helpRoute((order, body) => orderHelp.ask(order, body)));
 buyerRouter.delete('/:orderId/help', verifyToken, helpRoute((order) => orderHelp.takeBack(order)));
+
+// ── "Remind me to order this again" (services/ai/orderReminders.js) ──
+
+/** Only the person who is signed in and whose order it is: a guest's has nobody to remind. */
+const reminderRoute = (work) => async (req, res) => {
+  try {
+    const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user.id });
+    if (!order) return res.status(404).json(NOT_FOUND);
+    return res.json(await work(order, req.body));
+  } catch (err) {
+    return sendError(res, err, 'Order reminder error');
+  }
+};
+
+buyerRouter.get('/:orderId/reorder-reminder', verifyToken, reminderRoute((order) => orderReminders.state(order)));
+buyerRouter.post('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute((order, body) => orderReminders.set(order, body)));
+buyerRouter.post('/:orderId/reorder-reminder/skip', verifyToken, tokenLimiter, reminderRoute((order, body) => orderReminders.skip(order, body)));
+buyerRouter.post('/:orderId/reorder-reminder/pause', verifyToken, tokenLimiter, reminderRoute((order) => orderReminders.pause(order)));
+buyerRouter.post('/:orderId/reorder-reminder/resume', verifyToken, tokenLimiter, reminderRoute((order) => orderReminders.resume(order)));
+buyerRouter.delete('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute((order) => orderReminders.end(order)));
 
 module.exports = { businessRouter, buyerRouter };
