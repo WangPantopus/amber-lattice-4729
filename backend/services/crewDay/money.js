@@ -90,7 +90,7 @@ async function paymentsOf(rows, { decision = null } = {}) {
   if (!ids.length) return new Map();
   // In parts: a crew's whole history doesn't fit into one address.
   const fields = decision
-    ? 'id,business_user_id,crew_day_booking_id,recipient_user_id,guest_token_hash,guest_email,stripe_payment_intent_id,payment:payment_id(*)'
+    ? 'id,business_user_id,crew_day_booking_id,recipient_user_id,guest_token_hash,guest_email,stripe_payment_intent_id,status,paid_at,total_cents,currency,payment:payment_id(*)'
     : 'id, payment:payment_id(*)';
   const { data: invoices, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessInvoice').select(fields).in('id', some));
   if (error) throw store.unavailable('money_payments', error);
@@ -538,7 +538,7 @@ async function remember(bookingId, invoices, claim = {}) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(bookingId);
-    if (!now) return null;
+    if (!now || await shortDay(now)) return null;
     const known = [now.proposal?.letting_go?.invoice_id, ...(now.proposal?.late_holds || []).map((one) => one.invoice_id)];
     const late = invoices.filter((invoice) => !known.includes(invoice.id)).map((invoice) => ({ invoice_id: invoice.id, since: nowIso(), cents: invoice.total_cents }));
     const [first, ...rest] = now.proposal?.letting_go ? [null, ...late] : late;
@@ -584,9 +584,10 @@ async function letGoBefore(booking, invoiceId) {
  */
 async function takeUpClaims() {
   const since = staleBefore();
-  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id').or(`hold_claimed_at.lt.${since},charge_claimed_at.lt.${since}`)
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id,crew_day_id,status,cancel_reason,cancelled_by').or(`hold_claimed_at.lt.${since},charge_claimed_at.lt.${since}`)
     .is('proposal->claim', null).is('extra->claim', null), 'claims_left');
   await clock.through('claims_left', rows, async (row) => {
+    if (await shortDay(row)) return;
     const booking = await claimToLetGo(row.id);
     if (!booking) return;
     const written = await writtenFor(booking);
@@ -726,12 +727,12 @@ async function tellStaff(booking, invoiceId, taken) {
  * All that the bank is asked about for this visit: { gone, ended, open }. `ended`: the bills of which nothing is left. `open`: the others, each { invoice_id, taken_cents }, with what the bank
  * has taken of it where it says so.
  */
-async function allEnded(booking) {
+async function allEnded(booking, held = null) {
   const [ended, open] = [new Set(), []];
   // Each of them, also where one has to wait for a person: money that was taken for the first never keeps another hold on the card.
   for (const { invoice_id: id } of lostHolds.remembered(booking.proposal)) {
     // eslint-disable-next-line no-await-in-loop -- one, as a rule
-    const gone = await endedAtBank(id, booking).catch((err) => {
+    const gone = await (held ? cancelPrivateHold(id, held) : endedAtBank(id, booking)).catch((err) => {
       logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, invoiceId: id, error: err.message });
       open.push({ invoice_id: id, taken_cents: err.taken_cents || null });
       return null;
@@ -750,10 +751,13 @@ async function withoutEnded(booking, ended) {
  * A visit that let a lost hold go (`letGo`) because it was cancelled or gets another date: only its bank still has to say that nothing stands or was taken.
  * { booking, gone }, or null when the visit changed meanwhile.
  */
-async function finishLost(booking) {
+async function finishLost(booking, day = null) {
+  day = day || await shortDay(booking);
+  const held = day && await releasePayment(day, booking);
+  if (day && !held) return { booking, gone: false };
   // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
-  const { gone, ended, open } = await allEnded(booking);
+  const { gone, ended, open } = await allEnded(booking, held);
   if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
   const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
   return free && { booking: free, gone };
@@ -764,6 +768,10 @@ async function finishLost(booking) {
  * `proposal.new_card` and is the visit's own once the first hold is gone.
  */
 async function letGoForSure(given, { card = null, lost = false, all = false } = {}) {
+  // A private deadline authorizes one marked cancellation only. Never
+  // promote a late hold or a replacement to that instruction.
+  const deadline = await shortDay(given);
+  if (deadline) return finishLost(given, deadline);
   let booking = given;
   // A server from before `late_holds` finished the mark and left what stood beside it: that is the mark now.
   if (!booking.proposal?.letting_go && booking.proposal?.late_holds?.length) {
@@ -888,6 +896,7 @@ async function finishRelease(booking, written) {
  */
 async function letGo(booking) {
   try {
+    if (await shortDay(booking) && deadlineBusy(booking)) return;
     const settled = ['paid', 'refunded'].includes(booking.status);
     const apart = settled ? [] : rules.extraHolds(booking);
     const held = apart.filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
@@ -1508,6 +1517,9 @@ function markedEstimate(b, payment) {
 function samePayer(day, b, invoice) {
   const p = invoice?.payment;
   if (!p || !day.business_user_id || b.crew_day_id !== day.id || invoice.crew_day_booking_id !== b.id ||
+      invoice.paid_at !== null || invoice.total_cents !== b.price_cents || invoice.currency?.toLowerCase() !== 'usd' || p.currency?.toLowerCase() !== 'usd' ||
+      (!['sent', 'viewed', 'overdue'].includes(invoice.status) && !(invoice.status === 'void' && p.payment_status === 'canceled')) ||
+      p.metadata?.type !== 'invoice_payment' ||
       invoice.business_user_id !== day.business_user_id || p.payee_id !== day.business_user_id ||
       !p.stripe_payment_intent_id || invoice.stripe_payment_intent_id !== p.stripe_payment_intent_id ||
       !b.payment_method_id || p.stripe_payment_method_id !== b.payment_method_id || !p.stripe_customer_id) return false;
@@ -1520,11 +1532,12 @@ function samePayer(day, b, invoice) {
     invoice.recipient_user_id === b.household_user_id && invoice.guest_token_hash === null && p.metadata?.guest_ref == null;
 }
 
-function linkedHold(b, payment) {
+function linkedHold(b, payment, releasing = false) {
   return Boolean(b.invoice_id && Number.isSafeInteger(b.price_cents) && b.price_cents > 0 &&
-    payment?.payment_status === 'authorized' && payment.sold_type === 'invoice' && payment.sold_id === b.invoice_id &&
+    (payment?.payment_status === 'authorized' || (releasing && payment?.payment_status === 'canceled')) &&
+    payment.sold_type === 'invoice' && payment.sold_id === b.invoice_id &&
     payment.metadata?.crew_day_booking_id === b.id && payment.metadata.invoice_id === b.invoice_id &&
-    payment.amount_total === b.price_cents && !payment.captured_at && !payment.refunded_amount && !payment.dispute_id);
+    payment.amount_total === b.price_cents && !payment.captured_at && payment.refunded_amount === 0 && payment.dispute_id === null && payment.dispute_status === null);
 }
 
 function matchesAuthorization(b, quote, payment) {
@@ -1536,11 +1549,16 @@ function matchesAuthorization(b, quote, payment) {
 
 // A short private day can end more visits than it counts. None of them
 // may introduce an extra payment or a bank operation into this release.
-function deadlineBusy(b) {
+function deadlineBusy(b, releasing = false) {
+  const has = (object, key) => Object.hasOwn(object || {}, key);
   const holds = b.extra?.holds;
-  return Boolean(b.started_at || b.extra?.claim || b.proposal?.claim ||
-    (holds != null && (!Array.isArray(holds) || holds.length)) ||
-    claimLive(b.hold_claimed_at) || claimLive(b.charge_claimed_at));
+  if (b.started_at || b.done_at || b.paid_at || b.refunded_cents !== 0 || b.hold_claimed_at || b.charge_claimed_at ||
+      has(b.extra, 'claim') || has(b.proposal, 'claim') || has(b.proposal, 'late_holds') ||
+      (!releasing && has(b.proposal, 'letting_go')) ||
+      (has(b.extra, 'holds') && (!Array.isArray(holds) || holds.length))) return true;
+  if (b.status === 'booked' && b.hold_state === 'placed') return !b.invoice_id || !b.hold_expires_at;
+  return Boolean(b.invoice_id || b.hold_expires_at || (b.hold_state != null &&
+    !(b.status === 'booked' && b.hold_state === 'failed')));
 }
 
 // endHomes reads again after the decision. Check the same visit in the
@@ -1548,11 +1566,56 @@ function deadlineBusy(b) {
 function deadlineRelease(b, q) {
   if (deadlineBusy(b)) throw busyNow();
   const current = asRead(b)(q.eq('crew_day_id', b.crew_day_id).eq('status', b.status)
-    .is('started_at', null).is('extra->claim', null).is('proposal->claim', null));
-  const free = unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(current));
-  const same = ['invoice_id', 'hold_state'].reduce((query, key) =>
-    b[key] == null ? query.is(key, null) : query.eq(key, b[key]), free);
+    .is('started_at', null).is('extra->claim', null).is('proposal->claim', null)
+    .is('proposal->letting_go', null).is('proposal->late_holds', null)
+    .is('hold_claimed_at', null).is('charge_claimed_at', null));
+  const same = ['invoice_id', 'hold_state', 'hold_expires_at'].reduce((query, key) =>
+    b[key] == null ? query.is(key, null) : query.eq(key, b[key]), current);
   return b.extra?.holds == null ? same.is('extra->holds', null) : same.eq('extra->holds', '[]');
+}
+
+// A late callback or another operation can overtake the worker after the
+// cancellation write. Only the durable mark may finish this release.
+async function shortDay(b) {
+  if (b?.status !== 'cancelled' || b.cancelled_by !== 'system' || b.cancel_reason !== 'minimum_not_met') return null;
+  const day = await store.getDay(b.crew_day_id);
+  if (!day) throw busyNow();
+  return worthwhile.byProceeds(day) ? day : null;
+}
+
+async function releasePayment(day, b) {
+  const current = await readBooking(b.id);
+  const mark = current?.proposal?.letting_go;
+  if (!b.proposal?.letting_go || deadlineBusy(b, true) || Object.hasOwn(b.proposal.letting_go, 'also') ||
+      day.status !== 'cancelled' || day.confirmed_at || day.cancelled_by !== 'system' || day.cancel_reason !== 'minimum_not_met' ||
+      !current || current.status !== 'cancelled' || current.cancelled_by !== 'system' || current.cancel_reason !== 'minimum_not_met' ||
+      current.updated_at !== b.updated_at || current.hold_attempts !== b.hold_attempts || deadlineBusy(current, true) ||
+      mark?.lost !== true || !mark.invoice_id || !Number.isFinite(Date.parse(mark.since)) || Object.hasOwn(mark, 'also') ||
+      mark.invoice_id !== b.proposal?.letting_go?.invoice_id || mark.since !== b.proposal.letting_go.since) return null;
+  const visit = { ...current, invoice_id: mark.invoice_id };
+  const held = (await paymentsOf([visit], { decision: day })).get(String(b.id));
+  if (held?.length !== 1 || !linkedHold(visit, held[0], true)) return null;
+  const [payment] = held;
+  const clear = await Promise.all(['PaymentRefundRequest', 'PaymentRefundReceipt', 'Refund'].map(async (table) => {
+    const status = table === 'Refund' ? 'refund_status' : 'status';
+    const { data, count, error } = await supabaseAdmin.from(table).select(status, { count: 'exact' }).eq('payment_id', payment.id);
+    return !error && data && data.length === count && data.every(r => ['failed', 'canceled'].includes(r[status]));
+  }));
+  return clear.every(Boolean) ? payment : null;
+}
+
+// Never undo a payment here. A capture racing the cancellation needs review,
+// not an automatic refund. Only close the verified bill after bank confirmation.
+async function cancelPrivateHold(invoiceId, payment) {
+  if (invoiceId !== payment.sold_id) return false;
+  const result = await stripeService().cancelAuthorization(payment.id, { askStripe: true });
+  if (result?.success !== true) return false;
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' })
+    .eq('id', invoiceId).eq('payment_id', payment.id).eq('total_cents', payment.amount_total).is('paid_at', null)
+    .eq('crew_day_booking_id', payment.metadata.crew_day_booking_id).eq('business_user_id', payment.payee_id)
+    .eq('stripe_payment_intent_id', payment.stripe_payment_intent_id)
+    .in('status', ['sent', 'viewed', 'overdue', 'void']).select('id').maybeSingle();
+  return !error && Boolean(data);
 }
 
 // Before asking for holds, project only the exact accepted terms. A projection
@@ -1566,13 +1629,12 @@ async function checkedHomes(day, { placed = false } = {}) {
   if (!rules.byHeldCards(day) || !worthwhile.byProceeds(day) || day.status !== 'open' || day.confirmed_at) return null;
   if (!placed && !enabled) return false;
   const { data, count, error } = await supabaseAdmin.from('CrewDayBooking').select('*', { count: 'exact' })
-    .eq('crew_day_id', day.id).in('status', placed ? rules.LEAVABLE : ['booked']).order('id');
-  if (error || !data || count !== data.length || (placed && data.some(deadlineBusy))) return null;
+    .eq('crew_day_id', day.id).in('status', placed ? rules.LIVE : ['booked']).order('id');
+  if (error || !data || count !== data.length || (placed && data.some(b => !rules.LEAVABLE.includes(b.status) || deadlineBusy(b)))) return null;
   const rows = data.filter((b) => b.status === 'booked' && (placed ? b.hold_state === 'placed' : !rules.cardRefused(b)));
   const packages = require('./packages');
   const payments = placed ? await paymentsOf(rows, { decision: day }) : null;
   if (placed) {
-    if (data.some(b => b.proposal?.letting_go || b.proposal?.late_holds)) return null;
     if (rows.some(b => {
       const held = payments.get(String(b.id));
       return held?.length !== 1 || !linkedHold(b, held[0]);
@@ -1844,16 +1906,17 @@ async function releaseStrays(now = new Date()) {
     const held = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, updated_at').in('payment_status', MAY_STAND)
       .not('metadata->>crew_day_booking_id', 'is', null).lte('updated_at', before), 'strays');
     // Most of these are the holds of the visits to come: their homes are read together, and only what no home points at goes on.
-    const homes = await store.inParts([...new Set(held.map((payment) => payment.metadata.crew_day_booking_id))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, status, invoice_id, extra').in('id', some));
+    const homes = await store.inParts([...new Set(held.map((payment) => payment.metadata.crew_day_booking_id))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, status, invoice_id, extra, crew_day_id, cancelled_by, cancel_reason').in('id', some));
     if (homes.error) throw store.unavailable('strays_homes', homes.error);
     const homeOf = new Map(homes.data.map((b) => [String(b.id), b]));
     const strays = held.filter((payment) => !stands(payment, homeOf.get(String(payment.metadata.crew_day_booking_id)))).sort(by((payment) => Date.parse(payment.updated_at)));
     await clock.through('strays', strays, async (payment) => {
       // Under the visit's claim, and read with it: from here on nobody can make a home point at it any more.
+      if (await shortDay(homeOf.get(String(payment.metadata.crew_day_booking_id)))) return;
       const home = await claimToLetGo(payment.metadata.crew_day_booking_id);
       if (!home && await readBooking(payment.metadata.crew_day_booking_id)) throw new Error('its visit is being asked right now');
       try {
-        if (stands(payment, home)) return;
+        if (stands(payment, home) || await shortDay(home)) return;
         await closeInvoice(payment.metadata.invoice_id);
         await rail().undoPayment(payment.id, 'void');
       } finally {
@@ -1877,9 +1940,11 @@ async function releaseUnfinished(before) {
     const open = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at, recipient_user_id').not('crew_day_booking_id', 'is', null).is('payment_id', null)
       .in('status', ['sent', 'viewed']).lte('created_at', before), 'unfinished');
     await clock.through('unfinished', open.sort(by((invoice) => Date.parse(invoice.created_at))), async (invoice) => {
+      if (await shortDay(await readBooking(invoice.crew_day_booking_id))) return;
       const booking = await claimToLetGo(invoice.crew_day_booking_id);
       if (!booking && await readBooking(invoice.crew_day_booking_id)) throw new Error('its visit is being asked right now');
       try {
+        if (await shortDay(booking)) return;
         if (booking) await releaseUnrecorded(invoice, booking);
         await closeInvoice(invoice.id);
       } finally {
