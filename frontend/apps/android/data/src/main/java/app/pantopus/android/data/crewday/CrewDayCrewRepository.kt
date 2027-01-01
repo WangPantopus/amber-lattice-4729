@@ -53,6 +53,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -314,7 +315,8 @@ open class CrewDayCrewRepository
             homeId: String,
             path: String,
             instead: List<String>,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead)) }
+            guard: AuthenticatedDispatchGuard,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead), guard) }
 
         open suspend fun proposeExtra(
             homeId: String,

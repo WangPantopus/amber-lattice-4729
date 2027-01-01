@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -26,10 +27,12 @@ import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -251,7 +255,21 @@ class CrewDayHomeViewModel
                     working(null)
                     return@launch say("Check the replacement photo again.")
                 }
-                val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead))
+                val guard =
+                    AuthenticatedDispatchGuard { credentials ->
+                        check(credentials != null && credentials.userId == review.report.reader.account)
+                        withContext(Dispatchers.Main.immediate) {
+                            check(busy.value == PHOTO_OUT && current(review) && review.replacement() == instead)
+                        }
+                    }
+                val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead), guard)
+                // A denied home closes even after dismissal. A missing photo alone says nothing about home access.
+                if (answer is NetworkResult.Failure && answer.error.deniesHome()) {
+                    closeHome(answer.error)
+                    keptAhead(answer, review.report.reader)
+                    return@launch
+                }
+                if (!stillReading()) return@launch
                 if (!current(review)) {
                     working(null)
                     if (review.report.reader == reports.beforeReading()) refresh()
@@ -458,6 +476,9 @@ internal class CrewDayPhotoReview(
 
     fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
 }
+
+private fun NetworkError.deniesHome() =
+    CrewDayUiState.Error(this).closed && !(code == NetworkError.NotFound.code && crewDayCode == "PHOTO_NOT_IN_REPORT")
 
 private fun String.validPhotoPath() = isNotBlank() && this == trim()
 

@@ -79,6 +79,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -93,6 +94,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /** The count of openings, for the crew: sent without the account or this phone's id, since it is nothing about who. */
 interface CrewDayOpenedApi {
@@ -687,6 +689,7 @@ interface CrewDayCrewApi {
     suspend fun takePhotoOut(
         @Path("id") homeId: String,
         @Body body: CrewDayPhotoOutBody,
+        @Tag guard: AuthenticatedDispatchGuard,
     ): CrewDayHomeResponse
 
     /** Route backend/routes/crewDays.js:163 */
