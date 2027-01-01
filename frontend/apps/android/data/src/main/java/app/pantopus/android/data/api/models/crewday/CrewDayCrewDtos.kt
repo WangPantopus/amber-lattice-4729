@@ -858,8 +858,6 @@ data class CrewDayDamageBody(
     @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
 )
 
-/** [notTaxed]: said while opening a day somebody else prepared. */
-
 /** [homes] counts only the homes a crew can count on: not one whose card was refused, which [fixingText] names. */
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmWithDto(
@@ -876,6 +874,7 @@ data class CrewDayConfirmBody(
     val homes: Int? = null,
 )
 
+/** [notTaxed]: said while opening a day somebody else prepared. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOpenBody(
     @Json(name = "not_taxed") val notTaxed: Boolean? = null,

@@ -28,10 +28,18 @@ data class CrewDayStateDto(
     val title: String = "",
     val body: String? = null,
     val line: String? = null,
+    val progress: CrewDayStateProgressDto? = null,
     /** Whose move it is: `you`, `crew`, `household`, `pantopus` or nobody's. */
     val who: String? = null,
     /** The whole line, with its verb ("Reserve by Thu, Dec 31 at 8 AM"): drawn as it comes whenever there is one. */
     @Json(name = "deadline_line") val deadlineLine: String? = null,
+)
+
+/** The crew's progress counts sure homes or cards that hold. Invitations use a different pair of fields. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStateProgressDto(
+    val done: Int = 0,
+    val of: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
