@@ -26,3 +26,27 @@ export function nextVisitNote(note: string): string {
   const lines = head.split('\n').slice(1).filter((line) => !line.startsWith('First visit only — ') && line !== 'Time to be agreed.');
   return [[NEXT_VISIT, ...lines].join('\n'), ...more].join('\n\n');
 }
+
+const TERM_LINES: [label: string, start: string][] = [
+  ['Included', 'Work per visit — '], ['Not included', 'Excluded — '], ['First visit only', 'First visit only — '],
+  ['Repeat visits', 'Optional repeats — '], ['Who comes', 'Team — '], ['Moving or canceling', 'Changes and cancellations — '],
+];
+
+/**
+ * A note's visit terms line by line, in the business's words, so that several quotes read in the same order. `value` is
+ * null where the business said nothing. `rest` is whatever else it wrote: the whole note, when it has no visit terms.
+ */
+export function visitTerms(note: string | null | undefined): { terms: { label: string; value: string | null }[] | null; rest: string } {
+  const text = (note || '').trim();
+  const [head, ...more] = text.split('\n\n');
+  const [covers, ...lines] = head.split('\n');
+  if (covers !== FIRST_VISIT && covers !== NEXT_VISIT) return { terms: null, rest: text };
+  const used = new Set<string>();
+  const terms = TERM_LINES.map(([label, start]) => {
+    const line = lines.find((each) => each.startsWith(start));
+    if (line) used.add(line);
+    return { label, value: line?.slice(start.length).trim() || (label === 'Repeat visits' && lines.includes('No repeats offered.') ? 'None offered' : null) };
+  });
+  const known = new Set([...used, 'No repeats offered.', 'Time to be agreed.']);
+  return { terms, rest: [lines.filter((line) => !known.has(line)).join('\n'), ...more].filter(Boolean).join('\n\n') };
+}
