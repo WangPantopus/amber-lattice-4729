@@ -30,6 +30,8 @@ struct StorefrontItem: Hashable, Identifiable {
     var onlyAt: String?
     /// Its pickup window and last moment to order, where it is offered as a batch.
     var batch: ItemBatchDTO?
+    /// What it costs brought, and when it can come first; nil unless the shop brings it.
+    var delivery: ItemDeliveryDTO?
 
     var id: String {
         service.id
@@ -92,6 +94,11 @@ extension StorefrontItem {
         }
     }
 
+    /// Its delivery as its page says it: nothing while the shop takes no orders, or while this can't be had.
+    func shownDelivery(isPaused: Bool) -> ItemDeliveryDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : delivery
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -113,7 +120,8 @@ extension StorefrontItem {
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places),
-            batch: fields?.batch
+            batch: fields?.batch,
+            delivery: fields?.delivery
         )
     }
 }
