@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
 import app.pantopus.android.data.crewday.CrewTeamsRepository
@@ -62,6 +63,18 @@ private fun CrewDayDetailDto.sameOpening(now: CrewDayDetailDto): Boolean {
     val assignment = assignedUserIds == now.assignedUserIds && rainCheck == now.rainCheck
     val controls = paidRoutes == now.paidRoutes && pilot == now.pilot && now.mayOpenDay
     return taxes && assignment && controls && sameTrip(now)
+}
+
+/** A day can identify a draft even if this home has no morning left to keep. */
+internal fun CrewDayDetailDto.reportDays(): Map<String, String> =
+    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).associate { it.id to id }
+
+internal fun CrewDayDetailDto.matchesReportDay(
+    dayId: String,
+    businessId: String,
+): Boolean {
+    val legacy = businessUserId == null && !hasTripConditions
+    return id == dayId && (businessUserId == businessId || legacy)
 }
 
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
@@ -118,12 +131,12 @@ class CrewDayBoardViewModel
         val routeAvailable: Boolean get() = !accessLost
 
         /** A former worker may see the date and title, but this entry can never regain its private children. */
-        private suspend fun observeDay(day: CrewDayDetailDto) {
-            if (accessLost || day.id != dayId) return
-            (day.routes.flatMap { it.stops + it.offRoute } + day.groups.flatMap { it.homes }).forEach {
-                reports.routeAccess.remember(dayId, it.id, businessId)
-            }
-            if (day.canEdit || day.onRoute) return
+        private suspend fun observeDay(
+            day: CrewDayDetailDto,
+            asked: CrewDayReadTicket,
+        ) {
+            if (accessLost || !belongsHere(day)) return
+            if (day.canEdit || day.onRoute) return reports.rememberDays(businessId, day.reportDays(), asked)
             val summary =
                 CrewDayDetailDto(
                     id = day.id,
@@ -135,7 +148,7 @@ class CrewDayBoardViewModel
                 )
             retire(CrewDayUiState.Loaded(summary))
             clearRoute()
-            reports.dayRefused(dayId, NetworkError.Forbidden)
+            reports.dayRefused(dayId, businessId, NetworkError.Forbidden, asked)
         }
 
         private fun clearRoute() {
@@ -155,22 +168,19 @@ class CrewDayBoardViewModel
             if (!stillReading() || mismatch) return boardFailure(NetworkError.Forbidden)
             when (result) {
                 is NetworkResult.Success -> {
-                    observeDay(result.data)
-                    if (!accessLost) reports.keepDay(dayId, result.data.mornings(businessId), asked)
+                    observeDay(result.data, asked)
+                    if (!accessLost && result.data.id == dayId) reports.keepDay(dayId, result.data.mornings(businessId), asked)
                 }
                 is NetworkResult.Failure -> {
                     closeBoard(result.error)
-                    reports.dayRefused(dayId, result.error)
+                    reports.dayRefused(dayId, businessId, result.error, asked)
                 }
             }
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             return result
         }
 
-        private fun belongsHere(day: CrewDayDetailDto): Boolean {
-            val legacy = day.businessUserId == null && !day.hasTripConditions
-            return day.id == dayId && (day.businessUserId == businessId || legacy)
-        }
+        private fun belongsHere(day: CrewDayDetailDto): Boolean = day.matchesReportDay(dayId, businessId)
 
         private fun boardFailure(error: NetworkError): NetworkResult.Failure {
             closeBoard(error)
@@ -265,10 +275,11 @@ class CrewDayBoardViewModel
             clearProblem()
             working(CONFIRM)
             viewModelScope.launch {
+                val asked = reports.beforeReading()
                 val answer = repository.confirm(dayId, count)
                 if (!stillReading()) return@launch
                 val day = (answer as? NetworkResult.Success)?.data?.day?.takeIf { it.id == dayId && it.confirmed }
-                if (day != null) observeDay(day)
+                if (day != null) observeDay(day, asked)
                 if (day != null && !accessLost) return@launch confirmed(day)
                 if (accessLost) return@launch
                 // A lost reply and a refusal both require a new read. Keep the step busy until that read finishes.
@@ -427,7 +438,10 @@ class CrewDayBoardViewModel
             home: CrewDayHomeDto,
             day: CrewDayDetailDto,
         ) {
-            if (!accessLost) reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
+            if (accessLost || !belongsHere(day)) return
+            if (day.canEdit || day.onRoute) {
+                reports.begin(home, businessId, home.agreedWork(day.included, day.addOns), dayId = dayId)
+            }
         }
 
         /** A step at one home, then the day as it is after it. */
@@ -447,9 +461,10 @@ class CrewDayBoardViewModel
             notice: (CrewDayReachDto) -> String?,
             call: suspend () -> NetworkResult<CrewDayStep>,
         ) = stepSaying(key, { notice(reach) }) {
+            val asked = reports.beforeReading()
             when (val result = call()) {
                 is NetworkResult.Success -> {
-                    observeDay(result.data.day)
+                    observeDay(result.data.day, asked)
                     if (!accessLost) reach = result.data.reach
                     NetworkResult.Success(result.data.day)
                 }

@@ -1120,6 +1120,30 @@ private class CrewDayEditorAccess(
         return day.businessUserId == businessId || (day.businessUserId == null && !day.hasTripConditions)
     }
 
+    /** Edit and Repeat share a day check. A worker who cannot edit can still be on the route. */
+    private suspend fun readDay(
+        repository: CrewDayCrewRepository,
+        id: String,
+    ): NetworkResult<CrewDayDetailDto> {
+        val turn = requested
+        val asked = reports.beforeReading()
+        val result = repository.day(id)
+        if (turn != requested || !current()) return NetworkResult.Failure(NetworkError.Forbidden)
+        when (result) {
+            is NetworkResult.Failure -> reports.dayRefused(id, businessId, result.error, asked)
+            is NetworkResult.Success -> {
+                val day = result.data
+                if (!day.matchesReportDay(id, businessId)) return NetworkResult.Failure(NetworkError.Forbidden)
+                if (day.canEdit || day.onRoute) {
+                    reports.rememberDays(businessId, day.reportDays(), asked)
+                } else {
+                    reports.dayRefused(id, businessId, NetworkError.Forbidden, asked)
+                }
+            }
+        }
+        return result
+    }
+
     suspend fun read(
         repository: CrewDayCrewRepository,
         from: String?,
@@ -1130,7 +1154,7 @@ private class CrewDayEditorAccess(
             turn != requested -> null
             list is NetworkResult.Failure -> list
             list is NetworkResult.Success && current() && list.data.canEdit -> {
-                val day = from?.let { repository.day(it) }
+                val day = from?.let { readDay(repository, it) }
                 val detail = (day as? NetworkResult.Success)?.data
                 when {
                     turn != requested -> null
@@ -1198,7 +1222,7 @@ private class CrewDayEditorAccess(
         repository: CrewDayCrewRepository,
         day: CrewDayDetailDto,
     ): NetworkResult<Boolean> {
-        return when (val read = repository.day(day.id)) {
+        return when (val read = readDay(repository, day.id)) {
             is NetworkResult.Failure -> read
             is NetworkResult.Success ->
                 if (permitsEdit(read.data, day.id)) {

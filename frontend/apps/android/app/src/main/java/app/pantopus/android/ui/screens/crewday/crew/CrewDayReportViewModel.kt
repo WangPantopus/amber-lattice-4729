@@ -214,7 +214,8 @@ class CrewDayReportViewModel
                 stored.value = CrewDaySentReport(home)
             } else {
                 _words.value = home.agreedWork(home.included)
-                reports.keepHome(homeId, home.morning(businessId, home.day?.id.orEmpty(), _words.value), reader, businessId)
+                val morning = home.morning(businessId, home.day?.id.orEmpty(), _words.value)
+                reports.keepHome(homeId, morning, reader, businessId, home.day?.id)
                 if (current) reports.begin(home, businessId, _words.value)
             }
             verified.value = current
