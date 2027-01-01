@@ -225,7 +225,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (!tap.shown || cardOn(read.booking)?.shown !== tap.shown) return { tap: { ...tap, ended: true, numbered: false }, heard: { ...read, byPage: true } };
       return { tap, heard: { ...(pressed ? await ours(() => crewDays.checkCard(id, who, undefined, tap.shown)) : read), byPage: true } };
     }
-    // After the bank's own page the word to us never arrived, and the visit still asks for the very same: the word goes once more, under a number of its own.
+    // After the bank's own page the word to us never arrived: the server closed that very number (`void`) and lets another go. It goes once more, under a number of its own, and only while the
+    // visit still asks for the very same. This is no mere question: with a payment that failed before it can take the approved one.
     const { booking } = heard;
     if (tap.way !== 'card-check' || heard.try?.outcome !== 'void' || !heard.try.again || !tap.shown || cardOn(booking)?.shown !== tap.shown || (booking.pay?.with !== 'pay' && !booking.actions.some((action) => ['fix_card', 'approve_extra'].includes(action.key)))) return { tap, heard };
     const next = doubt.current?.tap.id === tap.id && lostTap(id, who)?.id === tap.id ? noteTap(booking, who, 'card-check', tap.about, tap.shown) : null;
@@ -597,11 +598,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   /**
    * The bank's own page, a step with a number of its own. Its yes belongs to the card, the sum and the hold it was given for (`before`): the visit is read first, and when any of them is another one,
    * or nobody can tell, the yes isn't sent. The code of what was compared goes along, so that the server can look once more.
+   * Telling it isn't a mere question: where a payment had failed, it can take the one that the bank approved.
    */
   const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit, /** The bank was asked with this approval before. */ again = false): Promise<{ booking: Visit }> => {
     const was = cardOn(before);
     let saidYes = false;
     let changed = false;
+    // The number this page of the bank was opened under.
+    let number: string | undefined;
     // `opened`: the note this page of the bank was opened for. A hold at a server without numbers has none.
     const tell = async (tryId?: string, out?: () => void, opened?: SentTap) => {
       saidYes = true;
@@ -614,16 +618,22 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       out?.();
       return ours(() => crewDays.checkCard(id, who, tryId, was.shown));
     };
-    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, readForBank).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined);
+    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => { number = tryId; return approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, readForBank).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined); };
     const shownAnew = (answer: { booking: Visit }) => { if (changed && answer.booking.status !== 'paid') setProblem(TERMS_CHANGED); return answer; };
     if (about === 'hold' && (plain.current.has(approve.client_secret) || !visit.tries?.includes('card-check'))) {
       if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
       return ask().catch((error) => { if (noAnswer(error)) plain.current.add(approve.client_secret); if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error; });
     }
     try { return shownAnew(await tapped('card-check', about, ask, was?.shown)); } catch (error) {
-      // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own.
+      // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own,
+      // and since that can take the payment, only after the server's own word that the first number is closed (`void`) and another may go. Never after silence or an error.
       const closed = apiError(error).code === 'TRY_CLOSED' || (error instanceof NotStarted && mine());
       if (!saidYes || !closed) throw error;
+      if (number) {
+        const first = number;
+        const became = tryOf(error) ?? tryOf(await ours(() => crewDays.settleTap(id, first, who)).catch((failed) => { if (failed instanceof NotMine) throw failed; return null; }));
+        if (became?.id !== first || became.outcome !== 'void' || became.again !== true) throw error;
+      }
       return tapped('card-check', about, tell, was?.shown);
     }
   };
