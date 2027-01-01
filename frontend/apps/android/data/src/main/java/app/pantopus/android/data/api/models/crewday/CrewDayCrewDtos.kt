@@ -402,6 +402,8 @@ data class CrewDayHomeDto(
     val id: String = "",
     val label: String = "",
     val state: CrewDayStateDto = CrewDayStateDto(),
+    /** "Moved to Tue, Jan 12", while this home's visit is on another date; [state] may say something else by then. */
+    @Json(name = "moved_text") val movedText: String? = null,
     val actions: List<CrewDayActionDto> = emptyList(),
     val details: String? = null,
     val note: String? = null,
@@ -547,6 +549,13 @@ data class CrewDayMoneyDto(
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
     /** Homes whose work stopped: in no sum until a price is agreed. */
     @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
+    /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */
+    val moved: CrewDayMovedMoneyDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMovedMoneyDto(
+    val text: String? = null,
 )
 
 /** What the crew may do about the whole day now. */
@@ -648,6 +657,8 @@ data class CrewDayDetailDto(
     @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     /** Null where a late crew moves every home alike: an older server, or a day from before the pilot. */
     @Json(name = "running_late") val runningLate: CrewDayRunningLateDto? = null,
+    /** For going ahead early: the homes that are sure and the server's words for them. Null where it can't, or isn't told. */
+    @Json(name = "confirm_with") val confirmWith: CrewDayConfirmWithDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -860,6 +871,22 @@ data class CrewDayStopReportBody(
 data class CrewDayDamageBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+/** [homes] counts only the homes a crew can count on: not one whose card was refused, which [fixingText] names. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmWithDto(
+    val homes: Int = 0,
+    val button: String = "",
+    val title: String = "",
+    val fixing: Int = 0,
+    @Json(name = "fixing_text") val fixingText: String? = null,
+)
+
+/** The number the button said; the server counts again and refuses when fewer homes are sure. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmBody(
+    val homes: Int? = null,
 )
 
 /** [notTaxed]: said while opening a day somebody else prepared. */

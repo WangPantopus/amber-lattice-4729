@@ -40,6 +40,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStateDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
 import app.pantopus.android.ui.screens.crewday.AskPantopus
@@ -188,7 +189,7 @@ fun CrewDayBoardScreen(
             // A day called off before any work has nothing to project.
             page.money?.takeUnless { page.calledOff && page.committed == 0 }?.let {
                 Money(it, page.confirmed)
-                if (it.homes > 0) {
+                if (it.homes > 0 || it.moved != null) {
                     CrewDayButton(
                         "See every dollar",
                         actions.onStatement,
@@ -241,6 +242,16 @@ internal fun AddressNote(day: CrewDayDetailDto) {
     }
 }
 
+/** Only fall back to filled spots when an older server sends no count for the title. */
+internal fun CrewDayStateDto.formingProgress(
+    committed: Int,
+    minimum: Int?,
+): CrewDayProgressDto? {
+    if (key != "forming") return null
+    progress?.takeIf { it.of > 0 }?.let { return CrewDayProgressDto(it.done.coerceIn(0, it.of), it.of) }
+    return minimum?.let { CrewDayProgressDto(minOf(committed, it), it) }
+}
+
 @Composable
 private fun BoardHead(day: CrewDayDetailDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -249,13 +260,13 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayChip(day.state.label, day.state.tone)
         AddressNote(day)
     }
-    val needed = day.minHomes?.takeIf { day.state.key == "forming" }
+    val progress = day.state.formingProgress(day.committed, day.minHomes)
     CrewDayStateCard(
         day.state.tone,
         day.state.title,
         day.state.body,
         deadline = day.state.deadlineLine,
-        content = needed?.let { { CrewDayProgress(CrewDayProgressDto(minOf(day.committed, it), it)) } },
+        content = progress?.let { { CrewDayProgress(it, label = day.state.title) } },
     )
 }
 
@@ -276,7 +287,10 @@ private fun BoardFirst(
         )
     }
     if (day.can.confirmEarly) {
-        CrewDayButton("Confirm with ${homes(day.committed)}", { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        // The server's words count only the homes that are sure; an older server says none, and every taken spot counts.
+        val words = day.confirmWith?.button ?: "Confirm with ${homes(day.committed)}"
+        CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        day.confirmWith?.fixingText?.takeUnless { it in day.state.body.orEmpty() }?.let { CrewDayQuiet(it) }
     }
     day.rain?.let { rain ->
         CrewDayCard(title = "Answers to the new dates") {
@@ -323,6 +337,7 @@ internal fun HomeRow(
             val line = home.state.line.orEmpty()
             CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
             if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            home.movedText?.takeUnless { it == home.state.label }?.let { CrewDayQuiet(it) }
             home.aboutText?.let { about -> home.minutes?.let { CrewDayQuiet("$about, $it minutes") } }
             Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayChip(home.state.label, home.state.tone)
@@ -507,6 +522,7 @@ private fun Money(
         )
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
+        money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(
