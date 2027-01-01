@@ -277,6 +277,8 @@ internal fun CrewDayEditorUi.sameControls(
 }
 
 internal fun CrewDayDetailDto.sameTrip(now: CrewDayDetailDto): Boolean {
+    // The editor suggests three homes when none was set. An approval must compare the raw server terms first.
+    if (minHomes != now.minHomes || commitment != now.commitment || showCount != now.showCount) return false
     val terms = now.hasTripConditions == hasTripConditions && now.worth == worth && now.worthText == worthText
     val permission = now.status == status && now.editableFields == editableFields && now.businessUserId == businessUserId
     val assignment = id == now.id && team == now.team && canEdit == now.canEdit

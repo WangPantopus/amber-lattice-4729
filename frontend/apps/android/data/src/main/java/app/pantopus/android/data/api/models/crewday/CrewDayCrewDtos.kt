@@ -734,6 +734,7 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    @Json(name = "show_count") val showCount: Boolean? = null,
     val worth: CrewDayTripTermsDto? = absentTerms,
     @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */
