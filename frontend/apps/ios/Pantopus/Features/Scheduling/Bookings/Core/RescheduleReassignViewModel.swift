@@ -416,7 +416,8 @@ private extension RescheduleReassignViewModel {
         do {
             _ = try await actions.reassign(id: booking.id, hostUserId: picked, reviewed: ReviewedBooking(moved))
             return nil
-        } catch SchedulingError.transport {
+        } catch SchedulingError.transport, SchedulingError.server {
+            // No answer, or a fault on the way: it may have gone through.
             return "Moved, but we couldn't check that it went to \(name)."
         } catch {
             let why = (error as? SchedulingError)?.userMessage
