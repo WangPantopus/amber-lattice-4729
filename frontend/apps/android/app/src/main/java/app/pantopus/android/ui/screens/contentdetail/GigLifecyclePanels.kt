@@ -332,6 +332,14 @@ fun GigLifecycleSections(
                 Text("Refunds and hold releases")
             }
         }
+        // Keep this private draft within the same signed-in session as the receipt.
+        if (LaunchFeatures.openGigs && viewModel.isCompletedOwner()) {
+            app.pantopus.android.ui.screens.gigs.GigRepeatVisitPreview(
+                gig = gig,
+                taskId = viewModel.currentGigId(),
+                viewer = viewModel.viewerUserId(),
+            )
+        }
     }
 
     GigReviewSection(
