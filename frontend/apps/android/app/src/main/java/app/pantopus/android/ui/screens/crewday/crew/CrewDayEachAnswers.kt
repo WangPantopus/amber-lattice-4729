@@ -22,8 +22,19 @@ import app.pantopus.android.ui.theme.PantopusColors
 /** One home alone is never told, so "nobody" would say too much. */
 private const val FEW_YET = "When several homes with a listed price say this works, you read it here."
 
+/** Keep the primary offer first. A street can collect other dates under different request IDs. */
+internal val CrewDayRequestDto.ownOffers: List<CrewDayMyOfferDto>
+    get() = (listOfNotNull(myOffer) + myOffers.orEmpty()).distinctBy { it.id }
+
+internal val CrewDayRequestDto.hasLiveOffer: Boolean
+    get() = ownOffers.any { it.status == "pending" || it.status == "chosen" || it.can.confirm || it.can.withdraw || it.can.decline }
+
+internal val CrewDayRequestDto.needsAnswer: Boolean
+    get() = ownOffers.any { it.ready || it.group != null }
+
 /** Its homes answer one by one, by either of the server's words for it. */
-internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pooled || myOffer?.pooled == true
+internal val CrewDayRequestDto.eachAnswers: Boolean
+    get() = pool != null || pooled || ownOffers.any { it.pooled || it.group != null }
 
 /** Nobody has to choose this offer. */
 internal val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
@@ -34,7 +45,17 @@ internal val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough &&
 /** Where homes answer one by one an offer needs no payouts yet: they read that this crew can't be booked so far. */
 internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
     val early = request.eachAnswers && readiness.missing == listOf("set_up_payouts") && readiness.documentsVerified != false
-    return request.canOffer && (mayOffer() || early)
+    return request.canOffer && !request.hasLiveOffer && (mayOffer() || early)
+}
+
+@Composable
+internal fun OfferDate(
+    offer: CrewDayMyOfferDto,
+    several: Boolean,
+) {
+    if (!several) return
+    val whenOffered = listOf(offer.dateText, offer.windowText).filter(String::isNotBlank).joinToString(" · ")
+    if (whenOffered.isNotBlank()) Text(whenOffered, style = smallBold, color = PantopusColors.appText)
 }
 
 @Composable

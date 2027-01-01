@@ -341,7 +341,7 @@ private fun CrewDaysList(
                 AskingStreet(
                     request,
                     offer = {
-                        MyOffer(
+                        MyOffers(
                             request,
                             busy,
                             teamNames,
@@ -359,7 +359,7 @@ private fun CrewDaysList(
                 )
             }
             // Enough homes said yes: they wait for this crew to open its day, before everything else.
-            val (ready, looking) = streets.orEmpty().partition { it.myOffer?.ready == true }
+            val (ready, looking) = streets.orEmpty().partition { it.needsAnswer }
             Section("Needs you", ready) { street(it) }
             if (ready.isNotEmpty()) list.needsYou.forEach { DayRow(it, open) }
             Section("Streets that want a crew", looking) { street(it) }
@@ -482,8 +482,7 @@ private fun Readiness(
 }
 
 /** With an offer out, its answer is the way to a day; a second way beside it would open another one. */
-internal fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
-    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw || it.decline } != true
+internal fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean = readiness.ready && !request.hasLiveOffer
 
 /** The server takes an offer only from a crew whose documents were checked. */
 internal fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
@@ -522,16 +521,15 @@ private fun CrewDayListDto.editableStreets(): List<CrewDayRequestDto> =
         emptyList()
     } else {
         requests.filter { street ->
-            val offer = street.myOffer
-            offer == null || listsOffer(offer.id, offer.requestId.orEmpty())
+            street.ownOffers.all { listsOffer(it.id, it.requestId.orEmpty()) }
         }
     }
 
 private val CrewDayMyOfferDto.forReview get() = can.confirm || group != null
 
-/** This crew's own offer for the street and where it stands, or the way to make one. */
+/** Every distinct date this crew offered, followed by the one way to make a new offer. */
 @Composable
-private fun MyOffer(
+private fun MyOffers(
     request: CrewDayRequestDto,
     busy: String?,
     /** Where there is more than one crew, the team an offer was made for is named. */
@@ -540,9 +538,10 @@ private fun MyOffer(
     onCalendar: (String) -> Unit,
     onWithdraw: (String) -> Unit,
 ) {
-    val offer = request.myOffer
+    val offers = request.ownOffers
     if (request.askedAgain) CrewDayChip("They ask if you're still free", "warn")
-    if (offer != null) {
+    offers.forEach { offer ->
+        OfferDate(offer, offers.size > 1)
         // Enough homes said yes: that is the news, not that it was sent.
         val news = offer.worksText?.takeIf { offer.ready }
         // An offer that is over has no end left to tell.
@@ -580,7 +579,13 @@ private fun MyOffer(
             )
         }
     }
-    onOffer?.let { CrewDayButton(if (offer == null) "Make an offer" else "Make a new offer", it, Modifier.testTag("crewDays.offer.make")) }
+    onOffer?.let {
+        CrewDayButton(
+            if (offers.isEmpty()) "Make an offer" else "Make a new offer",
+            it,
+            Modifier.testTag("crewDays.offer.make"),
+        )
+    }
 }
 
 /** The crew's usual prices, by service. They change by saving them again from a new day's form. */
@@ -705,7 +710,10 @@ private fun withdraw(
     offerId: String,
     ask: (String) -> Unit,
     now: (String) -> Unit,
-) = if (request.myOffer?.waitsForHomes == true) ask(offerId) else now(offerId)
+) {
+    val offer = request.ownOffers.singleOrNull { it.id == offerId } ?: return
+    if (offer.waitsForHomes) ask(offerId) else now(offerId)
+}
 
 private fun CrewDayListDto.tripFees(): String {
     val fee = feePct?.takeIf { canEdit } ?: return "Serve several homes on one trip."
