@@ -8,6 +8,8 @@ import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
 import app.pantopus.android.data.api.models.scheduling.BookingTeamPersonDto
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
+import app.pantopus.android.data.api.models.scheduling.reviewed
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
@@ -98,6 +100,8 @@ data class BookingDetailData(
     val cancelChoices: List<CancelChoiceDto> = emptyList(),
     /** Set instead while the guest, who has no account, can be sent a payment link. */
     val payLink: BookingPayLink? = null,
+    /** The time and person this page shows, sent with every change to it. */
+    val reviewed: ReviewedBooking? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 
@@ -241,6 +245,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         refund = refundShown(),
         cancelChoices = cancelChoices(),
         payLink = payLinkPrefill(),
+        reviewed = booking.reviewed(),
     )
 }
 

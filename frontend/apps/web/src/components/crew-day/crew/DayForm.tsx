@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
@@ -156,7 +156,8 @@ interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours
 const readKept = (key: string): Kept | null => {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEPT + key) || 'null') as Kept | null;
-    return kept && Date.now() - kept.at < KEPT_MS ? kept : null;
+    // A tab keeps no answer about who goes: that is asked each time.
+    return kept?.form && !['team_id', 'equipment_ids', 'assigned_user_ids', 'calendar_checked'].some((one) => Object.hasOwn(kept.form, one)) && Date.now() - kept.at < KEPT_MS ? kept : null;
   } catch { return null; }
 };
 export const dropKept = (key: string) => { try { window.sessionStorage.removeItem(KEPT + key); } catch { /* Nothing was kept. */ } };
@@ -167,13 +168,15 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit: save, onDenied, onBehind, onLoadNew, onSaveTemplate, initialTeam = {}, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
   /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   initialTeam?: crewDays.CrewDayAssignment; onDenied?: () => void;
+  /** What this form started from changed on the server. What is typed stays. */ onBehind?: () => void; /** Given once that happened: starts again from what stands there now, or fails and leaves this form. */ onLoadNew?: () => Promise<void>;
+  onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
-  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
+  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }, /** Last before it is sent: whether what stands here is still what was pressed. */ verify: () => Promise<void>) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
 }) {
@@ -224,7 +227,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const asksMinutes = Boolean(pilot || crew.teams.length);
   const [useTime, setUseTime] = useState(kept?.useTime ?? (fill || start.busy.length > 0 || (!asksMinutes && start.minutes_per_home !== null)));
   const [tax, setTax] = useState(kept?.tax ?? (start.tax_rate_bp ? String(start.tax_rate_bp / 100) : ''));
-  const [busy, setBusy] = useState<'open' | 'draft' | null>(null);
+  const [busy, setBusy] = useState<'open' | 'draft' | 'new' | null>(null);
   const [problem, setProblem] = useState('');
   // The server's sentence about one of these two, shown beside it.
   const [refused, setRefused] = useState<{ field: string; text: string } | null>(null);
@@ -369,11 +372,25 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (missingIn('work')) setFolds((now) => ({ ...now, trip: true }));
     setTimeout(() => toFirstMissing(box.current), 0);
   };
-  const onSubmit: typeof save = async (data, open, note) => {
-    try { await save({ ...data, ...assignment }, open, note); }
+  const snapshot = JSON.stringify([form, crew.version, tax, note, hours, days, step, useTime]);
+  const latest = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    latest.current = snapshot;
+    return () => { latest.current = null; };
+  }, [snapshot]);
+  const verify = async () => {
+    await crew.verify();
+    if (latest.current !== snapshot) throw new Error('Check your latest choices before saving.');
+  };
+  const refusedWrite = (error: unknown) => {
+    const { status, code, message } = apiError(error);
+    if (status === 401 || status === 403 || status === 404 || status === 410) onDenied?.();
+    else if (code === 'CHANGED' || code === 'NOT_EDITABLE') onBehind?.();
+  };
+  const onSubmit = async (data: Form, open: boolean, said: Parameters<typeof save>[2]) => {
+    try { await save({ ...data, ...assignment }, open, said, verify); }
     catch (error) {
-      const { status } = apiError(error);
-      if (status === 401 || status === 403) onDenied?.();
+      refusedWrite(error);
       crew.refused(error);
       if (concernsTeam(error)) {
         if (apiError(error).code === 'TEAM_NEEDED') setAskTeam(true);
@@ -384,7 +401,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     }
   };
   const submit = async (open: boolean) => {
-    if (busy) return;
+    if (busy || templated === 'saving') return;
     if (crew.why) {
       if (steps && step !== 'work') goTo('work');
       stop(crew.why);
@@ -584,6 +601,22 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   );
   // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
   const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
+  const loadNew = async () => {
+    if (!onLoadNew || busy || templated === 'saving') return;
+    setBusy('new');
+    try { await onLoadNew(); }
+    catch {
+      setBusy(null);
+      setProblem("We couldn't load the new version. What you typed is still here. Check your connection and try again.");
+    }
+  };
+  const trouble = <>
+    <Problem>{problem}</Problem>
+    {onLoadNew && <div className="space-y-1.5">
+      <button type="button" className={secondaryButton} disabled={busy !== null || templated === 'saving'} onClick={() => void loadNew()}><Busy on={busy === 'new'}>Load the new version</Busy></button>
+      {!keepAs && <p className="text-sm leading-5 text-app-text-secondary">It replaces what you typed here. Until then, changes can't be saved.</p>}
+    </div>}
+  </>;
   const draft = draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>;
 
   if (!steps) {
@@ -600,23 +633,24 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <Card title="What homes should know"><div className="space-y-5">{know}</div></Card>
         <Card title="Who can find it">{find}</Card>
         {cancelLine}
-        <Problem>{problem}</Problem>
+        {trouble}
         <div className="flex flex-col gap-2.5 sm:flex-row-reverse"><button type="submit" className={crewButton} disabled={busy !== null}><Busy on={busy === 'open'}>{submitLabel}</Busy></button>{draft}</div>
       </form>
     );
   }
 
   const saveAsTemplate = async () => {
+    if (!onSaveTemplate || busy || templated === 'saving') return;
     const why = missingIn('prices');
     if (why) { stop(why); return; }
     setTemplated('saving');
     const { price_options, add_ons, included, excluded, outside_only, prep_note, capacity: homes, radius_m, minutes_per_home } = form;
     try {
-      await crewDays.saveTemplate(businessId, form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null });
+      await onSaveTemplate(form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null }, verify);
       setTemplated('saved');
-    } catch (error) { setProblem(apiError(error).message); setTemplated(''); }
+    } catch (error) { refusedWrite(error); setProblem(apiError(error).message); setTemplated(''); }
   };
-  const template = list.templates && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
+  const template = onSaveTemplate && list.templates && (templated === 'saved' ? <p role="status" className="text-sm font-medium leading-5 text-app-success">Saved. New {service?.label.toLowerCase()} days start from it.</p>
     : <button type="button" className={`${quietButton} -ml-3 !text-app-business`} disabled={templated === 'saving'} onClick={() => void saveAsTemplate()}><Busy on={templated === 'saving'}>{list.templates.some((one) => one.service === form.service) ? 'Update my template with this' : 'Keep this as my template'}</Busy></button>);
   const short = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const homesThatFit = Math.min(form.capacity, fits ?? form.capacity);
@@ -632,7 +666,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
   const foot = (label: string, extra: ReactNode = null) => (
     <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-      <Problem>{problem}</Problem>
+      {trouble}
       {earliest && <button type="button" className={secondaryButton} onClick={() => {
         // Hours or a rain date set for the other day have to be looked at again; otherwise only the date changes.
         const again = useTime || Boolean(form.rain_date);
@@ -703,7 +737,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
             {cancelLine}
             {blocked && offering ? null : blocked || paused ? (
-              <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>
+              <div className={`${footBar} ${besidePlus} space-y-2.5`}>{trouble}<button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>
             ) : foot(submitLabel, draft)}
           </div>
         </div>
