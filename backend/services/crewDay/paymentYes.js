@@ -47,11 +47,12 @@ function moves(b, day, to) {
   // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
   if (asksBank(b)) return { does: 'wait', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
   // Extra work with a hold of its own, on this card or another: every one of them goes, and the whole is held as one.
-  const old = require('./words').replaced(b);
+  const words = require('./words');
+  const old = words.replaced(b);
   if (old) return { does: 'replace', cents, text: `${on}${start} cancels the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text} before requesting ${m(cents)} on ${old.same ? 'the same card' : card}${on ? ' for that date' : ''}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.` };
   if (b.hold_state !== 'placed') return { does: 'hold', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
   if (to && require('./money').goesAlong({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day)) return { does: 'keep', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
-  return { does: 'replace', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
+  return { does: 'replace', cents, text: `${on}${start} cancels the hold on ${card}${words.timeOver(b.hold_expires_at) ? words.OVER : ''} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
 }
 
 /** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. A way is added here with its first caller. */
@@ -82,6 +83,13 @@ const WAYS = {
   new_date: (b, day, to) => (b.status !== 'new_dates' || !b.payment_method_id || !to || !stillSent(b, to) ? null : moves(b, day, to)),
 };
 
+/** The holds whose time is over, by their bills, for the code of a yes to a date (facts). None: nothing is added, and the code is what it was. */
+function overs(b) {
+  const { timeOver } = require('./words');
+  const all = [...(b.hold_state === 'placed' ? [[b.invoice_id, b.hold_expires_at]] : []), ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => [hold.invoice_id, hold.expires_at])];
+  const over = all.filter(([, until]) => timeOver(until)).map(([bill]) => bill);
+  return over.length ? [['over', ...over]] : [];
+}
 /**
  * Everything a yes is about, as the visit stands. Whatever is different by the time of the tap makes another code. Its card is in it, and `count`: how many yeses to a card are on record. That only
  * goes up, so a tap that was held up on its way never puts an earlier card back, also when the visit has the card again that it had when the tap was made.
@@ -92,7 +100,9 @@ const facts = (way, b, { does, cents }, count, to) => [way, does, question(way, 
   rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid), ...(way === 'card' ? [] : [h.invoice_id, (h.on || h.card)?.payment_method_id || null])]),
   b.quote_no, TERMS, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end), b.hold_state === 'placed' ? [b.invoice_id, b.hold_expires_at] : null,
   // A card that was refused has used its yes up: trying again is another one.
-  b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null];
+  b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null,
+  // Whose time is over by now is part of what a yes to a date says (moves), and it comes by itself, with nothing written on the visit.
+  ...(way === 'card' ? [] : overs(b))];
 const codeOf = (list) => `y1.${crypto.createHash('sha256').update(JSON.stringify(list)).digest('base64url').slice(0, 32)}`;
 
 // Of the yeses of one visit at most so many are read. The database cuts a longer answer off without a word (./store.js, MOST_ROWS), far above this; here it is refused instead of miscounted.
