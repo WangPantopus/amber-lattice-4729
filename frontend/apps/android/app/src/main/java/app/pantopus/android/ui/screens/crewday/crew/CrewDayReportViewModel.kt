@@ -164,7 +164,8 @@ class CrewDayReportViewModel
                 }
                 val local = draft != null || homeId in reports.sent.value
                 if (local && draft?.closed != true && reports.routeAccess.latest(businessId, homeId) == 0) {
-                    val recheck = draft != null && !draft.isEmpty && online.value
+                    // An older draft names no day, so a refused day may have passed it by: asked about also while it is empty.
+                    val recheck = draft != null && (!draft.isEmpty || draft.dayId == null) && online.value
                     if (recheck && repository.deniesDraft(homeId)) {
                         if (current) reports.homeRefused(homeId, NetworkError.Forbidden)
                         missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
@@ -198,6 +199,11 @@ class CrewDayReportViewModel
                 val morning = home.morning(businessId, home.day?.id.orEmpty(), _words.value)
                 reports.keepHome(homeId, morning, reader, businessId, home.day?.id)
                 if (current) reports.begin(home, businessId, _words.value)
+                // No report could be begun, as after another loss: said, with the way back, instead of loading for ever. Opened again, it asks anew.
+                if (reports.reports.first()[homeId] == null) {
+                    missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
+                    return
+                }
             }
             verified.value = current
         }
