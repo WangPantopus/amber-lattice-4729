@@ -162,7 +162,8 @@ class CrewDayHomeViewModel
                     reports.dayRefused(day, businessId, NetworkError.Forbidden, asked)
                     return@launch
                 }
-                _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+                reports.rememberDays(businessId, read.data.reportDays(), asked)
+                if (stillReading()) _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
             }
         }
 
