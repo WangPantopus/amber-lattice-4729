@@ -72,7 +72,6 @@ final class CrewDayReports {
             }
         }
         stops.reports = self
-        stops.onArrived = { [weak self] in self?.sendReports() }
         stops.onLost = { [weak self] in self?.lost($0) }
         watch()
         tidy()
@@ -116,18 +115,16 @@ final class CrewDayReports {
     }
 
     @discardableResult
-    func replace(_ report: CrewDayReport, requireWrite: Bool = false) -> Bool {
+    func replace(_ report: CrewDayReport) -> Bool {
         guard mayKeep(for: report.account) else { return false }
         var report = report
         if let place = closed[report.homeId], !report.place.hasSuffix(place) { report.place = place }
         // A form that is still open can't bring the crew's words back.
         let before = all.first { $0.homeId == report.homeId && $0.account == report.account }
         if report.hasEnded || before?.isTrimmed == true { report = report.trimmed() }
-        let written = CrewDayReportFiles.write(report)
-        guard written || !requireWrite else { return false }
         all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
         all.append(report)
-        return written
+        return CrewDayReportFiles.write(report)
     }
 
     /// A form can still be open, in another window too, when its worker signs out: nothing is written down again after that.
