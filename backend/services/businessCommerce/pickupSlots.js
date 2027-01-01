@@ -77,15 +77,17 @@ function dayLabel(dateIso, todayIso, zone) {
 /**
  * The location's open stretches that touch [fromMs, toMs], whole (never cut at the edges, so a slot grid always starts
  * at the real opening time), in order, with stretches that run into each other joined.
+ * For deliveries, consecutive shifts give the shop one uninterrupted time to answer. The hours editor's
+ * 23:59 ends at midnight. Pickups still start a new slot grid at the next opening.
  */
-function stretches(hours, fromMs, toMs) {
+function stretches(hours, fromMs, toMs, { joinTouching = false } = {}) {
   // A stretch is under two days long, so one that touches the range starts after fromMs - 2 days.
   const found = openWindows(hours, fromMs - 2 * DAY, toMs + 2 * DAY)
     .filter((w) => w.end > fromMs && w.start <= toMs).sort((a, b) => a.start - b.start);
   const out = [];
   for (const w of found) {
     const last = out[out.length - 1];
-    if (last && w.start < last.end) last.end = Math.max(last.end, w.end);
+    if (last && (w.start < last.end || (joinTouching && w.start === last.end))) last.end = Math.max(last.end, w.end);
     else out.push({ start: w.start, end: w.end });
   }
   return out;
@@ -197,7 +199,7 @@ async function openAhead(businessUserId, location, { days, nowMs = Date.now() })
   } catch (_) {
     throw fail(503, 'UNAVAILABLE', "We couldn't load delivery times. Please try again.");
   }
-  return read ? stretches(read.hours, nowMs, nowMs + days * DAY) : null;
+  return read ? stretches(read.hours, nowMs, nowMs + days * DAY, { joinTouching: true }) : null;
 }
 
 /**
@@ -211,7 +213,7 @@ async function stillAnswerable(order, settings, { byItself = false, nowMs = Date
   if (!deliveryAnswerable({ open: null, settings, startMs, prepMinutes, nowMs, sentMs })) return false;
   try {
     const read = byItself ? null : await hoursOf(order.business_user_id, { id: order.location_id });
-    return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs, sentMs });
+    return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs, { joinTouching: true }) : null, settings, startMs, prepMinutes, nowMs, sentMs });
   } catch (_) {
     return true;
   }
@@ -227,7 +229,7 @@ async function deliveryReminderAt(order, known = new Map()) {
   const place = `${order.business_user_id}:${order.location_id}`;
   if (!known.has(place)) known.set(place, hoursOf(order.business_user_id, { id: order.location_id }));
   const read = await known.get(place);
-  const last = read ? stretches(read.hours, placed, deadline).filter((w) => w.start < deadline).pop() : null;
+  const last = read ? stretches(read.hours, placed, deadline, { joinTouching: true }).filter((w) => w.start < deadline).pop() : null;
   const [from, until] = last ? [Math.max(last.start, placed), Math.min(last.end, deadline)] : [placed, deadline];
   return Math.max(from + 2 * MINUTE, until - 60 * MINUTE);
 }

@@ -916,6 +916,11 @@ async function tooLateToSend(order, settings, byItself = false) {
   return !(await slots.stillAnswerable(order, settings, { byItself })) && !payments.isKept(order.payment_id ? await payments.authorization(order) : null);
 }
 
+// The webhook can reach a pending order before the buyer's confirmation. Both must allow
+// time for a person to answer when an older stock count needs the shop's confirmation.
+const asksAboutStock = async (order, settings, counted) => settings.auto_accept_prepaid
+  && await stockCheck.waits(order, counted || await payments.stockCheckOf(order));
+
 const endTooLate = (order) => endUnsent(order, 'It was too late for that delivery time', 'time');
 
 // ── The card is authorized ───────────────────────────────────
@@ -963,7 +968,7 @@ async function markAuthorized(order, { source = 'confirm', counted = null } = {}
   const ctx = await settingsOf.read(order.business_user_id);
   // A delivery whose card came too late for the shop to answer in time ends unsent: it would only run out, with the card held till then.
   // One that has to be asked first over an old count needs somebody there too, though this shop accepts the others by itself.
-  const asks = async (sent) => ctx.settings.auto_accept_prepaid && await stockCheck.waits(sent, counted || await payments.stockCheckOf(sent));
+  const asks = (sent) => asksAboutStock(sent, ctx.settings, counted);
   if (forDelivery(order) && await tooLateToSend(order, ctx.settings, ctx.settings.auto_accept_prepaid && !(await asks(order)))) return endTooLate(order);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
@@ -1101,7 +1106,10 @@ async function finishAccept(order, { actorId = null, prepMinutes = null, source 
     // Charged before the order was ever marked sent (the webhook got here first): it is sent, then accepted. Nobody has answered it
     // yet, so a delivery it is too late for ends here, and the money goes back.
     const { settings } = forDelivery(order) ? await settingsOf.read(order.business_user_id) : {};
-    if (settings && await tooLateToSend(order, settings, settings.auto_accept_prepaid)) return endTooLate(order);
+    if (settings) {
+      const byItself = settings.auto_accept_prepaid && !(await asksAboutStock(order, settings));
+      if (await tooLateToSend(order, settings, byItself)) return endTooLate(order);
+    }
     await transition(order.id, ['pending_payment'], 'placed', settings ? { accept_deadline_at: await slots.acceptDeadline(order, settings) } : {});
   }
   const patch = { ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(actorId ? { accepted_by_user_id: actorId } : {}) };
