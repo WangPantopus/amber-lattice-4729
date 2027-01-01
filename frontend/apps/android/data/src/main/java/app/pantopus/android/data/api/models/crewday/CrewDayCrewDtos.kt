@@ -612,6 +612,7 @@ private val absentText = ArrayList<String>()
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
     val id: String = "",
+    @Json(name = "business_user_id") val businessUserId: String? = null,
     val code: String = "",
     val title: String = "",
     val status: String = "",

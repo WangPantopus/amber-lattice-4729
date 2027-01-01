@@ -24,6 +24,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayForm
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.compared
 import app.pantopus.android.data.crewday.crewDayCode
@@ -300,6 +301,7 @@ class CrewDayEditorViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val crews: CrewTeamsRepository,
+        reports: CrewDayReports,
         private val kept: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = arg(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -378,9 +380,21 @@ class CrewDayEditorViewModel
             if (at != null) kept[STEP_KEY] = WORK
         }
 
+        private val access = CrewDayEditorAccess(reports, kept, businessId)
+
+        private fun currentReader(): Boolean {
+            if (access.current()) return true
+            closeEditor(NetworkError.Forbidden)
+            return false
+        }
+
         private fun closeEditor(error: NetworkError) {
+            access.closed = true
+            _busy.value = null
+            _problem.value = null
+            _refusedAt.value = null
             kept[STEP_KEY] = WORK
-            _state.value = CrewDayUiState.Error(error)
+            _state.value = CrewDayUiState.Error(error).copy(closed = true)
         }
 
         private suspend fun refused(error: NetworkError) {
@@ -404,7 +418,7 @@ class CrewDayEditorViewModel
         private suspend fun reloadTeams() {
             val list = _state.value.loaded?.list ?: return
             val result = crews.teams(businessId)
-            if (_state.value.loaded?.list !== list) return
+            if (!currentReader() || _state.value.loaded?.list !== list) return
             when (result) {
                 is NetworkResult.Failure ->
                     if (result.error.code in ACCESS_LOST) {
@@ -459,20 +473,21 @@ class CrewDayEditorViewModel
         }
 
         fun load() {
+            if (!currentReader() || _busy.value != null) return
             _state.value = CrewDayUiState.Loading
             viewModelScope.launch {
-                val list = repository.list(businessId)
-                val from = dayId ?: repeatOf
-                val day = from?.let { repository.day(it) }
-                val refused = (list as? NetworkResult.Failure)?.error ?: (day as? NetworkResult.Failure)?.error
-                if (refused != null) {
-                    _state.value = CrewDayUiState.Error(refused)
-                } else if (list is NetworkResult.Success) {
-                    if (!list.data.canEdit) return@launch closeEditor(NetworkError.Forbidden)
-                    val teams = crews.teams(businessId)
-                    if (teams is NetworkResult.Failure && teams.error is NetworkError.Forbidden) return@launch closeEditor(teams.error)
-                    val page = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
-                    start(list.data, (day as? NetworkResult.Success)?.data, page)
+                val result = access.read(repository, crews, dayId ?: repeatOf) ?: return@launch
+                if (!currentReader()) return@launch
+                when (result) {
+                    is NetworkResult.Success -> start(result.data.list, result.data.detail, result.data.teams)
+                    is NetworkResult.Failure ->
+                        if (result.error.code in ACCESS_LOST) {
+                            closeEditor(
+                                result.error,
+                            )
+                        } else {
+                            _state.value = CrewDayUiState.Error(result.error)
+                        }
                 }
             }
         }
@@ -535,8 +550,7 @@ class CrewDayEditorViewModel
                     editable = day?.editableFields?.takeIf { open },
                     opens = dayId == null || day?.can?.open == true,
                 )
-            val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
-            _state.value = CrewDayUiState.Loaded(typed ?: fresh)
+            _state.value = CrewDayUiState.Loaded(restore(fresh))
             readPackages()
             readJobs()
             askWorth()
@@ -545,6 +559,13 @@ class CrewDayEditorViewModel
             lookedAt.clear()
             askLook(rain = false)
             askLook(rain = true)
+        }
+
+        private fun restore(fresh: CrewDayEditorUi): CrewDayEditorUi {
+            val typed = kept.get<String>(TYPED_KEY)
+            if (typed == null) kept[OWNER_KEY] = access.account
+            if (kept.get<String>(OWNER_KEY) != access.account) return fresh
+            return typed?.let { fresh.typed(it) { nextKey++ } } ?: fresh
         }
 
         /** The rows of the crew's own prices; where packages are sent, the usual two stand ready behind them. */
@@ -615,8 +636,12 @@ class CrewDayEditorViewModel
         }
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
+            if (!currentReader()) return
             _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted()) } ?: now }
-            _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
+            _state.value.loaded?.let {
+                kept[OWNER_KEY] = access.account
+                kept[TYPED_KEY] = it.keep()
+            }
             askWorth()
             askLook(rain = false)
             askLook(rain = true)
@@ -835,7 +860,7 @@ class CrewDayEditorViewModel
         /** Saves the day; [preview]: then shows it as homes will see it. The server checks the whole form as one. */
         fun save(preview: Boolean) {
             val now = _state.value.loaded ?: return
-            if (_busy.value != null || now.retryTeams) return
+            if (!currentReader() || _busy.value != null || now.retryTeams) return
             val missing = missing(now, goesOut = preview && now.opens)
             say(missing)
             if (missing != null) return
@@ -852,8 +877,10 @@ class CrewDayEditorViewModel
                             is NetworkResult.Failure -> edited
                         }
                     }
+                if (!currentReader()) return@launch
                 when (result) {
                     is NetworkResult.Success -> {
+                        if (!access.permitsEdit(result.data, id)) return@launch closeEditor(NetworkError.Forbidden)
                         dayId = result.data.id
                         kept[SAVED_KEY] = result.data.id
                         // The lines have their own ids now: the next save changes them instead of adding them again.
@@ -880,14 +907,16 @@ class CrewDayEditorViewModel
         fun sendOffer() {
             val now = _state.value.loaded ?: return
             val request = requestId ?: return
-            if (_busy.value != null || now.retryTeams) return
+            if (!currentReader() || _busy.value != null || now.retryTeams) return
             say(missing(now, goesOut = true))
             if (_problem.value != null) return
             _busy.value = OFFER
             // Untouched, the server takes what is usual there.
             val days = offerDays.value.takeIf { offerDaysOf(now) != null }
             viewModelScope.launch {
-                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)) {
+                val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)
+                if (!currentReader()) return@launch
+                when (sent) {
                     is NetworkResult.Success -> _offered.emit(Unit)
                     is NetworkResult.Failure -> refused(sent.error)
                 }
@@ -923,13 +952,15 @@ class CrewDayEditorViewModel
 
         fun saveTemplate() {
             val now = _state.value.loaded ?: return
-            if (_busy.value != null) return
+            if (!currentReader() || _busy.value != null) return
             _busy.value = TEMPLATE
             _problem.value = null
             viewModelScope.launch {
-                when (val saved = repository.saveTemplate(businessId, now.typedForm())) {
+                val saved = repository.saveTemplate(businessId, now.typedForm())
+                if (!currentReader()) return@launch
+                when (saved) {
                     is NetworkResult.Success -> _templateSaved.value = true
-                    is NetworkResult.Failure -> _problem.value = saved.error.crewDayMessage
+                    is NetworkResult.Failure -> refused(saved.error)
                 }
                 _busy.value = null
             }
@@ -1016,8 +1047,80 @@ class CrewDayEditorViewModel
                 "Say how many minutes one home takes, your way there included: 10 to 600. A day never takes more homes than fit."
             const val CAPACITY_FIELD = "capacity"
             const val TEAM_FIELD = "team_id"
-            private val ACCESS_LOST = setOf(NetworkError.Forbidden.code, NetworkError.NotFound.code, NetworkError.Unauthorized.code)
+            private const val GONE = 410
+            private val ACCESS_LOST = setOf(NetworkError.Forbidden.code, NetworkError.NotFound.code, NetworkError.Unauthorized.code, GONE)
             private const val TEAMS = "teams"
             const val MINUTES_FIELD = "minutes_per_home"
         }
     }
+
+private const val OWNER_KEY = "crewDay.formOwner"
+
+private data class CrewDayEditorRead(
+    val list: CrewDayListDto,
+    val detail: CrewDayDetailDto?,
+    val teams: CrewTeamsDto?,
+)
+
+/** A draft and its private terms are available only after this reader may edit both the business and the day. */
+private class CrewDayEditorAccess(
+    private val reports: CrewDayReports,
+    private val kept: SavedStateHandle,
+    private val businessId: String,
+) {
+    private val reader = reports.beforeReading()
+    val account = reader.account
+    var closed = false
+    private var requested = 0
+
+    fun current(): Boolean {
+        val now = reports.beforeReading()
+        val owner = kept.get<String>(OWNER_KEY)
+        val signedIn = account != null && account == now.account && now.session == reader.session
+        return !closed && signedIn && (owner == null || owner == now.account)
+    }
+
+    fun permitsEdit(
+        day: CrewDayDetailDto,
+        expectedId: String?,
+    ): Boolean {
+        if (day.id.isBlank() || !day.canEdit) return false
+        if (expectedId != null && day.id != expectedId) return false
+        return day.businessUserId == businessId || (day.businessUserId == null && !day.hasTripConditions)
+    }
+
+    suspend fun read(
+        repository: CrewDayCrewRepository,
+        crews: CrewTeamsRepository,
+        from: String?,
+    ): NetworkResult<CrewDayEditorRead>? {
+        val turn = ++requested
+        val list = repository.list(businessId)
+        return when {
+            turn != requested -> null
+            list is NetworkResult.Failure -> list
+            list is NetworkResult.Success && current() && list.data.canEdit -> {
+                val day = from?.let { repository.day(it) }
+                val detail = (day as? NetworkResult.Success)?.data
+                when {
+                    turn != requested -> null
+                    day is NetworkResult.Failure -> day
+                    !current() || (detail != null && !permitsEdit(detail, from)) -> NetworkResult.Failure(NetworkError.Forbidden)
+                    else -> choices(crews, list.data, detail).takeIf { turn == requested }
+                }
+            }
+            else -> NetworkResult.Failure(NetworkError.Forbidden)
+        }
+    }
+
+    private suspend fun choices(
+        crews: CrewTeamsRepository,
+        page: CrewDayListDto,
+        detail: CrewDayDetailDto?,
+    ): NetworkResult<CrewDayEditorRead> {
+        val teams = crews.teams(businessId)
+        if (teams is NetworkResult.Failure && teams.error is NetworkError.Forbidden) return teams
+        val choices = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
+        return NetworkResult.Success(CrewDayEditorRead(page, detail, choices))
+    }
+}
