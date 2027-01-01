@@ -418,7 +418,8 @@ async function assertStands(bidId) {
   }
   if (!free) await takeBack(bid, 'HOURS_TAKEN');
   else if (await holdOrTakeBack(bid)) return;
-  throw new DealError(409, 'BID_CHANGED', 'They can’t make that time any more. Choose someone else.');
+  // Other BID_CHANGED responses can follow payment setup. This check runs before it.
+  throw new DealError(409, 'BID_CHANGED', 'They can’t make that time any more. Choose someone else.', { reason: 'SCHEDULE_CHANGED' });
 }
 async function takeBack(bid, reason) {
   const at = new Date().toISOString();
