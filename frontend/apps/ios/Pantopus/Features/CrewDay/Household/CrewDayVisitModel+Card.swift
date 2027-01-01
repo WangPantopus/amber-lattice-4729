@@ -53,6 +53,11 @@ extension CrewDayVisitModel {
             let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
             return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
         }
+        if let error = card.lastError, denied(error) {
+            if pays, leavesOpen(error) { return await lost(error) }
+            if pays { refused(error) }
+            return
+        }
         let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
         if pays, isOpen {
             // No second try stands beside those words.
