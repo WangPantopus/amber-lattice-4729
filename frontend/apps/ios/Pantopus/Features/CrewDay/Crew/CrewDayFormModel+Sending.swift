@@ -91,3 +91,29 @@ extension CrewDayFormModel {
         Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: date)?.formatted(.iso8601)
     }
 }
+
+extension CrewDayFormModel {
+    /// Where a calendar can't be read the crew is asked first. Its yes stands for this form, as long as it may still send it.
+    func sendOnceChecked<Answer: Decodable & Sendable>(_ endpoint: Endpoint) async throws -> Answer {
+        let sending = draft
+        return try await calendarReview.request(endpoint) {
+            guard try await self.mayStillSend(), sending == self.draft else {
+                throw CrewDayNotStarted(words: "Something changed while you checked. Close this form and open it again. Nothing was sent.")
+            }
+            return true
+        }
+    }
+
+    private func mayStillSend() async throws -> Bool {
+        let session = CrewDayReports.shared.asked.session
+        let list: CrewDayListDTO = try await APIClient.shared.request(
+            CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: session
+        )
+        guard list.canEdit else { return false }
+        guard let editing, let saved else { return true }
+        let day: CrewDayDetailDTO = try await APIClient.shared.request(
+            CrewDayCrewEndpoints.day(editing), expectedSessionGeneration: session
+        )
+        return day.canEdit && day.status == saved.status && day.offer == saved.offer && day.form == saved.form
+    }
+}

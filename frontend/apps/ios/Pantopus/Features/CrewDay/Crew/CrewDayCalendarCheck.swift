@@ -16,7 +16,9 @@ final class CrewDayCalendarCheckModel {
     /// The crew's teams, where there are several, and the one picked here when it isn't the offered one.
     private(set) var teams: [CrewDayTeamsDTO.Team] = []
     var picked: String?
-    private var askedForTeams = false
+    private let reader = CrewDayReports.shared.asked
+    /// A later read or a step makes an earlier read's answer worthless.
+    private var readNumber = 0
     private(set) var phase = CrewDayPhase<CrewDayCalendarCheckDTO>.loading
     private(set) var busy: String?
     let calendarReview = CrewDayCalendarReview()
@@ -34,28 +36,66 @@ final class CrewDayCalendarCheckModel {
         picked == phase.value?.offer.teamId ? nil : picked
     }
 
+    private var isCurrent: Bool {
+        let now = CrewDayReports.shared.asked
+        return reader.account != nil && now.account == reader.account && now.session == reader.session
+    }
+
+    /// Somebody else signed in, or this offer isn't the reader's any more: nothing read or picked before stays.
+    func forget() {
+        readNumber += 1
+        calendarReview.answer(false)
+        phase = .gone
+        teams = []
+        picked = nil
+        problem = nil
+        heard = nil
+    }
+
     func load() async {
         guard busy == nil else { return }
+        guard isCurrent else { return forget() }
+        readNumber += 1
+        let number = readNumber
         do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.calendar(offer: offerId)))
-            await readTeams()
+            let check = try await readOffer()
+            guard number == readNumber else { return }
+            phase = .loaded(check)
+            await readTeams(number)
         } catch is CancellationError {
             return
         } catch {
+            guard number == readNumber else { return }
+            if CrewDayErrors.deniesAccess(error) { forget() }
             phase = .after(error, showing: phase)
         }
     }
 
-    private func readTeams() async {
-        guard !askedForTeams else { return }
-        askedForTeams = true
+    private func readOffer() async throws -> CrewDayCalendarCheckDTO {
+        try await APIClient.shared.request(CrewDayCrewEndpoints.calendar(offer: offerId), expectedSessionGeneration: reader.session)
+    }
+
+    private func readTeams(_ number: Int) async {
         do {
-            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-            if page.on, page.teams.count > 1 { teams = page.teams }
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(
+                CrewDayTeamEndpoints.teams(businessId: businessId), expectedSessionGeneration: reader.session
+            )
+            guard number == readNumber else { return }
+            teams = page.on && page.teams.count > 1 ? page.teams : []
         } catch {
-            // Refused (an older server): no teams here. No answer: asked again with the next read.
-            askedForTeams = (error as? APIError)?.isPlainNo == true
+            // Refused (an older server): no teams here. No answer: they stay as they were, and are asked again with the next read.
+            guard number == readNumber, (error as? APIError)?.isPlainNo == true else { return }
+            teams = []
         }
+        if let picked, !teams.contains(where: { $0.id == picked }) { self.picked = nil }
+    }
+
+    /// The crew agreed about its calendar for the offer and the team on this page, and for nothing that changed meanwhile.
+    private func stillStands(_ check: CrewDayCalendarCheckDTO, team: String?) async throws -> Bool {
+        guard try await readOffer() == check, isCurrent, team == picked else {
+            throw CrewDayNotStarted(words: "The offer changed. Check the latest details before you decide. Nothing was opened.")
+        }
+        return true
     }
 
     func refresh() async {
@@ -66,19 +106,26 @@ final class CrewDayCalendarCheckModel {
 
     /// The crew's yes; answers the day it opened.
     func confirm(discoverable: Bool) async -> String? {
-        guard busy == nil else { return nil }
+        guard busy == nil, isCurrent, let check = phase.value else { return nil }
+        let team = picked
+        readNumber += 1
         busy = "confirm"
         problem = nil
         heard = nil
         do {
             let answer: CrewDayDetailAnswer = try await calendarReview.request(
                 CrewDayCrewEndpoints.confirm(offer: offerId, discoverable: discoverable, teamId: otherTeam)
-            )
+            ) { try await self.stillStands(check, team: team) }
             busy = nil
+            guard isCurrent else { return nil }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return answer.crewDay.id
         } catch {
             busy = nil
+            if CrewDayErrors.deniesAccess(error) || !isCurrent {
+                forget()
+                return nil
+            }
             let said = CrewDayErrors.message(error)
             if CrewDayErrors.code(error) == "NEEDS_DUTY" { heard = said } else { problem = said }
             // Nothing opened; what changed meanwhile shows under the reason.
@@ -89,11 +136,14 @@ final class CrewDayCalendarCheckModel {
 
     /// Before anybody chose it, or once they changed their mind.
     func withdraw() async {
-        guard busy == nil else { return }
+        guard busy == nil, isCurrent else { return }
+        readNumber += 1
         busy = "withdraw"
         problem = nil
         do {
-            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offerId), as: CrewDayProposalAnswer.self)
+            let _: CrewDayProposalAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.withdraw(offer: offerId), expectedSessionGeneration: reader.session
+            )
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
@@ -103,13 +153,14 @@ final class CrewDayCalendarCheckModel {
     }
 
     func decline(note: String) async -> Bool {
-        guard busy == nil else { return false }
+        guard busy == nil, isCurrent else { return false }
+        readNumber += 1
         busy = "decline"
         problem = nil
         defer { busy = nil }
         do {
-            _ = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.decline(offer: offerId, note: note), as: CrewDayProposalAnswer.self
+            let _: CrewDayProposalAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.decline(offer: offerId, note: note), expectedSessionGeneration: reader.session
             )
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
@@ -146,6 +197,10 @@ struct CrewDayCalendarCheckView: View {
             }
         }
         .readsAgain(every: .seconds(60)) { await model.load() }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in
+            isDeclining = false
+            model.forget()
+        }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {
                 isDeclining = false

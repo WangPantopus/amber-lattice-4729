@@ -57,7 +57,7 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /business/:businessId`. Route `backend/routes/crewDays.js:133`.
     static func list(businessId: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/business/\(businessId)")
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `GET /business/:businessId/my-stops`: this worker's own stops, opaque. 404 with `NOT_ON_TEAM` once they aren't on the team.
@@ -101,7 +101,7 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /:id/crew`. Route `backend/routes/crewDays.js:141`.
     static func day(_ id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/\(id)/crew")
+        Endpoint(method: .get, path: "\(base)/\(id)/crew", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `PATCH /:id`. Route `backend/routes/crewDays.js:142`.
@@ -371,7 +371,7 @@ enum CrewDayCrewEndpoints {
     }
 
     static func calendar(offer id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
+        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.

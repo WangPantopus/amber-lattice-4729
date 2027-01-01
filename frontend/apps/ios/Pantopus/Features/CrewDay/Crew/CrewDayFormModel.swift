@@ -342,7 +342,7 @@ final class CrewDayFormModel {
         do {
             if let editing, let saved {
                 let fields = fields.keeping(saved.editableFields)
-                _ = try await calendarReview.request(CrewDayCrewEndpoints.edit(day: editing, fields), as: CrewDayDetailAnswer.self)
+                let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: editing, fields))
                 changed()
                 return editing
             }
@@ -357,7 +357,7 @@ final class CrewDayFormModel {
             var body = CrewDayFormBody(businessId: businessId, open: opens, fields: fields)
             if case let .repeating(dayId) = start { body.repeatOf = dayId }
             if case let .request(id) = start { body.requestId = id }
-            let day: CrewDayDetailDTO = try await calendarReview.request(CrewDayCrewEndpoints.create(body))
+            let day: CrewDayDetailDTO = try await sendOnceChecked(CrewDayCrewEndpoints.create(body))
             changed()
             return day.id
         } catch {
