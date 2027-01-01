@@ -86,7 +86,7 @@ internal fun EachAnswers(
     if (open.isNotEmpty()) {
         CrewDayHeading(if (open.size == 1) "A day is open" else "Days that are open")
         open.forEach { offer ->
-            OfferToCompare(offer, each = true, reason = ordering.reason(offer.id)) { OpenDay(offer, ways) }
+            OfferToCompare(offer, each = true, reason = ordering.reason(offer.id)) { OpenDay(offer, ways, reserved?.takeIf { it.waits }) }
         }
     }
     val running = ordering.sorted(request.offers - open.toSet()) { it.id }.filter { it.id !in reserved?.offerIds.orEmpty() }
@@ -180,13 +180,23 @@ private const val LAST_CLOSED = "reservation"
 private fun OpenDay(
     offer: CrewDayCompareOfferDto,
     ways: CrewDayWays,
+    /** What this home reserved and still waits for. */
+    reservation: CrewDayReservationLineDto?,
 ) {
     val day = offer.openDay ?: return
     val visit = day.bookingId
     if (visit != null) {
         CrewDayButton("Open my visit", { ways.onOpenVisit(visit) }, Modifier.testTag("crewDay.offer.visit"))
+    } else if (reservation?.checked == true) {
+        CrewDayQuiet("This day is open already. A crew is checking your reservation, so to book this one you leave that first.")
     } else {
-        CrewDayQuiet("You confirm the day, the work and the total there, if you like.")
+        CrewDayQuiet(
+            if (reservation != null) {
+                "This day is open already. If you book it, your reservation ends."
+            } else {
+                "You confirm the day, the work and the total there, if you like."
+            },
+        )
         CrewDayButton("Check and reserve", { ways.onOpenInvitation(day.code) }, Modifier.testTag("crewDay.offer.openDay"))
     }
 }

@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayAgreedDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyReservationDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationLineDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReserveOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
 import app.pantopus.android.ui.components.ToastController
@@ -41,6 +42,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -53,6 +55,12 @@ import app.pantopus.android.ui.theme.Spacing
 private const val OPEN = "open"
 private const val ASSIGNED = "assigned"
 internal const val RESERVATION_ENDED = "ended"
+
+/** It can still be left: no visit came of it yet. */
+internal val CrewDayReservationLineDto.waits: Boolean get() = status == OPEN || status == ASSIGNED
+
+/** A crew is checking it. */
+internal val CrewDayReservationLineDto.checked: Boolean get() = status == ASSIGNED
 
 /** Reserving before a crew has said yes: choosing, reading the exact words, and then the reservation as it stands. */
 @Composable
@@ -72,6 +80,7 @@ fun CrewDayReserveScreen(
     val toast = remember { ToastController() }
     var leaving by rememberSaveable { mutableStateOf(false) }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayWhenClosed(state) { leaving = false }
     CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded)
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->

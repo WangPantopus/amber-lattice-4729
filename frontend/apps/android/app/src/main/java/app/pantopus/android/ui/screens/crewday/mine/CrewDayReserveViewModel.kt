@@ -87,11 +87,29 @@ class CrewDayReserveViewModel
         private val _cardAsk = MutableStateFlow<CrewDayCardAsk?>(null)
         val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
 
+        /** The reservation isn't this person's to see any more: what was picked, the words and the card's last digits go with it. */
+        override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() {
+            // A form that hasn't come up yet stays away, and nothing waits for it.
+            if (_cardAsk.value != null) working(null)
+            _cardAsk.value = null
+            over()
+        }
+
+        /** The home the page is asked for; null leaves it to the server. */
+        private fun homeAsked(): String? = kept.get<String>(HOME)?.takeIf(String::isNotBlank)
+
         override suspend fun read(): NetworkResult<CrewDayReservationDto> {
-            val home = kept.get<String>(HOME)?.takeIf(String::isNotBlank)
+            val home = homeAsked()
             val answer = repository.reservation(id, home)
+            // Another home was picked meanwhile: an answer about the one before fills in nothing, and closes nothing.
+            if (home != homeAsked()) return read()
             val page = (answer as? NetworkResult.Success)?.data ?: return answer
-            return NetworkResult.Success(lookedUp(page)).also { arrived(it.data) }
+            val now = lookedUp(page)
+            if (home != homeAsked()) return read()
+            arrived(now)
+            return NetworkResult.Success(now)
         }
 
         // ── A yes whose answer got lost ──
@@ -306,8 +324,13 @@ class CrewDayReserveViewModel
                     working(YES)
                     viewModelScope.launch { send() }
                 }
-                CrewDayCardResult.Left -> working(null)
+                // A form that saved nothing isn't sent with a later yes to the card that is there.
+                CrewDayCardResult.Left -> {
+                    forgetCard()
+                    working(null)
+                }
                 is CrewDayCardResult.Refused -> {
+                    forgetCard()
                     working(null)
                     say(result.message ?: "Your card couldn't be saved. Try another card.")
                 }

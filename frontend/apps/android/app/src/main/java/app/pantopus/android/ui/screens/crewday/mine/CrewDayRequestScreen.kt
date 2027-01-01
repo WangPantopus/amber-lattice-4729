@@ -301,7 +301,7 @@ fun CrewDayRequestScreen(
             if (page.role == "nearby") Join(request, busy, viewModel)
             if (page.role == "starter") Yours(request, busy, viewModel) { answering = true }
             Promises(reserved = reserved != null)
-            if (reserved != null && (can?.withdraw == true || can?.leave == true)) {
+            if (reserved?.waits == true && (can?.withdraw == true || can?.leave == true)) {
                 CrewDayQuiet("To take back your request, leave your reservation first.")
             } else if (can?.withdraw == true || can?.leave == true) {
                 CrewDayButton(
