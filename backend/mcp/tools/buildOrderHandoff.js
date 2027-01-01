@@ -14,6 +14,7 @@ const { checkTime, daysAhead } = require('../scheduledPickup');
 const { toolResult, toolError } = require('../results');
 const { name, text } = require('../sanitize');
 const business = require('../business');
+const { placeName } = require('../../services/businessCommerce/soldAt');
 
 const inputSchema = {
   type: 'object',
@@ -45,7 +46,10 @@ async function run(args) {
   const username = user.username;
   const pageUrl = businessUrl(username);
 
-  const [read, place] = await Promise.all([settingsOf.read(user.id), business.mainLocation(user.id, profile.primary_location_id)]);
+  const [read, place] = await Promise.all([settingsOf.read(user.id), business.mainLocation(user.id, profile.primary_location_id, args.items.map((line) => line.item_id))]);
+  if (place.needsChoice) {
+    throw toolError('BAG_INVALID', 'Choose a pickup location on the shop page and check which items are available there.', { page_url: pageUrl });
+  }
   const store = settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: place.shown ? place.shown.is_open_now : null });
   if (!store.ordering_enabled) {
     throw toolError('ORDERING_UNAVAILABLE', "This business doesn't take online orders on Pantopus. Send the person to page_url.", { page_url: pageUrl });
@@ -110,11 +114,16 @@ async function run(args) {
   if (!soldOut && !prefill) {
     throw toolError('BAG_TOO_LARGE', 'This bag has too many lines or options to fit in one link. Send fewer lines, or send the person to page_url to add the rest.', { page_url: pageUrl });
   }
-  const checkoutUrl = prefill ? businessUrl(username, { order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}) }) : null;
+  // With the total that is told here, so that the bag says when it is another one by then, and the place it was priced for.
+  const checkoutUrl = prefill ? businessUrl(username, {
+    order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}), ...(place.several ? { location: place.row.id } : {}), seen: priced.subtotalCents + priced.taxCents,
+  }) : null;
 
   return toolResult({
     valid: !soldOut,
     business_name: name(user.name),
+    // Which of its places the bag is for, where it has several: its name, and its street only where an assistant may say it at all.
+    pickup_place: place.several && place.shown ? text(placeName({ ...place.shown, address: business.publicAddress(place.row) ? place.shown.address : null }), 120) : null,
     open_for_orders_now: store.open_for_orders_now === true,
     estimated_prep_minutes: priced.prepMinutes,
     lines: priced.lines.map((line) => ({

@@ -26,12 +26,12 @@ const appealsSince = (booking, at) => Object.values(caseOf(booking).appeals || {
 
 /** "CD-1F2E-3D4C" */
 const numberOf = (booking) => `CD-${String(booking.id).slice(0, 8).toUpperCase().replace(/^(.{4})/, '$1-')}`;
-/** The visits a typed number can mean; none for anything that isn't one. */
+/** The visits a typed number can mean, also one nobody reported anything about: an alarm can name it. None for anything that isn't a number, and never a request whose sender hasn't proven who they are. */
 async function find(typed) {
   const plain = String(typed || '').toLowerCase().replace(/[^0-9a-z]/g, '');
   const key = /^cd[0-9a-f]{8}$/.test(plain) ? plain.slice(2) : plain;
   if (!/^[0-9a-f]{8}$/.test(key)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').gte('id', `${key}-0000-0000-0000-000000000000`).lte('id', `${key}-ffff-ffff-ffff-ffffffffffff`).not('problem_kind', 'is', null).limit(20);
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').gte('id', `${key}-0000-0000-0000-000000000000`).lte('id', `${key}-ffff-ffff-ffff-ffffffffffff`).neq('status', 'unverified').limit(20);
   if (error) throw store.unavailable('case_find', error);
   return data || [];
 }
@@ -52,6 +52,7 @@ function next(booking, day, side) {
   const turn = (who, text, byText = by) => (over ? { who: who === side ? 'you' : who, text: `${rules.OVERDUE.theirs}${who === side ? ' You can still answer.' : ''}`, by_text: null } : who === side ? { who: 'you', text: 'Your answer', by_text: byText } : { who, text, by_text: byText });
   if (visit?.status === 'booked' && visit.date < rules.todayIn(day.timezone)) return side === 'crew' ? { who: 'you', text: `Your return visit was ${rules.formatDay(visit.date)}. Say how it went.`, by_text: null } : { who: 'crew', text: `The crew was due back ${rules.formatDay(visit.date)} and hasn't said how it went.`, by_text: null };
   if (visit?.status === 'booked') return side === 'crew' ? { who: 'you', text: 'Your return visit', by_text: rules.formatDay(visit.date) } : { who: 'crew', text: 'The crew comes back', by_text: rules.formatDay(visit.date) };
+  if (offer?.status === 'checking' && side !== 'household') return { who: 'pantopus', text: 'Pantopus says whether somebody is on duty that day', by_text: null };
   if (visit?.status === 'reported' || offer?.status === 'open') return turn('household', 'The household\'s answer');
   if (withPantopus(booking)) return over ? { who: 'pantopus', text: rules.OVERDUE.ours, by_text: null } : { who: 'pantopus', text: 'An answer from Pantopus support', by_text: by };
   return turn('crew', 'The crew\'s answer');
@@ -92,7 +93,7 @@ async function forStaff(booking, day, userId, people) {
   return {
     owner: owner ? { name: owner.name, since_text: rules.formatDeadline(owner.at, day.timezone), you: String(owner.user_id) === String(userId) } : null,
     own_appeal_text: await ownAppeal(booking, userId) ? 'You made the first decision here.' : null,
-    can: { take: open && !owner, hand_over: open && Boolean(owner) && people.some((one) => String(one.id) !== String(owner.user_id)) },
+    can: { cover: open && caseOf(booking).offer?.status === 'checking', take: open && !owner, hand_over: open && Boolean(owner) && people.some((one) => String(one.id) !== String(owner.user_id)) },
   };
 }
 

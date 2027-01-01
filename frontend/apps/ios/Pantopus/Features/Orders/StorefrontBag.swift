@@ -63,12 +63,20 @@ struct StorefrontBag: Codable, Hashable {
         static let unsure = "?"
     }
 
+    /// "Saturday harvest box is $42.00 now", and what it was.
+    struct PriceMove: Codable, Hashable {
+        let title: String
+        let line: String?
+    }
+
     /// The time it will be picked up, when it isn't as soon as possible.
     struct Pickup: Codable, Hashable {
         let startAt: String
         let endAt: String
         /// As it was picked, then as the server says it ("Sun, Dec 20 · 9:00 AM – 9:15 AM").
         var words: String
+        /// Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible".
+        var forBatch: Bool?
     }
 
     let businessId: String
@@ -85,11 +93,18 @@ struct StorefrontBag: Codable, Hashable {
     var note = ""
     /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
     var wayIn: String
+    /// The server's word that it showed them this business that way (`ShownMarks`): the order sends it. Kept with the bag, as
+    /// the app may be closed before they order; nil in a bag from before.
+    var originMarks: [String]?
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
+    /// A time was chosen, or came with a link, and can't be had: until they choose another or say "as soon as possible", it is neither.
+    var owesTime: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
+    /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
+    var priceMove: PriceMove?
     /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
     var usesReward: Bool?
     /// A gift card on the person's account that pays here, by its id; its code is never kept.
@@ -99,6 +114,18 @@ struct StorefrontBag: Codable, Hashable {
 
     var count: Int {
         lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Before it is written down: the marks of its own way in, those shown since the app was opened before the ones it has.
+    mutating func keepMarks() {
+        let own = (originMarks ?? []).filter { ShownMarks.said($0)?.way == wayIn }
+        let marks = ShownMarks.newest(ShownMarks.of(businessId, way: wayIn) + own)
+        originMarks = marks.isEmpty ? nil : marks
+    }
+
+    /// The bag is another one: what was said of its price is over.
+    mutating func isAnother() {
+        (seenCents, priceMove) = (nil, nil)
     }
 
     /// An offer's coupon on it, also in a bag from before this was written down, or a coupon that came off it.
@@ -173,6 +200,8 @@ final class StorefrontBags {
     /// Reads the signed-in person's bags; someone else's are never shown.
     func signedIn(account new: String?) {
         guard new != account else { return }
+        // Somebody else, without a sign-out in between: what was shown to the last one goes too.
+        if account != nil { ShownMarks.forget() }
         account = new
         bags = [:]
         guard let key, let data = defaults.data(forKey: key),
@@ -188,6 +217,7 @@ final class StorefrontBags {
     func signedOut() {
         account = nil
         bags = [:]
+        ShownMarks.forget()
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
             defaults.removeObject(forKey: key)
         }
@@ -196,7 +226,7 @@ final class StorefrontBags {
     func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
-            bag.seenCents = nil
+            bag.isAnother()
             // Only a coupon waited here: what is in the bag came from the suggestion. Without one, only an order nobody has answered for.
             if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested || bag.coupon == nil { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
@@ -213,12 +243,13 @@ final class StorefrontBags {
         var bag = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
         // An order whose answer was lost, or whose card isn't settled, isn't forgotten with what was in the bag.
         bag.attempt = bags[businessId]?.attempt
+        bag.keepMarks()
         bags[businessId] = bag
         save()
     }
 
-    /// What Pantopus suggested, in place of what was in the bag. A coupon they brought stays theirs, and with the very same
-    /// things the time they chose stays too, unless it is for another place.
+    /// What Pantopus suggested, or a link or an earlier order brought, in place of what was in the bag. A coupon they brought stays
+    /// theirs, and with the very same things the time they chose stays too, unless it is for another place.
     func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
         var bag = suggested
         if let mine = bags[suggested.businessId] {
@@ -227,11 +258,15 @@ final class StorefrontBags {
                 bag = mine
                 // An order whose answer was lost is asked for again as it was, or it would become a second one.
                 if mine.attempt == nil { bag.wayIn = suggested.wayIn }
-                bag.seenCents = suggested.seenCents
-                if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
+                (bag.seenCents, bag.priceMove) = (suggested.seenCents, suggested.priceMove)
+                if movesPlace {
+                    if bag.pickup != nil { bag.owesTime = true }
+                    (bag.locationId, bag.pickup) = (suggested.locationId, nil)
+                }
             }
         }
         bag.changedAt = Date()
+        bag.keepMarks()
         bags[suggested.businessId] = bag
         save()
     }
@@ -245,7 +280,7 @@ final class StorefrontBags {
     func setQuantity(_ quantity: Int, of lineId: String, businessId: String) {
         edit(businessId) { bag in
             guard let index = bag.lines.firstIndex(where: { $0.id == lineId }) else { return }
-            bag.seenCents = nil
+            bag.isAnother()
             if quantity <= 0 {
                 bag.lines.remove(at: index)
             } else {
@@ -258,7 +293,7 @@ final class StorefrontBags {
     func change(_ lineId: String, to line: StorefrontBagLine, businessId: String) {
         edit(businessId) { bag in
             guard bag.lines.contains(where: { $0.id == lineId }) else { return }
-            bag.seenCents = nil
+            bag.isAnother()
             var line = line
             if line.id != lineId, let twin = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 line.quantity = min(StorefrontBagLine.mostOfOne, line.quantity + bag.lines[twin].quantity)
@@ -271,7 +306,7 @@ final class StorefrontBags {
     func remove(items ids: Set<String>, businessId: String) {
         edit(businessId) { bag in
             bag.lines.removeAll { ids.contains($0.itemId) }
-            bag.seenCents = nil
+            bag.isAnother()
         }
     }
 
@@ -337,16 +372,28 @@ final class StorefrontBags {
     func setLocation(_ locationId: String?, businessId: String) {
         edit(businessId) { bag in
             bag.locationId = locationId
+            if bag.pickup != nil { bag.owesTime = true }
             bag.pickup = nil
-            bag.seenCents = nil
+            bag.isAnother()
             bag.takeCouponBack()
         }
     }
 
+    /// The time they chose; nil is their own word for "as soon as possible".
     func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
         edit(businessId) { bag in
             if bag.pickup?.startAt != pickup?.startAt { bag.takeCouponBack() }
             bag.pickup = pickup
+            bag.owesTime = nil
+        }
+    }
+
+    /// Their time can't be had: it is chosen again, and never becomes "as soon as possible" by itself, also once the app was closed.
+    func loseTime(businessId: String) {
+        edit(businessId) { bag in
+            if bag.pickup != nil { bag.takeCouponBack() }
+            bag.pickup = nil
+            bag.owesTime = true
         }
     }
 
@@ -386,6 +433,7 @@ final class StorefrontBags {
         guard var bag = bags[businessId] ?? new else { return }
         change(&bag)
         bag.changedAt = Date()
+        bag.keepMarks()
         // An empty bag keeps only a coupon that is waiting for its first item, and an order nobody has answered for.
         if bag.lines.isEmpty, bag.coupon == nil {
             var left = StorefrontBag(businessId: businessId, businessName: bag.businessName, wayIn: bag.wayIn)

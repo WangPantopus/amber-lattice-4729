@@ -125,7 +125,7 @@ export default function BookingDetailView({
   const tk = pillarTokens(pillar);
   const dial = booking.invitee_phone ? dialable(booking.invitee_phone) : null;
   const past = isPast(booking);
-  const title = eventType?.name || "Booking";
+  const title = eventType?.name || booking.service_name?.trim() || "Booking";
   const contact = clsx(
     "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
     tk.text,

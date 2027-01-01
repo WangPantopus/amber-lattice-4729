@@ -493,5 +493,5 @@ test('shared status expiry clears a loaded task and ignores a held refresh', asy
 test('the public status page does not present old helper location as a current ETA', async () => {
   jest.mocked(api.gigs.getSharedGigStatus).mockResolvedValue({ ...sharedStatus(), helper_location_updated_at: '2000-01-01T00:00:00Z' }); render(<SharedStatusPage />);
   await screen.findByText('Synthetic shared task'); expect(screen.queryByText('Helper ETA: ~8 min')).not.toBeInTheDocument();
-  expect(screen.getByText('Waiting for a current location update')).toBeInTheDocument();
+  expect(screen.getByText('No current arrival estimate')).toBeInTheDocument();
 });

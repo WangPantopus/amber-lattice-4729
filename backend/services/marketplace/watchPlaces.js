@@ -33,7 +33,15 @@ const takesPlace = (search, now = Date.now()) => isWatch(search) && !hasEnded(se
 
 // A phone types ’ where a computer types ': "mother’s day card" is one watch, not two.
 const plain = (text) => String(text || '').trim().replace(/\s+/g, ' ').replace(/[’‘ʼ`´]/g, "'").toLowerCase();
-const sameWords = (one, other) => plain(one.query) === plain(other.query);
+// Of a watch on one exact item: that item, those options, that place and what it waits for. Another price is the same watch.
+const thingOf = ({ item, options, at, wish, day }) => JSON.stringify([item, options, at, wish, day || null]);
+function sameWatch(one, other) {
+  const [exact, otherExact] = [one.filters?.exact, other.filters?.exact];
+  if (exact || otherExact) return Boolean(exact && otherExact) && thingOf(exact) === thingOf(otherExact);
+  return plain(one.query) === plain(other.query);
+}
+// What a watch on an exact item learned: started again, it begins anew. One for words keeps what it knows.
+const LEARNED = Object.freeze({ told: undefined, telling: undefined, wait: undefined, look: undefined, checked: undefined, until: undefined, asked: undefined, asked_at: undefined });
 
 const pause = (least, most) => new Promise((resolve) => { setTimeout(resolve, least + Math.random() * (most - least)); });
 const newRev = () => crypto.randomBytes(6).toString('hex');
@@ -70,7 +78,7 @@ async function changeExactly(watch, { filters = {}, ...values }, also = (query) 
 /** Counts, now that `watch` is written as held, and lets it run: { watch }, or why not: 'full', 'twice' or 'changed'. */
 async function run(watch) {
   const all = await watchesOf(watch.user_id);
-  if (all.some((other) => other.id !== watch.id && takesPlace(other) && sameWords(other, watch))) return { why: 'twice' };
+  if (all.some((other) => other.id !== watch.id && takesPlace(other) && sameWatch(other, watch))) return { why: 'twice' };
   if (placesTaken(all) > MOST || Date.now() - Date.parse(watch.filters.held) > START_WITHIN_MS) return { why: 'full' };
   const running = await changeExactly(watch, { filters: { held: undefined } });
   if (!running) return { why: 'changed' };
@@ -123,7 +131,7 @@ const hold = () => ({ held: new Date().toISOString() });
 async function outcome(wanted, updated) {
   for (let attempt = 1; ; attempt += 1) {
     const all = await watchesOf(wanted.user_id);
-    const same = all.filter((watch) => sameWords(watch, wanted));
+    const same = all.filter((watch) => sameWatch(watch, wanted));
     const running = same.find(isRunning);
     if (running) return { watch: running, updated };
     // Held by whoever changed it: it may still run, or step back.
@@ -142,11 +150,12 @@ async function start(wanted, place) {
   for (let attempt = 1; attempt <= MOST_TRIES; attempt += 1) {
     if (attempt > 1) await pause(40, 300);
     const all = await watchesOf(wanted.user_id);
-    const same = all.find((watch) => sameWords(watch, wanted)) || null;
-    const values = { ...place, ...(wanted.label ? { label: wanted.label } : {}), created_at: new Date().toISOString() };
+    const same = all.find((watch) => sameWatch(watch, wanted)) || null;
+    const values = { ...place, ...(wanted.label ? { label: wanted.label } : {}), ...(wanted.filters.exact ? { query: wanted.query } : {}), created_at: new Date().toISOString() };
+    const filters = { days: undefined, ...(wanted.filters.exact ? LEARNED : {}), ...wanted.filters };
     if (same && isRunning(same) && !hasEnded(same, Date.now() + NEARLY_OVER_MS)) {
       // It has its place already.
-      const changed = await changeExactly(same, values);
+      const changed = await changeExactly(same, { ...values, filters });
       if (changed) return { watch: changed, updated: true };
       continue;
     }
@@ -156,7 +165,7 @@ async function start(wanted, place) {
       continue;
     }
     let held;
-    if (same) held = await changeExactly(same, { ...values, filters: hold() });
+    if (same) held = await changeExactly(same, { ...values, filters: { ...filters, ...hold() } });
     else {
       const { data, error } = await supabaseAdmin.from('SavedSearch')
         .insert({ user_id: wanted.user_id, query: wanted.query, label: wanted.label || null, ...values, filters: { ...wanted.filters, ...hold(), rev: newRev() } })
@@ -183,7 +192,7 @@ async function putBack(row) {
   for (let attempt = 1; attempt <= MOST_TRIES; attempt += 1) {
     if (attempt > 1) await pause(40, 300);
     const all = await watchesOf(row.user_id);
-    const there = all.find((watch) => sameWords(watch, row) && takesPlace(watch));
+    const there = all.find((watch) => sameWatch(watch, row) && takesPlace(watch));
     if (there && isRunning(there)) return true;
     // Somebody is starting it at this moment: how that ends is the answer.
     if (there) continue;
@@ -206,7 +215,7 @@ async function putBack(row) {
     }
     if (held && (await runOrStepBack(held, left)).watch) return true;
   }
-  return (await watchesOf(row.user_id)).some((watch) => sameWords(watch, row) && isRunning(watch));
+  return (await watchesOf(row.user_id)).some((watch) => sameWatch(watch, row) && isRunning(watch));
 }
 
-module.exports = { MOST, isWatch, isHeld, isRunning, changeExactly, start, putBack };
+module.exports = { MOST, isWatch, isHeld, isRunning, takesPlace, watchesOf, pause, changeExactly, start, putBack };

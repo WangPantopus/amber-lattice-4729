@@ -43,6 +43,18 @@ const DRAFT = 'pantopus.crew-day-draft.';
 const HOUR_MS = 60 * 60 * 1000;
 export interface InvitationDraft { draft: HomeDraft; person: { name: string; email: string }; message: string; sent: SentCode | null }
 
+const VIAS: crewDays.CrewDayVia[] = ['crew', 'neighbor', 'nearby', 'request', 'invite', 'search'];
+const viaKey = (code: string) => `crew-day-via:${code}`;
+/** What led to an invitation, from the mark in its link. Kept in this tab: signing in or a reload comes back without the mark. */
+export function rememberVia(code: string): void {
+  const via = new URLSearchParams(window.location.search).get('via');
+  if (!VIAS.some((one) => one === via)) return;
+  try { window.sessionStorage.setItem(viaKey(code), String(via)); } catch { /* Without it nobody can tell, and nothing is guessed. */ }
+}
+export function viaOf(code: string): crewDays.CrewDayVia | undefined {
+  try { const kept = window.sessionStorage.getItem(viaKey(code)); return VIAS.find((one) => one === kept); } catch { return undefined; }
+}
+
 export function keepDraft(code: string, kept: InvitationDraft): void {
   try { window.sessionStorage.setItem(DRAFT + code, JSON.stringify({ ...kept, at: Date.now() })); } catch { /* They type it again. */ }
 }

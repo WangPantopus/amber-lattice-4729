@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.business_profile.storefront
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -33,11 +34,30 @@ data class StorefrontItem(
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     val stockUnsure: Boolean = false,
+    /** Where orders are accepted right away, one with this waits for the shop. */
+    val looksFirst: Boolean = false,
+    /** Its pickup window and last moment to order, where it is offered as a batch. */
+    val batch: ItemBatchDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
     /** It can go in a bag now. */
-    val canAdd: Boolean get() = orderable && inStock && priceCents != null
+    val canAdd: Boolean get() = orderable && whyNot == null && priceCents != null
+
+    /** Its link opens its sheet: it can be had, or it is a batch, whose sheet says why it can't. */
+    val opensByLink: Boolean get() = canAdd || (orderable && batch != null)
+
+    /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
+    val whyNot: String?
+        get() =
+            when (batch?.stateNow()) {
+                ItemBatchDto.CLOSED -> "Orders closed"
+                ItemBatchDto.OFF -> "Not offered right now"
+                else -> "Sold out".takeUnless { inStock }
+            }
+
+    /** Sold here, and not to be had for now: sold out, or its batch is over. */
+    val isSoldOut: Boolean get() = orderable && whyNot != null && priceCents != null
 
     fun line(
         optionIds: Set<String>,
@@ -66,12 +86,16 @@ data class StorefrontItem(
         get() =
             choices
                 .filter { it.required == true }
-                .mapNotNull { group -> group.options?.firstOrNull()?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
+                .mapNotNull { group -> group.options?.firstOrNull { it.isLeft }?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
                 .toSet()
 
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
-        get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
+        get() =
+            choices
+                .filter { it.required == true }
+                .mapNotNull { group -> group.options?.filter { it.isLeft }?.singleOrNull()?.id }
+                .toSet()
 
     /** What is picked when its sheet opens: over a bag ([before]), what was chosen and is still there. */
     fun startsWith(
@@ -88,7 +112,8 @@ data class StorefrontItem(
     private fun stillThere(optionIds: List<String>): Set<String> =
         choices
             .flatMap { group ->
-                group.options.orEmpty().map { it.id }.filter { it in optionIds }.take((group.maxSelect ?: 1).coerceAtLeast(1))
+                val still = group.options.orEmpty().filter { it.isLeft && it.id in optionIds }
+                still.map { it.id }.take((group.maxSelect ?: 1).coerceAtLeast(1))
             }.toSet()
 
     /** The first group still owed a choice, or null when the item can go in the bag. */
@@ -139,6 +164,8 @@ data class StorefrontItem(
             onlyAt = onlyAt,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
+            looksFirst = dto.looksFirst == true,
+            batch = dto.batch,
         )
     }
 }
@@ -157,9 +184,11 @@ data class StorefrontOpening(
     val pickupAt: String? = null,
     /** Pantopus suggested ordering here ([SuggestedOrder]). */
     val suggested: SuggestedOrder? = null,
+    /** An earlier order's things ("Order again"), by the names and at the prices of then. Never in an address. */
+    val again: List<BagLine>? = null,
 ) {
     /** It says what to order, so it asks before it takes the place of a bag that was there. */
-    val bringsOrder: Boolean get() = suggested != null || prefill != null
+    val bringsOrder: Boolean get() = suggested != null || prefill != null || again != null
 }
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */
@@ -176,6 +205,10 @@ data class StorefrontContent(
 
     fun item(id: String?): StorefrontItem? = id?.let { wanted -> items.firstOrNull { it.id == wanted } }
 
+    /** Something on the menu has a pickup time of its own and can be ordered for it, whether the shop is open or not. */
+    private val batchOpen: Boolean
+        get() = (commerce.prepaidAvailable || commerce.payAtPickupAvailable) && items.any { it.batch != null && it.canAdd }
+
     /** Why nothing can be ordered at this moment, in plain words; null while it can. */
     val closedText: String?
         get() =
@@ -185,6 +218,7 @@ data class StorefrontContent(
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
                 !commerce.openForOrdersNow && commerce.scheduledPickupEnabled == true -> "Closed right now. You can still order for later."
+                !commerce.openForOrdersNow && batchOpen -> "Closed right now. You can still order what shows a pickup time."
                 !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
                 else -> null
             }

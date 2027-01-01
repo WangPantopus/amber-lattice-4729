@@ -5,7 +5,8 @@
  * sees it, in Saved (services/saved/savedList.js).
  *
  * A shop watch ("Watch for this", where an item search found little) is one with `filters.shops`: it tells of what a
- * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most.
+ * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most. One on one exact
+ * item of a shop (`filters.exact`, exactWatches.js) takes one of the same ten places and has nothing to do with what people list.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -109,8 +110,14 @@ async function matchNewListing(listing) {
       const shown = await Promise.all(some.map((userId) => isShownTo(listing, userId)));
       told.push(...some.filter((_, at) => shown[at]));
     }
-    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about.
+    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about. While its owner has
+    // paused everything it tells of nothing, and not later either. If that can't be read, no watch tells of this listing.
     const { NOTICE, claim, settle, isQuietFor } = require('./shopWatches');
+    const watchers = told.filter((userId) => byPerson.get(userId).some(isWatch));
+    const paused = await require('../ai/pauses').pausedAmong(watchers).catch((err) => {
+      logger.warn('savedSearch.match.pauses_unread', { error: err.message });
+      return new Set(watchers.map(String));
+    });
     const loud = [];
     const silent = [];
     const matchedBy = new Map();
@@ -119,7 +126,7 @@ async function matchNewListing(listing) {
     const tell = async (userId) => {
       const searches = byPerson.get(userId).filter((search) => !isWatch(search));
       const watches = [];
-      for (const watch of byPerson.get(userId).filter(isWatch)) {
+      for (const watch of paused.has(String(userId)) ? [] : byPerson.get(userId).filter(isWatch)) {
         const claimed = await claim(watch, now).catch(() => null);
         if (claimed) watches.push(claimed);
       }
@@ -179,6 +186,7 @@ function isMatch(listing, search) {
   if (filters.layer && listing.layer !== filters.layer) return false;
   if (filters.is_free === true && !listing.is_free) return false;
   if (filters.is_wanted === true && !listing.is_wanted) return false;
+  if (filters.exact) return false;
   // Somebody else looking for the thing is no answer to a person who wants one.
   if (filters.shops === true && listing.is_wanted) return false;
   // As browse: a listing without a price is in no price range.
@@ -204,7 +212,7 @@ const sameSearch = (row, query, filters) => (row.query || '').toLowerCase() === 
  * Saves a search. The same words and filters again change that search's distance and alerts (`updated`), so a search is
  * in Saved once. A shop watch saved again looks for another 30 days.
  */
-async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true }) {
+async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true, days }) {
   const words = String(query || '').trim().replace(/\s+/g, ' ') || null;
   const filters = plainFilters(asked);
   if (!words && !Object.keys(filters).length) throw refused('Search for something first, or pick a filter.');
@@ -216,7 +224,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
     if (Object.keys(filters).length > 1) throw refused('A watch looks for words only. Take the price and the other filters off first.', 'WATCH_FILTERS');
     // As long as item search takes.
     if (words.length > MAX_Q) throw refused(`Watch for something in ${MAX_Q} letters or fewer.`);
-    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters, label }, place);
+    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters: { ...filters, days }, label }, place);
     if (full) throw refused(`You can watch for up to ${MAX_SHOP_WATCHES} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
     if (gone) throw refused('This watch was taken off in the meantime.', 'WATCH_GONE');
     return { search: await require('./shopWatches').begin(watch), updated };

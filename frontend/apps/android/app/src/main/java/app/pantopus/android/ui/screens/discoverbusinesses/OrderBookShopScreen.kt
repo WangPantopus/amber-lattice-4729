@@ -46,7 +46,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,6 +151,7 @@ fun OrderBookShopScreen(
     LaunchedEffect(Unit) { orders.again.collect(routes.onOpenBag) }
     LaunchedEffect(Unit) { orders.notices.collect { toast.show(it) } }
     LifecycleResumeEffect(Unit) {
+        viewModel.takeDraft()
         viewModel.resumed()
         orders.refresh()
         rewards.refresh()
@@ -166,6 +170,8 @@ fun OrderBookShopScreen(
             locationQuestion.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
+    var choosingArea by rememberSaveable { mutableStateOf(false) }
+    if (choosingArea) ShopAreaSheet(onChanged = viewModel::areaChanged, onClose = { choosingArea = false })
     val shortcuts = remember(pickups.past, cards.cards) { ShopShortcuts.from(pickups.past, cards.cards) }
     Box(modifier = Modifier.fillMaxSize().testTag("orderBookShop")) {
         ShopPage(state, viewModel, routes) {
@@ -193,7 +199,7 @@ fun OrderBookShopScreen(
                 item(key = "shortcuts") { ShortcutChips(shortcuts, onAgain = orders::orderAgain, onRewards = routes.onOpenRewards) }
             }
             item(key = "categories") { CategoryChips(state.chip, viewModel::pickChip) }
-            shopResults(state, viewModel, routes, useMyLocation)
+            shopResults(state, viewModel, routes, useMyLocation, changeArea = { choosingArea = true })
         }
         ToastHost(controller = toast)
     }

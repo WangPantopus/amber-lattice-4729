@@ -117,7 +117,9 @@ async function recipientInvoice(invoiceId, userId) {
   if (!UUID.test(String(invoiceId || ''))) return null;
   const { data, error } = await supabaseAdmin.from('BusinessInvoice')
     .select('*, business:business_user_id(id, name, username, profile_picture_url)')
-    .eq('id', invoiceId).eq('recipient_user_id', userId).maybeSingle();
+    .eq('id', invoiceId).eq('recipient_user_id', userId)
+    // As in listReceived, a visit is a receipt here only after Crew Day charged it.
+    .or(NOT_AN_UNCHARGED_VISIT).maybeSingle();
   if (error) throw Object.assign(new Error("We couldn't load this invoice. Please try again."), { statusCode: 503, code: 'INVOICE_UNAVAILABLE' });
   return data;
 }
@@ -149,7 +151,7 @@ router.get('/invoices/:invoiceId', verifyToken, async (req, res) => {
     const review = invoice.status === 'paid' && !invoice.plan_post_id && !moneyCards.isPersonRow(invoice)
       ? await payLinks.reviewFor(invoice, row.business?.name || null)
       : null;
-    res.json({ invoice: row, pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name), ...(review ? { review } : {}) });
+    res.json({ invoice: row, pay: invoice.plan_post_id || invoicePayments.isCrewDayVisit(invoice) ? null : invoicePayments.quote(invoice, name), ...(review ? { review } : {}) });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get received invoice error');
   }
@@ -168,7 +170,7 @@ const tipSchema = Joi.object({
 router.post('/invoices/:invoiceId/quote', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await recipientInvoice(req.params.invoiceId, req.user.id);
-    if (!invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (!invoice || invoice.plan_post_id || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     const coupon = await invoicePayments.couponFor(invoice, req.user.id, await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }));
     const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
     const name = invoice.business?.name || invoice.business?.username || 'the business';
@@ -185,7 +187,7 @@ router.post('/invoices/:invoiceId/quote', verifyToken, couponCodeLimiter, valida
 router.post('/invoices/:invoiceId/pay', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.invoiceId).maybeSingle();
-    if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (error || !invoice || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the invoice recipient can pay', code: 'NOT_RECIPIENT' });
@@ -221,8 +223,8 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
   try {
     const { invoiceId } = req.params;
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
-    if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, crew_day_booking_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
+    if (error || !invoice || invoicePayments.isCrewDayVisit(invoice)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
     const deposit = invoicePayments.isDeposit(invoice);

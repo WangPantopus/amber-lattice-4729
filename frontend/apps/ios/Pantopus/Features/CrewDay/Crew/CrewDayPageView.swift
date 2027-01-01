@@ -17,8 +17,12 @@ struct CrewDayPageView: View {
         var turn = 0
     }
 
+    static let top = "crewDay.day.top"
+
     @State private var model: CrewDayPageModel
     @State private var opened: Opened?
+    /// Stop, where the route can't be read.
+    @State private var isStopping = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -26,10 +30,11 @@ struct CrewDayPageView: View {
         businessId: String,
         dayId: String,
         homeId: String?,
+        opens: CrewDayDayOpening? = nil,
         onBack: @escaping @MainActor () -> Void,
         open: @escaping CrewDayOpen
     ) {
-        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId))
+        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId, opens: opens))
         _opened = State(initialValue: homeId.map { Opened(homeId: $0) })
         self.onBack = onBack
         self.open = open
@@ -45,7 +50,16 @@ struct CrewDayPageView: View {
                     isNew: !day.groups.contains { !$0.homes.isEmpty },
                     onItemChanged: reload,
                     list: { beside in
-                        CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                        ScrollViewReader { proxy in
+                            CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                                // What a stop became stands at the top, wherever the page was; so do homes that need another day.
+                                .onChange(of: model.late) { _, now in
+                                    if now != nil { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                                }
+                                .onChange(of: unsent) { was, now in
+                                    if now > was { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                                }
+                        }
                     },
                     detail: { home in
                         CrewDayHomeView(homeId: home.homeId, opens: home.opens, hidesMoney: works) { opened = nil }
@@ -60,6 +74,8 @@ struct CrewDayPageView: View {
             } else {
                 CrewDayUnreadPage(dayId: model.dayId, phase: model.phase, gone: "This Crew Day isn't available") {
                     model.writing = CrewDayWriting(work: $0)
+                } onStop: {
+                    isStopping = true
                 } retry: { await model.load() }
             }
         }
@@ -73,17 +89,25 @@ struct CrewDayPageView: View {
             }
         }
         .sheet(item: $model.problemHome) { home in
-            CrewDayProblemSheet(home: home, onClose: { model.problemHome = nil }, onPick: { picked in
+            CrewDayProblemSheet(home: home, dayId: model.dayId, onClose: { model.problemHome = nil }, onPick: { picked in
                 model.problemHome = nil
                 openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: picked)
             })
         }
         // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
         .sheet(item: $model.writing) { writing in
-            CrewDayFinishSheet(work: writing.work, onUnfinished: unfinished(writing.home)) { model.writing = nil }
+            CrewDayFinishSheet(
+                work: writing.work,
+                isLate: writing.home?.isAfterItsDay(in: model.day?.offer.timezone) == true,
+                onUnfinished: unfinished(writing.home)
+            ) {
+                model.writing = nil
+            }
         }
+        .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
+        .opensCrewDayAsk()
     }
 
     /// The reader works the route and doesn't run the day.
@@ -107,6 +131,11 @@ struct CrewDayPageView: View {
         }
     }
 
+    /// Stops of this day that the server doesn't have yet.
+    private var unsent: Int {
+        CrewDayReports.shared.stops.mine.filter { $0.dayId == model.dayId && $0.isWaiting }.count
+    }
+
     private func reload() {
         Task { @MainActor in await model.load() }
     }
@@ -115,7 +144,7 @@ struct CrewDayPageView: View {
         if opens == .report {
             let asked = model.day?.offer.included ?? []
             model.writing = CrewDayWriting(
-                work: .init(homeId: home.id, dayId: model.dayId, place: home.shownName, asked: asked),
+                work: .init(home, dayId: model.dayId, asked: asked),
                 home: home
             )
         } else if beside {
@@ -139,8 +168,22 @@ struct CrewDayPageView: View {
     /// The day for those who run it.
     @ViewBuilder
     private func runs(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
-        header(day).crewDaySection(.leading, 0)
-        if CrewDayKeptReports.any(dayId: day.id) { CrewDayKeptReports(dayId: day.id).crewDaySection(.leading, 0) }
+        header(day).id(Self.top).crewDaySection(.leading, 0)
+        let homes = day.routes.flatMap(\.stops)
+        if CrewDayKeptReports.any(dayId: day.id, homes: homes) {
+            CrewDayKeptReports(dayId: day.id, homes: homes).crewDaySection(.leading, 0)
+        }
+        if !model.needAnotherDay.isEmpty {
+            CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { openHome($0, beside: beside, opens: $1) }
+                .crewDaySection(
+                    .leading,
+                    0
+                )
+        }
+        ForEach(model.stopped) { home in
+            CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
+        }
+        if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         if let next = model.nextStop {
             CrewDayNextStop(home: next, model: model) { openHome(next, beside: beside, opens: $0) }
                 .id("\(next.id) \(next.state.label)")
@@ -152,12 +195,31 @@ struct CrewDayPageView: View {
                 .crewDaySection(.leading, 3)
         }
         ForEach(Array(model.groups.enumerated()), id: \.element.id) { index, group in
-            CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
+            CrewDayGroupSection(group: group, date: day.offer.serviceDate, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
-        if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
-        if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed).crewDaySection(.trailing, 21) }
+        if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }
+        if let time = model.route?.timeLeft {
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+                .crewDaySection(.trailing, 20)
+        }
+        if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
+            open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
+        }
+        .crewDaySection(.trailing, 21)
+        }
         facts(day).crewDaySection(.trailing, 22)
+        if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
+        if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
+            CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
+        }
+        if ["open", "in_progress"].contains(day.status) {
+            CrewDayAskLine(
+                dayId: day.id,
+                question: day.money == nil ? "What is this day waiting for?" : "What's missing, and is it worth it?"
+            )
+            .crewDaySection(.trailing, 22)
+        }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
     }
 
@@ -170,7 +232,7 @@ struct CrewDayPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: "\(day.offer.dateText), \(day.offer.windowText)")
-            if day.can.share, !isWaitingForHomes(day) {
+            if day.can.share, !isWaitingForHomes(day), day.takesHomes {
                 CrewDayIconButton(title: "Share or print", icon: .qrCode) { model.open(.share) }
                     .accessibilityIdentifier("crewDay.day.share")
             }
@@ -183,12 +245,11 @@ struct CrewDayPageView: View {
         let state = day.card.state
         return VStack(spacing: Spacing.s3) {
             CrewDayStateCard(tone: state.tone, title: state.title, words: state.body) {
-                if state.key == "forming", let needed = day.offer.minHomes, needed > 0 {
-                    CrewDayProgress(committed: min(day.card.committed, needed), needed: needed)
-                }
+                CrewDayProgress(day.card, minHomes: day.offer.minHomes)
             }
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            if day.canEdit, let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
+            if model.sheet == nil, model.problemAt == nil,
+               model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
+            if let closed = closedLine(day) { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
@@ -202,7 +263,8 @@ struct CrewDayPageView: View {
                 PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
             }
-            if let rain = day.rain {
+            // Homes that moved again by themselves count for none of the three.
+            if let rain = day.rain, rain.accepted + rain.waiting + rain.declined > 0 {
                 CrewDayPanel(title: "Answers to the new dates", identifier: "crewDay.day.rain") {
                     FittingColumns(minimum: 90, most: 3, spacing: Spacing.s2) {
                         CrewDayChip(text: "\(rain.accepted) accepted", tone: "good")
@@ -213,6 +275,13 @@ struct CrewDayPageView: View {
                 }
             }
         }
+    }
+
+    /// Why the day takes no new homes, unless the card above it or what was just refused says so already.
+    private func closedLine(_ day: CrewDayDetailDTO) -> String? {
+        guard day.canEdit, model.problem == nil, let closed = day.paidRoutes?.closedText else { return nil }
+        let state = day.card.state
+        return !state.title.isEmpty && closed.hasPrefix(state.title) || state.body.contains(closed) ? nil : closed
     }
 
     /// Open and still without a home: sharing it is the page's main button then.
@@ -241,14 +310,25 @@ struct CrewDayPageView: View {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
+            if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
+            if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
-        var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
-        // A day that was called off goes nowhere.
-        if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
+        let spots = "\(day.card.committed) of \(day.capacity) filled"
+        var rows = [CrewDayRows.Row(label: "Spots", value: spots, under: day.form.places?.text)]
+        // Not of a day that was called off, nor of one that isn't sure yet.
+        if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
+            label: "Goes ahead",
+            value: goesAhead(day.offer)
+        )) }
+        if let standing = day.publicStanding, !standing.label.isEmpty {
+            // The same sentence isn't said again where the page has it already.
+            let isSaid = standing.text.isEmpty || day.card.state.body.contains(standing.text) || standing.text == closedLine(day)
+            rows.append(.init(label: "Homes read", value: standing.label, under: isSaid ? nil : standing.text))
+        }
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
         if let rain = day.offer.rainDate {
             rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))

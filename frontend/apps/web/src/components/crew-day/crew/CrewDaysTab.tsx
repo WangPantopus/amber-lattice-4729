@@ -2,14 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, CalendarPlus, ChartColumn, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChartColumn, ChevronRight, Clock, FileText, Pencil, Plus, TrendingUp, Truck, Wallet } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
+import { onlyPayouts } from './pilot';
 
+/** What the first action is for, the same on every client. */
+const FILL = 'Offer guaranteed visits around the jobs you have. One home is enough.';
 const dayHref = (businessId: string, dayId: string) => `/app/businesses/${businessId}/crew-days/d/${dayId}`;
 
 function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDayCard }) {
@@ -22,20 +25,26 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
       </span>
-      {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block"><Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} /></span>}
+      {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block">{day.state.progress ? <Progress committed={day.state.progress.done} needed={day.state.progress.of} label={day.state.title} /> : <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</span>}
     </Link>
   );
 }
 
 const months = (list: string[]) => list.map((m) => (m === 'any' ? 'Any time' : new Date(`${m}-15T12:00:00`).toLocaleString('en-US', { month: 'long' }))).join(', ');
 
+/** One home alone is never told, so "nobody" would say too much. */
+export const FEW_YET = 'You read it here once several homes with a listed price say this works.';
 const OFFER_TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'warn', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
 
 /** A street that wants this crew's work: how wide the interest is, in the server's words, and this crew's own offer. */
-function StreetCard({ businessId, request, ready, checked, why, onPass }: { businessId: string; request: crewDays.CrewDayStreet; ready: boolean; /** Pantopus checked this crew's documents: only then it may send offers. */ checked: boolean; /** What is missing for that, in the server's words. */ why: string | null; onPass: () => void }) {
+function StreetCard({ businessId, request, ready, checked, noPayouts, why, onPass }: { /** Only payouts are missing. */ noPayouts: boolean; businessId: string; request: crewDays.CrewDayStreet; ready: boolean; /** Pantopus checked this crew's documents: only then it may send offers. */ checked: boolean; /** What is missing for that, in the server's words. */ why: string | null; onPass: () => void }) {
   const mine = request.my_offer;
   const offers = Boolean(request.can_offer) && checked;
+  // A pool takes an offer of a crew that can't be paid yet, too.
+  const early = Boolean(request.pool && request.can_offer) && noPayouts;
   const live = mine && (mine.status === 'pending' || mine.status === 'chosen');
+  // In a pool nobody chooses: the crew reads how many say yes, and opens its day itself.
+  const pooled = mine?.pooled && mine.status === 'pending' ? mine : null;
   const setUp = `/app/businesses/${businessId}/crew-days/new?request=${request.id}`;
   return (
     <Card>
@@ -45,12 +54,13 @@ function StreetCard({ businessId, request, ready, checked, why, onPass }: { busi
       {request.asked_again && <p className="mt-2 text-sm font-medium leading-5 text-app-text">A home asks if you&apos;re still free. Send an offer again if you are.</p>}
       {mine && (
         <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-app-border p-3 hover:bg-app-hover">
-          <span className="min-w-0 flex-1"><Chip tone={OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span></span>
+          <span className="min-w-0 flex-1"><Chip tone={mine.waits_for_pantopus ? 'info' : OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{pooled ? mine.expires_text : mine.text}</span>{pooled && <span className="mt-1 block text-sm font-semibold leading-5 text-app-text">{pooled.works_text ?? FEW_YET}</span>}{pooled?.booking_open === false && pooled.open_text && <span className="mt-1 block text-sm leading-5 text-app-text-secondary">{pooled.open_text}</span>}{mine.fits_text && <span className="block text-sm font-medium leading-5 text-app-text">{mine.fits_text}</span>}</span>
           <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
-        {ready && offers && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
+        {pooled?.can_open && <Link href={`/app/businesses/${businessId}/crew-days/offers/${pooled.id}`} className={`${pooled.enough ? crewButton : secondaryButton} !w-auto`}>Open this day</Link>}
+        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${mine.waits_for_pantopus ? secondaryButton : crewButton} !w-auto`}>Check your calendar</Link>}
+        {((ready && offers) || early) && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
         {ready && !live && <Link href={setUp} className={`${offers ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
         {ready && !checked && !live && (why || request.can_offer) && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">{why ?? 'You can make offers here once Pantopus has checked your documents.'}</p>}
         {ready && offers && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">Homes compare offers first. A day you set up opens straight away.</p>}
@@ -76,11 +86,14 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const today = list.active.filter((day) => day.service_date === now);
   const before = list.active.filter((day) => day.service_date < now);
   const later = list.active.filter((day) => day.service_date > now);
+  // Days still to come that people can join: one that waits for an answer stands under "Needs you" and counts too.
+  const filling = [...list.active, ...list.needs_you].some((day) => day.service_date > now && day.status === 'open');
   const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
   // Homes that chose this crew wait for its answer, so they come before everything else.
-  const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
-  const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
-  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} checked={list.readiness.can_offer ?? list.readiness.documents_verified !== false} why={list.readiness.offer_text ?? null} onPass={() => { setNote(''); setDeclining(request); }} />;
+  const needsAnswer = ({ my_offer: mine }: crewDays.CrewDayStreet) => (mine?.status === 'chosen' && !mine.waits_for_pantopus) || Boolean(mine?.status === 'pending' && mine.pooled && mine.enough && mine.can_open);
+  const chosen = list.requests.filter(needsAnswer);
+  const looking = list.requests.filter((request) => !needsAnswer(request));
+  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} noPayouts={onlyPayouts(list.readiness)} checked={list.readiness.can_offer ?? list.readiness.documents_verified !== false} why={list.readiness.offer_text ?? null} onPass={() => { setNote(''); setDeclining(request); }} />;
   const empty = !chosen.length && !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
   const decline = async () => {
     if (!declining) return;
@@ -93,18 +106,24 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-xl font-bold text-app-text">Crew Days</h2><p className="text-sm leading-5 text-app-text-secondary">Serve several homes on one trip. From a customer new to you, Pantopus keeps {list.fee_pct}% of the price before tax and pays the card&apos;s fee. One who paid you before has another rate.</p></div>
         {list.can_edit && list.readiness.ready && (
-          <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
-            <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${crewButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Plus className="h-4 w-4" aria-hidden />Create a Crew Day</Link>
-            {!empty && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Clock className="h-4 w-4 flex-none" aria-hidden />Fill my schedule</Link>}
+          <div className="w-full space-y-2 sm:w-auto sm:max-w-md">
+            <div className="flex flex-wrap gap-2.5">
+              <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${crewButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Clock className="h-4 w-4 flex-none" aria-hidden />Fill a gap</Link>
+              <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${secondaryButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Plus className="h-4 w-4" aria-hidden />Create a Crew Day</Link>
+            </div>
+            {!empty && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{FILL}</p>}
           </div>
         )}
       </div>
-      {list.can_edit && (
+      {(list.can_edit || filling) && (
         <div className="-mx-3 !mt-2 flex flex-wrap">
-          <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
-          {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
-          <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
-          {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
+          {filling && <Link href={`/app/businesses/${businessId}/crew-days/grow`} className={quietButton}><TrendingUp className="h-4 w-4" aria-hidden />Fill your coming days</Link>}
+          {list.can_edit && <>
+            <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
+            {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
+            <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
+            {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
+          </>}
         </div>
       )}
       {!list.readiness.ready && list.can_edit && (
@@ -124,10 +143,10 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
       {group('Past', list.past)}
       {empty && list.readiness.ready && (
         <div className="grid gap-3 sm:grid-cols-2">
+          <Card><Clock className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">Fill a gap</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">{FILL} Your other customers stay private.</p>
+            {list.can_edit && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${crewButton} mt-3`}>Fill a gap</Link>}</Card>
           <Card><CalendarPlus className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">Create a Crew Day</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Pick a street and a date, set your prices, then share one link or a card with a QR code.</p>
-            {list.can_edit && <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${crewButton} mt-3`}>Create a Crew Day</Link>}</Card>
-          <Card><Clock className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">Fill my remaining schedule</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Already have a job nearby? Offer only the time that&apos;s left. Your customer stays private.</p>
-            {list.can_edit && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} mt-3`}>Fill a day</Link>}</Card>
+            {list.can_edit && <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${secondaryButton} mt-3`}>Create a Crew Day</Link>}</Card>
         </div>
       )}
       <BottomSheet open={declining !== null} onClose={() => setDeclining(null)} title={declining?.any_crew ? 'Pass on this street?' : "Tell them you can't make it"}>

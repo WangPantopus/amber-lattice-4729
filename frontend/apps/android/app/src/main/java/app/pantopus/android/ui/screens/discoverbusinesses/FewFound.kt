@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.businessdiscovery.NearbyShopDto
@@ -46,6 +50,10 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.business_profile.storefront.ShopWatchesSheet
+import app.pantopus.android.ui.screens.business_profile.storefront.ShopWatchesViewModel
+import app.pantopus.android.ui.screens.business_profile.storefront.WATCHES_FULL
+import app.pantopus.android.ui.screens.business_profile.storefront.WatchButton
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.distanceWords
 import app.pantopus.android.ui.theme.PantopusColors
@@ -74,6 +82,16 @@ internal fun FewFound(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(words, near) { viewModel.show(FewFoundAsk(words, near)) }
+    var showsWatches by rememberSaveable { mutableStateOf(false) }
+    if (showsWatches) {
+        AllWatches(
+            onClose = {
+                showsWatches = false
+                // One may have been stopped or paused there.
+                viewModel.readWatch()
+            },
+        )
+    }
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier
@@ -99,8 +117,20 @@ internal fun FewFound(
         if (state.watchesUnread) {
             Unread("We couldn't check what you're watching for.", viewModel::readWatch, last = true)
         } else {
-            Watch(state, words, onStart = viewModel::start, onStop = viewModel::stop)
+            Watch(state, words, viewModel::start, viewModel::stop, viewModel::goOn, onAll = { showsWatches = true })
         }
+    }
+}
+
+/** "Your watches", over the search. */
+@Composable
+private fun AllWatches(
+    onClose: () -> Unit,
+    watches: ShopWatchesViewModel = hiltViewModel(key = "watches"),
+) {
+    ShopWatchesSheet(watches, onDismiss = onClose) { link ->
+        onClose()
+        DeepLinkRouter.handle(link)
     }
 }
 
@@ -227,6 +257,8 @@ private fun Watch(
     words: String,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onGoOn: () -> Unit,
+    onAll: () -> Unit,
 ) {
     val miles = WATCH_MILES.toInt()
     val ends = state.watchEnds
@@ -234,7 +266,11 @@ private fun Watch(
     Column(Modifier.fillMaxWidth().padding(Spacing.s3), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         Small(
             when {
-                state.elsewhere -> "You're watching for “$words” around another area. Watch here to move it, for $WATCH_DAYS more days."
+                state.elsewhere ->
+                    "Your watch for “$words” is around another area${if (state.paused) ", and paused" else ""}. " +
+                        "Watch here to move it, for $WATCH_DAYS days."
+                ends != null && state.paused ->
+                    "Your watch for “$words” is paused. It ends ${DAY.format(ends.atZone(ZoneId.systemDefault()))} either way."
                 ends != null ->
                     "Watching for “$words” until ${DAY.format(ends.atZone(ZoneId.systemDefault()))}. " +
                         "We'll tell you when a shop or a person within $miles miles adds it."
@@ -245,12 +281,15 @@ private fun Watch(
         )
         val enabled = state.knowsWatches && !state.changing
         val tag = Modifier.testTag("fewFound.watch")
-        if (running) {
+        if (running && state.paused) {
+            PrimaryButton("Go on", onGoOn, tag, isLoading = state.changing, isEnabled = enabled)
+        } else if (running) {
             GhostButton("Stop watching", onStop, tag, isLoading = state.changing, isEnabled = enabled)
         } else {
             val title = if (state.elsewhere) "Watch here" else "Watch for this"
             PrimaryButton(title, onStart, tag, isLoading = state.changing, isEnabled = enabled)
         }
+        if (state.watch != null || state.problem == WATCHES_FULL) WatchButton("Your watches", tag = "fewFound.watches", onClick = onAll)
         state.problem?.let {
             Text(
                 it,

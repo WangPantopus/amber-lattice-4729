@@ -74,6 +74,8 @@ internal fun StorefrontCheckoutHost(
                     customerId = params.stripeCustomerId,
                     ephemeralKey = params.ephemeralKeySecret,
                     publishableKey = params.publishableKey,
+                    // The sheet's button is the one that orders.
+                    buttonLabel = ui.dueText?.let { "Place order · $it" },
                 ),
         )
     }

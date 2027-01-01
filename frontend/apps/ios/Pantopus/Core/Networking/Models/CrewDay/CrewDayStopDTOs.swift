@@ -2,7 +2,7 @@
 //  CrewDayStopDTOs.swift
 //  Pantopus
 //
-//  Work that stops before it is finished (`backend/services/crewDay/stops.js`): why, and who was told.
+//  Work that stops before it is finished (`backend/services/crewDay/stops.js`): why, who was told, and what was done until then.
 //
 
 import Foundation
@@ -21,8 +21,41 @@ enum CrewDayStopReason: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// What may be done at a home on its day without having read anything that morning (`on_day`). It allows nothing by itself:
+/// the server checks everything when it arrives.
+struct CrewDayOnDayDTO: Decodable, Hashable {
+    struct Reason: Decodable, Hashable {
+        @Kept var key: String
+        /// False: only for work that has begun.
+        @Kept var beforeStart: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case key
+            case beforeStart = "before_start"
+        }
+    }
+
+    /// Midnight where the visit is, and the next one.
+    let from: String
+    let until: String
+    @Kept var report: Bool
+    @KeptList var stop: [Reason]
+}
+
 /// A stop as its crew reads it.
 struct CrewDayStopDTO: Decodable, Hashable {
+    struct Report: Decodable, Hashable {
+        @Kept var done: [String]
+        @KeptPart var note: String?
+        @KeptList var photos: [CrewDayPhotoDTO]
+        @KeptPart var atText: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case done, note, photos
+            case atText = "at_text"
+        }
+    }
+
     @Kept var reason: String
     @Kept var reasonText: String
     @Kept var atText: String
@@ -35,6 +68,7 @@ struct CrewDayStopDTO: Decodable, Hashable {
     @KeptPart var toldText: String?
     @KeptPart var holdText: String?
     @KeptPart var note: String?
+    @KeptPart var report: Report?
 
     /// Nobody goes on here until support says so.
     var waits: Bool {
@@ -42,11 +76,24 @@ struct CrewDayStopDTO: Decodable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reason, urgent, cleared, note
+        case reason, urgent, cleared, note, report
         case reasonText = "reason_text"
         case atText = "at_text"
         case timesText = "times_text"
         case toldText = "told_text"
+        case holdText = "hold_text"
+    }
+}
+
+/// The same stop as the household reads it.
+struct CrewDayVisitStopDTO: Decodable, Hashable {
+    @Kept var reasonText: String
+    @Kept var atText: String
+    @KeptPart var holdText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case reasonText = "reason_text"
+        case atText = "at_text"
         case holdText = "hold_text"
     }
 }
@@ -79,5 +126,16 @@ struct CrewDayStopBody: Encodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case reason, note
         case capturedAt = "captured_at"
+    }
+}
+
+struct CrewDayStopReportBody: Encodable, Hashable {
+    let done: [String]
+    let note: String?
+    let photoPaths: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case done, note
+        case photoPaths = "photo_paths"
     }
 }

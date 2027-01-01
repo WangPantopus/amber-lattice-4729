@@ -18,6 +18,8 @@ const rules = require('./rules');
 const store = require('./store');
 const scopes = require('./scopes');
 
+const publicly = require('./publicly');
+
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
 const notHere = () => new CrewDayError(404, 'NOT_FOUND', "This request isn't open to neighbors.");
@@ -136,6 +138,9 @@ async function forNeighbor(requestId, userId) {
   return { request, homes };
 }
 
+/** Who had joined at the last of the fixed times (./publicly.js), so that a number never moves the moment somebody joins. */
+const seenRows = (request, rows) => new Map([...rows].map(([id, some]) => [id, some.filter((row) => publicly.before(row.created_at, publicly.lastTime(request.timezone)))]));
+
 /** One request as a neighbor reads it: the work, roughly where and when, and how many homes as a band. */
 function nearbyCard(request, homeCount, myRows, homes) {
   const work = labelOf(request.service).toLowerCase();
@@ -166,14 +171,14 @@ async function nearby(userId) {
   const dismissed = new Set(hidden.data.map((e) => String(e.crew_day_id)));
   const near = data.filter((r) => String(r.created_by) !== String(userId) && !blocked.has(String(r.created_by)) && !dismissed.has(String(r.id)) && homes.some((home) => homeReaches(home, r)));
   const [rows, keys] = await Promise.all([rowsOf(near.map((r) => r.id)), keysOf(near)]);
-  return near.slice(0, 20).map((r) => nearbyCard(r, homesOf([r], rows, keys).size, rows.get(String(r.id)).filter((row) => String(row.user_id) === String(userId)), homes.filter((home) => homeReaches(home, r))));
+  return near.slice(0, 20).map((r) => nearbyCard(r, homesOf([r], seenRows(r, rows), keys).size, rows.get(String(r.id)).filter((row) => String(row.user_id) === String(userId)), homes.filter((home) => homeReaches(home, r))));
 }
 
 /** GET /requests/:id/nearby: one of them, also from a link its household shared. */
 async function read(requestId, userId) {
   const { request, homes } = await forNeighbor(requestId, userId);
   const [rows, keys] = await Promise.all([rowsOf([request.id]), keysOf([request])]);
-  return nearbyCard(request, homesOf([request], rows, keys).size, rows.get(String(request.id)).filter((row) => String(row.user_id) === String(userId)), homes);
+  return nearbyCard(request, homesOf([request], seenRows(request, rows), keys).size, rows.get(String(request.id)).filter((row) => String(row.user_id) === String(userId)), homes);
 }
 
 /** POST /requests/:id/interest { home_id?, months?, fit? }: "Count me in", for one home; again changes what it said. */
@@ -200,6 +205,7 @@ async function leave(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   if (error) throw store.unavailable('interest_leave', error);
+  await require('./pool').forget(requestId, userId, homeId);
   return { left: true };
 }
 
@@ -214,4 +220,4 @@ const wants = (months, serviceDate) => (months || ['any']).some((month) => month
 /** Whether a day or an offer reaches a home that joined, in a month it asked for. */
 const suits = (row, place) => rules.inArea(place, row) && wants(row.months, place.service_date);
 
-module.exports = { STORIES, asks, fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };
+module.exports = { STORIES, asks, fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, seenRows, countFor, nearby, read, join, leave, dismiss, wants, suits };

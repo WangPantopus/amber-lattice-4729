@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.rewards.GiftCardDto
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyViewerCardDto
 import app.pantopus.android.data.api.models.rewards.RewardBusinessDto
@@ -80,6 +83,7 @@ fun RewardsScreen(
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.notices.collect { toast.success(it) } }
+    LaunchedEffect(Unit) { viewModel.problems.collect { toast.error(it) } }
     Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("rewards")) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (!embedded) ContentDetailTopBar(title = "Rewards", onBack = onBack)
@@ -161,7 +165,21 @@ private fun RewardsList(
                     )
                 }
             }
+            ui.giftCardsAbout?.takeIf { gifts.isNotEmpty() }?.let { about ->
+                item(key = "gifts.about") {
+                    Text(
+                        about,
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.testTag("rewards.gifts.about"),
+                    )
+                }
+            }
             items(gifts, key = { "gift.${it.id}" }) { card -> GiftCardRow(card) { card.business?.id?.let(onOpenBusiness) } }
+            ui.reminder?.takeIf { gifts.isNotEmpty() || it.on }?.let { reminder ->
+                item(key = "gifts.reminder") { ReminderSwitch(reminder, ui.reminderAsked, viewModel::setReminder) }
+            }
             item(key = "gifts.add") {
                 CommerceButton(
                     title = "Add a gift card",
@@ -246,6 +264,34 @@ private fun GiftCardRow(
             Text("“$it”", color = palette.textStrong, fontSize = 13.5.sp, lineHeight = 19.sp)
         }
         card.heldNote?.let { Text(it, color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp) }
+    }
+}
+
+/** "Tell me when a gift card gets low", for all of them. The whole row is the switch. */
+@Composable
+private fun ReminderSwitch(
+    reminder: GiftCardReminderDto,
+    asked: Boolean?,
+    onChange: (Boolean) -> Unit,
+) {
+    val palette = commercePalette
+    val on = asked ?: reminder.on
+    CommerceCard {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = on, enabled = asked == null, role = Role.Switch, onValueChange = onChange)
+                    .testTag("rewards.gifts.reminder"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                Text(reminder.title, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(reminder.text, color = palette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            Switch(checked = on, onCheckedChange = null, enabled = asked == null)
+        }
     }
 }
 
