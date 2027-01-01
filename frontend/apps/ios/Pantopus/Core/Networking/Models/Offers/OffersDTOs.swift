@@ -169,7 +169,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         return postedPrice != bidAmount
     }
 
-    /// While a poster pays by hand the server refuses it.
+    /// While it is being paid the server says whether Withdraw stands beside it.
     var canWithdrawWhilePaidFor: Bool {
         status?.lowercased() == "pending_payment" && canWithdraw == true
     }

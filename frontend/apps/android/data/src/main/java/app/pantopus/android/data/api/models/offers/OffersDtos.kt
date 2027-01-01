@@ -50,7 +50,7 @@ data class BidDto(
     val status: String? = null,
     /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
     @Json(name = "being_booked") val beingBooked: Boolean? = null,
-    /** Only while Pantopus asks the poster's bank: this helper can still take it back. Never while a poster pays by hand. */
+    /** While it is being paid: Withdraw stands beside it. Where the poster pays by hand, the server then says that the payment comes first. */
     @Json(name = "can_withdraw") val canWithdraw: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,

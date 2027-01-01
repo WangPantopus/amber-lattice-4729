@@ -1407,7 +1407,7 @@ class GigDetailViewModel
             return status in ViewerBidStatus.MUTABLE
         }
 
-        /** Pantopus is paying for it at this moment: it can still be withdrawn. Not while the poster pays by hand. */
+        /** It is being paid at this moment, and the server offers to take it back. */
         fun viewerIsBeingBooked(): Boolean =
             rawGig?.status?.lowercase() == "open" &&
                 _viewerBid.value?.let { it.status?.lowercase() == ViewerBidStatus.PAYING && it.isWithdrawable } == true

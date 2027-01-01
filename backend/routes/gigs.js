@@ -1918,7 +1918,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: confirmedAt, ...shown } = gig || {};
       return {
         ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
-        // While Pantopus is asking the poster's bank for them. A poster who pays by hand finishes that first.
+        // While their offer is being paid, where it says so (taskBooking.withdrawable).
         ...(mayWithdraw.has(b.gig_id) ? { can_withdraw: true } : {}),
         status: b.status === 'assigned' ? 'accepted' : b.status,
         gig: gig ? {

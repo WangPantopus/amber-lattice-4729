@@ -574,7 +574,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         bids[index] = Self.withdrawnCopy(of: bids[index], reason: reason)
         rebuild()
         do {
-            _ = try await api.request(
+            let answer = try await api.request(
                 GigsEndpoints.withdrawBid(
                     gigId: target.gigId,
                     bidId: target.id,
@@ -582,10 +582,15 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 ),
                 as: WithdrawBidResponse.self
             )
+            if let words = answer.message { toast = ToastMessage(text: words, kind: .success) }
         } catch {
             // Roll back so the user can retry.
             bids = previous
             rebuild()
+            toast = ToastMessage(
+                text: (error as? APIError)?.errorDescription ?? "Couldn't withdraw this offer. Try again.",
+                kind: .error
+            )
         }
     }
 
