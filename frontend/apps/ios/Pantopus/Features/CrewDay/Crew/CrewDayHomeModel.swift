@@ -57,7 +57,7 @@ final class CrewDayHomeModel {
     var sheet: Sheet?
     private var readNumber = 0
     private(set) var photoReader: CrewDayAsked?
-    private(set) var needsReplacement = Set<String>()
+    private(set) var needsReplacement: [CrewDayPhotoReport: Set<String>] = [:]
     /// What the page was opened for comes up by itself, once.
     private var opening: CrewDayHomeOpening?
 
@@ -91,9 +91,9 @@ final class CrewDayHomeModel {
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             let reader = CrewDayReports.shared.asked
-            let previous = photoReader
             photoReader = reader.account == nil || answer.home.photoOut == nil ? nil : reader
-            if case let .takeOut(review) = sheet, photoReader == nil || previous != reader || !review.matches(answer.home) {
+            needsReplacement = needsReplacement.filter { $0.key.reader == photoReader && $0.key.matches(answer.home) }
+            if case let .takeOut(review) = sheet, photoReader != review.report.reader || !review.matches(answer.home) {
                 forgetPhotoReview()
                 toast = ToastMessage(text: "The report changed. Check the photos again.")
             }
@@ -253,7 +253,8 @@ extension CrewDayHomeModel {
         forgetPhotoReview()
     }
 
-    func reviewPhoto(_ review: CrewDayPhotoReview, reader: CrewDayAsked) async {
+    func reviewPhoto(_ review: CrewDayPhotoReview) async {
+        let reader = review.report.reader
         guard sheet == nil, photoReader == reader, reader == CrewDayReports.shared.asked,
               let page, review.matches(page) else { return }
         guard await readHome(forPhoto: true), sheet == nil, !Task.isCancelled, reader == CrewDayReports.shared.asked else { return }
@@ -266,7 +267,8 @@ extension CrewDayHomeModel {
 
     /// Closing while checking, changing account or losing this home cancels the tap, including a delayed dispatch.
     func takeOut(_ review: CrewDayPhotoReview, tray: CrewDayPhotoTray) async {
-        guard let reader = photoReader, sheet == .takeOut(review), review.accepts(tray),
+        let reader = review.report.reader
+        guard reader == photoReader, sheet == .takeOut(review), review.accepts(tray),
               reader == CrewDayReports.shared.asked else { return }
         let replacement = tray.paths.first
         guard await readHome(forPhoto: true), busy == nil else { return }
@@ -283,8 +285,8 @@ extension CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
             guard stillHere() else { return }
-            guard answer.home.id == homeId, answer.home.day.id == review.dayId else { throw CancellationError() }
-            needsReplacement.remove(review.photo.path)
+            guard answer.home.id == homeId, answer.home.day.id == review.report.dayId else { throw CancellationError() }
+            needsReplacement.removeValue(forKey: review.report)
             forgetPhotoReview()
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
@@ -293,7 +295,9 @@ extension CrewDayHomeModel {
         } catch {
             guard stillHere() else { return }
             // A listed survivor might no longer be readable. A new review must then include a replacement.
-            if CrewDayErrors.code(error) == "LAST_PHOTO" { needsReplacement.insert(review.photo.path) }
+            if CrewDayErrors.code(error) == "LAST_PHOTO" {
+                needsReplacement[review.report, default: []].insert(review.photo.path)
+            }
             // PHOTO_GONE and every other refusal discard this tray. Never resend an uncertain request.
             forgetPhotoReview()
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)

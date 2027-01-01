@@ -8,17 +8,28 @@
 
 import SwiftUI
 
-/// A review belongs to one open sheet. Signed links can rotate, but the photo's report and the complete rules must match.
-struct CrewDayPhotoReview: Hashable {
-    let id = UUID()
+/// A file without a signed link can still be in the report. Only the server knows if another file is readable.
+struct CrewDayPhotoReport: Hashable {
+    let reader: CrewDayAsked
     let homeId: String
     let dayId: String
-    let photo: CrewDayPhotoDTO
     let ofReturn: Bool
     let rules: CrewDayPhotoOutDTO
-    let needsPhoto: Bool
+    let shown: [String]
 
-    static func photos(on page: CrewDayHomePageDTO, ofReturn: Bool) -> [CrewDayPhotoDTO] {
+    init?(_ page: CrewDayHomePageDTO, ofReturn: Bool, reader: CrewDayAsked) {
+        guard reader.account?.isEmpty == false, !page.id.isEmpty, !page.day.id.isEmpty, let rules = page.photoOut else { return nil }
+        let shown = Self.photos(on: page, ofReturn: ofReturn).map(\.path)
+        guard !shown.isEmpty, Set(shown).count == shown.count, Set(shown).isSubset(of: rules.paths) else { return nil }
+        self.reader = reader
+        homeId = page.id
+        dayId = page.day.id
+        self.ofReturn = ofReturn
+        self.rules = rules
+        self.shown = shown
+    }
+
+    private static func photos(on page: CrewDayHomePageDTO, ofReturn: Bool) -> [CrewDayPhotoDTO] {
         guard ofReturn else { return page.photos }
         guard let problem = page.home.problem, let offer = problem.offer, offer.status != "replaced",
               let returning = problem.returning, returning.status == "reported" else { return [] }
@@ -26,11 +37,19 @@ struct CrewDayPhotoReview: Hashable {
     }
 
     func matches(_ page: CrewDayHomePageDTO) -> Bool {
-        guard page.id == homeId, page.day.id == dayId, page.photoOut == rules, rules.paths.contains(photo.path) else {
-            return false
-        }
-        let report = Self.photos(on: page, ofReturn: ofReturn)
-        return report.contains { $0.path == photo.path } && (report.count > 1 || rules.only.contains(photo.path))
+        self == Self(page, ofReturn: ofReturn, reader: reader)
+    }
+}
+
+/// A review belongs to one open sheet. Signed links can rotate, but the report and complete rules must match.
+struct CrewDayPhotoReview: Hashable {
+    let id = UUID()
+    let report: CrewDayPhotoReport
+    let photo: CrewDayPhotoDTO
+    let needsPhoto: Bool
+
+    func matches(_ page: CrewDayHomePageDTO) -> Bool {
+        report.shown.contains(photo.path) && report.matches(page)
     }
 
     @MainActor
@@ -38,7 +57,7 @@ struct CrewDayPhotoReview: Hashable {
         guard !tray.isBusy else { return false }
         guard needsPhoto else { return tray.isEmpty }
         guard tray.paths.count == 1, let path = tray.paths.first else { return false }
-        return !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !rules.paths.contains(path)
+        return CrewDayPhotoOutDTO.validPath(path) && !report.rules.paths.contains(path)
     }
 }
 
@@ -53,7 +72,10 @@ struct CrewDayPhotoOutSheet: View {
         self.review = review
         self.page = page
         self.model = model
-        _tray = State(initialValue: CrewDayPhotoTray(place: review.ofReturn ? .answer(homeId: page.id) : .work(homeId: page.id), most: 1))
+        _tray = State(initialValue: CrewDayPhotoTray(
+            place: review.report.ofReturn ? .answer(homeId: page.id) : .work(homeId: page.id),
+            most: 1
+        ))
     }
 
     var body: some View {

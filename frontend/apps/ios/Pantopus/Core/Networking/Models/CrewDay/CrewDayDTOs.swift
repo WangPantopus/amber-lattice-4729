@@ -274,12 +274,16 @@ struct CrewDayPhotoOutDTO: Decodable, Hashable {
 
     private enum CodingKeys: CodingKey { case paths, only }
 
+    static func validPath(_ path: String) -> Bool {
+        !path.isEmpty && path == path.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Missing rules aren't permission to leave a report without a photo. KeptPart drops just this offer.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         paths = try values.decode([String].self, forKey: .paths)
         only = try values.decode([String].self, forKey: .only)
-        guard !paths.isEmpty, paths.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+        guard !paths.isEmpty, paths.allSatisfy(Self.validPath),
               Set(paths).count == paths.count, Set(only).count == only.count, Set(only).isSubset(of: paths),
               paths.count > 1 || only == paths else {
             throw DecodingError.dataCorruptedError(forKey: .only, in: values, debugDescription: "Incomplete photo rules")
