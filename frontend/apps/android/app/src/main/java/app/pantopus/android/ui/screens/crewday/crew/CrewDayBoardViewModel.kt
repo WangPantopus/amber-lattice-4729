@@ -66,7 +66,7 @@ class CrewDayBoardViewModel
         private val crews: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
-        internal val calendarReview = CrewCalendarReview()
+        internal val calendarReview = CrewCalendarReview(::mayStep)
 
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         val dayId: String = kept.get<String>(DAY_ID_KEY).orEmpty()
@@ -164,6 +164,7 @@ class CrewDayBoardViewModel
             _past.value = null
             _outOfReach.value = null
             reach = CrewDayReachDto()
+            calendarReview.leave()
         }
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> {

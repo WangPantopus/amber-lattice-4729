@@ -57,7 +57,7 @@ class CrewDayHomeViewModel
         private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
-        internal val calendarReview = CrewCalendarReview()
+        internal val calendarReview = CrewCalendarReview(::mayStep)
 
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -81,6 +81,13 @@ class CrewDayHomeViewModel
 
         fun mayOpenReport(): Boolean = stillReading()
 
+        init {
+            // An open question can name a teammate, and the page isn't read while it waits: a loss found elsewhere closes both.
+            viewModelScope.launch {
+                reports.routeAccess.changes.collect { if (calendarReview.question.value != null) stillReading() }
+            }
+        }
+
         private fun canUpload(): Boolean = state.value.loaded != null && stillReading()
 
         private fun stillReading(): Boolean {
@@ -97,6 +104,7 @@ class CrewDayHomeViewModel
             replacements.clear()
             _writing.value = CrewDayWritingState()
             _outOfReach.value = false
+            calendarReview.leave()
         }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {

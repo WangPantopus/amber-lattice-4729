@@ -61,7 +61,7 @@ class CrewDayCalendarViewModel
         private val crews: CrewTeamsRepository,
         private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayCalendarCheckDto>() {
-        internal val calendarReview = CrewCalendarReview()
+        internal val calendarReview = CrewCalendarReview(::mayStep)
 
         private val id: String = kept.get<String>(OFFER_ID_KEY).orEmpty()
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()

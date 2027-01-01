@@ -29,8 +29,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
-/** One refusal on one visible form. Leaving it discards both the question and the answer. */
-internal class CrewCalendarReview {
+/**
+ * One refusal on one visible form. Leaving it discards both the question and the answer. [mayStep]: the page is still this
+ * person's; asked before the question and again before the second send.
+ */
+internal class CrewCalendarReview(
+    private val mayStep: () -> Boolean = { true },
+) {
     class Question(
         val message: String,
         val calendars: List<String>,
@@ -59,9 +64,10 @@ internal class CrewCalendarReview {
         send: suspend (Boolean?) -> NetworkResult<T>,
     ): NetworkResult<T> {
         val here = visit
+        val current = { here != null && visit === here && mayStep() && stillCurrent() }
         val first = send(null)
         val request = (first as? NetworkResult.Failure)?.error?.question() ?: return first
-        if (here == null || visit !== here || !stillCurrent()) return first
+        if (!current()) return first
         pending.value = request
         val agreed =
             try {
@@ -69,7 +75,7 @@ internal class CrewCalendarReview {
             } finally {
                 pending.compareAndSet(request, null)
             }
-        return if (agreed && visit === here && stillCurrent()) send(true) else first
+        return if (agreed && current()) send(true) else first
     }
 
     private fun NetworkError.question(): Question? {
