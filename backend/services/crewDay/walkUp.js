@@ -98,7 +98,7 @@ const onRoute = (day, rows, counted) => rows.filter((b) => b.service_date === da
  * instant. Pure but for the crew's other jobs, which come from its calendar.
  */
 async function room(day, rows, { counted = () => true, now = Date.now() } = {}) {
-  const { jobs } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
+  const jobs = await require('./teams').only(day, (await days().jobsFor(day.business_user_id, day.service_date, day.timezone)).jobs);
   // Coming back to a home the same day, agreed or offered, takes the hours it was given (./cases.js).
   const back = require('./duty').returnsOn(rows, day.service_date).map(({ proposal: { case: { return: visit, offer } } }) => (visit?.status === 'booked' ? visit : offer)).map((to) => ({ start: to.window_start, end: to.window_end }));
   const busy = [...(day.busy || []), ...back, ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];
@@ -116,11 +116,13 @@ const applies = (day, now = Date.now()) => Boolean(switchOf(day)) && mayHave(day
 async function look(day, { exceptId = null, now = Date.now() } = {}) {
   if (!applies(day, now)) return null;
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== exceptId);
-  const taken = rows.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length;
+  const taken = reads().committedIn(rows, day);
   // A place offered to a home that waited in line is promised until its price ends.
   const promised = await bookings().offeredFromLine(rows.filter((b) => b.status === 'price_offered' && Date.parse(b.quote_expires_at) > now).map((b) => b.id));
   const found = await room(day, rows, { now });
-  if (taken + promised >= day.capacity) return { ...found, open: false, reason: 'taken', at: null };
+  // A walk-up is counted with the longest kind.
+  const mixed = require('./lengths').kept(day) && !await require('./lengths').takes(day, { id: exceptId, option_id: null }, { asked: true });
+  if (taken + promised >= day.capacity || mixed) return { ...found, open: false, reason: 'taken', at: null };
   return found;
 }
 

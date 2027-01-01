@@ -50,6 +50,8 @@ async function patch(bookingId, given, guard = (q) => q) {
   const { fields, still, wrote } = tries.fenced(bookingId, given);
   const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId)))
     .select('*').maybeSingle();
+  // Its new time was taken meanwhile, on a day that mixes lengths: the database let nothing move.
+  if (/CREW_DAY_FULL/.test(error?.message)) throw new CrewDayError(409, 'DAY_FULL', 'That time just filled up. The visit stays as it is.');
   if (error) throw store.unavailable('money_write', error);
   wrote(data);
   return data || null;
@@ -128,15 +130,17 @@ async function sharesOf(day, rows) {
   return { payments, recoveries, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], recoveries)]))) };
 }
 
-/** A day's money, projected and real kept apart. `rates`: one line for each rate its homes pay. */
+/** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone. One that moved to another date stands in `moved` (./moved.js). `rates`: one line for each rate its homes pay. */
 async function summary(day, rows, known = null) {
-  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
+  const moved = require('./moved');
+  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
+    if (rules.cardRefused(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
     const paid = payments.get(String(b.id)) || [];
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
@@ -162,8 +166,8 @@ async function summary(day, rows, known = null) {
     }
     // One that waits for its household's yes isn't charged yet either. That is all the crew reads of it.
     if (['done', 'payment_failed'].includes(b.status)) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
-    if (b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
   }
+  out.moved = moved.moneyOf(day, rows, shares);
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
   if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
   return out;
@@ -540,11 +544,15 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
   // Only on the visit the card was asked for: the same date, and not missed since.
   const asAsked = (q) => (booking.missed_at ? q : q.is('missed_at', null)).eq('service_date', booking.service_date);
+  let full = null;
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? asRead(booking)(q.eq('status', 'booked').is('started_at', null)) : asAsked(q.in('status', rules.ON_ROUTE)).eq('hold_attempts', booking.hold_attempts || 0)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at).is('proposal->letting_go', null));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? asRead(booking)(q.eq('status', 'booked').is('started_at', null)) : asAsked(q.in('status', rules.ON_ROUTE)).eq('hold_attempts', booking.hold_attempts || 0)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at).is('proposal->letting_go', null))
+    .catch((err) => { if (err.code !== 'DAY_FULL') throw err; full = err; return null; });
   if (!held) {
     // Cancelled, moved or priced anew while the card was being asked, or its first hold is being let go for another reason: this hold is nobody's.
-    return cameTooLate(booking, invoice);
+    const now = await cameTooLate(booking, invoice);
+    if (full) throw full;
+    return now;
   }
   if (before && before !== invoice.id) await closeInvoice(before);
   await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'hold_placed', data: { amount_cents: invoice.total_cents }, visibleTo: 'both' });

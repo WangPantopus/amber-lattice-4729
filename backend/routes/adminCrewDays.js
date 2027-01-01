@@ -21,6 +21,7 @@ const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
 const people = require('../services/crewDay/people');
 const { CrewDayError } = require('../services/crewDay/rules');
+const teams = require('../services/crewDay/teams');
 const pilot = require('../services/crewDay/pilot');
 const proof = require('../services/crewDay/proof');
 const economics = require('../services/crewDay/economics');
@@ -63,6 +64,8 @@ router.get('/risk', answer('admin_risk', () => checks.risk()));
 // It writes nothing. A POST because staff may type the company's own figures, which must not stand in an address or in a log.
 router.post('/what-if', answer('admin_what_if', (req) => checks.whatIf(req.body || {})));
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
+// Pantopus's yes to homes a mile apart, for one team (services/crewDay/teams.js).
+router.put('/teams/:teamId/far', answer('admin_team_far', (req) => teams.setFar(req.params.teamId, req.user.id, req.body || {})));
 // Who is woken, and until when nobody has it.
 router.get('/alarms', answer('admin_alarms', () => alarms.page()));
 router.post('/alarms/test', answer('admin_alarm_test', (req) => alarms.test(req.user.id)));

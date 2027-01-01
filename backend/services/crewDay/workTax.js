@@ -1,0 +1,49 @@
+'use strict';
+
+/**
+ * The sales tax on a kind of work that is new here (docs/product/crew-day/README.md, D26, D34). This file knows no tax: it asks, and without an
+ * answer nothing of that work is paid for.
+ *
+ *  - `source.ask` is where the lookup of Pantopus's money side is connected. Until then it is null, and so every answer is "not known".
+ *  - It is asked for the crew's day before the day opens, and again for each home right before it reserves.
+ *  - The answer has to be the rate the crew entered. Nothing here corrects a price or picks a rate.
+ *  - It gets the kind of work, the package, the date and the place. Never a name or an address.
+ */
+
+const logger = require('../../utils/logger');
+const rules = require('./rules');
+
+const { CrewDayError } = rules;
+// ({ service, package, date, latitude, longitude, state, total_cents }) → { rate_bp, basis, as_of } or null.
+const source = { ask: null };
+
+/** What the lookup says, or null: no lookup, no answer, or one that can't be used. */
+async function answer(question) {
+  if (typeof source.ask !== 'function') return null;
+  try {
+    const said = await source.ask(question);
+    const good = said && Number.isInteger(said.rate_bp) && said.rate_bp >= 0 && said.rate_bp <= 1500 && typeof said.basis === 'string' && said.basis.trim() && !Number.isNaN(Date.parse(said.as_of));
+    return good ? { rate_bp: said.rate_bp, basis: said.basis.trim().slice(0, 200), as_of: new Date(said.as_of).toISOString() } : null;
+  } catch (err) {
+    logger.warn('crewDay.work_tax_unread', { service: question.service, error: err.message });
+    return null;
+  }
+}
+const percent = (bp) => `${bp / 100}%`;
+
+/** For the crew, before anybody can see the day or the offer. */
+async function mustKnowDay(day) {
+  const said = await answer({ service: day.service, package: null, date: day.service_date, latitude: day.center_latitude, longitude: day.center_longitude, state: day.state, total_cents: null });
+  const work = rules.SERVICES[day.service].label.toLowerCase();
+  if (!said) throw new CrewDayError(409, 'TAX_NOT_KNOWN', `We can't confirm the sales tax on ${work} on this street yet, so this day can't take homes. You can keep it as a draft.`);
+  if (said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(422, 'VALIDATION', said.rate_bp ? `The sales tax on ${work} is ${percent(said.rate_bp)} on this street. Enter that rate.` : `There is no sales tax on ${work} on this street. Take the rate out.`, { field: 'tax_rate_bp' });
+  return said;
+}
+/** For a home, right before it reserves. */
+async function mustKnowHome(day, booking, chosen) {
+  const said = await answer({ service: day.service, package: chosen, date: booking.service_date, latitude: booking.latitude, longitude: booking.longitude, state: day.state, total_cents: booking.price_cents });
+  if (!said || said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax at your address right now, so you can\'t reserve yet. Nothing was charged. Try again later, or write to the crew.');
+  return said;
+}
+
+module.exports = { source, answer, mustKnowDay, mustKnowHome };
