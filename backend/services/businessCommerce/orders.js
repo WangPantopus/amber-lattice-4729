@@ -43,6 +43,7 @@ const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
 const carSide = require('./carSide');
+const placeWords = require('./placeWords');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const endNotice = require('./endNotice');
@@ -302,7 +303,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     // Only for a bag with a batch in it: when all of it can be picked up, and until when it can be ordered.
     ...(priced.window ? { pickup_window: windowView(priced.window) } : {}),
     estimated_prep_minutes: priced.prepMinutes,
-    pickup_instructions: ctx.settings.pickup_instructions,
+    pickup_instructions: placeWords.at(ctx.settings, location?.id).pickup_instructions,
     payment_mode: mode,
     payment_modes_available: {
       prepaid: prepaidOpen,

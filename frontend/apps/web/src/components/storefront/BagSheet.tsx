@@ -296,6 +296,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ? `No pickup time fits everything in your bag. Order ${batchNames.length === 1 ? batchNames[0] : 'what has its own pickup time'} by itself.` : 'No pickup times are left for this.';
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
+  // Another location was just chosen: until its answer is there, the last one is about the place before.
+  const comeTo = (settled ? priced?.pickup_instructions : null) ?? commerce.pickup_instructions;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
@@ -648,8 +650,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 <span>{[location.is_home_based ? null : streetLine(location), [location.city, location.state].filter(Boolean).join(', ')].filter(Boolean).join(', ') || location.label}</span>
               </p>
             )}
-            {!carSide && (priced?.pickup_instructions ?? commerce.pickup_instructions) && (
-              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{priced?.pickup_instructions ?? commerce.pickup_instructions}</span></p>
+            {!carSide && comeTo && (
+              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{comeTo}</span></p>
             )}
           </div>
 

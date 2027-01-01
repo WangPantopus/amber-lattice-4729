@@ -662,9 +662,8 @@ async function businessCards(orders) {
       location_address: place && !hidden ? [[place.address, place.address2].filter(Boolean).join(' '), place.city, place.state].filter(Boolean).join(', ') || null : null,
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
-      pickup_instructions: settings.resolve(profile?.commerce_settings).pickup_instructions,
-      // For an order that was placed for it, also once the shop turned it off.
-      car_side_instructions: settings.resolve(profile?.commerce_settings).car_side_instructions,
+      // Those of the location it was placed for, else the shop's. Where to park also once the shop turned it off.
+      ...require('./placeWords').at(settings.resolve(profile?.commerce_settings), raw?.id),
     });
   }
   return out;

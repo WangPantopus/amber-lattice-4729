@@ -66,6 +66,8 @@ export interface StorefrontCommerce {
   accepts_at_once?: boolean;
   /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
   car_side_instructions?: string | null;
+  /** Only where one of its locations has words of its own: what counts at each. The two above are its main location's. */
+  location_words?: { location_id: string; pickup_instructions: string | null; car_side_instructions: string | null }[];
   /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
   catalog_unread?: boolean;
 }
@@ -89,6 +91,8 @@ export interface CommerceSettings {
   /** Orders are brought out to the car, and where to park. Absent from an older server. */
   car_side_enabled?: boolean;
   car_side_instructions?: string | null;
+  /** For a shop with several locations: what each one says in place of the two texts above; null where the shop's counts. */
+  location_words?: { location_id: string; name: string; is_primary: boolean; pickup_instructions: string | null; car_side_instructions: string | null }[];
   pause_orders_until: string | null;
   paused: boolean;
   auto_accept_prepaid: boolean;
@@ -187,6 +191,8 @@ export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   pause_minutes?: PauseLength;
   /** Only the keys that change. What decides a charge needs finance.manage. */
   delivery?: DeliverySettingsPatch;
+  /** By location: only the texts that change; null, and the shop's counts there again. */
+  location_words?: Record<string, { pickup_instructions?: string | null; car_side_instructions?: string | null }>;
 };
 
 // ---- The bag, priced by the server ----

@@ -14,6 +14,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const placeWords = require('./placeWords');
 
 const MODE = 'curbside';
 /** Every way to pick an order up oneself, for a query that is about pickups. */
@@ -25,8 +26,8 @@ const fail = (status, code, message, extra = {}) => Object.assign(new Error(mess
 const isCarSide = (order) => order?.fulfillment_mode === MODE;
 const isPickup = (order) => PICKUP_MODES.includes(order?.fulfillment_mode);
 const asked = (body) => body?.fulfillment_mode === MODE;
-/** Where to park, while the shop brings orders out; else null. */
-const whereToPark = (settings) => (settings.car_side_enabled && settings.ordering_enabled ? settings.car_side_instructions : null);
+/** Where to park at this location (else at the shop), while it brings orders out; else null. */
+const whereToPark = (settings, locationId = null) => (settings.car_side_enabled && settings.ordering_enabled ? placeWords.at(settings, locationId).car_side_instructions : null);
 
 const NOT_OFFERED = { status: 409, code: 'CAR_SIDE_OFF', message: "They don't bring orders out to the car right now. You can pick this up inside." };
 
