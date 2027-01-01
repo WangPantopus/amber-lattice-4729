@@ -30,13 +30,15 @@ const homesText = (n) => (n === 1 ? '1 home' : `${n} homes`);
 
 /** Where the money of one home is: { key, text, at }. It never says when a bank will show it. */
 const LOOKED_AT = 'Waits for Pantopus';
+const BANK_GAVE = 'The bank gave it back to the home';
+const ALL_BACK = 'All of it went back';
 function payoutOf(payments, day, b) {
   const dayText = (at) => rules.formatDay(at.slice(0, 10));
   const local = (iso) => DateTime.fromISO(iso, { zone: day.timezone }).toISODate();
   if (!payments.length) return { key: 'none', text: 'Not paid yet', at: null };
   const left = payments.filter((p) => p.payment_status !== 'refunded_full');
   // A dispute the bank decided for the home is recorded as money that went back, like a refund (stripe/stripeWebhooks.js).
-  if (!left.length) return { key: 'none', text: payments.some((p) => p.dispute_status === 'lost') ? 'The bank gave it back to the home' : 'All of it went back', at: null };
+  if (!left.length) return { key: 'none', text: payments.some((p) => p.dispute_status === 'lost') ? BANK_GAVE : ALL_BACK, at: null };
   const waits = left.filter((p) => views.payoutState(p) !== 'paid_out');
   if (!waits.length) {
     const at = left.map((p) => p.transfer_completed_at).filter(Boolean).sort().pop() || null;
@@ -151,19 +153,31 @@ async function of(day, rows) {
 
 /**
  * Pure: the statement for somebody who sees the day's money and can't open its homes (days.opensHomes). What may be in it is named here, so a
- * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid. The apps' lists need an `id`
- * of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
+ * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
+ * back only that: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing. The apps' lists
+ * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
  */
 const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
-const WHOLE = ['title', 'visit_text', 'state', 'lines', 'tax', 'open', 'payout_note'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
-const only = (keys, from) => Object.fromEntries(keys.map((key) => [key, from[key]]));
-const sumsOnly = (statement) => ({ ...only(WHOLE, statement), homes_open: false,
-  delayed: statement.delayed && { ...only(['amount_cents', 'text'], statement.delayed), homes: [] },
-  homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
-    // Money that waits says so and no more: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing.
-    payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : only(['key', 'text', 'at'], one.payout),
-    state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })) });
+const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
+function sumsOnly(statement) {
+  const { state, delayed } = statement;
+  const waits = delayed && `${m(delayed.amount_cents)} waits.`;
+  // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
+  const alone = delayed && !statement.homes.some((one) => one.counted && one.net_cents > 0 && ['sent', 'waiting'].includes(one.payout.key));
+  return {
+    ...only(['title', 'visit_text', 'payout_note'], statement),
+    state: { ...only(['key', 'title', 'amount_cents', 'text'], state), ...(alone ? { text: `${waits} What goes out depends on how it ends.` } : {}) },
+    lines: statement.lines.map((line) => only(['key', 'label', 'amount_cents'], line)),
+    tax: only(['amount_cents', 'text'], statement.tax),
+    delayed: delayed && { amount_cents: delayed.amount_cents, text: waits, homes: [] },
+    open: only(['homes', 'amount_cents', 'text'], statement.open),
+    homes_open: false,
+    homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
+      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text', 'at'], one.payout), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
+      state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })),
+  };
+}
 
 async function read(dayId, userId) {
   const day = await openFor(dayId, userId);
