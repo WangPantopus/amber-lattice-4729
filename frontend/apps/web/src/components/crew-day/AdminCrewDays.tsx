@@ -43,7 +43,14 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const open = visit.problem?.status === 'open';
-  const takeOut: TakeOut | null = visit.photo_out ? { out: visit.photo_out, take: async (path) => { await crewDays.adminTakeOutPhoto(visit.id, path); toast.success('Photo taken out of the report.'); onChange(null); } } : null;
+  const takeOut: TakeOut | null = visit.photo_out ? {
+    id: visit.id, out: visit.photo_out, reload: () => onChange(null),
+    read: async () => (await crewDays.adminDay(visit.crew_day_id)).visits.find((one) => one.id === visit.id),
+    take: async (path) => {
+      await crewDays.adminTakeOutPhoto(visit.id, path);
+      return () => { toast.success('Photo taken out of the report.'); onChange(null); };
+    },
+  } : null;
   const charged = visit.status === 'paid';
   // Stopped work is never charged in full: only a lower amount, or nothing, can close it.
   const halted = Boolean(visit.stop) && !charged;

@@ -55,7 +55,7 @@ export function CaseReport({ title, problem, photos, quiet = false, className = 
 export function OfferBody({ problem, side, paid, takeOut }: { problem: Case; side: 'household' | 'crew'; /** Whether the visit was charged already, where that is known. */ paid?: boolean; /** For the crew and staff: a photo of the return visit can be taken out. */ takeOut?: TakeOut | null }) {
   const { offer, return: visit } = problem;
   const back = visit?.status === 'reported';
-  if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<SentPhotos photos={visit.photos} label="Photo of the return visit" lead takeOut={takeOut} /></div>;
+  if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<SentPhotos photos={visit.photos} label="Photo of the return visit" lead returning takeOut={takeOut} /></div>;
   if (!offer) return null;
   const total = offer.total_cents;
   // What went back before this offer: without it the sums below don't add up.

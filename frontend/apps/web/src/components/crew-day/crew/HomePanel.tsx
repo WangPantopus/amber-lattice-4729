@@ -218,10 +218,16 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const words = (label: string, hint: string | undefined, placeholder = '') => <Field label={label} hint={hint}>{(p) => <TextArea {...p} maxLength={500} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />}</Field>;
   /** `missing`: what has to be there first, said when it is pressed without it. */
   const submit = (label: string, key: string, call: () => Promise<{ home: Home }>, missing: string | false = false, done?: string) => <><Problem>{problem && problem === asked ? missing || '' : problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => { setAsked(missing || ''); if (missing) setProblem(missing); else void run(key, call, done); }}><Busy on={busy === key}>{label}</Busy></button></>;
-  const takeOut: TakeOut | null = home.photo_out ? {
-    out: home.photo_out,
-    take: async (path, instead) => { const { home: next } = await crewDays.takeOutPhoto(home.id, path, instead); setHome(next); onChanged(); toast.success('Photo taken out of the report.'); },
-    swap: { send: (file) => crewDays.uploadWorkPhoto(home.id, file, 'done'), forget: (path) => crewDays.leaveOutWorkPhoto(home.id, path) },
+  const takeOut: TakeOut | null = home.id === homeId && home.photo_out ? {
+    id: home.id, out: home.photo_out, read: async () => (await crewDays.readHome(home.id)).home, reload: load,
+    take: async (path, instead) => {
+      const { home: next } = await crewDays.takeOutPhoto(home.id, path, instead);
+      return () => {
+        if (next.id !== home.id) { load(); return; }
+        setHome(next); onChanged(); toast.success('Photo taken out of the report.');
+      };
+    },
+    swap: { send: (file, purpose) => crewDays.uploadWorkPhoto(home.id, file, purpose), forget: (path) => crewDays.leaveOutWorkPhoto(home.id, path) },
   } : null;
   const titles: Record<NonNullable<Step>, string> = { agree_date: 'Agree to another day', date_no: 'Keep the visit as it is?', ask_photo: 'Ask for one more photo', quote: `Quote ${home.label}`, decline: `Can't take ${home.label}?`, release: `Release ${home.label}?`, extra: 'Propose extra work', new_time: 'Offer another time', on_the_way: 'On our way', cant_get_in: "Can't get in", done: 'Report the work done', extra_note: 'Something extra?', finish: 'Offer to finish it', lower_price: 'Offer a lower price', explain: 'Explain with photos', returned: 'You came back and finished', appeal: 'Ask for a second look', stop: "What's the problem?", stop_report: 'What was done', damage: 'Damage that was already here' };
 
