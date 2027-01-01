@@ -55,6 +55,17 @@ async function remove(path) {
   if (error) throw new Error(error.message);
 }
 
+/** Check the file itself, not just its name or a signed link. Only the first bytes of a private upload are needed. */
+async function readableReportPhoto(booking, path) {
+  const folder = `crew-day/${booking.crew_day_id}/${booking.id}/`;
+  if (typeof path !== 'string' || !path.startsWith(folder) || !/^(done|answer)-[\w-]+\.(jpg|png)$/.test(path.slice(folder.length))) return false;
+  const target = await bucket();
+  const { data, error } = await target.download(path, undefined, { headers: { Range: 'bytes=0-7' } });
+  if (Number(error?.statusCode) === 404) return false;
+  if (error || !data) throw unavailable();
+  return data.size >= 8 && Object.hasOwn(EXTENSIONS, data.type);
+}
+
 /** Whether a file is there. Throws when nobody can say. */
 async function isThere(target, path) {
   const { data, error } = await target.createSignedUrl(path, 60);
@@ -126,4 +137,4 @@ async function signedUrls(paths = []) {
   }
 }
 
-module.exports = { store, sentBy, remove, inFolder, setAside, validPaths, signedUrls, PURPOSES };
+module.exports = { store, sentBy, remove, inFolder, setAside, validPaths, readableReportPhoto, signedUrls, PURPOSES };

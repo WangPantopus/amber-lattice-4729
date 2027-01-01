@@ -62,6 +62,26 @@ async function write(table) {
   if (error) throw store.unavailable(NOTE, error);
 }
 
+/** A retry by the clock has no route guard. A file marked for deletion can still be in storage. */
+async function checkReport(booking, { path, instead, side }) {
+  const remaining = reportsOf(booking).filter((list) => list.includes(path)).map((list) => list.filter((one) => one !== path));
+  if (!instead && !remaining.length) return;
+  const last = () => new CrewDayError(409, 'LAST_PHOTO', LAST[side], { field: 'photo_paths' });
+  if (!instead && remaining.some((list) => !list.length)) throw last();
+
+  const candidates = instead ? [instead] : [...new Set(remaining.flat())];
+  const ids = candidates.map(photoGone.noteId);
+  // A replacement just taken out of another report may still be waiting for its file to be moved.
+  if (instead) ids.push(idOf(NOTE, instead));
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, data').in('id', ids);
+  if (error) throw store.unavailable(NOTE, error);
+  const gone = new Set(data.filter((note) => note.kind === NOTE || !note.data.look_at).map((note) => note.data.path));
+  const usable = await Promise.all(candidates.filter((one) => one !== path && !gone.has(one)).map(async (one) => await photos.readableReportPhoto(booking, one) ? one : null));
+  if (instead) {
+    if (!usable.includes(instead)) throw new CrewDayError(409, 'PHOTO_GONE', 'That photo is unavailable. Upload another one and try again.', { field: 'photo_paths' });
+  } else if (remaining.some((list) => !list.some((one) => usable.includes(one)))) throw last();
+}
+
 /** Does what a note says, or the rest of it. Again changes nothing. */
 async function finish(note) {
   const { path, instead, side } = note.data;
@@ -70,7 +90,7 @@ async function finish(note) {
     const b = await rowOf(note.booking_id); // eslint-disable-line no-await-in-loop -- read anew before each try
     const fields = b ? without(b, path, instead) : {};
     if (!Object.keys(fields).length) break;
-    if (reportsOf({ ...b, ...fields }).length < reportsOf(b).length) throw new CrewDayError(409, 'LAST_PHOTO', LAST[side], { field: 'photo_paths' });
+    await checkReport(b, note.data);
     try {
       await bookings.transition(b, [b.status], fields, (q) => q.eq('updated_at', b.updated_at)); // eslint-disable-line no-await-in-loop
       changed = true;
@@ -102,8 +122,8 @@ async function takeOut(day, booking, { userId, side }, body = {}) {
   const given = body.photo_paths ?? [];
   const other = ['done', 'answer'].map((purpose) => photos.validPaths(booking, purpose, given, { min: 0, max: 1 })).find(Boolean);
   if (!other || other[0] === path) throw new CrewDayError(422, 'VALIDATION', 'Add one other photo that takes its place.', { field: 'photo_paths' });
-  if (onlyOnes(booking).includes(path) && !other.length) throw new CrewDayError(409, 'LAST_PHOTO', LAST[side], { field: 'photo_paths' });
-  const note = { id, crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: side, kind: NOTE, visible_to: 'operator', data: { path, side, instead: other[0] || before?.data.instead || null, at: before?.data.at || inMinutes(0), tap: crypto.randomUUID(), look_at: inMinutes(LEFT_MINUTES) } };
+  const note = { id, crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: side, kind: NOTE, visible_to: 'operator', data: { path, side, instead: other[0] || null, at: before?.data.at || inMinutes(0), tap: crypto.randomUUID(), look_at: inMinutes(LEFT_MINUTES) } };
+  await checkReport(booking, note.data);
   await write(supabaseAdmin.from('CrewDayEvent').upsert([note], { onConflict: 'id' }));
   try {
     await finish(note);
@@ -116,7 +136,7 @@ async function takeOut(day, booking, { userId, side }, body = {}) {
     if (err.status < 500) throw err;
     return;
   }
-  await write(supabaseAdmin.from('CrewDayEvent').update({ data: { ...note.data, look_at: inMinutes(AGAIN_MINUTES) } }).eq('id', id));
+  await write(supabaseAdmin.from('CrewDayEvent').update({ data: { ...note.data, look_at: inMinutes(AGAIN_MINUTES) } }).eq('id', id).eq('data->>tap', note.data.tap));
 }
 
 /** The clock: what a request left half done, and one more look at each. { photos_taken_out }. */
@@ -132,8 +152,12 @@ async function run() {
       await write(supabaseAdmin.from('CrewDayEvent').update({ data: said }).eq('id', note.id).eq('data->>tap', note.data.tap));
       done += 1;
     } catch (err) {
-      if (err.code === 'LAST_PHOTO') await supabaseAdmin.from('CrewDayEvent').delete().eq('id', note.id).eq('data->>tap', note.data.tap);
-      else logger.warn('crewDay.photo_not_taken_out', { bookingId: note.booking_id, error: err.message });
+      if (['LAST_PHOTO', 'PHOTO_GONE'].includes(err.code)) await write(supabaseAdmin.from('CrewDayEvent').delete().eq('id', note.id).eq('data->>tap', note.data.tap));
+      else {
+        // Leave transient failures for another pass without blocking the next batch of due notes.
+        await write(supabaseAdmin.from('CrewDayEvent').update({ data: { ...note.data, look_at: inMinutes(LEFT_MINUTES) } }).eq('id', note.id).eq('data->>tap', note.data.tap).eq('data->>look_at', note.data.look_at));
+        logger.warn('crewDay.photo_not_taken_out', { bookingId: note.booking_id, error: err.message });
+      }
     }
     /* eslint-enable no-await-in-loop */
   }
