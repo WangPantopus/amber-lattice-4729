@@ -407,6 +407,8 @@ public struct BusinessOwnerView: View {
 private extension BusinessOwnerView {
     /// The order queue: Business Mode's Orders tab on Home, else the queue over this dashboard.
     func ordersAction(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        // The dashboard can learn of a role loss before Business Mode refreshes its tabs.
+        guard payload.allows("orders.manage") else { return nil }
         guard let home else { return openOrders(payload) }
         return home.openOrders
     }
