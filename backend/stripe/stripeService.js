@@ -1688,7 +1688,8 @@ class StripeService {
       }
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
-      if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
+      // A task's has a better proof than that note: its prepared approval, which the poster's yes, their silence once they had opened the booking, or support's decision writes (21-hiring-hold-contract.md, 7.4).
+      if (isGig ? payment.metadata?.agent_attempt_id && payment.gig_completion_original?.state !== 'pending' : !payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
       if (isGig) {
         const { data, error } = await supabaseAdmin.rpc('prepare_paid_gig_capture', { p_payment_id: payment.id });
         if (error || !data?.payment || data.error) throw conflict('Capture could not be prepared. Please retry.');
@@ -1849,6 +1850,7 @@ class StripeService {
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
+    const taskOnly = Object.hasOwn(options, 'expectedTaskAttempt');
     const refused = Object.hasOwn(options, 'expectedRefusedBooking');
     const linked = Object.hasOwn(options, 'expectedUnpaidBooking');
     const unpaidOnly = linked || refused;
@@ -1879,6 +1881,9 @@ class StripeService {
         if (askStripe !== true) throw conflict('Provider confirmation required');
         await checkBooking(payment, expected);
       }
+      if (taskOnly && (!options.expectedTaskAttempt || !payment.stripe_payment_intent_id || unpaidOnly || !askStripe)) {
+        throw conflict('Original Task hold required');
+      }
       const cancelledHere = payment.payment_status === PAYMENT_STATES.CANCELED;
       if (cancelledHere && !askStripe) return { success: true, reused: true };
       if (!cancelledHere && !cancellableStates.includes(payment.payment_status)) {
@@ -1901,6 +1906,10 @@ class StripeService {
           assertIntentBinding(current, intent);
           checkIntent(current, intent);
         }
+        if (taskOnly) {
+          // Recheck the booking and any transfer to a manual renewal after the provider read.
+          await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
+        }
         if (intent.status !== 'canceled') {
           try {
             intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
@@ -1912,6 +1921,7 @@ class StripeService {
         assertIntentBinding(payment, intent);
         if (unpaidOnly) checkIntent(payment, intent);
         if (intent.status !== 'canceled') throw conflict('Provider cancellation has not been confirmed');
+        if (taskOnly) await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
       } else if (payment.stripe_setup_intent_id) {
         let intent = await stripe.setupIntents.retrieve(payment.stripe_setup_intent_id);
         if (providerId(intent.customer) !== payment.stripe_customer_id) throw conflict();
@@ -1922,7 +1932,7 @@ class StripeService {
       }
 
       if (cancelledHere) return { success: true, reused: true };
-      if (unpaidOnly) {
+      if (unpaidOnly || taskOnly) {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED, {}, payment);
       } else {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);

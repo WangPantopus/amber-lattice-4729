@@ -201,8 +201,20 @@ private fun PickupCard(
                 )
             }
             (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later && !ui.pickup.apart }?.let {
-                Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
+            if (preview?.storeOpenNow == true && pickupIsNow && place != null) {
+                val open = ui.places.openNow[place.id]
+                if (open == null) {
+                    Text(
+                        "Pickup hours are unavailable. Check with the shop before you go.",
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                    )
+                } else if (open) {
+                    preview.estimatedPrepMinutes?.let {
+                        Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
                 Text(
