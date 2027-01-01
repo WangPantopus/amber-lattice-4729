@@ -109,7 +109,7 @@ extension StorefrontCheckoutSheet {
         if let modes = model.preview?.modes, modes.prepaid || modes.payAtPickup {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 title("How you pay")
-                if modes.prepaid, modes.payAtPickup {
+                if modes.prepaid, modes.payAtPickup, !model.isBringing {
                     Picker("How you pay", selection: Binding(get: { model.mode }, set: { model.pay($0) })) {
                         Text("Apple Pay or card").tag(StorefrontPaymentMode.prepaid)
                         Text("Pay at pickup").tag(StorefrontPaymentMode.payAtPickup)
@@ -129,6 +129,7 @@ extension StorefrontCheckoutSheet {
     }
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String? {
+        if model.isBringing, modes.payAtPickup { return "Pay at pickup isn\u{2019}t offered for delivery. You pay by card." }
         // What happens with the money stands beside the button.
         if model.preview?.beforeYouPay != nil {
             return model.mode == .payAtPickup ? modes.capText.map { "Up to \($0)." } : nil
@@ -323,12 +324,17 @@ extension StorefrontCheckoutSheet {
                         ink: Theme.Color.success
                     )
                 }
-                if preview.taxCents > 0, let text = preview.taxText { amount("Tax", text) }
+                if let fee = preview.fulfillment?.feeText { amount("Delivery", fee) }
+                if isTaxOpen {
+                    amount("Tax", "Once we know the address")
+                } else if preview.taxCents > 0, let text = preview.taxText {
+                    amount("Tax", text)
+                }
                 if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }
                 amount("Pantopus fee", "$0.00", ink: Theme.Color.success)
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
                 HStack {
-                    Text("Total").scaledFont(17, weight: .bold)
+                    Text(isTaxOpen ? "Total before tax" : "Total").scaledFont(17, weight: .bold)
                     Spacer()
                     Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit().wholePrice()
                 }
@@ -343,7 +349,17 @@ extension StorefrontCheckoutSheet {
             .opacity(model.isPricing ? 0.55 : 1)
         } else if model.isPricing {
             Shimmer(height: 150, cornerRadius: Radii.lg)
+        } else if model.isBringing, model.delivery.refused != nil {
+            Text("Put right what\u{2019}s marked above to see your total.")
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The tax isn't in the total yet: never shown as nothing.
+    private var isTaxOpen: Bool {
+        model.preview?.fulfillment?.taxKnown == false
     }
 
     func amount(_ label: String, _ text: String, ink: Color = Theme.Color.appText) -> some View {
@@ -373,18 +389,23 @@ extension StorefrontCheckoutSheet {
                     StorefrontNotice(
                         icon: .info,
                         text: model.bag?.setAside != nil
-                            ? "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved."
+                            ? "Your coupon can\u{2019}t be used for \(model.isBringing ? "a delivery yet" : "this pickup time"). "
+                            + "You\u{2019}d pay \(total). Your coupon stays saved."
                             : "Your coupon doesn\u{2019}t come off this order. You\u{2019}d pay \(total).",
                         tone: .warning
                     )
                     .accessibilityIdentifier("checkout.newTotal")
                     GhostButton(title: "Agree to \(total)") { model.agreeToNewTotal() }
                         .accessibilityIdentifier("checkout.newTotal.agree")
+                    if model.isBringing, model.bag?.setAside != nil {
+                        GhostButton(title: "Pick it up instead") { model.pickItUp() }
+                            .accessibilityIdentifier("checkout.newTotal.pickup")
+                    }
                 }
             }
             Button {
                 Keyboard.close()
-                if asksTime { picksTime = true } else { Task { await model.place() } }
+                goOn()
             } label: {
                 ZStack {
                     Text(placeTitle)
@@ -404,13 +425,12 @@ extension StorefrontCheckoutSheet {
                 )
                 .pointerLift()
             }
-            // The plain style would pale the words once more while it waits.
             .buttonStyle(WordsStayReadable())
-            .disabled(!model.canPlace && !asksTime)
+            .disabled(!model.canPlace && !asksTime && !asksDeliveryTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
-            // Until a pickup time is chosen it isn't known until when the shop would answer.
-            if !model.needsTime, !model.isApart, let words = model.preview?.beforeYouPay?.bag {
+            // Until a time is chosen it isn't known until when the shop would answer.
+            if !model.owesTime, let words = model.preview?.beforeYouPay?.bag {
                 Text(words)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -430,7 +450,23 @@ extension StorefrontCheckoutSheet {
     }
 
     private var isWaiting: Bool {
-        !model.canPlace && !model.isPlacing && !asksTime
+        !model.canPlace && !model.isPlacing && !asksTime && !asksDeliveryTime
+    }
+
+    private func goOn() {
+        if asksDeliveryTime {
+            picksDelivery = true
+        } else if asksTime {
+            picksTime = true
+        } else {
+            Task { await model.place() }
+        }
+    }
+
+    /// The home is chosen, and the time for it is the next step.
+    private var asksDeliveryTime: Bool {
+        model.isBringing && model.delivery.address != nil && !model.delivery.isTyping && model.delivery.time == nil
+            && !model.delivery.times.isEmpty && model.linesNotHere.isEmpty && !model.hasMarkedLine
     }
 
     /// Choosing a time is the next step.
@@ -441,6 +477,7 @@ extension StorefrontCheckoutSheet {
     var placeTitle: String {
         if model.asksForNewTotal { return "Review the new total to go on" }
         if !model.linesNotHere.isEmpty || model.hasMarkedLine || model.carGone { return "Fix what\u{2019}s marked above to go on" }
+        if model.isBringing, let words = deliveryTitle { return words }
         if model.isApart || model.noneFits { return "Take one out to go on" }
         if model.timeGone { return "Look at your pickup time to go on" }
         if model.needsTime { return "Choose a pickup time" }
@@ -448,6 +485,16 @@ extension StorefrontCheckoutSheet {
         guard model.mode == .prepaid else { return "Place order \u{00B7} Pay \(preview.totalText) at pickup" }
         let due = preview.amountDueText ?? preview.totalText
         // With a card to pay by, the order is placed on the next sheet.
-        return preview.needsCard ? "Continue to payment \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
+        let forPickup = !model.delivery.ways.isEmpty && !model.isBringing ? " for pickup" : ""
+        return preview.needsCard ? "Continue to payment\(forPickup) \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
+    }
+
+    /// What is still to be said of a bag that is brought.
+    private var deliveryTitle: String? {
+        let delivery = model.delivery
+        if delivery.refused != nil { return "Fix what\u{2019}s marked above to go on" }
+        if delivery.isTyping { return "Finish who it\u{2019}s for to go on" }
+        if delivery.address == nil { return "Choose where it goes" }
+        return delivery.time == nil ? "Choose a delivery time" : nil
     }
 }

@@ -65,6 +65,7 @@ struct StorefrontCheckoutSheet: View {
     @State var verifying: PhoneVerificationModel?
     /// The pickup times, over the bag.
     @State var picksTime = false
+    @State var picksDelivery = false
     @State var typesGiftCode = false
     /// A line whose options are chosen again, over the bag; its item is read first.
     @State private var choosing: ChoosingAgain?
@@ -72,6 +73,7 @@ struct StorefrontCheckoutSheet: View {
     @State private var cantChoose: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(RootTabModel.self) var rootTabs: RootTabModel?
     /// The sheet's width, for the bag in two columns on a wide sheet.
     @State private var width: CGFloat = 0
     let missing: String?
@@ -125,7 +127,7 @@ struct StorefrontCheckoutSheet: View {
     }
 
     private var isTyping: Bool {
-        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode || model.delivery.isTyping
     }
 
     func close() {
@@ -147,10 +149,15 @@ struct StorefrontCheckoutSheet: View {
                             // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
                             WideColumns {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                                    pickup()
-                                    if model.timeGone { timeGone }
-                                    if model.showsTime { pickupTime(bag) }
-                                    car
+                                    howYouGetIt
+                                    if model.isBringing, !model.isNothingHere {
+                                        broughtTo
+                                    } else {
+                                        pickup()
+                                        if model.timeGone { timeGone }
+                                        if model.showsTime { pickupTime(bag) }
+                                        car
+                                    }
                                     priceChanged
                                     lines(bag)
                                     reward(bag)
@@ -219,6 +226,9 @@ struct StorefrontCheckoutSheet: View {
                 onRead: { await model.readTimes() },
                 onPick: { model.pick($0) }
             )
+        }
+        .sheet(isPresented: $picksDelivery) {
+            DeliveryTimeSheet(businessName: model.businessName, delivery: model.delivery) { model.pick($0) }
         }
         .sheet(item: $verifying) { verifying in
             PhoneVerificationSheet(
@@ -404,7 +414,7 @@ extension StorefrontCheckoutSheet {
             PantopusTextField(
                 "A note for your order (optional)",
                 text: $note,
-                placeholder: "Will be there in 15 min",
+                placeholder: model.isBringing ? "Anything they should know" : "Will be there in 15 min",
                 identifier: "checkout.note"
             )
             .onChange(of: note) { _, new in

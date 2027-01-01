@@ -67,15 +67,21 @@ internal val StorefrontCheckoutUi.comeTo: String?
         return (if (here != null) here.pickupInstructions else preview?.pickupInstructions)?.takeIf { it.isNotBlank() }
     }
 
-internal val StorefrontCheckoutUi.goesToCar: Boolean get() = bag.toCar && !car.off
+internal val StorefrontCheckoutUi.goesToCar: Boolean get() = bag.toCar && !car.off && !delivery.isOn
 
 /** They chose it, and the shop doesn't do it any more: that is said, and waits for their yes to come inside. */
-internal val StorefrontCheckoutUi.carGone: Boolean get() = bag.toCar && car.off
+internal val StorefrontCheckoutUi.carGone: Boolean get() = bag.toCar && car.off && !delivery.isOn
 
 /** When a bag that isn't paid by card is paid. */
 internal val StorefrontCheckoutUi.payAtPickupWhen: String get() = if (goesToCar) "when they bring it out" else "at the counter"
 
-internal val StorefrontCheckoutUi.fulfillmentMode: String get() = if (goesToCar) "curbside" else "pickup"
+internal val StorefrontCheckoutUi.fulfillmentMode: String
+    get() =
+        when {
+            delivery.isOn -> BY_DELIVERY
+            goesToCar -> "curbside"
+            else -> BY_PICKUP
+        }
 
 /** "Bring it to my car", with where to park once it is chosen. */
 @Composable

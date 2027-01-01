@@ -52,6 +52,13 @@ object CommerceCode {
 
     /** The shop doesn't bring orders out to the car (any more). */
     const val CAR_SIDE_OFF = "CAR_SIDE_OFF"
+
+    /** A bag to be brought: nobody said where to, or when, yet. */
+    const val ADDRESS_NEEDED = "ADDRESS_NEEDED"
+    const val DELIVERY_TIME_NEEDED = "TIME_NEEDED"
+
+    /** It can't be brought; `details.reason` says why. */
+    const val DELIVERY_UNAVAILABLE = "DELIVERY_UNAVAILABLE"
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
@@ -66,6 +73,9 @@ object CommerceCode {
 
     /** The pickup time chosen can't be had any more: another one can. */
     val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL, PICKUP_TIME_NEEDED)
+
+    /** Asked for, or said, where the delivery is chosen. */
+    val OF_DELIVERY = setOf(ADDRESS_NEEDED, DELIVERY_TIME_NEEDED, DELIVERY_UNAVAILABLE)
 
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)
@@ -113,6 +123,8 @@ data class CommerceProblem(
     val refundedSince: String? = null,
     /** `details.choose_again`: the line of the bag whose options aren't what they were. */
     val chooseAgain: ChooseAgain? = null,
+    /** `details.reason`: why a bag can't be brought. */
+    val reason: String? = null,
     /** With [CommerceCode.POS_PLACES_SET]. */
     val placesSet: PlacesSet? = null,
 )
@@ -165,6 +177,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
         chooseAgain = details?.let(::chooseAgainOf),
+        reason = details?.text("reason"),
         placesSet = details?.takeIf { code == CommerceCode.POS_PLACES_SET }?.let(::placesSetOf),
     )
 }
