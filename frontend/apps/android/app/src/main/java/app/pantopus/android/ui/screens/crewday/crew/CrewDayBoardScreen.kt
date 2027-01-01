@@ -64,6 +64,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -142,10 +143,12 @@ fun CrewDayBoardScreen(
         toast = toast,
         crew = true,
         above = {
-            CrewDayUnsentReports(actions.onReport, viewModel.businessId)
-            val unread by viewModel.unread.collectAsStateWithLifecycle()
-            val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
-            CrewDayWithoutSignal(unread, actions.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+            if ((state as? CrewDayUiState.Error)?.closed != true) {
+                CrewDayUnsentReports(actions.onReport, viewModel.businessId)
+                val unread by viewModel.unread.collectAsStateWithLifecycle()
+                val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
+                CrewDayWithoutSignal(unread, actions.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+            }
         },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
