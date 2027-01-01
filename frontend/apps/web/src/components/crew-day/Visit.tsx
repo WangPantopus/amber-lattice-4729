@@ -716,8 +716,11 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid' && tap.way !== 'card-check') setProblem(heard.try.text);
         showStanding();
-      } else if (heard.refused) { if (tap.about === 'hold') setDoubt({ tap: doubt.current.tap, text: heard.refused }); else toast.error(heard.refused); }
-      else if (asked && tap.way !== 'card' && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended && !canFinish(doubt.current.tap, heard.booking)) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
+      } else if (heard.refused && tap.about === 'hold') setDoubt({ tap: doubt.current.tap, text: heard.refused });
+      else {
+        if (heard.refused) toast.error(heard.refused);
+        if (asked && tap.way !== 'card' && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended && !canFinish(doubt.current.tap, heard.booking)) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : tap.about === 'date' ? 'choose' : 'pay'} again yet. Check again in a few minutes.` });
+      }
     } catch (error) {
       // What the server said to an earlier press doesn't stand for this one.
       if (finish && doubt.current) setDoubt({ tap: doubt.current.tap, text: null });
