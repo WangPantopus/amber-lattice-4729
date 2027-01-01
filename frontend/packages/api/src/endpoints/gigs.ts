@@ -1030,8 +1030,9 @@ export function workerRelease(
 
 export interface ReliabilityStats {
   user_id: string;
-  reliability_score: number;
-  completion_rate: number;
+  /** Hidden on a saved public profile link, including its owner preview. */
+  reliability_score: number | null;
+  completion_rate: number | null;
   no_show_count: number;
   late_cancel_count: number;
   gigs_completed: number;

@@ -29,6 +29,7 @@ import {
 import clsx from "clsx";
 import type { BookingSlot } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
+import { useHydrated } from "@/hooks/useHydrated";
 import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 import { Toggle } from "./hub/ui";
 import ErrorState from "@/components/ui/ErrorState";
@@ -77,8 +78,8 @@ interface SlotPickerProps {
   onFinishByChange?: (time: string | null) => void;
   /** Manual calendar navigation supersedes any pending link suggestion. */
   onNavigate?: () => void;
-  /** Currently selected slot start (ISO) for highlight. */
-  selected?: string | null;
+  /** An ISO start, or the exact selection when two visits can start together. */
+  selected?: string | Pick<BookingSlot, "start" | "end"> | null;
   pillar?: Pillar;
   /** Disable picking (e.g. past the reschedule cutoff). */
   disabled?: boolean;
@@ -213,6 +214,7 @@ const FOCUS_BASE =
 //   When the slot is in takenSlots: strikethrough time + "Just taken" WARN pill.
 function SlotRow({
   slot,
+  label,
   finish,
   isSel,
   isTaken,
@@ -222,6 +224,7 @@ function SlotRow({
   pillar,
 }: {
   slot: BookingSlot;
+  label: string;
   finish?: string;
   isSel: boolean;
   isTaken: boolean;
@@ -230,7 +233,6 @@ function SlotRow({
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
-  const { label } = slotParts(slot);
   const finishId = useId();
   const isDisabled = disabled || isTaken;
   return (
@@ -334,13 +336,19 @@ function SlotGroup({
   slots: BookingSlot[];
   finishZone?: string;
   onPick: (s: BookingSlot) => void;
-  selected?: string | null;
+  selected?: SlotPickerProps["selected"];
   disabled?: boolean;
   takenSlots?: Set<string>;
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
   if (slots.length === 0) return null;
+  const ends = new Map<string, string>();
+  const sharedStarts = new Set<string>();
+  for (const slot of slots) {
+    if (ends.has(slot.start) && ends.get(slot.start) !== slot.end) sharedStarts.add(slot.start);
+    ends.set(slot.start, slot.end);
+  }
   return (
     <div role="group" aria-label={`${title} times`}>
       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-app-text-muted">
@@ -348,13 +356,18 @@ function SlotGroup({
       </p>
       <div className="flex flex-col gap-2">
         {slots.map((slot) => {
-          const isSel = selected === slot.start;
+          const isSel = typeof selected === "string"
+            ? selected === slot.start
+            : selected?.start === slot.start && selected.end === slot.end;
+          const { label } = slotParts(slot);
+          const minutes = (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
           const isTaken = !!(takenSlots?.has(slot.start));
           return (
             <SlotRow
               key={`${slot.start}-${slot.end}`}
               slot={slot}
               finish={finishZone ? finishLabel(slot, finishZone) : undefined}
+              label={sharedStarts.has(slot.start) ? `${label} · ${minutes} min` : label}
               isSel={isSel}
               isTaken={isTaken}
               disabled={disabled}
@@ -369,7 +382,21 @@ function SlotGroup({
   );
 }
 
-export default function SlotPicker({
+// The server's clock may show a different day or month. Mount the calendar
+// with the browser's actual zone or the one already chosen for this visit.
+export default function SlotPicker(props: SlotPickerProps) {
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div role="status" className="h-64 rounded-2xl bg-app-surface-muted motion-safe:animate-pulse">
+        <span className="sr-only">Loading times</span>
+      </div>
+    );
+  }
+  return <BookingCalendar {...props} />;
+}
+
+function BookingCalendar({
   slug,
   eventTypeSlug,
   manageToken,
@@ -404,10 +431,9 @@ export default function SlotPicker({
   // The general waitlist does not promise to respect a private calendar filter.
   const onNotifyMe = limited ? undefined : notify;
 
-  const now = new Date();
-  const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: initialDay ? Number(initialDay.slice(0, 4)) : now.getFullYear(),
-    month: initialDay ? Number(initialDay.slice(5, 7)) - 1 : now.getMonth(),
+  const [cursor, setCursor] = useState(() => {
+    const day = initialDay || todayKeyInTz(tz);
+    return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) - 1 };
   });
 
   const [slotsByDay, setSlotsByDay] = useState<Record<string, BookingSlot[]>>(

@@ -99,6 +99,8 @@ struct StorefrontBag: Codable, Hashable {
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
+    /// A time was chosen, or came with a link, and can't be had: until they choose another or say "as soon as possible", it is neither.
+    var owesTime: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
     /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
@@ -257,7 +259,10 @@ final class StorefrontBags {
                 // An order whose answer was lost is asked for again as it was, or it would become a second one.
                 if mine.attempt == nil { bag.wayIn = suggested.wayIn }
                 (bag.seenCents, bag.priceMove) = (suggested.seenCents, suggested.priceMove)
-                if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
+                if movesPlace {
+                    if bag.pickup != nil { bag.owesTime = true }
+                    (bag.locationId, bag.pickup) = (suggested.locationId, nil)
+                }
             }
         }
         bag.changedAt = Date()
@@ -367,16 +372,28 @@ final class StorefrontBags {
     func setLocation(_ locationId: String?, businessId: String) {
         edit(businessId) { bag in
             bag.locationId = locationId
+            if bag.pickup != nil { bag.owesTime = true }
             bag.pickup = nil
             bag.isAnother()
             bag.takeCouponBack()
         }
     }
 
+    /// The time they chose; nil is their own word for "as soon as possible".
     func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
         edit(businessId) { bag in
             if bag.pickup?.startAt != pickup?.startAt { bag.takeCouponBack() }
             bag.pickup = pickup
+            bag.owesTime = nil
+        }
+    }
+
+    /// Their time can't be had: it is chosen again, and never becomes "as soon as possible" by itself, also once the app was closed.
+    func loseTime(businessId: String) {
+        edit(businessId) { bag in
+            if bag.pickup != nil { bag.takeCouponBack() }
+            bag.pickup = nil
+            bag.owesTime = true
         }
     }
 

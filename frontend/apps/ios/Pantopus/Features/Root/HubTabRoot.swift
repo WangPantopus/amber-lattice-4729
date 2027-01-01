@@ -1638,6 +1638,10 @@ public struct HubTabRoot: View {
                             )
                         }
                     )
+                    // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+                    .crewDayKeptWork(of: business.id, shows: business.access == nil && business.accessFailed) {
+                        path.append(.crewDay(.crewList(businessId: business.id)))
+                    }
                 }
             }
             .id(business.id)

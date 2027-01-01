@@ -239,13 +239,14 @@ export default function PhotoPicker({ photos, onPhotos, max, send, forget, label
           </span>
         ))}
         {photos.length + left.length < max && (
-          <button data-add type="button" disabled={disabled || busy || saving} onClick={() => input.current?.click()} className="grid h-20 min-w-20 place-items-center gap-1 rounded-xl border border-dashed border-app-border-strong px-3 text-xs font-semibold text-app-text-secondary hover:bg-app-hover disabled:opacity-50">
+          <button data-add type="button" disabled={disabled} aria-disabled={busy || saving || undefined} onClick={() => { if (!busy && !saving) input.current?.click(); }} className="grid h-20 min-w-20 place-items-center gap-1 rounded-xl border border-dashed border-app-border-strong px-3 text-xs font-semibold text-app-text-secondary hover:bg-app-hover disabled:opacity-50 aria-disabled:opacity-50">
             <span className="grid place-items-center gap-1">{busy ? <Busy on>{''}</Busy> : <Camera className="h-5 w-5" aria-hidden />}{busy ? 'Adding' : photos.length ? 'Add more' : label}</span></button>
         )}
       </div>
       <input ref={input} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden onChange={(e) => pick(e.target.files)} />
       <Problem>{problem}</Problem>
       {left.length > 0 && !busy && <div className="flex flex-wrap items-center gap-x-4"><p className="text-sm leading-5 text-app-text-strong">{left.length === 1 ? "1 photo wasn't sent." : `${left.length} photos weren't sent.`}</p><button type="button" className={quietButton} onClick={() => void sendAll(left)}>Try again</button><button type="button" className={quietButton} onClick={() => void askToLeave(left.length === 1 ? NOT_SENT : "They haven't been sent. A photo you just took is nowhere else.", left.length).then((yes) => { if (yes) { letLoose(left); setLeft([]); setProblem(''); } })}>Leave {left.length === 1 ? 'it' : 'them'} out</button></div>}
+      <p role="status" className="sr-only">{photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} in the list.` : ''}</p>
       <LookAtPhoto photos={waiting} at={waiting.length ? front : -1} adding={false} said={said} onAgain={null} before={{ unseen, onUse: useThem }} onAt={(next) => { setSaid(''); setShown(waiting[next].path); }} onLeaveOut={() => void leaveOneOut(waiting[front])} onCover={coverWaiting} onClose={() => void leaveThemOut()} />
       <LookAtPhoto photos={photos} at={at} adding={busy || saving} said={said} onAgain={keptFirst ? () => deleteFirst(keptFirst) : null} onAt={(next) => { setSaid(''); setLooking([photos[next].path]); }} onLeaveOut={() => void leaveOut()} onCover={cover} onClose={() => { setLooking([]); backTo(at); }} />
     </div>

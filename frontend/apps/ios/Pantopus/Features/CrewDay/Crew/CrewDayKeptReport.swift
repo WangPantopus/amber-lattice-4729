@@ -49,6 +49,44 @@ struct CrewDayKeptReports: View {
     }
 }
 
+/// Business Mode itself didn't load, and only its Home is on the bar: one way to what this phone keeps of Crew Day's work
+/// for this business. It names no home and no address; the page it opens shows what the person may still see.
+struct CrewDayKeptWork: View {
+    let businessId: String
+    let onOpen: @MainActor () -> Void
+
+    private var isKept: Bool {
+        let store = CrewDayReports.shared
+        guard let account = store.account else { return false }
+        let routes = store.routes.filter { $0.account == account }
+        if routes.contains(where: { $0.businessId == businessId && !$0.stops.isEmpty }) { return true }
+        // A report or a stop names no business: one whose route is no longer kept shows too.
+        let elsewhere = Set(routes.filter { $0.businessId != nil && $0.businessId != businessId }.map(\.dayId))
+        return (store.mine.map(\.dayId) + store.stops.mine.map(\.dayId)).contains { !elsewhere.contains($0) }
+    }
+
+    var body: some View {
+        if isKept {
+            CrewDayRowButton(icon: .smartphone, identifier: "crewDay.keptWork", onOpen: onOpen) {
+                Text("Crew Day work kept on this phone").scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                Text("Open it to report a problem or finished work.").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .environment(\.mainButtonKind, .business)
+            .padding(Spacing.s4)
+            .padBottomActionWidth()
+        }
+    }
+}
+
+extension View {
+    /// Under a Business Mode page whose own access read failed (`shows`): see `CrewDayKeptWork`.
+    func crewDayKeptWork(of businessId: String, shows: Bool, onOpen: @escaping @MainActor () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+            if shows { CrewDayKeptWork(businessId: businessId, onOpen: onOpen) }
+        }
+    }
+}
+
 /// Where a kept report stands, in the same words everywhere.
 @MainActor
 struct CrewDayReportWords {
@@ -68,6 +106,14 @@ struct CrewDayReportWords {
             title = "Sending \(count)"
             words = "Keep the app open if you can. If it stops, we try again when you open it."
             (tone, icon) = ("info", .uploadCloud)
+        case .waiting where CrewDayReports.shared.needsWayIn(report.homeId):
+            title = "Saved on this device, not sent"
+            words = "\(CrewDaySkippedWords.title). \(CrewDaySkippedWords.words) Don't delete the app before that."
+            (tone, icon) = ("warn", .smartphone)
+        case .waiting where CrewDayReports.shared.behind.contains(report.homeId):
+            title = "Saved on this device, not sent"
+            words = "Something else has to happen at this home first. Your report goes by itself once it can."
+            (tone, icon) = ("warn", .smartphone)
         case .waiting:
             title = "Saved on this device, not sent"
             words = "The household hasn't been told yet. It goes by itself when you're online or open the app again. Don't delete the "

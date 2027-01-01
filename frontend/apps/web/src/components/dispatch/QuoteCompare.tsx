@@ -265,7 +265,7 @@ function ApproveSheet({ value, inviteId, onClose, onHold }: {
         </dl>
         <AccessFields kind={kind} note={note} onKind={setKind} onNote={setNote} name={name} />
         {others > 0 ? <p className="text-xs text-app-text-secondary">The other businesses are told, kindly, that you went with another quote.</p> : null}
-        {live.route_mode === 'crew_day' ? <p className="text-xs text-app-text-secondary">The price is held on your card next, and charged when you confirm the work. If you don’t answer or report a problem within a day after it’s marked done, it counts as confirmed.</p> : null}
+        {live.route_mode === 'crew_day' && !problem ? <p className="text-xs text-app-text-secondary">If this group day still takes reservations, you can place a hold on your card for the quoted price. Your card is charged when you confirm the work. If you don’t answer or report a problem within a day after it’s marked done, it counts as confirmed.</p> : null}
         {problem ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{problem}</p> : null}
         <button type="button" data-testid="dispatch.approve.send" disabled={busy || !quote.terms_digest} onClick={() => void approve()}
           className="min-h-[44px] w-full rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60">

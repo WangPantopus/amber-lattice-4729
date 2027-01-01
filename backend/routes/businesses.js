@@ -140,6 +140,7 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const registerPlace = require('../services/posSync/registerPlace');
 const itemBatch = require('../services/businessCommerce/batch');
 const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
@@ -421,7 +422,8 @@ const createCatalogItemSchema = Joi.object({
 const updateCatalogItemSchema = createCatalogItemSchema.fork(
   ['name'],
   (schema) => schema.optional()
-).min(1);
+// Sent beside a changed count: the one the form opened with, null where nobody counted (itemSaves.saveForm).
+).keys({ seen_quantity: Joi.number().integer().optional().allow(null) }).min(1);
 
 // The creates also take a client key (null from Android's full-form item body), so a retry answers with the row the
 // first attempt made. Updates don't: an unknown key is stripped there.
@@ -1608,6 +1610,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // The business's Wave F switch (business_insights_v2, evaluated for the business as every Wave F route does), so the
     // apps' navigation (Customers, Insights) can decide before Insights loads.
     const insightsV2 = await businessInsights.v2On(businessId).catch(() => false);
+    const { locationPlan } = require('../services/businessMoney/locationPlan');
     // Storefront ordering (Wave D): the ordering settings as this member may see them, and, for those who run the
     // order queue, how many orders wait to be accepted. Left out when they can't be read; the rest still loads.
     const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
@@ -1632,7 +1635,10 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     res.json({
       business: bizUser,
       profile: teamProfile(profile, can('catalog.manage')),
-      locations: locations || [],
+      locations: (locations || []).map((location) => ({
+        ...location,
+        location_plan: locationPlan(location, can('finance.view')),
+      })),
       team: teamMembers || [],
       catalog: catalogItems || [],
       // How many there are: `catalog` is the first 50.
@@ -3020,6 +3026,9 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
     if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
+    // Counted now, where a number came with it.
+    const counted = storefrontPage.countTime({}, fields);
+    if (counted) fields.details = { ...fields.details, ...counted };
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3136,11 +3145,10 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       }
     }
     // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
-    let before = {};
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers, updated_at')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3149,20 +3157,20 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const pricesProblem = catalogItems.priceProblem(req.body, stored);
       if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
-      before = stored;
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
-    // A size marked sold out while the form was open, or while it is saved, stays marked.
-    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body, before);
+    // A size marked sold out while the form was open, or while it is saved, stays marked; a count that changed meanwhile isn't written over.
+    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body);
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
+      if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
+      if (error.code === 'COUNT_CHANGED') return res.status(409).json({ error: error.message, code: 'COUNT_CHANGED', details: { stock_quantity: error.stock_quantity } });
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
@@ -3170,7 +3178,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
     await serviceBooking.syncServiceBooking(item);
     // The team's activity list has always had a line for this. Which fields were sent, never what they say.
-    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body) });
+    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body).filter((key) => key !== 'seen_quantity') });
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -3305,7 +3313,8 @@ router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItem
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
-    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids)
+      || await registerPlace.bulkProblem(businessId, req.body.item_ids, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
     const result = await catalogItems.changeItems(businessId, req.body);
     const { item_ids: _ids, ...changes } = req.body;
