@@ -99,7 +99,9 @@ const onRoute = (day, rows, counted) => rows.filter((b) => b.service_date === da
  */
 async function room(day, rows, { counted = () => true, now = Date.now() } = {}) {
   const { jobs } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
-  const busy = [...(day.busy || []), ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];
+  // Coming back to a home the same day, agreed or offered, takes the hours it was given (./cases.js).
+  const back = require('./duty').returnsOn(rows, day.service_date).map(({ proposal: { case: { return: visit, offer } } }) => (visit?.status === 'booked' ? visit : offer)).map((to) => ({ start: to.window_start, end: to.window_end }));
+  const busy = [...(day.busy || []), ...back, ...jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id)];
   const needs = day.minutes_per_home + (switchOf(day)?.spare_minutes || 0);
   const free = dayTime.stretchesAfter(day.service_date, onRoute(day, rows, counted), { ...day, busy }, now);
   const longest = Math.max(0, ...free.map((one) => one.minutes));
