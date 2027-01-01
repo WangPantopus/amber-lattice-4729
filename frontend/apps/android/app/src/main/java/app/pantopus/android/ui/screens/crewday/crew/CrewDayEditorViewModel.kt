@@ -196,7 +196,7 @@ data class CrewDayEditorUi(
         get() {
             val mustSay = savedStatus == null || savedStatus in TEAM_PICKS
             val needsChoice = replacingTeam || (mustSay && (teams?.teams?.size ?: 0) > 1)
-            return "Pick which team goes.".takeIf { needsChoice && team == null }
+            return TEAM_WANTED.takeIf { needsChoice && team == null }
         }
 
     /** The date check's answer is for these: the hours, and the team with its things. */
@@ -235,6 +235,7 @@ data class CrewDayEditorUi(
 }
 
 /** A day in one of these still takes another team; in the second two it has to say which. */
+private const val TEAM_WANTED = "Pick which team goes."
 private val TEAM_OPEN = setOf("draft", "declined", "pending_review", "awaiting_crew", "open", "in_progress")
 private val TEAM_PICKS = setOf("draft", "declined")
 
@@ -354,7 +355,12 @@ class CrewDayEditorViewModel
         /** Says it, at its field where that is on the first step: the form goes there. */
         private fun say(
             text: String?,
-            field: String? = if (text == MINUTES_WANTED) MINUTES_FIELD else null,
+            field: String? =
+                when (text) {
+                    MINUTES_WANTED -> MINUTES_FIELD
+                    TEAM_WANTED -> TEAM_FIELD
+                    else -> null
+                },
         ) {
             _problem.value = text
             val at = field?.takeIf { text != null && _state.value.loaded?.shows(it) == true }
@@ -402,7 +408,7 @@ class CrewDayEditorViewModel
                     if (page == null) {
                         say("No teams are available. Your changes are still here.")
                     } else {
-                        say("Pick which team goes.", TEAM_FIELD)
+                        say(TEAM_WANTED)
                     }
                 }
             }
@@ -465,7 +471,8 @@ class CrewDayEditorViewModel
         fun pickTeam(id: String) {
             val now = _state.value.loaded ?: return
             if (now.team?.id == id || now.teams?.teams?.none { it.id == id } != false) return
-            if (_refusedAt.value?.field == TEAM_FIELD) say(null)
+            val refusal = _refusedAt.value
+            if (refusal?.field == TEAM_FIELD && refusal.text == _problem.value) say(null)
             val filled = now.jobs.orEmpty().filterNot { it.otherTeam }.map { CrewDayBusyDto(it.start, it.end) }
             val busy = if (now.form.busy == filled) emptyList() else now.form.busy
             ui { it.copy(form = it.form.copy(teamId = id, equipmentIds = null, busy = busy)) }
