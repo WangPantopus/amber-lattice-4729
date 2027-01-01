@@ -151,11 +151,12 @@ const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3,
 async function clash(day, to) {
   const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone);
   const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
-  const other = then.find((job) => job.crew_day_id !== day.id);
-  if (other || !then.length) return other || null;
-  const homes = then.reduce((sum, job) => sum + job.homes, 1);
-  const span = Math.max(...[to.window_end, ...then.map((job) => job.end)].map(minutesOf)) - Math.min(...[to.window_start, ...then.map((job) => job.start)].map(minutesOf));
-  return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : then[0];
+  const other = (await require('./teams').only(day, then)).find((job) => job.crew_day_id !== day.id);
+  const own = then.filter((job) => job.crew_day_id === day.id);
+  if (other || !own.length) return other || null;
+  const homes = own.reduce((sum, job) => sum + job.homes, 1);
+  const span = Math.max(...[to.window_end, ...own.map((job) => job.end)].map(minutesOf)) - Math.min(...[to.window_start, ...own.map((job) => job.start)].map(minutesOf));
+  return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : own[0];
 }
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
@@ -215,6 +216,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   pilot.mustFit(day, to, { field: 'date' });
   if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });

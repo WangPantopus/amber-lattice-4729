@@ -86,6 +86,9 @@ async function workedOut(day, stretches, rows = []) {
   return { kinds, fit: mixes.lines(stretches, kinds.map((one) => one.minutes), rules.CAPACITY.max, longer) };
 }
 
+/** The same kinds, with room for the homes that are there and for nobody else: the day's team can't go (./teams.js). */
+const asTheyAre = (mixed, day, rows) => ({ ...mixed, fit: [countOf(mixed.kinds, here(day, rows))] });
+
 /** Which of these homes were asked from the line: a Set of ids. */
 async function askedFromLine(askingIds) {
   if (!askingIds.length) return new Set();
@@ -104,6 +107,19 @@ function more(day, rows, homes = here(day, rows)) {
 }
 /** The most homes that still fit, or null where the day counts homes alone. */
 const leftOn = (day, rows) => (kept(day) ? mixes.mostOf(more(day, rows)) : null);
+
+/** Which of these homes, one after the other, fit on a day that mixes lengths beside those that reserved: a Set of ids. */
+function fitting(day, rows, homes) {
+  const { kinds, fit } = kept(day);
+  const counts = countOf(kinds, here(day, rows));
+  let free = day.pilot.places.none ? 0 : day.capacity - rows.filter((b) => require('./moved').holds(b, day)).length;
+  const found = new Set();
+  for (const home of homes) {
+    const kind = kindOf(kinds, home);
+    if (free > 0 && mixes.fits(counts.map((n, i) => n + (i === kind ? 1 : 0)), fit)) { counts[kind] += 1; free -= 1; found.add(String(home.id)); }
+  }
+  return found;
+}
 
 /**
  * Whether this home gets a place on a day that mixes lengths. `asked`: homes from the line that have a price now hold a place. `line`: so does
@@ -214,6 +230,6 @@ function minutesFor(raw, day, booking) {
   return minutes === (day.price_options || []).find((o) => o.id === booking.option_id)?.minutes ? null : minutes;
 }
 /** What a home pays for, without what only its crew said. */
-const forHome = (items) => (items || []).map(({ minutes: _minutes, ...item }) => item);
+const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, askedFromLine, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

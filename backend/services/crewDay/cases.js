@@ -84,7 +84,7 @@ async function routeIsOver(day, booking) {
 async function mustBeAble(day, booking, to) {
   if (!require('./pilot').binds(day)) return;
   if (!(await store.readiness(day.business_user_id)).ready) throw refuse('BUSINESS_NOT_READY', 'Your business can\'t take visits right now. Check its documents and payouts first, or offer a lower price.');
-  const { jobs } = await days.jobsFor(day.business_user_id, to.date, day.timezone);
+  const jobs = await require('./teams').only(day, (await days.jobsFor(day.business_user_id, to.date, day.timezone)).jobs);
   const during = (job) => job.start < to.window_end && job.end > to.window_start;
   let clash = jobs.find(during);
   if (jobs.some((job) => job.id === day.id && during(job)) && await routeIsOver(day, booking)) {
