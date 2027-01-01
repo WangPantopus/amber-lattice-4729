@@ -17,6 +17,7 @@ import { VisitByItself } from './ByItself';
 import CardForm, { READ_AGAIN, approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
+import { PackageSummary, ProofLabels, answersOf } from './PackageAnswers';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
@@ -511,7 +512,10 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   };
   const open = (next: Sheet) => {
     setProblem('');
-    if (next === 'details') setDraft({ ...emptyDraft, typed: visit.address?.line ?? '', address: visit.address, kept: Boolean(visit.address), optionId: visit.request?.option_id ?? '', addOnIds: visit.request?.add_on_ids ?? [], note: visit.request?.note ?? '', share: Boolean(visit.address_shared) });
+    if (next === 'details') {
+      setMissing('Checking your price…');
+      setDraft({ ...emptyDraft, answers: visit.package ? answersOf(visit.package) : undefined, typed: visit.address?.line ?? '', address: visit.address, kept: Boolean(visit.address), optionId: visit.request?.option_id ?? '', addOnIds: visit.request?.add_on_ids ?? [], note: visit.request?.note ?? '', share: Boolean(visit.address_shared) });
+    }
     if (next === 'card') setCardFor(visit);
     if (next === 'access') setNote(visit.access.note ?? '');
     setPressed(false);
@@ -731,7 +735,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           )}
           {visit.steps && visit.steps.length > 0 && !settled && !held && !cardAsked && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
           {visit.problem?.history && visit.problem.history.length > 0 && <Card title="What happened" className="order-3"><CaseHistory history={visit.problem.history} /></Card>}
-          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
+          {visit.package && <Card title="Your answers" className="order-3"><PackageSummary scope={visit.package} /></Card>}
+          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><ProofLabels report={work} /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
           {!settled && !(work && total !== null) && (day.included.length > 0 || day.excluded.length > 0 || (!work && (day.prep_note || rainDate))) && (
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{rainDate && !work && <Term name="Rain date">{rainDate.text}</Term>}</div></Card>
@@ -812,7 +817,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       </BottomSheet>
       <BottomSheet open={sheet === 'details'} onClose={() => setSheet(null)} title={visit.request ? 'Change my details' : 'Check my price'} tall fill className={longSheet}>
         <form className="space-y-5 pb-4" onSubmit={(e) => { e.preventDefault(); if (missing) { setProblem(missing); return; } void run('details', () => ours(() => crewDays.setDetails(id, detailsOf(draft), who))); }}>
-          <HomeDetails code={day.code} options={day.price_options} addOns={day.add_ons} draft={draft} onDraft={setDraft} onReady={(next) => setMissing(next)} disabled={Boolean(busy)} />
+          <HomeDetails code={day.code} options={day.price_options} addOns={day.add_ons} draft={draft} onDraft={(next) => { setDraft(next); setProblem(''); }} onReady={(next) => setMissing(next)} disabled={Boolean(busy)} />
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'details'}>Continue</Busy></button>
         </form>
