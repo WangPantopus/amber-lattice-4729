@@ -79,7 +79,25 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
     protected open val mayRefresh: Boolean get() = _busy.value == null
 
+    /** Only pages that call [closeIfDenied] close for the lifetime of this entry.
+     * A new entry starts with an authorized read. An older reply cannot reopen this one.
+     */
+    protected var accessLost = false
+        private set
+
+    protected fun closeIfDenied(error: NetworkError): Boolean {
+        val refusal = CrewDayUiState.Error(error)
+        if (!refusal.closed) return false
+        accessLost = true
+        _state.value = refusal
+        _unread.value = false
+        _problem.value = null
+        _busy.value = null
+        return true
+    }
+
     fun load() {
+        if (accessLost) return
         if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Loading
         viewModelScope.launch { refresh(quiet = false) }
     }
@@ -93,9 +111,11 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
-        if (quiet && !mayRefresh) return
+        if (accessLost || (quiet && !mayRefresh)) return
         val turn = ++asked
-        when (val result = read()) {
+        val result = read()
+        if (accessLost) return
+        when (result) {
             is NetworkResult.Success -> {
                 _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
@@ -117,19 +137,20 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         turn: Int,
         data: T,
     ) {
+        if (accessLost) return
         shown = turn
         _state.value = CrewDayUiState.Loaded(data)
     }
 
     protected fun say(message: String?) {
-        _problem.value = message
+        if (!accessLost) _problem.value = message
     }
 
     protected fun finish(
         key: String,
         notice: String? = null,
     ) {
-        _done.tryEmit(CrewDayDone(key, notice))
+        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice))
     }
 
     protected fun working(key: String?) {
@@ -150,11 +171,13 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         notice: (T) -> String?,
         call: suspend () -> NetworkResult<T>,
     ) {
-        if (_busy.value != null) return
+        if (accessLost || _busy.value != null) return
         _busy.value = key
         _problem.value = null
         viewModelScope.launch {
-            when (val result = call()) {
+            val result = call()
+            if (accessLost) return@launch
+            when (result) {
                 is NetworkResult.Success -> {
                     show(result.data)
                     _busy.value = null
@@ -170,6 +193,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
     protected suspend fun refused(error: NetworkError) {
+        if (accessLost) return
         _problem.value = error.crewDayMessage
         if (error.code in REFUSALS) refresh()
     }
