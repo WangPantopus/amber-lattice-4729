@@ -218,7 +218,13 @@ export default function ConfirmFlow({
         // A reload can meet this very booking's hold. A preview gives us
         // neither permission to release it nor a new price to charge.
         const problem = apiError(err);
-        if (problem.code === "COUPON_IN_USE" || !problem.status || problem.status >= 500) {
+        if (
+          problem.code === "COUPON_IN_USE" ||
+          !problem.status ||
+          problem.status === 408 ||
+          problem.status === 429 ||
+          problem.status >= 500
+        ) {
           setCheckOriginal("coupon");
           return;
         }
