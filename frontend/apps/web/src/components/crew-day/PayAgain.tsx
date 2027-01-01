@@ -51,16 +51,19 @@ export function PayAgain({ pay, busy, onPay, onOther, children }: { pay: crewDay
 }
 
 /** Nobody knows yet what became of a tap, or it is over and something else is still being asked: it is looked up before anything can be pressed again. */
-export function PayUnsure({ tap, visit, text, busy, onCheck }: { tap: SentTap; visit: crewDays.CrewDayVisit; /** The server's sentence, where it has one. */ text: string | null; busy: boolean; /** `finish`: the button named the sum that the bank approved, and may take or hold it. */ onCheck: (finish: boolean) => void }) {
+export function PayUnsure({ tap, visit, text, busy, onCheck, onOther }: { tap: SentTap; visit: crewDays.CrewDayVisit; /** The server's sentence, where it has one. */ text: string | null; busy: boolean; /** `finish`: the button named the sum that the bank approved, and may take or hold it. */ onCheck: (finish: boolean) => void; /** Another card, offered beside a hold that the server answered and that still asks for one. */ onOther?: () => void }) {
   const finish = text !== ON_ITS_WAY && canFinish(tap, visit);
   const sum = dollars(tap.approved ?? 0);
+  // Without an answer the hold may stand already, so nothing else is offered.
+  const other = finish && tap.about === 'hold' && tap.answered && visit.actions.some((action) => action.key === 'fix_card') ? onOther : undefined;
   // It takes the place of what was pressed, wherever that was on the page.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, []);
   return (
-    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={`${tap.ended ? 'One moment' : 'Check'} before you ${AGAIN[tap.about]}`} body={tap.ended ? `${text ? `${text} ` : ''}Something about this visit is still being checked. Please don't ${AGAIN[tap.about]} yet.` : text ?? (tap.raw !== undefined ? UNREADABLE : finish ? checking(tap.about) : NO_ANSWER[tap.about])}>
+    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={other ? 'Your card still needs approval' : `${tap.ended ? 'One moment' : 'Check'} before you ${AGAIN[tap.about]}`} body={tap.ended ? `${text ? `${text} ` : ''}Something about this visit is still being checked. Please don't ${AGAIN[tap.about]} yet.` : text ?? (tap.raw !== undefined ? UNREADABLE : finish ? checking(tap.about) : NO_ANSWER[tap.about])}>
       {finish && <p className="mb-3 text-sm font-medium leading-5 text-app-text">{tap.about === 'pay' ? `Your bank approved ${sum}. This may take the payment now.` : `Your bank approved this card for ${sum}. This may hold it now.`}</p>}
       <button type="button" className={secondaryButton} disabled={busy} onClick={() => onCheck(finish)}><Busy on={busy}>{finish ? (tap.about === 'pay' ? 'Finish the approved payment' : 'Finish approving the card') : tap.about === 'pay' ? 'Check my payment' : 'Check again'}</Busy></button>
+      {other && <button type="button" className={`${secondaryButton} mt-3`} disabled={busy} onClick={other}>Use another card</button>}
     </StateCard></div>
   );
 }

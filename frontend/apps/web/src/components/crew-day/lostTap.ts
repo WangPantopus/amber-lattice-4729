@@ -14,6 +14,7 @@ export interface SentTap {
   statusOnly?: 'duplicate' | 'read';
   /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
   /** The bank's page closed with a yes to this sum, in cents, and the word of it went out without a number. */ approved?: number;
+  /** The server answered the latest press to finish it, and the visit still asked for a card. Another one may be used then. */ answered?: boolean;
   /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
 }
 
@@ -92,6 +93,11 @@ export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHouse
 /** The bank said yes: written onto the note before the word goes out. */
 export function approvedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap, cents: number) {
   tap.approved = cents;
+  if (stands(visitId, tap)) write(visitId, who, tap);
+}
+/** Whether the press to finish got an answer. Taken back before the next one goes out. */
+export function answeredTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap, answered: boolean) {
+  tap.answered = answered;
   if (stands(visitId, tap)) write(visitId, who, tap);
 }
 /** The tap that isn't over, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
