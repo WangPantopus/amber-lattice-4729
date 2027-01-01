@@ -66,6 +66,8 @@ data class SlotPickerArgs(
     val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
     val preferredDay: LocalDate? = null,
+    /** A one-use link may offer several lengths, even at the same start. */
+    val oneOffService: PublicEventTypeView? = null,
 )
 
 /** A visit can have a listed price even when no money is due at booking. Keep the public wording intact. */
@@ -203,6 +205,18 @@ fun pillarForOwnerType(ownerType: String?): SchedulingPillar =
     }
 
 private const val MINUTES_PER_HOUR = 60
+private val offeredLengths = 5..1440
+
+/** Use elapsed time, even when the clocks change. Never round a partial minute. */
+internal fun SlotDto.offeredMinutes(): Int? {
+    val from = runCatching { Instant.parse(start) }.getOrNull() ?: return null
+    val until = runCatching { Instant.parse(end) }.getOrNull() ?: return null
+    val minutes = ChronoUnit.MINUTES.between(from, until)
+    return minutes.takeIf { it in offeredLengths && from.plus(it, ChronoUnit.MINUTES) == until }?.toInt()
+}
+
+internal fun PublicEventTypeView.allowsLength(minutes: Int?): Boolean =
+    minutes != null && minutes in durations.ifEmpty { listOfNotNull(defaultDuration) }
 
 /** "30 min" / "1 hour" / "1 hr 30 min" — the duration label shown on rows + the picker header. */
 fun durationLabel(minutes: Int?): String {

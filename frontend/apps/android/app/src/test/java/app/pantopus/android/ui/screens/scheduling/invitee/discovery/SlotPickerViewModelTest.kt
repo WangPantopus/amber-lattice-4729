@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
 import app.pantopus.android.data.api.models.scheduling.OneOffBookingView
+import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -161,12 +162,15 @@ class SlotPickerViewModelTest {
     @Test
     fun `one-off picker fetches slots via the one-off endpoint`() =
         runTest(dispatcher) {
+            val service = PublicEventTypeView(slug = "intro", defaultDuration = 30, durations = listOf(30, 60))
+            val offered = slot(3, 11).copy(end = slot(3, 12).start)
             coEvery { repo.publicGetOneOff("tok-123", any(), any(), any()) } returns
-                NetworkResult.Success(OneOffBookingView(slots = listOf(slot(3, 11))))
+                NetworkResult.Success(OneOffBookingView(eventType = service, slots = listOf(offered)))
             vm = newVm()
-            vm.start(oneOffArgs())
+            vm.start(oneOffArgs().copy(oneOffService = service))
             advanceUntilIdle()
             assertEquals(setOf(3), content().availableDays)
+            assertEquals("1 hour", content().subLabel)
             coVerify { repo.publicGetOneOff("tok-123", any(), any(), any()) }
             assertNotNull(content().tzLabel)
         }
