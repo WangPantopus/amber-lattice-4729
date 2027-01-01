@@ -91,8 +91,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const [bank, setBank] = useState<{ approve: crewDays.CrewDayApprove; before: Visit } | null>(null);
   // An approval is only for what it was given for: once another card, sum or term stands on the page it is over, and that asks for a yes of its own.
   const debit = visit.bank;
+  // A saved bank instruction can outlive the ability to start a debit. Even a done visit may
+  // still advertise an ordinary card charge. Only an explicit withdrawal changes that choice.
   const bankWaits = visit.state.key === 'bank_pays' || Boolean(debit && debit.state !== 'can_choose'
     && !(visit.status === 'payment_failed' && ['failed', 'returned'].includes(debit.state) && visit.pay?.with === 'pay'));
+  const reconciling = bankWaits && ['done', 'payment_failed'].includes(visit.status)
+    && visit.state.key !== 'bank_pays' && visit.problem?.status !== 'open';
   const bankStands = !bankWaits && bank !== null && (busy === 'pay' || sameTerms(bank.before, visit));
   useEffect(() => { if (bank && !bankStands) setBank(null); }, [bank, bankStands]);
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
@@ -634,8 +638,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const settled = ['paid', 'refunded'].includes(visit.status) && visit.problem?.status !== 'open';
   // A server that knows the yes names each way it offers. Extra work has a card of its own.
   const cardOffered = !bankWaits && (!visit.yes || Boolean(visit.yes.card));
-  const canBank = !who && !visit.is_guest && !unsure && !bankStands && !settled && !cardAsked && !extraOpen
-    && agreement && debit && (debit.state === 'can_choose' || (debit.state === 'chosen' && debit.can_change === true));
+  const canBank = !who && !visit.is_guest && !unsure && !bankStands && !cardAsked && agreement && debit
+    && ['booked', 'on_the_way', 'done'].includes(visit.status)
+    && ((debit.state === 'can_choose' && !extraOpen && !bankWaits) || (debit.state === 'chosen' && debit.can_change === true));
   const otherCard = cardOffered && !unsure ? () => { setCardTitle('Use another card'); open('card'); } : undefined;
   const noCard = (action: { key: string }) => action.key === 'fix_card' && !extraOpen && !cardOffered;
   // While a tap isn't over nothing that pays or holds may be pressed. The answer to extra work waits as a whole.
@@ -695,7 +700,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
                 <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
-            ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : reconciling ? (
+              <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
+            ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {debit && <Card title="Bank payment">
               <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
                 ? 'Waiting for the visit to confirm payment.' : debit.text}</p>
@@ -741,7 +748,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               {can?.appeal && <button type="button" className={`${secondaryButton} mt-3`} onClick={() => open('appeal')}>I don&apos;t agree with this decision</button>}
             </CaseReport>
           )}
-          {visit.steps && visit.steps.length > 0 && !settled && !held && !cardAsked && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
+          {visit.steps && visit.steps.length > 0 && !settled && !held && !cardAsked && !reconciling && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
           {visit.problem?.history && visit.problem.history.length > 0 && <Card title="What happened" className="order-3"><CaseHistory history={visit.problem.history} /></Card>}
           {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
           {!settled && !(work && total !== null) && (day.included.length > 0 || day.excluded.length > 0 || (!work && (day.prep_note || rainDate))) && (

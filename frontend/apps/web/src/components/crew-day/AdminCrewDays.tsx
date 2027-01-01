@@ -107,8 +107,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   const [problem, setProblem] = useState('');
   const open = visit.problem?.status === 'open';
   const charged = visit.status === 'paid';
-  const bankWaits = Boolean(visit.bank && (visit.bank.can_decide || !['settled', 'failed', 'returned'].includes(visit.bank.state)
-    || (!charged && visit.bank.state !== 'failed')));
+  const bankWaits = Boolean(visit.bank && (visit.bank.can_decide || !charged || !['settled', 'failed', 'returned'].includes(visit.bank.state)));
   const canRefund = visit.can_refund && !bankWaits;
   // Stopped work is never charged in full: only a lower amount, or nothing, can close it.
   const halted = Boolean(visit.stop) && !charged;
