@@ -35,7 +35,8 @@ private struct InquiryPanel: View {
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl))
         .padding(.horizontal, Spacing.s5)
         .task(id: phase) {
-            if phase == .active { await model.load() } else { model.hide() }
+            // A question being written stays through a glance at another app. Sending reads the task and the business again.
+            if phase == .active, model.reviewed == nil { await model.load() }
         }
         .onDisappear { model.hide() }
         .sheet(item: $model.selected) { business in

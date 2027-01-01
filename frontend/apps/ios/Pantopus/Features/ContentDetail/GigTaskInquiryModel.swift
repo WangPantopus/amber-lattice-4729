@@ -222,6 +222,21 @@ final class GigTaskInquiryModel {
         return sent
     }
 
+    /// The one answer that says nothing was sent: the question, the task or the business didn't pass the server's check.
+    private func refused(_ error: any Error) -> Bool {
+        guard case let APIError.clientError(409, body) = error else { return false }
+        return APIError.code(in: body) == "QUOTE_REQUEST_CHANGED"
+    }
+
+    private func keepAsDraft(_ business: GigBusinessChoice, version: Int) -> Bool {
+        guard let sent = drafts[business.id], sent.attempt != nil else { return false }
+        let draft = InquiryDraft(updated: sent.updated, text: sent.text, attempt: nil)
+        let slot = InquirySlot(source: source, version: version, business: business.id)
+        guard (try? slot.replace(sent, with: draft)) != nil else { return false }
+        drafts[business.id] = draft
+        return true
+    }
+
     func submit(checkOnly: Bool) async {
         guard !busy, let choices, let business = reviewed else { return }
         let id = read
@@ -252,7 +267,9 @@ final class GigTaskInquiryModel {
             await load()
         } catch {
             guard current, read == id else { return }
-            if drafts[business.id]?.attempt != nil {
+            if !checkOnly, refused(error), keepAsDraft(business, version: choices.scopeVersion) {
+                notice = "Check the work and business again. We saved your draft. Leave out addresses and access details."
+            } else if drafts[business.id]?.attempt != nil {
                 notice = "Delivery is unconfirmed. Check again without sending another message."
             } else {
                 changed = true
