@@ -27,6 +27,7 @@ import app.pantopus.android.data.crewday.CrewDayPayNotes
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.refusedCrewWallet
 import app.pantopus.android.data.crewday.visitAlone
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
@@ -156,6 +157,7 @@ class CrewDayVisitViewModel
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val payer = notes.person()
+            val review = replacement
             val began = cardTerms.reading()
             val refusals = datesRefused
             val note = notes.of(id)
@@ -166,6 +168,7 @@ class CrewDayVisitViewModel
                 if (mayRefresh) judged(note, answer)
             }
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: quietly(note, repository.visit(id))
+            checkReplacement(review, result)
             if (note?.cardChange == true || cardTerms.statusOnly.value) cardReadDenied(payer, result)?.let { return it }
             if (result is NetworkResult.Success) {
                 if (mayRefresh) debit.read(payer, result.data)
@@ -916,8 +919,38 @@ class CrewDayVisitViewModel
 
         // ── Another card, with a yes to the terms beside the button ──
 
+        private var reviewVersion = 0
+        private var replacement: CardRequest? = null
+
         /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
-        fun takeCard() = openForm("Save this card", forTerms = true)
+        fun takeCard() {
+            if (busy.value != null || cardTerms.read.value == null || cardTerms.statusOnly.value) return
+            if (reviewStillOpen()) openForm("Save this card", forTerms = true)
+        }
+
+        private fun checkReplacement(
+            review: CardRequest?,
+            result: NetworkResult<CrewDayVisitDto>,
+        ) {
+            if (review == null || review !== replacement) return
+            val now = (result as? NetworkResult.Success)?.data
+            if (now?.canReplaceCardFrom(review.visit) == true && review.payer == notes.person() && notes.of(id) == null) return
+            leaveCard()
+            discardChange()
+            _payNote.value = notes.of(id)
+        }
+
+        private fun reviewStillOpen(): Boolean {
+            val review = replacement ?: return true
+            val samePayer = review.payer == notes.person()
+            val sameTerms = visit?.canReplaceCardFrom(review.visit) == true && cardTerms.read.value?.terms == review.visit.cardTerms
+            val current = front && !accessLost && !unread.value && notes.of(id) == null
+            if (samePayer && sameTerms && current) return true
+            discardChange()
+            _payNote.value = notes.of(id)
+            if (!samePayer) closeIfDenied(NetworkError.Forbidden)
+            return false
+        }
 
         private fun cardTaken(result: CrewDayCardResult) {
             if (result == CrewDayCardResult.Done) cardTerms.taken() else cardTerms.formLeft()
@@ -925,18 +958,49 @@ class CrewDayVisitViewModel
             if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
         }
 
+        /** Writing the new number can suspend while the person leaves or another read closes the review. */
+        private fun stillReviewed(
+            typed: CardRequest?,
+            version: Int,
+            note: CrewDayPayNote,
+        ): Boolean {
+            if (typed == null) return true
+            val current = typed === replacement && version == reviewVersion && front && !accessLost
+            if (current && typed.payer == note.accountId && typed.payer == notes.person()) return true
+            notes.landed(note)
+            notes.forget(id, note)
+            discardChange()
+            _payNote.value = notes.of(id)
+            working(null)
+            return false
+        }
+
         /** The yes, to exactly the [terms] that stood beside the button, with the card that was typed. */
         fun sayYes(terms: CrewDayYesTermsDto) {
-            val card = cardTerms.chosen.value
-            if (busy.value != null || _payNote.value != null || card == null) return
+            val card = cardTerms.chosen.value ?: return
+            val seen = visit ?: return
+            if (busy.value != null || _payNote.value != null || !reviewStillOpen()) return
+            val typed = replacement
+            val version = reviewVersion
             clearProblem()
             working(CARD)
             goesOut()
             viewModelScope.launch {
                 val note = noted(CrewDayPayTap.Card) ?: return@launch
+                if (!stillReviewed(typed, version, note)) return@launch
+                replacement = null
                 cardTerms.sending()
                 val body = CrewDayCardBody(card, yes = terms.yes(), tryId = note.tryId)
-                val answer = sending(note) { repository.changeCard(id, body) }
+                val answer =
+                    sending(note) {
+                        val result = repository.changeCard(id, body)
+                        if (result is NetworkResult.Failure && result.error.refusedCrewWallet(note.tryId)) {
+                            offerReplacement(note, seen, terms, version, result.error)
+                            null
+                        } else {
+                            result
+                        }
+                    } ?: return@launch
                 if (!sameCardPayer()) return@launch
                 if (!judged(note, answer)) {
                     if (cardTerms.chosen.value == card) discardChange()
@@ -953,6 +1017,39 @@ class CrewDayVisitViewModel
                     is NetworkResult.Failure -> yesRefused(answer.error, note.ofMine(answer))
                 }
             }
+        }
+
+        /** Keep the number in flight during this read. Asking for its history would lose the one direct answer. */
+        private suspend fun offerReplacement(
+            note: CrewDayPayNote,
+            seen: CrewDayVisitDto,
+            terms: CrewDayYesTermsDto,
+            version: Int,
+            error: NetworkError,
+        ) {
+            cardTerms.drop()
+            if (!sameCardPayer()) return
+            wallet.refused(error.crewDayCode)
+            val result = repository.visit(id)
+            if (cardReadDenied(note.accountId, result) != null) return discardChange()
+            val now = (result as? NetworkResult.Success)?.data
+            val current = front && !accessLost && version == reviewVersion && visit === seen && note == notes.of(id)
+            val reviewed = note.accountId == sentBy && terms == cardTerms.read.value?.terms && terms == seen.cardTerms
+            if (now != null) show(now)
+            if (current && reviewed && now?.canReplaceCardFrom(seen) == true) {
+                notes.forget(id, note)
+                if (notes.of(id) == null && sameCardPayer()) {
+                    _payNote.value = null
+                    replacement = CardRequest(note.accountId, now, forTerms = true)
+                    cardTerms.beginReplacement(now)
+                    say(error.crewDayMessage)
+                    working(null)
+                    return
+                }
+            }
+            discardChange()
+            _payNote.value = notes.of(id)
+            working(null)
         }
 
         private fun discardChange() {
@@ -1030,6 +1127,11 @@ class CrewDayVisitViewModel
         init {
             viewModelScope.launch {
                 notes.people().collect { payer ->
+                    if (sentBy != payer) reviewVersion++
+                    if (replacement?.let { it.payer != payer } == true) {
+                        discardChange()
+                        closeIfDenied(NetworkError.Forbidden)
+                    }
                     pendingForm?.let { if (it.payer != payer) leaveCard() }
                     presentedForm?.let { if (it.payer != payer) it.payerChanged = true }
                 }
@@ -1075,13 +1177,14 @@ class CrewDayVisitViewModel
 
         private fun stillAsking(request: CardRequest): Boolean {
             if (pendingForm !== request) return false
-            if (front && sameVisit(request)) return true
+            if (front && sameVisit(request) && reviewStillOpen()) return true
             leaveCard()
             return false
         }
 
         /** The page or its review closed while waiting for readiness, setup or a wallet notice. */
         fun leaveCard() {
+            reviewVersion++
             val request = pendingForm ?: return
             pendingForm = null
             request.setup?.cancel()
@@ -1321,6 +1424,7 @@ class CrewDayVisitViewModel
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
+            replacement = null
             listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE, PACKAGE_REVISION).forEach { kept.remove<Any>(it) }
         }
 

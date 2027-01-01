@@ -69,6 +69,12 @@ class CrewDayCardTerms(
         put(visit)
     }
 
+    /** Only this open review has the direct refusal. A restored sheet must not inherit it. */
+    internal fun beginReplacement(visit: CrewDayVisitDto) {
+        begin(visit)
+        kept[SHOWN] = null
+    }
+
     // ── The card ──
 
     fun formOpened(setupId: String) {
