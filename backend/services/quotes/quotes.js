@@ -944,6 +944,8 @@ async function bookVisit(quote) {
     const bookingId = visit.booking_id;
     if (!bookingId) {
       if (['unavailable', 'past'].includes(visit.reason)) await quoteNotices.visitNotBooked(quote, visit.reason);
+      // Whoever has the chat open reads that it isn't booked, once the card says so.
+      if (visit.reason !== 'off') setTimeout(() => quoteCards.wakeCard(quote.id), quoteCards.BOOKING_MS).unref();
       return;
     }
     // The job was called off while its visit was being booked: the customer was just told of the visit, so they hear.
