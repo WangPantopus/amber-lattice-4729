@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
@@ -25,7 +25,7 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 @Composable
 internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
     val context = LocalContext.current
-    val ask by viewModel.cardAsk.collectAsStateWithLifecycle()
+    val ask = viewModel.cardAsk.collectAsStateWithLifecycle().value
     CheckCrewWallet(viewModel.wallet)
     val notice = (ask as? CrewDayCardAsk.Form)?.setup?.payWith?.text
     var continued by remember(ask) { mutableStateOf(false) }
@@ -34,10 +34,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         CrewWalletNotice(
             notice.orEmpty(),
             onContinue = { continued = true },
-            onLeave = {
-                viewModel.cardAskShown()
-                viewModel.cardFormEnded(CrewDayCardResult.Left)
-            },
+            onLeave = { if (viewModel.cardAsk.value === ask) viewModel.leaveCard() },
         )
     }
     val form =
@@ -53,23 +50,27 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
     val approve = (ask as? CrewDayCardAsk.Bank)?.approve
     val openBank = rememberBank(approve?.publishableKey, viewModel::bankEnded)
     // An approval that comes while this page isn't in front waits: the visit is read anew before the bank is asked.
-    LifecycleStartEffect(viewModel) {
+    LifecycleResumeEffect(viewModel) {
         viewModel.pageInFront(true)
-        onStopOrDispose { viewModel.pageInFront(false) }
+        viewModel.openLateBankPage()
+        onPauseOrDispose { viewModel.pageInFront(false) }
     }
     LaunchedEffect(ask, review) {
         if (review) return@LaunchedEffect
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
-                viewModel.cardAskShown()
+                if (viewModel.cardAsk.value !== now) return@LaunchedEffect
+                val rechecked = now.recheck(context, viewModel.wallet)
+                if (!viewModel.presentForm(now)) return@LaunchedEffect
                 // The person agrees to save a card "for this visit only": a card from another visit, or the one just
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
                     setupIntentClientSecret = now.setup.clientSecret,
-                    configuration = now.configuration(context),
+                    configuration = now.configuration(context, rechecked),
                 )
             }
             is CrewDayCardAsk.Bank -> {
+                if (viewModel.cardAsk.value !== now) return@LaunchedEffect
                 openBank(now.approve)
                 viewModel.cardAskShown()
             }

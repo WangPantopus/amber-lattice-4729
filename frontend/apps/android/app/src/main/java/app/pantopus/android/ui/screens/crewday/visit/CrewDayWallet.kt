@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,18 +23,31 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val READY_TIMEOUT_MS = 2_000L
+private const val OFFER_LIMIT_MS = 5 * 60_000L
+
+/** In memory for one form only. Count from before setup, never from the end of a long review. */
+internal class CrewWalletReady(private val key: String) {
+    private val checkedAt = SystemClock.elapsedRealtime()
+
+    fun matches(
+        context: Context,
+        offeredKey: String?,
+    ): Boolean =
+        key == offeredKey && key == walletKey(context) &&
+            SystemClock.elapsedRealtime() - checkedAt in 0L until OFFER_LIMIT_MS
+}
 
 /** Readiness is for one card form. Saving for later needs separate proof of support. */
 internal class CrewDayWallet {
-    val check = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
+    val check = MutableStateFlow<CompletableDeferred<CrewWalletReady?>?>(null)
     private var declined = false
 
-    suspend fun ready(): Boolean {
-        if (declined) return false
-        val pending = CompletableDeferred<Boolean>()
+    suspend fun ready(): CrewWalletReady? {
+        if (declined) return null
+        val pending = CompletableDeferred<CrewWalletReady?>()
         check.value = pending
         return try {
-            withTimeoutOrNull(READY_TIMEOUT_MS) { pending.await() } == true
+            withTimeoutOrNull(READY_TIMEOUT_MS) { pending.await() }
         } finally {
             check.compareAndSet(pending, null)
         }
@@ -51,41 +65,59 @@ internal fun CheckCrewWallet(wallet: CrewDayWallet) {
     val check by wallet.check.collectAsStateWithLifecycle()
     val pending = check ?: return
     val context = LocalContext.current
-    val environment = remember(pending) { walletEnvironment(context) }
-    if (environment == null) {
-        LaunchedEffect(pending) { pending.complete(false) }
+    val account = remember(pending) { walletKey(context) }
+    val environment = account?.let(::walletEnvironment)
+    if (account == null || environment == null) {
+        LaunchedEffect(pending) { pending.complete(null) }
         return
     }
     key(pending) {
         // Read the device capability after the person's tap. Only PaymentSheet ever presents a wallet.
         rememberGooglePayPaymentMethodLauncher(
             config = GooglePayPaymentMethodLauncher.Config(environment, "US", "Pantopus"),
-            readyCallback = { pending.complete(it) },
+            readyCallback = { ready ->
+                pending.complete(if (ready && account == walletKey(context)) CrewWalletReady(account) else null)
+            },
             resultCallback = {},
         )
     }
 }
 
-private fun walletEnvironment(context: Context): GooglePayEnvironment? {
-    val key = runCatching { PaymentConfiguration.getInstance(context).publishableKey }.getOrNull().orEmpty()
-    return when {
+// Crew setups name a platform key, never a connected account.
+private fun walletKey(context: Context): String? =
+    runCatching { PaymentConfiguration.getInstance(context) }.getOrNull()?.takeIf { it.stripeAccountId == null }?.publishableKey
+
+private fun walletEnvironment(key: String): GooglePayEnvironment? =
+    when {
         key.contains("REPLACE_ME") -> null
-        key.startsWith("pk_test_") -> GooglePayEnvironment.Test
-        key.startsWith("pk_live_") -> GooglePayEnvironment.Production
+        key.startsWith("pk_test_") && key.removePrefix("pk_test_").isNotBlank() -> GooglePayEnvironment.Test
+        key.startsWith("pk_live_") && key.removePrefix("pk_live_").isNotBlank() -> GooglePayEnvironment.Production
         else -> null
     }
+
+/** A fresh device check after setup and any notice. The server still checks the actual hold at save. */
+internal suspend fun CrewDayCardAsk.Form.recheck(
+    context: Context,
+    wallet: CrewDayWallet,
+): Boolean {
+    val offered = setup.payWith ?: return false
+    if (offered.use != "now" || "google_pay" !in offered.wallets) return false
+    if (ready?.matches(context, setup.publishableKey) != true) return false
+    return wallet.ready()?.matches(context, setup.publishableKey) == true
 }
 
-internal fun CrewDayCardAsk.Form.configuration(context: Context): PaymentSheet.Configuration {
-    val offered = setup.payWith
-    val device = walletEnvironment(context)
+internal fun CrewDayCardAsk.Form.configuration(
+    context: Context,
+    rechecked: Boolean,
+): PaymentSheet.Configuration {
     StripePaymentSheets.configurePublishableKey(context, setup.publishableKey)
-    val matches = ready && device != null && device == walletEnvironment(context)
-    val permitted = offered?.use == "now" && "google_pay" in offered.wallets
-    if (offered != null && !(matches && permitted)) {
-        return PaymentSheet.Configuration.Builder("Pantopus").primaryButtonLabel(button).build()
-    }
-    return StripePaymentSheets.paymentConfiguration(context, null, null, buttonLabel = button)
+    return StripePaymentSheets.paymentConfiguration(
+        context = context,
+        customerId = null,
+        ephemeralKey = null,
+        buttonLabel = button,
+        allowGooglePay = rechecked && ready?.matches(context, setup.publishableKey) == true,
+    )
 }
 
 /** PaymentSheet owns the whole next screen. Show the server's explanation before continuing to it. */

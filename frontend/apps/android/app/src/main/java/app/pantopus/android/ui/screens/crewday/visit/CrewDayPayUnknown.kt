@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayYesWaysDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.theme.Spacing
 
@@ -55,11 +56,15 @@ internal fun PayUnknown(
     modifier = Modifier.testTag("crewDay.pay.unknown").semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
 ) {
-    CrewDayStateCard(
-        "warn",
-        if (checked) "We still don't know" else "We didn't hear back",
-        openWords(kind) + if (checked) " Check again in a few minutes." else "",
-    )
+    if (kind == CrewDayPayTap.Card.name) {
+        CrewDayQuiet(CARD_STATUS_TEXT)
+    } else {
+        CrewDayStateCard(
+            "warn",
+            if (checked) "We still don't know" else "We didn't hear back",
+            openWords(kind) + if (checked) " Check again in a few minutes." else "",
+        )
+    }
     CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
 }
 
