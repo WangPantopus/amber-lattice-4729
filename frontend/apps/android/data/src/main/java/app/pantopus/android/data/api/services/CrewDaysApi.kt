@@ -77,6 +77,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
+import app.pantopus.android.data.api.models.crewday.CrewSeasonActionBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonCreditBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -584,6 +588,46 @@ interface CrewDayCrewApi {
     suspend fun seasons(
         @Path("businessId") businessId: String,
     ): CrewDaySeasonsDto
+
+    @Headers("Cache-Control: no-store")
+    @GET("api/crew-days/business/{businessId}/season-plan")
+    suspend fun seasonPlan(
+        @Path("businessId") businessId: String,
+        @Query("day_id") dayId: String?,
+    ): CrewSeasonPlanDto
+
+    @POST("api/crew-days/business/{businessId}/season-plan/pause")
+    suspend fun pauseSeason(
+        @Path("businessId") businessId: String,
+        @Body body: CrewSeasonActionBody,
+    ): CrewSeasonPlanDto
+
+    @POST("api/crew-days/business/{businessId}/season-plan/resume")
+    suspend fun resumeSeason(
+        @Path("businessId") businessId: String,
+        @Body body: CrewSeasonActionBody,
+    ): CrewSeasonPlanDto
+
+    @PUT("api/crew-days/business/{businessId}/season-plan/days/{dayId}")
+    suspend fun seasonCredits(
+        @Path("businessId") businessId: String,
+        @Path("dayId") dayId: String,
+        @Body body: CrewSeasonCreditBody,
+    ): CrewSeasonPlanDto
+
+    @Headers("Cache-Control: no-store")
+    @GET("api/crew-days/business/{businessId}/season-plan/cycles/{cycleId}")
+    suspend fun seasonStatement(
+        @Path("businessId") businessId: String,
+        @Path("cycleId") cycleId: String,
+    ): CrewSeasonStatementResponse
+
+    @Headers("Cache-Control: no-store")
+    @GET("api/crew-days/business/{businessId}/season-plan/cycles/{cycleId}/statement.csv")
+    suspend fun seasonCsv(
+        @Path("businessId") businessId: String,
+        @Path("cycleId") cycleId: String,
+    ): ResponseBody
 
     @GET("api/crew-days/business/{businessId}/guest-ratings")
     suspend fun guestRatings(
