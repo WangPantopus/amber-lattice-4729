@@ -21,7 +21,7 @@ const MAX_STORED_MESSAGES = 60;
 const TRIMMED_STORED_MESSAGES = 40;
 // Tool results are only context for follow-ups; the full text is not worth keeping.
 const MAX_STORED_TOOL_RESULT_CHARS = 4000;
-// Except an action card's: it is what history shows again (agentService.displayMessages),
+// Except action and pickup cards, which history checks again (agentService.displayMessages),
 // so it is kept whole up to this, which covers the biggest card (ten people asking to join).
 const MAX_STORED_CARD_CHARS = 32000;
 // What one turn is sent of the stored transcript, whatever it holds: older turns
@@ -325,11 +325,12 @@ function sanitizeHistory(stored) {
   return trimToBudget(kept);
 }
 
-/** An action card's tool result (`draftType: "action"`), which is kept whole up to its own cap. */
+/** Keep a structured card whole up to the existing card cap. */
 function isCardResult(text) {
   if (text.length > MAX_STORED_CARD_CHARS || !text.startsWith('{')) return false;
   try {
-    return JSON.parse(text).draftType === 'action';
+    const result = JSON.parse(text);
+    return result.draftType === 'action' || (result.draftType === 'order' && result.draft?.idea?.kind === 'order');
   } catch {
     return false;
   }

@@ -251,6 +251,7 @@ import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
 import app.pantopus.android.ui.screens.crewday.CrewDayExternalRoutes
 import app.pantopus.android.ui.screens.crewday.CrewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayKeptWork
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crewDayRoutes
 import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
@@ -4449,7 +4450,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot))
+                navController.navigate(
+                    SchedulingRoutes.publicBooking(
+                        pending.slug,
+                        pending.service,
+                        pending.slot,
+                        pending.minutes,
+                        preferredDay = pending.preferredDay,
+                    ),
+                )
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6661,6 +6670,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = ""
                             },
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
+                            optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_HOST),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PUBLIC_EVENT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -11959,6 +11972,9 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.BookingDetail,
         DeepLinkRouter.Destination.MyBookings,
         DeepLinkRouter.Destination.MyPackages,
+        is DeepLinkRouter.Destination.BookPage,
+        is DeepLinkRouter.Destination.BookOneOff,
+        is DeepLinkRouter.Destination.ManageBooking,
         -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
@@ -12480,6 +12496,7 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
             val chat = ChildRoutes.chatConversationFromPicker(businessId, name, initialsFromName(name), verified = false, locality = null)
             navController.navigate(ChildRoutes.withDraft(chat, words))
         },
+        askPantopus = { navController.navigate(ChildRoutes.assistantThread(null, null, context = it, opening = "handed:words")) },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
@@ -12640,13 +12657,29 @@ private fun BusinessModeTab(
                 },
             ).filter { access?.isPublished != false },
     ) {
+        // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+        val kept: @Composable () -> Unit = {
+            if (access == null && accessFailed) {
+                CrewDayKeptWork(businessId, onOpen = { navController.navigate(CrewDayRoutes.crewList(businessId)) })
+            }
+        }
         if (tab == BusinessTab.Home) {
-            BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            Column {
+                kept()
+                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            }
             return@BusinessTabScaffold
         }
         // Until the access read answers, the sub-tab isn't known yet: a skeleton rather than the wrong one.
         if (access == null) {
-            if (accessFailed) ErrorState(onRetry = onRetryAccess) else BusinessTabLoading()
+            if (accessFailed) {
+                Column {
+                    kept()
+                    ErrorState(onRetry = onRetryAccess)
+                }
+            } else {
+                BusinessTabLoading()
+            }
             return@BusinessTabScaffold
         }
         when (sub) {

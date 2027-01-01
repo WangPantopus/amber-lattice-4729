@@ -19,6 +19,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -53,6 +55,10 @@ class CrewDayReportWorker(
         private const val KEY_RUNS = "runs"
         private const val TAG = "crew-day-report"
         private const val DAILY = "crew-day-report-daily"
+        private const val ENDS = "crew-day-ends-"
+
+        /** So that a job a moment too early doesn't find the day still on. */
+        private val AFTER: Duration = Duration.ofSeconds(5)
 
         /** How long a job started with the app closed waits for the saved session. */
         private const val RESTORE_MS = 20_000L
@@ -114,6 +120,24 @@ class CrewDayReportWorker(
             val request = PeriodicWorkRequestBuilder<CrewDayReportWorker>(1, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.DAYS).build()
             runCatching { WorkManager.getInstance(context).enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, request) }
                 .onFailure { Timber.w(it, "Couldn't look after the Crew Day reports on this phone") }
+        }
+
+        /** The same at these times, so that what goes with the end of a day goes then, also with the app closed. */
+        fun lookAfterAt(
+            context: Context,
+            times: Set<Instant>,
+        ) {
+            val now = Instant.now()
+            times.filter { it > now }.forEach { time ->
+                val request =
+                    OneTimeWorkRequestBuilder<CrewDayReportWorker>()
+                        .setInitialDelay(Duration.between(now, time).plus(AFTER))
+                        .addTag(TAG)
+                        .build()
+                runCatching {
+                    WorkManager.getInstance(context).enqueueUniqueWork("$ENDS${time.epochSecond}", ExistingWorkPolicy.KEEP, request)
+                }.onFailure { Timber.w(it, "Couldn't look after the end of a Crew Day on this phone") }
+            }
         }
 
         fun cancel(

@@ -23,6 +23,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const batches = require('./batch');
+const stockCheck = require('./stockCheck');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -36,7 +37,7 @@ const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
 const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
-  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, details';
+  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -255,6 +256,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
+    stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
   };
 }
 

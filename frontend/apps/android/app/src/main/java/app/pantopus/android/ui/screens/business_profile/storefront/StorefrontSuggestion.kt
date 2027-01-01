@@ -61,7 +61,8 @@ private fun StorefrontContent.named(id: String): StorefrontItem? = items.firstOr
 private fun StorefrontContent.stepForOne(opening: StorefrontOpening): SuggestedStep {
     val wanted = opening.wantedIds().firstOrNull() ?: return SuggestedStep.Menu(null)
     val item = named(wanted)
-    return if (item?.canAdd == true) SuggestedStep.Choose(item) else SuggestedStep.Menu(notAvailable(item))
+    // Sold out, its own sheet says so, and what can be done.
+    return if (item != null && (item.canAdd || item.isSoldOut)) SuggestedStep.Choose(item) else SuggestedStep.Menu(notAvailable(item))
 }
 
 private fun StorefrontContent.stepForBag(opening: StorefrontOpening): SuggestedStep {
@@ -70,8 +71,10 @@ private fun StorefrontContent.stepForBag(opening: StorefrontOpening): SuggestedS
     val lines = opening.again?.mapNotNull(::asSoldNow) ?: StorefrontPrefill.lines(opening.prefill, items)
     val gone = wanted.filter { id -> lines.none { it.itemId.equals(id, ignoreCase = true) } }
     val lost = gone.singleOrNull()?.let(::named)
-    // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
-    if (lines.isEmpty() && lost?.canAdd == true && lost.choices.isNotEmpty()) return SuggestedStep.Choose(lost)
+    // Still sold, only its choices changed: the person chooses, and what they had in the bag stays. Sold out, and all of it was this: its own
+    // sheet says so and what can be done, not a word that fades.
+    val opens = lost != null && (lost.isSoldOut || (lost.canAdd && lost.choices.isNotEmpty()))
+    if (lines.isEmpty() && lost != null && opens) return SuggestedStep.Choose(lost)
     val missing = if (gone.isEmpty()) null else missingWords(gone, opening.again.orEmpty())
     if (lines.isEmpty()) return SuggestedStep.Menu(missing)
     return SuggestedStep.Bag(lines, opening.suggested?.seenCents.takeIf { gone.isEmpty() }, missing, movedSince(opening.again.orEmpty()))
@@ -107,8 +110,16 @@ private fun StorefrontContent.missingWords(
     then: List<BagLine>,
 ): String {
     val changed = gone.mapNotNull(::named).filter { it.canAdd }.map { it.name }
-    val off = gone.filter { named(it)?.canAdd != true }.mapNotNull { id -> named(id)?.name ?: then.firstOrNull { it.itemId == id }?.name }
-    val unnamed = gone.size - changed.size - off.size
+    val (over, out) = gone.mapNotNull(::named).filter { it.isSoldOut }.partition { it.batch?.isOpen == false }
+    val off =
+        gone.mapNotNull { id ->
+            val item = named(id)
+            if (item?.canAdd == true || item?.isSoldOut == true) null else item?.name ?: then.firstOrNull { it.itemId == id }?.name
+        }
+    val unnamed = gone.size - changed.size - over.size - out.size - off.size
+    val soldOut = if (out.isEmpty()) null else "${listed(out.map { it.name })} ${if (out.size > 1) "are" else "is"} sold out right now."
+    // A batch whose orders closed, or were stopped, didn't run out.
+    val closed = if (over.isEmpty()) null else "${listed(over.map { it.name })} can't be ordered right now."
     val lost =
         when {
             off.isNotEmpty() -> "${listed(off, unnamed)} ${if (off.size + unnamed > 1) "aren't" else "isn't"} available any more."
@@ -123,7 +134,7 @@ private fun StorefrontContent.missingWords(
             1 -> "${changed.single()} has other choices now. Add it from the menu."
             else -> "${listed(changed)} have other choices now. Add them from the menu."
         }
-    return listOfNotNull(lost, other).joinToString(" ")
+    return listOfNotNull(soldOut, closed, lost, other).joinToString(" ")
 }
 
 /** "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted. */

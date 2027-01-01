@@ -204,8 +204,8 @@ export interface NeighborhoodPulse {
 export type AIDraftType =
   | 'gig' | 'listing' | 'post' | 'mail_summary' | 'support_train' | 'pickup_schedule'
   | 'moment' | 'letter' | 'christmas_card' | 'action'
-  // One idea nearby (`finding_things`), for an app that lists "idea" in `cards`.
-  | 'idea';
+  // Both use IdeaAnswer. An app advertises each supported card separately.
+  | 'idea' | 'order';
 
 /** A Support Train the assistant has the story for; the start flow drafts the rest. */
 export interface SupportTrainChatDraft {

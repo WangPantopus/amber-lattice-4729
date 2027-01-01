@@ -490,6 +490,7 @@ public final class GigDetailViewModel {
         if viewerIsWorker, let previous = rawGig,
            !Self.matchesStartAssignment(gig, previous)
            || (assignmentPending && previous.acceptedAt == nil)
+           || (previous.status == "assigned" && previous.scheduledStart != gig.scheduledStart)
            || (previous.status == "in_progress" && gig.status == "assigned")
            || (previous.startedAt != nil && gig.startedAt != previous.startedAt)
            || gig.words?.photoRequired != previous.words?.photoRequired
@@ -2156,48 +2157,57 @@ public extension GigDetailViewModel {
         }
     }
 
-    /// Worker's "I'm on it" — `worker-ack` with `starting_now`.
-    @discardableResult
-    func sendWorkerAck() async -> String? {
-        guard showWorkerAck else { return nil }
-        do {
-            let _: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(gigId: gigId, body: WorkerAckBody(status: "starting_now"))
-            )
-            await refreshSilently()
-            return nil
-        } catch {
-            return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
-        }
+    struct WorkerAckTarget: Identifiable, Equatable {
+        public let id: String
+        let assignment: WorkerAckBody.Assignment
     }
 
-    /// Worker's "Running late" — `worker-ack` with `running_late` plus
-    /// an ETA (1–480 min) and optional note (gigs.js:5838).
+    /// Capture what the worker saw, including when they first opened the delay sheet.
+    var workerAckTarget: WorkerAckTarget? {
+        guard !assignmentPending, writeIdentityIsCurrent, canReportRunningLate || showWorkerAck,
+              let gig = rawGig, gig.id == gigId, gig.acceptedBy == currentUserId else { return nil }
+        return WorkerAckTarget(id: proofSession, assignment: .init(gig))
+    }
+
+    /// Both "I'm on it" and "Running late" can race a new assignment or another device's update.
     @discardableResult
-    func sendRunningLate(etaMinutes: Int, note: String?) async -> String? {
+    func sendWorkerAck(_ target: WorkerAckTarget, etaMinutes: Int? = nil, note: String? = nil) async -> String? {
         let changed = "Reopen the task to check your update."
-        guard canReportRunningLate, writeIdentityIsCurrent, !assignmentPending, !Task.isCancelled,
-              let original = rawGig else { return changed }
+        guard target == workerAckTarget, etaMinutes == nil ? showWorkerAck : canReportRunningLate,
+              !Task.isCancelled, let original = rawGig else { return changed }
         let foreground = foregroundID
-        let session = proofSession
         func current() -> Bool {
-            foregroundID == foreground && proofSession == session
+            foregroundID == foreground && proofSession == target.id
                 && !assignmentPending && writeIdentityIsCurrent && !Task.isCancelled
                 && rawGig.map { Self.matchesStartAssignment($0, original) } == true
         }
+        let status = etaMinutes == nil ? "starting_now" : "running_late"
+        let body = WorkerAckBody(status: status, etaMinutes: etaMinutes, note: note, expectedAssignment: target.assignment)
         do {
-            let response: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(
-                    gigId: gigId,
-                    body: WorkerAckBody(status: "running_late", etaMinutes: etaMinutes, note: note)
-                )
-            )
-            guard current(), response.success == true, response.workerAckStatus == "running_late" else { return changed }
+            let request = GigsEndpoints.workerAck(gigId: gigId, body: body) { [weak self] in
+                guard self?.foregroundID == foreground, self?.workerAckTarget == target, !Task.isCancelled else {
+                    throw CancellationError()
+                }
+            }
+            let response: WorkerAckResponse = try await api.request(request)
+            guard current(), response.success == true, response.workerAckStatus == status else { return changed }
             await refreshSilently(whileCurrent: current)
-            guard current(), rawGig?.workerAckStatus == "running_late", rawGig?.workerAckEtaMinutes == etaMinutes else { return changed }
+            guard current(), rawGig?.workerAckStatus == status,
+                  etaMinutes == nil || rawGig?.workerAckEtaMinutes == etaMinutes else { return changed }
             return nil
         } catch {
             guard current() else { return changed }
+            if case APIError.clientError(status: 409, message: _) = error {
+                // The displayed assignment is stale. Hide its actions until another read succeeds.
+                endAssignment()
+                assignmentPending = true
+                await load()
+                return changed
+            }
+            if shouldShow(error, silently: true) {
+                state = .error(message: changed)
+                return changed
+            }
             return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
         }
     }

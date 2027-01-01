@@ -18,6 +18,9 @@ final class CrewDaysTabModel {
     /// This server has the page that helps to fill the coming days.
     private(set) var canGrow = false
     private var askedToGrow = false
+    /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
+    private(set) var teamNames: [String: String]?
+    private var askedForTeams = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -27,12 +30,22 @@ final class CrewDaysTabModel {
 
     func load() async {
         do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId)))
+            let list: CrewDayListDTO = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
+            }
+            phase = .loaded(list)
+            if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
         } catch is CancellationError {
             return
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    /// A pull reads the list, and asks for the teams again if their answer never came.
+    func refresh() async {
+        await load()
+        await lookForTeams()
     }
 
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
@@ -41,6 +54,20 @@ final class CrewDaysTabModel {
         askedToGrow = true
         let now: CrewDayGrowDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
         canGrow = now != nil
+    }
+
+    /// Asked once: most businesses have one crew, and then there is no way in. Where there is one, the names are read again
+    /// each time the list is, since a team may have been made or renamed meanwhile.
+    func lookForTeams() async {
+        guard phase.value?.canEdit == true, !askedForTeams || teamNames != nil else { return }
+        askedForTeams = true
+        do {
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+            teamNames = page.on ? Dictionary(page.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil
+        } catch {
+            // Refused (an older server): no teams here. No answer: what was read before stands, and it is asked again.
+            if (error as? APIError)?.isPlainNo == true { teamNames = nil } else { askedForTeams = teamNames != nil }
+        }
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -91,7 +118,7 @@ struct CrewDaysTabView: View {
     var body: some View {
         Group {
             if let list = model.phase.value {
-                CrewDayColumns(onRefresh: model.load) { sections(list) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(list) }
             } else {
                 CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") {
                     writing = $0
@@ -103,6 +130,7 @@ struct CrewDaysTabView: View {
         .readsAgain(every: .seconds(45)) {
             await model.load()
             await model.lookForGrowing()
+            await model.lookForTeams()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -116,6 +144,12 @@ struct CrewDaysTabView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.crewList")
+    }
+
+    /// Everything is there but payouts: enough to offer to a shared street, where both sides read that booking isn't open yet.
+    private var isOnlyUnpaid: Bool {
+        guard let list = model.phase.value, list.canEdit else { return false }
+        return list.readiness.missing == ["set_up_payouts"] && list.readiness.documentsVerified == true
     }
 
     private func new(_ start: CrewDayStart) {
@@ -136,17 +170,9 @@ struct CrewDaysTabView: View {
         }
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         // What the crew has comes first, then homes looking for one, then making another day.
-        if !list.requests.isEmpty {
-            // A server that doesn't say whether this crew may offer decides by itself.
-            let missing = (list.readiness.canOffer ?? (list.readiness.documentsVerified != false)) ? nil
-                : list.readiness.offerText ?? "You can send an offer once Pantopus has checked your documents."
-            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake, missing: missing) } }
-                .crewDaySection(.trailing, 5)
-        } else if let note = list.requestsNote, !note.isEmpty {
-            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
-        }
-        if canMake, !isEmpty { gap.crewDaySection(.leading, 2) }
-        if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
+        needsYou(list, canMake: canMake)
+        streets(list, canMake: canMake)
+        if canMake, !isEmpty { gap.crewDaySection(.leading, 4) }
         if !list.active.isEmpty {
             // Above the days: a long list would hide it.
             if model.canGrow {
@@ -157,10 +183,51 @@ struct CrewDaysTabView: View {
             days("Open", list.active).crewDaySection(.leading, 4)
         }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
+        if model.teamNames != nil {
+            CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
         over(list)
         if isEmpty, canMake { firstTime }
+    }
+
+    /// Enough homes say yes, and this crew can open its day: that waits for the crew like a home that wants an answer.
+    private func isReady(_ offer: CrewDayProposalDTO?) -> Bool {
+        offer?.canOpen == true && offer?.isEnough == true
+    }
+
+    /// What this crew still needs before it may offer. A server that doesn't say decides by itself.
+    private func missing(_ list: CrewDayListDTO) -> String? {
+        if list.readiness.canOffer ?? (list.readiness.documentsVerified != false) { return nil }
+        return list.readiness.offerText ?? "You can send an offer once Pantopus has checked your documents."
+    }
+
+    @ViewBuilder
+    private func needsYou(_ list: CrewDayListDTO, canMake: Bool) -> some View {
+        let ready = list.requests.filter { isReady($0.myOffer) }
+        if !ready.isEmpty || !list.needsYou.isEmpty {
+            group("Needs you") {
+                ForEach(ready) { street($0, canMake: canMake, missing: missing(list)) }
+                ForEach(list.needsYou) { day in
+                    CrewDayDayRow(day: day) { open(.crewDay(.crewDay(businessId: model.businessId, dayId: day.id))) }
+                }
+            }
+            .crewDaySection(.leading, 3)
+        }
+    }
+
+    @ViewBuilder
+    private func streets(_ list: CrewDayListDTO, canMake: Bool) -> some View {
+        let waiting = list.requests.filter { !isReady($0.myOffer) }
+        if !waiting.isEmpty {
+            group("Streets that want a crew") { ForEach(waiting) { street($0, canMake: canMake, missing: missing(list)) } }
+                .crewDaySection(.trailing, 5)
+        } else if list.requests.isEmpty, let note = list.requestsNote, !note.isEmpty {
+            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
+        }
     }
 
     @ViewBuilder
@@ -240,9 +307,13 @@ struct CrewDaysTabView: View {
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
-            if canMake, street.canOffer, missing == nil {
+            let offers = canMake && street.canOffer && missing == nil
+            // A shared street takes offers of a crew that can't be paid yet, too.
+            if offers || (street.pool != nil && street.canOffer && isOnlyUnpaid) {
                 PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
                     .accessibilityIdentifier("crewDay.street.offer")
+            }
+            if offers {
                 GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             } else if canMake, street.myOffer == nil {
                 if street.canOffer, let missing { CrewDayQuietLine(icon: .info, text: missing) }
@@ -261,29 +332,37 @@ struct CrewDaysTabView: View {
 
     /// This crew's offer to the street, and what it can still do about it.
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
-        CrewDayStateCard(
-            tone: offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+        // Enough homes said yes: that is the news, no longer that the offer was sent.
+        let enough = isReady(offer) ? offer.worksText : nil
+        return CrewDayStateCard(
+            tone: isReady(offer) ? "good" : offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
+            title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
-            CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
-            if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
-            if offer.can?.confirm == true {
-                PrimaryButton(title: "Check your calendar") {
-                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
-                }
-                .accessibilityIdentifier("crewDay.street.check")
-            } else if offer.waitsForPantopus, offer.can?.decline == true {
-                // Its yes comes later, but its calendar and a no are there already.
-                GhostButton(title: "Check your calendar") {
-                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
-                }
-                .accessibilityIdentifier("crewDay.street.check")
+            let team = offer.teamId.flatMap { model.teamNames?[$0] }
+            CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
+            // On a street that shares its offers how many fit would be taken for how many said yes.
+            if !offer.isPooled, let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
+            if offer.isPooled, offer.status == "pending" {
+                if enough == nil { CrewDayQuietLine(icon: .thumbsUp, text: offer.worksText ?? CrewDayPooledWords.fewYet) }
+                // Why it can't be opened; where it can, the button says enough.
+                if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
+            }
+            let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
+            if offer.can?.confirm == true || isReady(offer) {
+                PrimaryButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
+                    .accessibilityIdentifier("crewDay.street.check")
+            } else if offer.canOpen || (offer.waitsForPantopus && offer.can?.decline == true) {
+                // Fewer than it needs said yes so far. Or its yes comes later, but its calendar and a no are there already.
+                GhostButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
+                    .accessibilityIdentifier("crewDay.street.check")
             }
             if offer.can?.withdraw == true {
-                CrewDayQuietButton(title: "Take it back", isBusy: model.withdrawing == offer.id) { Task { await model.withdraw(offer) } }
-                    .accessibilityIdentifier("crewDay.street.withdraw")
+                CrewDayTakeBackButton(asksFirst: offer.isPooled, isBusy: model.withdrawing == offer.id) {
+                    Task { await model.withdraw(offer) }
+                }
+                .accessibilityIdentifier("crewDay.street.withdraw")
             }
         }
     }
@@ -325,16 +404,16 @@ struct CrewDayDayRow: View {
             Text("\(day.dateText), \(day.streetLabel)")
                 .scaledFont(15.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
-            Text("\(day.title), \(day.windowText)").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+            Text([day.title, day.windowText, day.teamName].compactMap(\.self).joined(separator: ", "))
+                .scaledFont(13.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
             Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.s2) { chips }
                 VStack(alignment: .leading, spacing: Spacing.s1) { chips }
             }
             .padding(.top, Spacing.s1)
-            if day.state.key == "forming", let needed = day.minHomes, needed > 0 {
-                CrewDayProgress(committed: min(day.committed, needed), needed: needed).padding(.top, Spacing.s2)
-            }
+            if let bar = CrewDayProgress(day, minHomes: day.minHomes) { bar.padding(.top, Spacing.s2) }
         }
     }
 
@@ -389,6 +468,12 @@ private struct CrewDayDeclineStreetSheet: View {
 struct CrewDayProgress: View {
     let committed: Int
     let needed: Int
+
+    /// What the server's title counts; an older server leaves the counting to the app. Nil once the day is decided.
+    init?(_ day: CrewDayCardDTO, minHomes: Int?) {
+        guard day.state.key == "forming", let needed = day.state.progress?.of ?? minHomes, needed > 0 else { return nil }
+        (committed, self.needed) = (min(day.state.progress?.done ?? day.committed, needed), needed)
+    }
 
     var body: some View {
         HStack(spacing: 6) {

@@ -1,7 +1,9 @@
 'use client';
 
+import { claimBag, isSignedIn, mayOpenBag, meetOwner } from './bagOwner';
 import { whyNot } from './batch';
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMe } from '@/lib/me';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
@@ -27,6 +29,8 @@ export interface BagPickup {
   end: string | null;
   /** Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible". */
   batch?: boolean;
+  /** It can't be had any more, or was for another place. It stays until another is chosen or they say "as soon as possible": never dropped for that. */
+  gone?: boolean;
 }
 
 /** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
@@ -86,8 +90,8 @@ function parse(text: string | null, by: string): Bag {
     const start = typeof kept.pickup?.start === 'string' ? kept.pickup.start : null;
     const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
     const startMs = start ? Date.parse(start) : Number.NaN;
-    // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
-    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}) } : null;
+    // Kept even once passed, so that the bag stays on Schedule and says so.
+    const pickup = start && Number.isFinite(startMs) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}), ...(kept.pickup?.gone === true ? { gone: true } : {}) } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: wayFor(kept, by), pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
@@ -99,6 +103,7 @@ function parse(text: string | null, by: string): Bag {
 }
 
 function textOf(businessId: string): string | null {
+  if (!mayOpenBag(businessId)) return null;
   const kept = inMemory.get(businessId);
   if (kept !== undefined) return kept;
   try {
@@ -123,6 +128,7 @@ function save(businessId: string, bag: Bag): void {
   try {
     if (bag.lines.length === 0 && !bag.offerDeliveryId) window.localStorage.removeItem(storageKey(businessId));
     else window.localStorage.setItem(storageKey(businessId), text);
+    claimBag(businessId, bag.lines.length === 0 && !bag.offerDeliveryId);
     inMemory.delete(businessId);
   } catch {
     inMemory.set(businessId, text);
@@ -141,6 +147,16 @@ function subscribe(tell: () => void): () => void {
     listeners.delete(tell);
     window.removeEventListener('storage', onStorage);
   };
+}
+
+/** The page knows who is signed in: their bag here is shown to them, somebody else's is gone. */
+function bagIsFor(businessId: string, account: string): void {
+  if (!meetOwner(businessId, account)) {
+    inMemory.delete(businessId);
+    try { window.localStorage.removeItem(storageKey(businessId)); } catch { /* Nothing was kept. */ }
+    claimBag(businessId, true);
+  } else if (textOf(businessId)) claimBag(businessId);
+  listeners.forEach((tell) => tell());
 }
 
 export interface NewLine { itemId: string; name: string; quantity: number; optionIds?: string[]; note?: string }
@@ -203,13 +219,16 @@ export function changeLine(businessId: string, key: string, to: { quantity: numb
   });
 }
 
+/** The time as one that has to be chosen again. */
+export const goneOf = (pickup: BagPickup | null): BagPickup | null => (pickup ? { ...pickup, gone: true } : null);
+
 export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: goneOf(bag.pickup), ...UNSAID }));
 }
 
 /** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
@@ -290,6 +309,8 @@ export const linesFor = (lines: BagLine[]): OrderLineInput[] => lines.map((line)
 }));
 
 export function useBag(businessId: string): Bag {
+  const account = useMe({ enabled: isSignedIn() }).data?.id;
+  useEffect(() => { if (account && isSignedIn()) bagIsFor(businessId, String(account)); }, [businessId, account]);
   const get = useCallback(() => bagOf(businessId), [businessId]);
   return useSyncExternalStore(subscribe, get, () => EMPTY);
 }

@@ -53,8 +53,12 @@ async function order(dayId, userId, body = {}) {
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
  */
+const changing = (b) => new CrewDayError(409, 'HOLD_CHANGING', require('./again').lookedInto(b) ? 'Pantopus is looking into this home\'s payment. Go on to the next home.' : b.proposal.letting_go.lost ? 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.'
+  : 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
 async function onItsDay(bookingId, userId, { late = false } = {}) {
-  const { booking, day } = await bookings.crewBooking(bookingId, userId);
+  const read = await bookings.crewBooking(bookingId, userId);
+  const { day } = read;
+  let { booking } = read;
   if (!ON_ROUTE.includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
@@ -62,7 +66,18 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   const today = rules.todayIn(day.timezone);
   if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
+  // A hold that is being let go is none: the bank is asked once more, and then the card that takes its place. Work that began goes on.
+  if (booking.proposal?.letting_go && !booking.started_at) {
+    const free = booking.proposal.date_ask?.state === 'moving' ? null : await money.letGoForSure(booking);
+    if (!free?.gone) throw changing(booking);
+    ({ booking } = free);
+  }
+  // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
+  if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
+  if (booking.proposal?.letting_go && !booking.started_at) throw changing(booking);
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  // It ran out, which only this very tap found, and the bank hasn't answered yet.
+  if (held.proposal?.letting_go && !held.started_at) throw changing(held);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
   return { booking: held, day };
 }
@@ -77,7 +92,8 @@ function etaInstant(value, field) {
 const EARLY_MINUTES = 15;
 /** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
 async function onTheWay(bookingId, userId, body = {}) {
-  const { booking, day } = await onItsDay(bookingId, userId);
+  const { booking: read, day } = await onItsDay(bookingId, userId);
+  let booking = read;
   let start = etaInstant(body.eta_start, 'eta_start');
   let end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
@@ -96,8 +112,10 @@ async function onTheWay(bookingId, userId, body = {}) {
   }
   const moved = booking.status === 'on_the_way';
   if (!moved) mustHaveCover(booking, day);
+  if (!moved) booking = await require('./bankCheck').mustStand(booking);
+  if (!moved && booking.started_at) return booking;
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
-    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) });
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, holdStays);
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -112,6 +130,8 @@ const onRoute = (booking, fields) => ({ proposal: { ...(booking.proposal || {}),
 const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
 // Asked in the write itself: a stop sent in the same moment always wins over starting and finishing.
 const notStopped = (q) => q.is('proposal->stop', null);
+// The same for a card or a date that is changed in the same moment: nobody sets off or begins on a hold that is being let go.
+const holdStays = (q) => q.is('proposal->letting_go', null);
 function notStarted(booking) {
   if (booking.started_at) throw new CrewDayError(409, 'ALREADY_STARTED', 'The work has already started here.');
 }
@@ -164,11 +184,19 @@ function mustHaveCover(booking, day) {
   throw new CrewDayError(409, 'NEEDS_DUTY', 'Nobody at Pantopus is on duty right now, so this visit can\'t start yet. We are looking for somebody. Finish what you have begun.');
 }
 async function startWork(bookingId, userId) {
-  const { booking, day } = await onItsDay(bookingId, userId);
+  const { booking: read, day } = await onItsDay(bookingId, userId);
+  if (read.started_at) return read;
+  mustHaveCover(read, day);
+  if (rules.skipped(read)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
+  const booking = await require('./bankCheck').mustStand(read);
   if (booking.started_at) return booking;
-  mustHaveCover(booking, day);
-  if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, notStopped);
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, (q) => holdStays(notStopped(q)).is('started_at', null)).catch(async (err) => {
+    const now = err.code === 'CHANGED' ? await bookings.loadBooking(bookingId) : null;
+    if (now?.started_at) return null;
+    throw err;
+  });
+  // Another tap was first: begun once, told once.
+  if (!updated) return bookings.loadBooking(bookingId);
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
   return updated;
@@ -275,14 +303,16 @@ async function markDone(bookingId, userId, body = {}) {
   // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
-    done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
+    done_note: require('./extras').inReport(booking, summary), photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
   (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {
     await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
-    await notices.workLate(day, updated).catch(() => {});
+    const told = await notices.workLate(day, updated).catch(() => null);
+    // Staff reads whether the household heard. A guest's email is on its way, which the crew doesn't wait for.
+    Promise.resolve(told?.mailed).then((mailed) => mailed === true || store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'review_not_told', visibleTo: 'operator' })).catch(() => {});
     return updated;
   }
   const telling = require('./review').tell(day, updated.id);
