@@ -68,6 +68,7 @@ export interface CrewDayNearby extends Omit<CrewDayOffer, 'price_options' | 'add
 
 export interface CrewDayAddress { line: string; unit?: string; city: string | null; state: string | null; zip: string | null; latitude?: number; longitude?: number }
 export interface CrewDayPhoto { path: string; url: string }
+export interface CrewDayPhotoOut { paths: string[]; /** The only photo of its report. */ only: string[] }
 /** Extra work that waits for the household's yes. Count down from `expires_at` less `server_now`, never this device's clock. */
 export interface CrewDayExtra {
   id: string; description: string; amount_cents: number; total_cents: number;
@@ -465,6 +466,7 @@ export interface CrewDayHome {
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
 }
 export interface CrewDayHomePage extends CrewDayHome {
+  /** Given to whoever may take a photo out of the report: which ones, and which need another in their place. */ photo_out?: CrewDayPhotoOut | null;
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
   proof?: CrewDayProof['proof'];
   proof_note?: string | null;
@@ -753,6 +755,8 @@ export const cantGetIn = (homeId: string, note: string) => post<Home>(`${home(ho
 export const reportDone = (homeId: string, photoPaths: string[], summary: string, shown?: { proof: Record<string, string[]>; proof_note?: string }) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary, ...shown });
 export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'extra' | 'answer' = 'done') => upload(`${home(homeId)}/uploads`, file, { purpose }, {});
 /** The same for a photo of the crew's. */
+/** One photo out of a report that was sent. `instead`: the one that takes the place of a report's only photo. */
+export const takeOutPhoto = (homeId: string, path: string, instead?: string) => post<Home>(`${home(homeId)}/photos/take-out`, { path, ...(instead ? { photo_paths: [instead] } : {}) });
 export const leaveOutWorkPhoto = (homeId: string, path: string) => post<{ deleting: boolean; in_use: boolean }>(`${home(homeId)}/uploads/left-out`, { path });
 
 // ---- Pantopus ----
@@ -764,6 +768,7 @@ export interface AdminCrewDayProof {
   /** `text` is null for what hasn't happened. */ steps: { key: string; label: string; at: string | null; text: string | null }[]; untold: boolean; reached: { at: string; note: string | null; text: string } | null; can: { tell: boolean; reached: boolean };
 }
 export interface AdminCrewDayVisit {
+  /** The report's photos that can still be taken out; null without a report. */ photo_out?: CrewDayPhotoOut | null; /** What was taken out, for staff alone. Null: it couldn't be read. */ photos_out?: { by: 'crew' | 'pantopus'; at: string; /** A link for an hour, or null when there is none now. */ photo: string | null }[] | null;
   /** How a guest found it, from the first word on. */ guest_rating?: { stars: number; comment: string | null; changed: boolean } | null;
   /** In the list of payments, where a person has to look. */ proof?: AdminCrewDayProof | null;
   /** Who brought this home, written with its first invoice. */ brought_by?: { text: string; unsure?: boolean } | null;
@@ -804,6 +809,7 @@ export interface AdminCrewDayDuty {
 /** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
 export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[]; /** The gate is open for homes on open days, but no day can be opened: why. */ no_new_day?: string | null }
 export interface AdminCrewDayList {
+  /** Stored photos that nothing names, to be read and nothing more. `count` null: nobody looked, or it can't be read. */ photos_not_named?: { count: number | null; text: string; checked_at: string | null; photos: { crew_day_id: string; booking_id: string; title: string | null; sent_for: string | null; since: string }[] };
   /** Season reminders that may not have arrived, the newest first. `text` is the sentence, null when there is none; `count` null: it couldn't be read. Left out by an older server. */ seasons_not_known?: { count: number | null; text: string | null; visits: { booking_id: string; day_id: string; at: string }[] };
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
@@ -969,6 +975,7 @@ export const adminJourney = (from: string, to: string) => get<AdminCrewDayJourne
 export const adminAddCost = (data: { request_id: string; kind: string; cents: number; repeats: boolean; date: string }) => post<{ added: boolean }>(`${admin}/costs`, data);
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
+export const adminTakeOutPhoto = (visitId: string, path: string) => post<AdminCrewDayDetail>(`${admin}/visits/${id(visitId)}/photos/take-out`, { path });
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
 /** `first`: put a home that is in line before the others, with why, or take that back. */
 export const adminLine = (visitId: string, first: boolean, note: string) => post<{ line: AdminCrewDayLine }>(`${admin}/visits/${id(visitId)}/line`, { first, note });

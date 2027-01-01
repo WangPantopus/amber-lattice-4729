@@ -215,14 +215,14 @@ export function Problem({ children }: { children: ReactNode }) {
 }
 
 /** Small pictures that open in full. `lead`: the first is shown large. */
-export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean }) {
+export function Photos({ photos, label, lead = false, under }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean; /** What stands under one picture. */ under?: (photo: crewDays.CrewDayPhoto, i: number) => ReactNode }) {
   if (!photos.length) return null;
   return (
     <ul className="flex flex-wrap gap-2">
       {photos.map((photo, i) => (
         <li key={photo.path} className={!lead ? undefined : i === 0 ? 'w-full' : 'w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.34rem)]'}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a></li>
+          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a>{under?.(photo, i)}</li>
       ))}
     </ul>
   );
