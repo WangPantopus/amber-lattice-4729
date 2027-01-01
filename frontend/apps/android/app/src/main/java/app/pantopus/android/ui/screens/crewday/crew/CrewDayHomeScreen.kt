@@ -8,6 +8,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,14 +35,19 @@ import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayPackageCard
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDayShownPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
+import app.pantopus.android.ui.screens.crewday.LocalCrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
@@ -95,6 +102,7 @@ fun CrewDayHomeScreen(
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             sheet = null
+            viewModel.cancelPhotoCheck()
             done.notice?.let(toast::success)
         }
     }
@@ -103,6 +111,7 @@ fun CrewDayHomeScreen(
         viewModel.clearProblem()
         // Photos of one thing never go out with another.
         if (key in STOP_SHEETS) viewModel.answerPhotos.clear()
+        if (key == CrewDayHomeViewModel.SCOPE) viewModel.clearFound()
         sheet = key
     }
     CrewDayPage(
@@ -114,9 +123,11 @@ fun CrewDayHomeScreen(
         toast,
         crew = true,
         above = {
-            CrewDayUnsentReports(onReport, homeId = viewModel.id)
-            val unread by viewModel.unread.collectAsStateWithLifecycle()
-            CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+            if ((state as? CrewDayUiState.Error)?.closed != true) {
+                CrewDayUnsentReports(onReport, homeId = viewModel.id)
+                val unread by viewModel.unread.collectAsStateWithLifecycle()
+                CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+            }
         },
     ) { home ->
         CrewDayColumn(stands = home.state.key) {
@@ -141,7 +152,16 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
-            HomeFacts(home) { open(it) }
+            CrewDayPackageCard(home.pack) { open(CrewDayHomeViewModel.SCOPE) }
+
+            fun takeable(returning: Boolean): CrewDayPhotoOut? =
+                viewModel.photoReport(home, returning)?.let { report ->
+                    CrewDayPhotoOut(report.shown) { path ->
+                        open(null)
+                        viewModel.reviewPhoto(report, path)
+                    }
+                }
+            HomeFacts(home, takeable(false), takeable(true)) { open(it) }
             val writing by viewModel.writing.collectAsStateWithLifecycle()
             CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
                 CrewDayThread(home.thread, "the household", crewSide = true, writing, onSend = viewModel::send.takeIf { home.canMessage })
@@ -151,7 +171,16 @@ fun CrewDayHomeScreen(
     val home = state.loaded
     val shown = sheet
     if (home != null && shown != null) {
-        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
+        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onStep = ::open) }
+    }
+    val review = viewModel.taking
+    if (review != null && home != null && review.report == viewModel.photoReport(home, review.report.returning)) {
+        DisposableEffect(viewModel, review) { onDispose { viewModel.cancelPhotoCheck(review) } }
+        CrewPane {
+            CrewDayPhotoOutSheet(review, busy != null, problem, {
+                viewModel.cancelPhotoCheck(review)
+            }) { viewModel.takePhotoOut(review) }
+        }
     }
 }
 
@@ -180,6 +209,7 @@ internal val CREW_SHEETS =
     setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") +
         CASE_SHEETS + STOP_SHEETS + ASK_SHEETS
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
+private const val BEFORE_PHOTO = "before"
 private val CREW_STEPS = CREW_SHEETS + SIMPLE_STEPS.keys + setOf("start", "withdraw_extra", "done", ASK_ADDRESS)
 
 /** They stand with the way there, not in the list. */
@@ -198,6 +228,9 @@ private fun HomeSteps(
 ) {
     val known = home.actions.filter { it.key in CREW_STEPS }
     val now = known.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }
+    if (home.has("start") && home.proofNeeded.any { it.key == BEFORE_PHOTO }) {
+        CrewDayCaution("Take the before photo first: it can't be taken later. Add it to your report.", icon = PantopusIcon.Camera)
+    }
     if (now == null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             known.filter { it.key !in TOOLS }.forEach { StepButton(it, busy, onStep = onStep) }
@@ -253,6 +286,8 @@ private fun StepButton(
 @Composable
 private fun HomeFacts(
     home: CrewDayHomeDto,
+    original: CrewDayPhotoOut?,
+    returning: CrewDayPhotoOut?,
     onStep: (String) -> Unit,
 ) {
     if (!home.note.isNullOrBlank() || home.requestPhotos.isNotEmpty()) {
@@ -277,10 +312,12 @@ private fun HomeFacts(
         }
     }
     CrewDayDamageNoted(home.existingDamage)
-    HomeCase(home, onStep)
+    HomeCase(home, returning, onStep)
     if (home.photos.isNotEmpty()) {
         CrewDayCard(title = "Your report") {
-            CrewDayPhotos(home.photos, "Photo of the finished work")
+            CompositionLocalProvider(LocalCrewDayPhotoOut provides original) {
+                CrewDayShownPhotos(home.photos, home.proof, home.proofNote)
+            }
             home.summary?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
     }

@@ -62,7 +62,7 @@ sealed interface CrewDayReportPage {
 
 /**
  * The report of one home's finished work. It opens from what is on the phone, so it works without signal; the server is
- * asked only when nothing is there yet.
+ * asked only when nothing is there yet, and for the photos it wants named after it has turned a report down.
  */
 @HiltViewModel
 class CrewDayReportViewModel
@@ -73,6 +73,7 @@ class CrewDayReportViewModel
         network: NetworkMonitor,
         kept: SavedStateHandle,
     ) : ViewModel() {
+        private val saved = kept
         private val homeId: String = kept.get<String>(CrewDayHomeViewModel.HOME_ID_KEY).orEmpty()
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         val online: StateFlow<Boolean> = network.isOnline
@@ -127,6 +128,15 @@ class CrewDayReportViewModel
             viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
         }
 
+        /**
+         * A report begun before the phone knew which photos this work wants gets their places. Only for one the server turned
+         * down: reading the home's page also counts the household's messages as read, for the whole crew.
+         */
+        private suspend fun learnNamedPhotos() {
+            val wanted = (repository.home(homeId) as? NetworkResult.Success)?.data?.proofNeeded.orEmpty()
+            if (wanted.isNotEmpty()) reports.edit(homeId) { it.copy(proofNeeded = wanted) }
+        }
+
         fun load() {
             viewModelScope.launch {
                 reports.load()
@@ -151,6 +161,13 @@ class CrewDayReportViewModel
 
         fun removePhoto(id: String) = reports.edit(homeId) { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
 
+        fun writeProofNote(note: String) = reports.edit(homeId) { it.copy(proofNote = note.take(PROOF_NOTE_MAX)) }
+
+        /** What the photos being taken or picked show; kept while the camera is in front, then each photo carries it. */
+        fun showing(key: String?) {
+            saved[SHOWING_KEY] = key
+        }
+
         /** Keeps what was picked, or the camera's own [original], which is deleted once it is read. */
         fun addPhotos(
             context: Context,
@@ -158,15 +175,18 @@ class CrewDayReportViewModel
             original: File? = null,
         ) {
             _problem.value = null
-            check.take(context, uris, original, room = { MAX_PHOTOS - (kept()?.photos?.size ?: 0) }) {
+            val room = { MAX_PHOTOS - (kept()?.photos?.size ?: 0) }
+            check.take(context, uris, original, room, shows = saved.get<String>(SHOWING_KEY)) {
                 _problem.value = "A report holds $MAX_PHOTOS photos."
             }
         }
 
         /** They were looked at: now they join the report, and go up with it. */
         fun useChecked() =
-            check.use { file ->
-                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() })) _problem.value = FULL
+            check.use { file, shows ->
+                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() }, shows)) {
+                    _problem.value = FULL
+                }
                 file.delete()
             }
 
@@ -184,7 +204,16 @@ class CrewDayReportViewModel
             viewModelScope.launch { reports.deliver(homeId) }
         }
 
-        fun change() = reports.change(homeId)
+        fun change() {
+            val turnedDown = kept()?.let { it.stage == CrewDayReport.REFUSED && it.proofNeeded.isEmpty() } == true
+            val back = reports.change(homeId)
+            if (turnedDown) {
+                viewModelScope.launch {
+                    back.join()
+                    learnNamedPhotos()
+                }
+            }
+        }
 
         fun discard(then: () -> Unit) {
             check.clear()
@@ -201,6 +230,8 @@ class CrewDayReportViewModel
 
         companion object {
             const val MAX_PHOTOS = 8
+            private const val PROOF_NOTE_MAX = 300
+            private const val SHOWING_KEY = "crewDay.report.showing"
             private const val REPORTED = "reported"
             private const val FULL = "This phone couldn't save it. Free up some space, then try again."
         }

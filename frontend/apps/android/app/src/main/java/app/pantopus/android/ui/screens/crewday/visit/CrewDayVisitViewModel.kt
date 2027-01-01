@@ -446,8 +446,14 @@ class CrewDayVisitViewModel
                     addOnIds = now.request?.addOnIds.orEmpty(),
                     note = now.request?.note.orEmpty(),
                     shares = now.addressShared,
+                    answers = now.pack?.answers.orEmpty().associate { it.key to it.value },
                 ),
             )
+            // A visit's page doesn't carry the crew's questions; the invitation does.
+            if (now.pack == null && now.day.priceOptions.none { it.pack != null }) return
+            viewModelScope.launch {
+                (repository.invitation(now.day.code) as? NetworkResult.Success)?.data?.packages?.let(details::questions)
+            }
         }
 
         fun sendDetails() {

@@ -464,9 +464,15 @@ data class CrewDayHomeDto(
     val photos: List<CrewDayPhotoDto> = emptyList(),
     val summary: String? = null,
     @Json(name = "problem_photos") val problemPhotos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "photo_out") val photoOut: CrewDayPhotoOutDto? = null,
     @Json(name = "net_cents") val netCents: Int? = null,
     val included: List<String> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
+    @Json(name = "package") val pack: CrewDayPackageDto? = null,
+    /** Which photos the report needs one of each; empty for most work. Then what was shown, or why one is missing. */
+    @Json(name = "proof_needed") val proofNeeded: List<CrewDayProofKeyDto> = emptyList(),
+    val proof: List<CrewDayProofDto> = emptyList(),
+    @Json(name = "proof_note") val proofNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -641,6 +647,8 @@ data class CrewDayDetailDto(
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
     /** Another job took places of this day away. Null: every place the crew set still fits. */
     val places: CrewDayPlacesDto? = null,
+    /** Which homes still fit a day whose kinds take different times. */
+    val mix: CrewDayMixDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
     /** Null from a server where nobody can join at the truck. */
@@ -755,6 +763,21 @@ data class CrewDayAskedDateAnswerBody(
     val note: String? = null,
 )
 
+/** A sent report's photos, for whoever may take one out again. [only]: those that go only with another in their place. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhotoOutDto(
+    val paths: List<String> = emptyList(),
+    /** An omitted list leaves the replacement requirement unknown. */
+    val only: List<String>? = null,
+)
+
+/** One photo to take out of a sent report; [photoPaths]: the one that takes its place, or none. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhotoOutBody(
+    val path: String,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
 /** Every step on a home answers that home. */
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeResponse(
@@ -797,6 +820,13 @@ data class CrewDayLateBody(
 data class CrewDayPriceBody(
     @Json(name = "total_cents") val totalCents: Int,
     val scope: String,
+    /** What this home takes, the way there included; left out, its kind's own. */
+    val minutes: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMixDto(
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)
@@ -872,6 +902,9 @@ data class CrewDayDoneBody(
     val summary: String,
     /** When the phone took the photos, kept beside the time the report arrived. It decides nothing. */
     @Json(name = "captured_at") val capturedAt: String? = null,
+    /** Which photos show what, by the keys the home's page asked for; [photoPaths] stays the list of all of them. */
+    val proof: Map<String, List<String>>? = null,
+    @Json(name = "proof_note") val proofNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
