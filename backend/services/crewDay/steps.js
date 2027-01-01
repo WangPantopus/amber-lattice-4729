@@ -108,6 +108,7 @@ function visit(booking, day) {
   out.push(free ? step('paid', 'Nothing to pay', null, 'done')
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
       : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
+        : booking.status === 'done' && require('./debits').waiting(booking.bank_debit) ? step('paid', 'Payment is waiting', 'Bank payment is unavailable.', 'now')
         : again.checking(booking) ? step('paid', 'We\'re checking your payment', 'Please don\'t pay a second time.', 'now')
           : failed && (again.waits(booking) || again.bankAsks(booking)) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
           : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
