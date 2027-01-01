@@ -33,18 +33,25 @@ extension CrewDayVisitDTO {
 }
 
 private extension CrewDayVisitDTO {
+    /// Completed work can still be paid when new reservations are closed. A walk-up must already have joined.
+    var canReviewExistingCard: Bool {
+        switch status {
+        case "payment_failed": !hasWalkUp || walkUp?.state == "joined"
+        case "booked", "on_the_way": !hasWalkUp && paidRoutes?.open == true
+        default: false
+        }
+    }
+
     /// This exception starts a new typed setup only where the same numbered, payable action still exists.
     var offersTypedEntry: Bool {
         guard isGuest == false, !day.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               visit.date?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false, !state.key.isEmpty,
-              paidRoutes?.open == true, !waitsForBank, problem?.status != "open",
-              ["booked", "on_the_way", "payment_failed"].contains(status), tries?.contains("card") == true,
+              canReviewExistingCard, !waitsForBank, problem?.status != "open", tries?.contains("card") == true,
               actions.filter({ $0.key == "fix_card" }).count == 1, !actions.contains(where: { $0.key == "approve_extra" }),
               let terms = yes?.card, terms.totalCents > 0, terms.currency == "usd",
               !terms.shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !terms.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if let pay, pay.with != "pay" || pay.totalCents != terms.totalCents { return false }
-        if let walkUp { return walkUp.state == "asking" && status == "booked" && walkUp.totalCents == terms.totalCents }
         return agreement != nil
     }
 
