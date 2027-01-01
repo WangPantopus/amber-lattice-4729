@@ -877,7 +877,7 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
   const [bookings, asked, days, stand] = await Promise.all([
     // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
     every('bookings', () => supabaseAdmin.from('Booking').select(`id, start_at, end_at, guard_start, guard_end${withTeams ? ', host_user_id' : ''}`).eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
-      .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
+      .or(teams.bookingOverlap(start, end))),
     every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
       .lt('scheduled_start_at', end).gt('scheduled_end_at', start)),
     every('days', () => supabaseAdmin.from('CrewDay').select(`id, title, service_date, window_start, window_end, timezone, assigned_user_ids${more}`).eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
@@ -909,7 +909,9 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
   }
   const jobs = [
     ...bookings.map((b) => { const [first, last] = [b.guard_start || b.start_at, b.guard_end || b.end_at]; const around = Date.parse(first) < Date.parse(b.start_at) || Date.parse(last) > Date.parse(b.end_at);
-      const job = timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last); return job && b.host_user_id ? { ...job, host: String(b.host_user_id) } : job; }),
+      const job = timed(b.id, around ? 'Booking, with the time around it' : 'Booking', first, last);
+      const host = teams.hostOf(b, businessUserId);
+      return job && host ? { ...job, host } : job; }),
     ...asked.map((d) => timed(d.id, 'Accepted request', d.scheduled_start_at, d.scheduled_end_at)),
     ...days.map((d) => { const span = placed(d, d.timezone); return span && { id: d.id, what: d.title, ...span, team: d.assigned_user_ids || [], ...whose(d), ...asBefore(d) }; }),
     ...moved.values(),
