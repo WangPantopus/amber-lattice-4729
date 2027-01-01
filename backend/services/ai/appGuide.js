@@ -20,6 +20,8 @@ const SECTION_SLUGS = ['today', 'your-home', 'risk', 'block', 'money', 'civic'];
 
 // screen → [URL template, what it needs, label the app shows when the model gives none]
 const SCREENS = {
+  // This opens the public chooser. Neither a home nor text from the conversation goes in its URL.
+  pickup_search: ['pantopus://pickup', 'pickup_search', 'Browse local pickups'],
   today: ['pantopus://today', null, 'Open Today'],
   place: ['pantopus://place', null, 'Open Place'],
   place_home: ['pantopus://place/{id}', 'home', 'Open this home'],
@@ -106,6 +108,7 @@ const ID_WORDS = {
 
 /** Why this person or app can't have a screen's button, in words for the model, or null when they can. */
 function screenClosed(entry, ctx) {
+  if (entry[1] === 'pickup_search' && !ctx.pickupSearch) return "This app can't open pickup search.";
   if (entry[1] && entry[1].includes('plans') && ctx.plansEnabled === false) return "Plans aren't available for this person.";
   if (entry[1] && entry[1].includes('mailbox') && !isLaunchFeatureEnabled('mailbox')) return "Mail isn't available in the app yet.";
   if (entry[1] && entry[1].startsWith('cards') && !areLaunchFeaturesEnabled(['mailbox', 'holiday_cards'])) return "Christmas cards aren't available in the app yet.";
@@ -165,7 +168,10 @@ function screenWithIds(name) {
  */
 function buttonRule(ctx = {}) {
   const screens = SCREEN_NAMES.filter((name) => !screenClosed(SCREENS[name], ctx)).map(screenWithIds);
-  return `- Buttons: to put a button under your reply that opens a screen in the app, end the reply with a last line of its own: [[button: screen]], or [[button: screen, id]] when the screen needs an id (for example [[button: wallet]] or [[button: post, <the post's id>]]). To choose the button's words, add them last in quotes: [[button: notification_settings, "Open notification settings"]]. They see the button, never the line, so write your whole answer above it and don't mention the button. Use one when your answer sends them to that screen to do something ("open notification settings", "see who asked to join"); never instead of answering, or for something they didn't ask about. At most two, each on its own line. Screens: ${screens.join(', ')}. Ids come from your tools or the screen context; a home id can be left out, and the button then opens their default home.`;
+  const pickup = ctx.pickupSearch
+    ? '- For “What can I still get near me this week?” or browsing local pickups by day, use [[button: pickup_search]]. They choose their town or ZIP and day on the page. Do not ask for a street or GPS, guess a location, or claim availability. Keep a named offer’s own link. For outings with friends or family use Plans.\n'
+    : '';
+  return `${pickup}- Buttons: to put a button under your reply that opens a screen in the app, end the reply with a last line of its own: [[button: screen]], or [[button: screen, id]] when the screen needs an id (for example [[button: wallet]] or [[button: post, <the post's id>]]). To choose the button's words, add them last in quotes: [[button: notification_settings, "Open notification settings"]]. They see the button, never the line, so write your whole answer above it and don't mention the button. Use one when your answer sends them to that screen to do something ("open notification settings", "see who asked to join"); never instead of answering, or for something they didn't ask about. At most two, each on its own line. Screens: ${screens.join(', ')}. Ids come from your tools or the screen context; a home id can be left out, and the button then opens their default home.`;
 }
 
 /** What a button line asks for, as runShowLink takes it: [[button: screen, id, second id or section, "label"]]. */
@@ -285,6 +291,7 @@ function buttonLink(line, ctx) {
   if (slot && !isUuid(asked[slot]) && isUuid(ctx.defaultHomeId)) asked[slot] = ctx.defaultHomeId;
   const made = runShowLink(asked, ctx);
   if (!made.link) return made;
+  if (asked.screen === 'pickup_search') return { ...made, line: '[[button: pickup_search]]' };
   const parts = [asked.screen, asked.id, asked.home_id, asked.section, asked.design, asked.card, asked.label ? `"${asked.label.replace(/["\]]/g, '')}"` : null].filter(Boolean);
   return { ...made, line: `[[button: ${parts.join(', ')}]]` };
 }
@@ -316,6 +323,7 @@ function runShowLink(args, ctx) {
   if (closed) return { error: closed };
   const url = linkFor(args.screen, args.id, { home: args.home_id, section: args.section, design: args.design, card: args.card });
   if (!url) return { error: 'That screen needs a valid id from your tools or the screen context.' };
+  if (args.screen === 'pickup_search') return { link: { label: entry[2], url }, shown: true };
   const label = typeof args.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 40) : entry[2];
   // The chat adds what to do next, from what the person has seen of the reply so far.
   return { link: { label, url }, shown: true };

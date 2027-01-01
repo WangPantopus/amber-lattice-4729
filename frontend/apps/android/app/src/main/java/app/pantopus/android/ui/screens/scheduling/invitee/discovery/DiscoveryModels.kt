@@ -48,6 +48,8 @@ data class SlotPickerArgs(
     val hostName: String?,
     val durationMin: Int?,
     val locationIcon: PantopusIcon,
+    /** Only offered for an active service on its public booking page. */
+    val waitlistService: PublicEventTypeView? = null,
     /**
      * The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
      * person's own, so it has none.

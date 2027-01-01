@@ -19,8 +19,10 @@ const cards = require('./cards');
 const { CrewDayError } = rules;
 // Before the work: the hold went and nobody can say that its bank ended it. Its home confirms its card again.
 const LOST = 'hold_lost';
+// The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
+const CONFIRM = 'card_confirm';
 /** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
-const lookedInto = (b) => Boolean(b?.proposal?.letting_go?.told_at);
+const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -84,6 +86,8 @@ function approved(b) {
 /** A yes is on record and the bank's answer isn't: nobody can say yet whether money moved, and nobody pays a second time. */
 /** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
 const asksBank = (b) => Boolean(b.proposal?.letting_go);
+/** Its card is being asked this very moment, before the work: nobody has refused it, and nothing is held yet. Whatever an earlier card did is no news now. */
+const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.hold_state !== 'placed' && !asksBank(b) && require('./money').claimLive(b.hold_claimed_at);
 const checking = (b, now = Date.now()) => (b.status === 'done' && asksBank(b)) || (b.status === 'payment_failed' && (asksBank(b) || (approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS)));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
@@ -156,4 +160,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LOST, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

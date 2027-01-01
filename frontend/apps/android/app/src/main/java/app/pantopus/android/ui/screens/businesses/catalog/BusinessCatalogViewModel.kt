@@ -91,6 +91,14 @@ class BusinessCatalogViewModel
         private val _toast = MutableStateFlow<BusinessCatalogToast?>(null)
         val toast: StateFlow<BusinessCatalogToast?> = _toast.asStateFlow()
 
+        /** The item's count as it is now, where a save was refused because it had moved; the form takes it once. */
+        private val _countNow = MutableStateFlow<CatalogCountNow?>(null)
+        internal val countNow: StateFlow<CatalogCountNow?> = _countNow.asStateFlow()
+
+        internal fun countTaken() {
+            _countNow.value = null
+        }
+
         private val _access = MutableStateFlow(BusinessCatalogAccess(isChecking = true))
         val access: StateFlow<BusinessCatalogAccess> = _access.asStateFlow()
 
@@ -259,6 +267,27 @@ class BusinessCatalogViewModel
             }
         }
 
+        /** Writes how many there are of each, unless something was sold since they looked; then the catalog says the number it is. */
+        fun keepCounts(counts: List<Pair<BusinessCatalogItemRow, Int>>) {
+            val open = counts.filter { (row, _) -> row.stockLeft != null && row.id !in _stockWorking.value }
+            if (open.isEmpty()) return
+            _stockWorking.update { it + open.map { (row, _) -> row.id } }
+            viewModelScope.launch {
+                var problem: String? = null
+                var kept = 0
+                open.forEach { (row, count) ->
+                    when (val result = orders.keepCount(businessId, row.id, count, row.stockLeft ?: 0)) {
+                        is NetworkResult.Success -> kept += 1
+                        is NetworkResult.Failure -> problem = message(result.error)
+                    }
+                    _stockWorking.update { it - row.id }
+                }
+                val kind = if (problem == null) BusinessCatalogToastKind.Success else BusinessCatalogToastKind.Error
+                _toast.value = BusinessCatalogToast(keptWords(open, kept, problem), kind)
+                fetch()
+            }
+        }
+
         private suspend fun fetch(request: Int = ++fetchGeneration) {
             val categoriesResult = repo.categories(businessId)
             if (request != fetchGeneration) return
@@ -330,7 +359,10 @@ class BusinessCatalogViewModel
                 onDone(false)
                 return
             }
-            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) { repo.updateItem(businessId, itemId, draft.asRequest()) }
+            _countNow.value = null
+            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) {
+                repo.updateItem(businessId, itemId, draft.asRequest()).also { _countNow.value = countNowOf(itemId, it) }
+            }
         }
 
         /** `DELETE …/catalog/items/:itemId` — archives the item. */

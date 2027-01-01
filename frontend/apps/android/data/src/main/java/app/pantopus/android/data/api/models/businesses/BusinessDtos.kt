@@ -149,6 +149,31 @@ data class BusinessGeoPoint(
     val lng: Double? get() = longitude ?: legacyLng
 }
 
+/** Dashboard comparison only. These fields confer no authority to start work or pay. */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationPlanDto(
+    val revision: Int? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    val tier: String? = null,
+    val reason: String? = null,
+    val features: List<LocationPlanFeatureDto>? = null,
+    @Json(name = "billing_owner") val billingOwner: String? = null,
+    @Json(name = "paid_through") val paidThrough: String? = null,
+    @Json(name = "trial_ends_at") val trialEndsAt: String? = null,
+    val paused: Boolean? = null,
+    @Json(name = "cancel_at_period_end") val cancelAtPeriodEnd: Boolean? = null,
+    @Json(name = "next_tier") val nextTier: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LocationPlanFeatureDto(
+    val key: String,
+    val label: String,
+    val tier: String,
+    val included: Boolean,
+    val reason: String,
+)
+
 /** A single `BusinessLocation` row. */
 @JsonClass(generateAdapter = true)
 data class BusinessLocationDto(
@@ -174,7 +199,11 @@ data class BusinessLocationDto(
     @Json(name = "is_open_now") val isOpenNow: Boolean? = null,
     @Json(name = "is_customer_facing") val isCustomerFacing: Boolean? = null,
     @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
+    @Json(name = "location_plan") val locationPlan: BusinessLocationPlanDto? = null,
 ) {
+    val currentLocationPlan: BusinessLocationPlanDto?
+        get() = locationPlan?.takeIf { it.revision == 181 && it.locationId == id && it.features != null }
+
     /**
      * A home-based business's location that the public sees only approximately (the API's rule:
      * `home_based_private` without "show exact location"), so it gets no directions.
@@ -366,6 +395,8 @@ data class BusinessCatalogItemDto(
     @Json(name = "low_stock") val lowStock: Boolean? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
+    /** Where orders are accepted right away, one with this waits for the shop. */
+    @Json(name = "looks_first") val looksFirst: Boolean? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto>? = null,
     /** The locations it is sold at; null is every one. */
@@ -481,12 +512,20 @@ data class BusinessDashboardResponse(
     @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto? = null,
     /** Orders waiting to be accepted; only for a person with `orders.manage`. */
     @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
+    /** Pickups due today or late, in the shop's time zone. */
+    @Json(name = "pickup_waiting") val pickupWaiting: BusinessPickupWaitingDto? = null,
     /** Customers who asked for their money back and wait; only for a person who may refund. */
     @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
     /** People who asked for a table and wait; only for a person who may answer. */
     @Json(name = "table_requests") val tableRequests: BusinessTableRequestsDto? = null,
     /** Streets that want a Crew Day this business could run; only for a person who may set one up. */
     @Json(name = "crew_day_requests") val crewDayRequests: BusinessCrewDayRequestsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessPickupWaitingDto(
+    val count: Int = 0,
+    val line: String = "",
 )
 
 @JsonClass(generateAdapter = true)

@@ -9,6 +9,7 @@
  *                                                     `gift_card_id` or `gift_card_code` (Phase C1) also on create
  *   POST  /:businessId/orders                         place an order (signed in, or a guest paying by card)
  *   GET   /:businessId/orders                         the business's queue (orders.manage)
+ *   GET   /:businessId/pickup-day                     one pickup day counted, ?day=2026-12-27 (orders.manage)
  *   GET   /:businessId/orders/:orderId                one order (orders.manage)
  *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
@@ -252,6 +253,16 @@ businessRouter.get('/:businessId/orders', privateAnswer, verifyToken, async (req
       await permsOf(req), await giftView(req)));
   } catch (err) {
     sendError(res, err, 'Order queue error');
+  }
+});
+
+// One pickup day counted: what was picked up and who came back since (services/businessCommerce/pickupDay.js).
+businessRouter.get('/:businessId/pickup-day', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    res.json(await require('../services/businessCommerce/pickupDay').read(req.params.businessId, req.query.day ? String(req.query.day) : null));
+  } catch (err) {
+    sendError(res, err, 'Pickup day error');
   }
 });
 

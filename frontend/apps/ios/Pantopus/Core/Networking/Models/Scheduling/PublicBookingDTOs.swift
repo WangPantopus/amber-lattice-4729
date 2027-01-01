@@ -49,6 +49,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let color: String?
     public let durations: [Int]?
     public let defaultDuration: Int?
+    /// In-memory choice only. An opening must still match the service and the offered interval.
+    var selectedDuration: Int?
     public let locationMode: String?
     public let locationDetail: String?
     public let priceCents: Int?
@@ -76,6 +78,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public var whereText: String?
     /// The customer's address goes with the booking: it is done at theirs.
     public var addressNeeded: Bool?
+    /// The service terms shown with the offered times, when supplied by the server.
+    public var termsRevision: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -104,6 +108,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case refundText = "refund_text"
         case whereText = "where_text"
         case addressNeeded = "address_needed"
+        case termsRevision = "terms_revision"
     }
 }
 
@@ -203,10 +208,15 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
     public var requestedHostId: String?
     /// One session of a package they bought, in place of paying.
     public var creditId: String?
+    public var termsRevision: String?
+    /// The account reviewing the booking, independent of the recipient. A guest explicitly sends null.
+    public var expectedActorId: JSONValue?
 
     enum CodingKeys: String, CodingKey {
         case address
         case requestedHostId = "requested_host_id"
+        case termsRevision = "terms_revision"
+        case expectedActorId = "expected_actor_id"
         case creditId = "credit_id"
         case offerRedemptionId = "offer_redemption_id"
         case startAt = "start_at"
