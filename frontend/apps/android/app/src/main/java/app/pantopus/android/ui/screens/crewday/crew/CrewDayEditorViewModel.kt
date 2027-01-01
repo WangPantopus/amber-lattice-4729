@@ -165,8 +165,8 @@ data class CrewDayEditorUi(
     val route: CrewDayNextRouteDto? = null,
     /** Null: the business runs one crew, or teams aren't open. */
     val teams: CrewTeamsDto? = null,
-    /** A refused team must be read again before another save or offer. */
-    val retryTeams: Boolean = false,
+    /** After a refusal the crew must choose again, even when only one team remains. */
+    val replacingTeam: Boolean = false,
     /** The saved day's status, and the team and things it was saved with; null for a new one. */
     val savedStatus: String? = null,
     val savedTeam: String? = null,
@@ -174,11 +174,13 @@ data class CrewDayEditorUi(
 ) {
     fun can(field: String): Boolean = editable == null || field in editable
 
-    /** The picked team, or for a new day the only one there is. */
+    val retryTeams: Boolean get() = replacingTeam && teams == null
+
+    /** Only a first submission can rely on the new day's single team by default. */
     val team: CrewTeamDto?
         get() {
             val all = teams?.teams ?: return null
-            val picked = form.teamId ?: return all.singleOrNull()?.takeIf { savedStatus == null }
+            val picked = form.teamId ?: return all.singleOrNull()?.takeIf { savedStatus == null && !replacingTeam }
             return all.firstOrNull { it.id == picked }
         }
 
@@ -187,13 +189,14 @@ data class CrewDayEditorUi(
         get() {
             val all = teams?.teams ?: return false
             if (savedStatus != null && savedStatus !in TEAM_OPEN) return false
-            return all.size > 1 || (form.teamId != null && team == null) || team?.equipmentIds?.isNotEmpty() == true
+            return replacingTeam || all.size > 1 || (form.teamId != null && team == null) || team?.equipmentIds?.isNotEmpty() == true
         }
 
     val missingTeam: String?
         get() {
             val mustSay = savedStatus == null || savedStatus in TEAM_PICKS
-            return "Pick which team goes.".takeIf { mustSay && (teams?.teams?.size ?: 0) > 1 && team == null }
+            val needsChoice = replacingTeam || (mustSay && (teams?.teams?.size ?: 0) > 1)
+            return "Pick which team goes.".takeIf { needsChoice && team == null }
         }
 
     /** The date check's answer is for these: the hours, and the team with its things. */
@@ -246,6 +249,7 @@ private fun CrewDayEditorUi.keep(): String =
         .put("tax", tax)
         .put("street", street)
         .put("other_work", otherWork)
+        .put("replacing_team", replacingTeam)
         .toString()
 
 /** The day as the server has it, with what [keep] wrote over it; null when that can't be read. */
@@ -264,6 +268,7 @@ private fun CrewDayEditorUi.typed(
             tax = typed.getString("tax"),
             street = typed.getString("street"),
             otherWork = typed.getBoolean("other_work"),
+            replacingTeam = typed.optBoolean("replacing_team"),
         )
     }.getOrNull()
 
@@ -367,7 +372,7 @@ class CrewDayEditorViewModel
             if (error.crewDayCode != "TEAM_NEEDED") return say(error.crewDayMessage, error.crewDayField)
             kept[STEP_KEY] = WORK
             // A rejected choice is no longer usable, even if the next read never arrives.
-            ui { it.copy(teams = null, retryTeams = true, form = it.form.copy(teamId = null, equipmentIds = null)) }
+            ui { it.copy(teams = null, replacingTeam = true, form = it.form.copy(teamId = null, equipmentIds = null)) }
             reloadTeams()
         }
 
@@ -393,9 +398,12 @@ class CrewDayEditorViewModel
                     }
                 is NetworkResult.Success -> {
                     val page = result.data.takeIf { it.on && it.teams.isNotEmpty() }
-                    ui { it.copy(teams = page, retryTeams = false) }
-                    val message = if (_state.value.loaded?.missingTeam != null) "Pick which team goes." else "Check the day before saving."
-                    say(message, TEAM_FIELD)
+                    ui { it.copy(teams = page) }
+                    if (page == null) {
+                        say("No teams are available. Your changes are still here.")
+                    } else {
+                        say("Pick which team goes.", TEAM_FIELD)
+                    }
                 }
             }
         }
@@ -872,7 +880,7 @@ class CrewDayEditorViewModel
 
         /** For a saved day only a change is sent, so nothing is taken back by saving. */
         private fun CrewDayForm.withoutUnchangedTeam(ui: CrewDayEditorUi): CrewDayForm {
-            val same = ui.savedStatus != null && teamId == ui.savedTeam && equipmentIds == ui.savedEquipment
+            val same = !ui.replacingTeam && ui.savedStatus != null && teamId == ui.savedTeam && equipmentIds == ui.savedEquipment
             return if (same) copy(teamId = null, equipmentIds = null) else this
         }
 

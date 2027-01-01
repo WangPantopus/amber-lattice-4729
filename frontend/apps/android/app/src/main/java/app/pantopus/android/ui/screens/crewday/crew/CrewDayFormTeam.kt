@@ -25,7 +25,7 @@ internal fun CrewDayFormTeam(
         CrewSheetHeading("Who goes")
         CrewDayProblem(refused?.text)
     }
-    if (page.teams.size > 1 || ui.team == null) {
+    if (ui.replacingTeam || page.teams.size > 1 || ui.team == null) {
         Column(
             modifier = Modifier.selectableGroup().testTag("crewDay.form.team"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
