@@ -54,6 +54,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -411,18 +412,22 @@ open class CrewDayCrewRepository
             photoPaths: List<String>,
             summary: String,
             capturedAt: String? = null,
+            guard: AuthenticatedDispatchGuard? = null,
             proof: Map<String, List<String>>? = null,
             proofNote: String? = null,
         ): NetworkResult<CrewDayHomeDto> =
-            homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt, proof, proofNote)) }
+            homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt, proof, proofNote), guard) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,
             jpeg: ByteArray,
             /** `done`, `extra` for something found on the way, or `answer` to a problem. */
             purpose: String = "done",
+            guard: AuthenticatedDispatchGuard? = null,
         ): NetworkResult<String> =
-            crewDayCall { api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg)).path }
+            crewDayCall {
+                api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg), guard).path
+            }
 
         private suspend inline fun stepOf(crossinline call: suspend () -> CrewDayStepResponse): NetworkResult<CrewDayStep> =
             crewDayCall {
