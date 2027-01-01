@@ -129,6 +129,8 @@ fun CrewDayBoardScreen(
             sheet = null
             routeDate = null
         }
+        // Sharing is all that is left to open for whoever only sees the money.
+        if (day?.onlyMoney == true && sheet != CrewDayBoardSheet.Share) sheet = null
     }
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
@@ -208,7 +210,9 @@ fun CrewDayBoardScreen(
                     group.homes.forEach { home -> HomeRow(home) { guarded.onOpenHome(home.id, null) } }
                 }
             }
-            if (page.groups.all { it.homes.isEmpty() } && page.status == "open" && page.stands) {
+            // Whoever only sees the money isn't told of the homes, and so not that there are none.
+            val empty = !page.onlyMoney && page.groups.all { it.homes.isEmpty() }
+            if (empty && page.status == "open" && page.stands) {
                 NoHomes(page) { open(CrewDayBoardSheet.Share) }
             }
             route?.let { RouteTime(it, severalDates = page.routes.size > 1) }
