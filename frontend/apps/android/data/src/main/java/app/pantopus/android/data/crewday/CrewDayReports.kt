@@ -7,11 +7,13 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.network.NetworkMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -35,6 +37,143 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+
+// The phone's own words on a report that waits or was turned down.
+private const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
+private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
+private const val NOT_TAKEN = "No report is taken for this home any more."
+private const val NOT_YET = "Something else has to happen at this home first. Your report goes by itself once it can."
+
+private fun CrewDayHomeDto.stopFor(
+    account: String,
+    businessId: String,
+    reason: String,
+    title: String,
+    note: String,
+    until: String?,
+): CrewDayKeptStop =
+    CrewDayKeptStop(
+        account,
+        id,
+        businessId,
+        label,
+        reason,
+        title,
+        note.trim(),
+        System.currentTimeMillis(),
+        manager = managerPhone,
+        until = until,
+    )
+
+/** A home's own page doesn't name the kind of work, and no page the number of its stop: the day and the list did. */
+private fun CrewDayMornings.withWhatWasKnown(home: CrewDayMorningHome): CrewDayMorningHome {
+    val before = kept.value.firstOrNull { it.homeId == home.homeId } ?: return home
+    return home.copy(service = home.service ?: before.service, more = before.more, n = before.n)
+}
+
+private fun CrewDayMornings.lookAfterKept(context: Context) {
+    val times = kept.value.flatMap { it.ends() }.toSet()
+    if (times.isEmpty()) return
+    CrewDayReportWorker.lookAfter(context)
+    CrewDayReportWorker.lookAfterAt(context, times)
+}
+
+/** The end of that home's day, as its page or the kept home says it; null: nobody said. Also for work that has begun. */
+private fun CrewDayMornings.endOf(home: CrewDayHomeDto): String? =
+    home.onDay?.until
+        ?: home.reportByAt
+        ?: midnightAfter(home.serviceDate, home.day?.timezone)
+        ?: kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
+
+/** Under the reports disk lock. A failed write must never count as a saved pause. */
+private suspend fun CrewDayReportStore.saveNow(
+    homeId: String,
+    all: MutableStateFlow<Map<String, CrewDayReport>>,
+    saved: MutableMap<String, CrewDayReport>,
+    halts: CrewDayStops,
+    account: () -> String?,
+): Boolean {
+    // Every write is trimmed: a page left open must not put back what went at midnight.
+    val now = Instant.now()
+    all.update { reports ->
+        val here = reports[homeId] ?: return@update reports
+        val kept = here.asOf(now)
+        reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.stripped() else kept)
+    }
+    val report = all.value[homeId]
+    return if (report != null && report.accountId != account()) {
+        // Begun as its person was signing out: it goes, unwritten.
+        all.update { it - homeId }
+        false
+    } else if (report == null || saved[homeId] == report) {
+        true
+    } else {
+        withContext(Dispatchers.IO) { runCatching { save(report) } }
+            .onSuccess { saved[homeId] = report }
+            .onFailure { Timber.w(it, "Couldn't keep a Crew Day report on this phone") }
+            .isSuccess
+    }
+}
+
+private fun CrewDayReport.pausedBy(stop: CrewDayKeptStop?): CrewDayReport =
+    if (stop?.accountId == accountId && stage == CrewDayReport.WAITING) copy(stage = CrewDayReport.WRITING, problem = null) else this
+
+/** Under the same home's delivery lock. Preserve the work, including any uncertain earlier attempt. */
+private suspend fun MutableStateFlow<Map<String, CrewDayReport>>.keepDraft(
+    stop: CrewDayKeptStop,
+    keep: suspend (String) -> Boolean,
+): Boolean {
+    val id = stop.homeId
+    update { reports ->
+        val report = reports[id] ?: return@update reports
+        reports + (id to report.pausedBy(stop))
+    }
+    return keep(id)
+}
+
+/** Neither acknowledging a refusal nor taking a stop back is permission to send a report. */
+private suspend fun CrewDayStops.dismiss(
+    stop: CrewDayKeptStop,
+    reports: MutableStateFlow<Map<String, CrewDayReport>>,
+    keep: suspend (String) -> Boolean,
+    current: () -> Boolean,
+): Boolean {
+    if (!current()) return false
+    val saved = reports.keepDraft(stop, keep)
+    draftSaved(stop.homeId, saved)
+    if (!saved || stop.homeId in saving.value) return false
+    return remove(stop.homeId) { current() && reports.value[it.homeId]?.stage != CrewDayReport.WAITING }
+}
+
+/** The phone keeps that home as one of a day that is still going on; [opened]: and its worker opened it. */
+private fun List<CrewDayMorningHome>.stillOn(
+    homeId: String,
+    opened: Boolean = false,
+): Boolean {
+    val now = Instant.now()
+    return any { it.homeId == homeId && (it.opened || !opened) && !it.isLate(now) }
+}
+
+/**
+ * Sends only while [holds], asked here and again by the client at every attempt, since it may renew the sign-in or send
+ * again by itself. Null: held back, and nothing can have left. Once an attempt may have gone out, its answer counts.
+ */
+private suspend fun <T> whileItHolds(
+    holds: () -> Boolean,
+    send: suspend (AuthenticatedDispatchGuard) -> NetworkResult<T>,
+): NetworkResult<T>? {
+    if (!holds()) return null
+    var held = false
+    val guard =
+        AuthenticatedDispatchGuard {
+            held = !holds()
+            check(!held)
+        }
+    val answer = send(guard)
+    // A 401 to the only attempt there was is a clear no.
+    val refused = guard.attempts == 1 && (answer as? NetworkResult.Failure)?.error == NetworkError.Unauthorized
+    return answer.takeUnless { held && (guard.attempts == 0 || refused) }
+}
 
 /**
  * A report that arrived. The server takes a home's report once: [another], someone else on the route had reported this
@@ -111,6 +250,7 @@ class CrewDayReports
 
         /** What became of stops that arrived, by home. */
         val heardStops: StateFlow<Map<String, String>> = halts.heard
+        val stopSaving = halts.saving
 
         fun readStop(homeId: String) = halts.forget(homeId)
 
@@ -134,7 +274,7 @@ class CrewDayReports
             asked: CrewDayReadTicket,
         ) {
             load()
-            keepMornings(homes.map(::withWhatWasKnown), asked) { it.dayId == dayId }
+            keepMornings(homes.map(ahead::withWhatWasKnown), asked) { it.dayId == dayId }
         }
 
         /** A home was just read. One whose work stopped, or that isn't on this person's route any more, goes. */
@@ -144,13 +284,7 @@ class CrewDayReports
             asked: CrewDayReadTicket,
         ) {
             load()
-            keepMornings(listOfNotNull(home?.let(::withWhatWasKnown)), asked) { it.homeId == homeId }
-        }
-
-        /** A home's own page doesn't name the kind of work, and no page the number of its stop: the day and the list did. */
-        private fun withWhatWasKnown(home: CrewDayMorningHome): CrewDayMorningHome {
-            val before = ahead.kept.value.firstOrNull { it.homeId == home.homeId } ?: return home
-            return home.copy(service = home.service ?: before.service, more = before.more, n = before.n)
+            keepMornings(listOfNotNull(home?.let(ahead::withWhatWasKnown)), asked) { it.homeId == homeId }
         }
 
         /** This person's own stops at that crew were read: they take the place of every kept home the list speaks for. */
@@ -177,7 +311,7 @@ class CrewDayReports
             val after = ahead.kept.value.map { it.homeId }.toSet()
             val gone = (before.filterNot { it in after } + stopped).toSet() - named
             if (gone.isNotEmpty()) lost(gone)
-            lookAfterKept()
+            ahead.lookAfterKept(context)
         }
 
         /** Asks for them anew. No answer changes nothing; off the team, all of that crew's goes. What was written is kept elsewhere. */
@@ -203,13 +337,6 @@ class CrewDayReports
             losses.incrementAndGet()
             halts.withoutNumber(homes + listOfNotNull(crew))
             strip { it.homeId in homes || it.businessId == crew }
-        }
-
-        private fun lookAfterKept() {
-            val times = ahead.kept.value.flatMap { it.ends() }.toSet()
-            if (times.isEmpty()) return
-            CrewDayReportWorker.lookAfter(context)
-            CrewDayReportWorker.lookAfterAt(context, times)
         }
 
         /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
@@ -252,7 +379,7 @@ class CrewDayReports
             if (!stillStands(asked)) return
             halts.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet()) { stillStands(asked) }
             ahead.keep(me, homes.filterNot { halts.isLost(it.homeId, it.businessId) }, { stillStands(asked) }, replaced)
-            lookAfterKept()
+            ahead.lookAfterKept(context)
         }
 
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
@@ -298,8 +425,8 @@ class CrewDayReports
                 saved.clear()
                 saved.putAll(kept)
                 _sent.value = emptyMap()
-                all.value = kept.mapValues { it.value.asOf(now) }
                 halts.load(me)
+                all.value = kept.mapValues { (id, report) -> report.asOf(now).pausedBy(halts.kept.value[id]) }
                 ahead.load(me)
                 loadedFor = me
             }
@@ -344,35 +471,38 @@ class CrewDayReports
             reason: String,
             title: String,
             note: String,
-        ) {
-            load()
-            val me = account() ?: return
-            val until = endOf(home)
-            hold(
-                CrewDayKeptStop(
-                    me,
-                    home.id,
-                    businessId,
-                    home.label,
-                    reason,
-                    title,
-                    note.trim(),
-                    System.currentTimeMillis(),
-                    manager = home.managerPhone,
-                    until = until,
-                ),
-            )
-            CrewDayReportWorker.lookAfter(context)
-            mine(home.id)?.let { CrewDayReportWorker.lookAfterAt(context, setOf(it.end())) }
-            sendStop(home.id)
+        ) = halts.pressing(home.id) {
+            val asked = beforeReading()
+            val me = asked.account ?: return@pressing
+            // Leaving the sheet cannot cancel the two local saves halfway through.
+            withContext(NonCancellable) {
+                load()
+                if (!isAskers(asked) || mine(home.id) != null) return@withContext
+                hold(home.stopFor(me, businessId, reason, title, note, ahead.endOf(home)))
+                turn(home.id).withLock { mine(home.id)?.let { pause(it) } }
+                if (!isAskers(asked)) return@withContext
+                CrewDayReportWorker.lookAfter(context)
+                mine(home.id)?.let { CrewDayReportWorker.lookAfterAt(context, setOf(it.end())) }
+                sendStop(home.id)
+            }
         }
 
-        /** The end of that home's day, as its page or the kept home says it; null: nobody said. Also for work that has begun. */
-        private fun endOf(home: CrewDayHomeDto): String? =
-            home.onDay?.until
-                ?: home.reportByAt
-                ?: midnightAfter(home.serviceDate, home.day?.timezone)
-                ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
+        private suspend fun pause(stop: CrewDayKeptStop) {
+            halts.draftSaved(stop.homeId, all.keepDraft(stop, ::keep))
+        }
+
+        /** Retry only the failed local writes. A Stop the server accepted is never sent again by this button. */
+        fun retrySaving(stop: CrewDayKeptStop) {
+            val asked = beforeReading()
+            val id = stop.homeId
+            scope.launch {
+                turn(id).withLock {
+                    if (!isAskers(asked) || mine(id) != stop) return@withLock
+                    pause(stop)
+                    halts.retrySaving(stop) { isAskers(asked) && mine(id) == stop }
+                }
+            }
+        }
 
         /** More words for a stop that hasn't arrived. */
         fun addToStop(
@@ -381,19 +511,23 @@ class CrewDayReports
         ) {
             scope.launch {
                 // Waits for a try under way: what already arrived can't be changed here any more.
-                turn(homeId).withLock { mine(homeId)?.let { hold(it.copy(note = note.trim())) } }
+                turn(homeId).withLock {
+                    if (homeId in stopSaving.value) return@launch
+                    mine(homeId)?.let { hold(it.copy(note = note.trim())) }
+                }
                 sendStop(homeId)
             }
         }
 
         fun trySendingStop(homeId: String) = sendStop(homeId)
 
-        /** Not stopped after all, or a refusal that was read. A finished report of the same home that waited behind it goes on. */
-        fun takeBackStop(homeId: String) {
+        /** Acknowledgment and take-back both leave any earlier report in writing. */
+        fun dismissStop(stop: CrewDayKeptStop) {
+            val asked = beforeReading()
+            val id = stop.homeId
             scope.launch {
-                CrewDayReportWorker.cancelStop(context, homeId)
-                turn(homeId).withLock { halts.remove(homeId) }
-                resume()
+                val removed = turn(id).withLock { halts.dismiss(stop, all, ::keep) { isAskers(asked) && mine(id) == stop } }
+                if (removed) CrewDayReportWorker.cancelStop(context, id)
             }
         }
 
@@ -423,7 +557,7 @@ class CrewDayReports
             load()
             val me = account() ?: return
             _sent.update { it - home.id }
-            val until = endOf(home)
+            val until = ahead.endOf(home)
             all.update { reports ->
                 if (reports[home.id]?.accountId == me) return@update reports
                 val report =
@@ -479,16 +613,23 @@ class CrewDayReports
             photoId: String,
         ): ByteArray? = all.value[homeId]?.let { report -> withContext(Dispatchers.IO) { store.photo(report, photoId) } }
 
-        /** Finished: kept first, then sent. False: the phone couldn't keep it, and it is still being written. */
-        suspend fun send(homeId: String): Boolean {
-            move(homeId, CrewDayReport.WAITING)
-            if (!keep(homeId)) {
-                move(homeId, CrewDayReport.WRITING)
-                return false
+        /** A fresh tap on the current draft. Null if a stop or another change interrupted review. */
+        suspend fun send(reviewed: CrewDayReport): Boolean? {
+            val id = reviewed.homeId
+            val asked = beforeReading()
+            if (reviewed.stage == CrewDayReport.WAITING || mine(id) != null || halts.isPressed(id)) return null
+            return turn(id).withLock {
+                val same = stillStands(asked) && reviewed.accountId == account() && all.value[id] === reviewed
+                if (!same || mine(id) != null || halts.isPressed(id)) return@withLock null
+                move(id, CrewDayReport.WAITING)
+                if (!keep(id)) {
+                    move(id, CrewDayReport.WRITING)
+                    return@withLock false
+                }
+                CrewDayReportWorker.schedule(context, id)
+                scope.launch { deliver(id) }
+                true
             }
-            CrewDayReportWorker.schedule(context, homeId)
-            scope.launch { deliver(homeId) }
-            return true
         }
 
         /** Back to writing, unless it is on its way right now. */
@@ -583,9 +724,15 @@ class CrewDayReports
         private suspend fun deliverNow(homeId: String): Delivery {
             load()
             return turn(homeId).withLock {
-                // The stop goes first. Until it is through, or taken back, nothing says that this home's work was finished.
+                // Save the draft before even an urgent Stop reply. A delivery that saw a Stop never sends a report.
                 val stop = mine(homeId)
-                if (stop != null && !sent(stop)) return@withLock if (mine(homeId)?.problem == null) Delivery.LATER else Delivery.DONE
+                if (stop != null) {
+                    pause(stop)
+                    if (stopSaving.value[homeId]?.arrived == true) return@withLock Delivery.DONE
+                    if (sent(stop) || mine(homeId)?.problem != null) return@withLock Delivery.DONE
+                    return@withLock Delivery.LATER
+                }
+                if (halts.isPressed(homeId)) return@withLock Delivery.LATER
                 val report = all.value[homeId]?.takeIf { it.stage == CrewDayReport.WAITING && it.accountId == account() }
                 if (report == null) {
                     Delivery.DONE
@@ -612,49 +759,68 @@ class CrewDayReports
         }
 
         /** Sends the photos that aren't up yet; null once all are, and the report itself can go. */
-        private suspend fun photosUp(report: CrewDayReport): Delivery? {
-            val running = runsNow(report.homeId)
+        private suspend fun photosUp(
+            report: CrewDayReport,
+            /** Whether it may still go; asked again after every wait. */
+            holds: () -> Boolean,
+        ): Delivery? {
             for (photo in report.photos.filter { it.path == null }) {
-                // Its day ended while the photos went up: the next try asks first.
-                if (mine(report.homeId) != null || running != runsNow(report.homeId)) return Delivery.LATER
-                val jpeg = photo(report.homeId, photo.id) ?: return refuse(report.homeId, UNREADABLE)
-                when (val up = repository.uploadWorkPhoto(report.homeId, jpeg)) {
-                    is NetworkResult.Success -> arrived(report.homeId, photo.id, up.data)
-                    is NetworkResult.Failure -> return failed(report.homeId, up.error)
-                }
+                if (!holds()) return Delivery.LATER
+                photoUp(report.homeId, photo.id, holds)?.let { return it }
             }
-            // Stopped while the photos went up: the stop goes first.
-            return Delivery.LATER.takeIf { mine(report.homeId) != null || running != runsNow(report.homeId) }
+            return Delivery.LATER.takeIf { !holds() }
         }
 
-        /** The phone keeps that home as one of a day that is still going on. */
-        private fun runsNow(homeId: String): Boolean {
-            val now = Instant.now()
-            return ahead.kept.value.any { it.homeId == homeId && !it.isLate(now) }
+        /** Null once that photo is up. */
+        private suspend fun photoUp(
+            homeId: String,
+            photoId: String,
+            holds: () -> Boolean,
+        ): Delivery? {
+            val jpeg = photo(homeId, photoId)
+            // Reading it took its time, also where it turned out unreadable.
+            if (!holds()) return Delivery.LATER
+            if (jpeg == null) return refuse(homeId, UNREADABLE)
+            val up = whileItHolds(holds) { repository.uploadWorkPhoto(homeId, jpeg, guard = it) } ?: return Delivery.LATER
+            return when (up) {
+                is NetworkResult.Success -> {
+                    arrived(homeId, photoId, up.data)
+                    null
+                }
+                is NetworkResult.Failure -> failed(homeId, up.error)
+            }
         }
 
         /**
          * Nothing leaves the phone before the server has said that this home is still this person's, its photos neither: also on its
-         * day, since they may have been moved since the phone last heard. Null: it is theirs.
+         * day, since they may have been moved since the phone last heard. Null: it is theirs. An answer overtaken by a loss or another
+         * sign-in counts for nothing, and the next try asks anew.
          */
-        private suspend fun stillTheirs(report: CrewDayReport): Delivery? =
-            when (val asked = repository.myStop(report.homeId)) {
-                is NetworkResult.Success -> answered(report, asked.data)
+        private suspend fun stillTheirs(
+            report: CrewDayReport,
+            asked: CrewDayReadTicket,
+        ): Delivery? {
+            val answer = repository.myStop(report.homeId)
+            if (!stillStands(asked)) return Delivery.LATER
+            return when (answer) {
+                is NetworkResult.Success -> answered(report, answer.data)
                 // An older server doesn't know the question. Any other answer is none.
-                is NetworkResult.Failure -> if (asked.error.code == NOT_THERE) byItsPage(report) else Delivery.LATER
+                is NetworkResult.Failure -> if (answer.error.code == NOT_THERE) byItsPage(report, asked) else Delivery.LATER
             }
-
-        /** Its worker opened it, and its day isn't over. */
-        private fun openedToday(homeId: String): Boolean {
-            val now = Instant.now()
-            return ahead.kept.value.any { it.homeId == homeId && it.opened && !it.isLate(now) }
         }
 
-        private suspend fun byItsPage(report: CrewDayReport): Delivery? =
-            when (val home = repository.home(report.homeId)) {
+        private suspend fun byItsPage(
+            report: CrewDayReport,
+            asked: CrewDayReadTicket,
+        ): Delivery? {
+            val home = repository.home(report.homeId)
+            // Its no counts no more than the first answer would.
+            if (!stillStands(asked)) return Delivery.LATER
+            return when (home) {
                 is NetworkResult.Success -> null
                 is NetworkResult.Failure -> failed(report.homeId, home.error)
             }
+        }
 
         /** What the server said to a report that is still here. A word this app doesn't know: it waits. */
         private suspend fun answered(
@@ -669,7 +835,7 @@ class CrewDayReports
                     refuse(report.homeId, NOT_TAKEN, closed = !answer.mine)
                 }
                 // Tried from here on its own day: sending it again is safe, and the answer says which report the household sees.
-                "done" -> if (report.tried && openedToday(report.homeId)) null else arrivedBefore(report)
+                "done" -> if (report.tried && ahead.kept.value.stillOn(report.homeId, opened = true)) null else arrivedBefore(report)
                 "wait" -> {
                     mark(report.homeId) { it.copy(problem = NOT_YET) }
                     Delivery.LATER
@@ -688,11 +854,36 @@ class CrewDayReports
         }
 
         private suspend fun deliver(report: CrewDayReport): Delivery {
-            (stillTheirs(report) ?: photosUp(report))?.let { return it }
-            val now = all.value[report.homeId] ?: return Delivery.DONE
+            val asked = beforeReading()
+            // Before the question: a day that ends while the server is asked has it asked anew.
+            val running = ahead.kept.value.stillOn(report.homeId)
+            stillTheirs(report, asked)?.let { return it }
+            // The server's yes holds while the report still waits here, no stop is waiting for this home (it goes first), its day
+            // is as it was and nothing was lost.
+            val holds = {
+                all.value[report.homeId]?.let { it.stage == CrewDayReport.WAITING && it.accountId == asked.account } == true &&
+                    mine(report.homeId) == null && !halts.isPressed(report.homeId) &&
+                    running == ahead.kept.value.stillOn(report.homeId) && stillStands(asked)
+            }
+            return photosUp(report, holds) ?: reportUp(report.homeId, holds)
+        }
+
+        /** The report itself, once its photos are up. */
+        private suspend fun reportUp(
+            homeId: String,
+            holds: () -> Boolean,
+        ): Delivery {
+            val now = all.value[homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
+            // Writing that took its time too.
+            val done = whileItHolds(holds) { repository.reportDone(now.homeId, paths, now.summary, now.capturedAt, it) }
+            // Held back before anything could leave: nothing is noted as tried. A send that may have left keeps its note.
+            if (done == null) {
+                mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
+                return Delivery.LATER
+            }
+            return when (done) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
                     val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)
@@ -763,32 +954,12 @@ class CrewDayReports
         /** Writes the report as it is now, if the disk has it differently. */
         private suspend fun keep(homeId: String): Boolean =
             disk.withLock {
-                // Every write is trimmed: a page left open must not put back what went at midnight.
-                val now = Instant.now()
-                all.update { reports ->
-                    val here = reports[homeId] ?: return@update reports
-                    val kept = here.asOf(now)
-                    reports + (homeId to if (halts.isLost(homeId, here.businessId)) kept.stripped() else kept)
-                }
-                val report = all.value[homeId]
-                if (report != null && report.accountId != account()) {
-                    // Begun as its person was signing out: it goes, unwritten.
-                    all.update { it - homeId }
-                    false
-                } else if (report == null || saved[homeId] == report) {
-                    true
-                } else {
-                    withContext(Dispatchers.IO) { runCatching { store.save(report) } }
-                        .onSuccess { saved[homeId] = report }
-                        .onFailure { Timber.w(it, "Couldn't keep a Crew Day report on this phone") }
-                        .isSuccess
-                }
+                store.saveNow(homeId, all, saved, halts, ::account)
             }
 
         private fun turn(homeId: String) = deliveries.getOrPut(homeId) { Mutex() }
 
         internal companion object {
-            private const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
             const val SERVER_FAULT = 500
             private val REFUSALS = 400 until SERVER_FAULT
 
@@ -798,8 +969,5 @@ class CrewDayReports
             private const val NOT_THERE = 404
             private const val NOT_ON_ROUTE = "NOT_ON_ROUTE"
             private const val NOT_ON_TEAM = "NOT_ON_TEAM"
-            private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
-            private const val NOT_TAKEN = "No report is taken for this home any more."
-            private const val NOT_YET = "Something else has to happen at this home first. Your report goes by itself once it can."
         }
     }

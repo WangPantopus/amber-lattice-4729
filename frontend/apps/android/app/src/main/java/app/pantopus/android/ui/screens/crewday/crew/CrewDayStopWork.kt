@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayMorningHome
+import app.pantopus.android.data.crewday.CrewDayStopSaving
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -244,8 +245,14 @@ internal fun UnsentStop(
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     var adding by rememberSaveable(stop.homeId) { mutableStateOf(false) }
     var asking by rememberSaveable(stop.homeId) { mutableStateOf(false) }
+    val issues by viewModel.saving.collectAsStateWithLifecycle()
+    val issue = issues[stop.homeId]
+    if (issue != null) {
+        SaveStop(stop, issue, viewModel)
+        return
+    }
     if (stop.problem != null) {
-        StopRefused(stop) { viewModel.takeBackStop(stop.homeId) }
+        StopRefused(stop) { viewModel.acknowledgeStop(stop) }
         return
     }
     val trying = stop.homeId in sending
@@ -271,7 +278,7 @@ internal fun UnsentStop(
                 )
                 StopManager(stop.manager)
                 Text(
-                    "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
+                    "Nobody is known to have been told. The stop goes by itself once there is signal. Your report waits for review.",
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextStrong,
                 )
@@ -299,17 +306,58 @@ internal fun UnsentStop(
         CrewPane {
             CrewDaySheet("Take this back?", { asking = false }, "crewDay.unsentStop.takeBack") {
                 CrewDayQuiet("Then this phone doesn't send it any more. If it already got through, Pantopus has it all the same.")
+                CrewDayQuiet("Any report waiting here stays a draft. Open it to review and send it.")
                 CrewDayButton(
                     "Take it back",
                     {
                         asking = false
-                        viewModel.takeBackStop(stop.homeId)
+                        viewModel.takeBackStop(stop)
                     },
                     Modifier.testTag("crewDay.unsentStop.takeBack.button"),
                     CrewDayButtonStyle.Danger,
                 )
                 CrewDayButton("Keep it", { asking = false }, style = CrewDayButtonStyle.Secondary)
             }
+        }
+    }
+}
+
+/** This stays until the saves work, even after the server has replied. No acknowledgment can hide it. */
+@Composable
+private fun SaveStop(
+    stop: CrewDayKeptStop,
+    issue: CrewDayStopSaving,
+    viewModel: CrewDayUnsentReportsViewModel,
+) = CrewDayStateCard(
+    "error",
+    "Stay in the app and contact your crew.",
+    null,
+    Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.stopSaving"),
+    icon = PantopusIcon.TriangleAlert,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        val context = LocalContext.current
+        if (stop.isHurt) {
+            CrewDayButton("Call 911", context::dial911, Modifier.testTag("crewDay.stopSaving.911"), CrewDayButtonStyle.Danger)
+        }
+        CallManager(stop.manager)
+        CrewDayQuiet(
+            when {
+                issue.arrived -> "Pantopus received the stop."
+                stop.problem != null -> "The stop was refused. ${stop.problem}"
+                else -> "We don't know if the stop arrived."
+            },
+        )
+        CrewDayQuiet(
+            if (issue.stopFailed && issue.draftFailed) {
+                "This phone couldn't save the stop or the report change. Closing the app could send the earlier report."
+            } else {
+                "This phone couldn't save all the changes. Retry saving before leaving the app."
+            },
+        )
+        CrewDayButton("Retry saving", { viewModel.retrySaving(stop) }, Modifier.testTag("crewDay.stopSaving.retry"))
+        if (!issue.arrived && stop.problem == null) {
+            CrewDayButton("Try sending the stop now", { viewModel.trySendingStop(stop.homeId) }, style = CrewDayButtonStyle.Secondary)
         }
     }
 }
@@ -344,6 +392,7 @@ private fun StopRefused(
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextStrong,
         )
+        CrewDayQuiet("Any report waiting here stays on this phone. Open it to review and send it.")
         CrewDayButton("OK, I've read it", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
     }
 }
