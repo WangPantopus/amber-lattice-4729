@@ -21,6 +21,7 @@ const logger = require('../../utils/logger');
 const store = require('./store');
 const money = require('./money');
 const cards = require('./cards');
+const lengths = require('./lengths');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -141,6 +142,7 @@ async function ask(booking, day, who, body = {}) {
   return asked;
 }
 
+const FULL = 'That time just filled up. Your visit stays as it is.';
 const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < '12:00' : start >= '12:00');
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /**
@@ -245,6 +247,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   pilot.mustFit(day, to, { field: 'date' });
+  if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const taken = (job) => new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${job.time_text}. Pick another time.`, { field: 'window_start' });
@@ -289,6 +292,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   pilot.mustFit(day, asked.offer);
+  if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   if (await clash(day, asked.offer)) throw taken();
@@ -371,6 +375,12 @@ async function finishMoves() {
       }
       if (lost) {
         await endWaiting(going, day);
+        result.moves_ended += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      // Homes of this day took the minutes there meanwhile.
+      if (!await lengths.hasRoom(day, booking, to)) {
+        await endWaiting(booking, day);
         result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }

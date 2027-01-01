@@ -264,7 +264,7 @@ async function forVisit(booking, day, { facts, taking }) {
     const rows = pricing ? (await store.bookingsByDay([day.id])).get(String(day.id)) || [] : [];
     const [stand, goes] = await Promise.all([read(day, rows), maySee(day, facts, booking.household_user_id)]);
     // The price it was given may be older than the list's.
-    const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rows) && publicly.forNew(day, rows).key !== 'closed';
+    const same = pricing && option?.price_cents === booking.price_cents && publicly.isOpenFor(day, rows, booking.option_id) && publicly.forNew(day, rows).key !== 'closed';
     return { compare: same && goes ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, listed) : null };
   }) || none;
 }

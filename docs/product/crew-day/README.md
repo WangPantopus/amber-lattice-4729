@@ -75,6 +75,11 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
     Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
     that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
+    Off (`CREW_DAY_MIXED_LENGTHS`): short and long homes on one day. The day keeps which mixes of its kinds fit, each home in one
+    free stretch, and the database lets nobody in beyond them. Then a free place goes to the first in line whom it fits; a home that
+    needs a longer one keeps its rank, reads why at 9 AM or 5 PM, and comes before anybody new (`backend/services/crewDay/lengths.js`).
+    On such a day a home that moves away gives its time back, so it comes back, or joins others of the day on a rain date, only
+    while the time is there: the server says so before anybody agrees, and the database looks at every new date and new hours.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is

@@ -27,6 +27,7 @@ const PARTS = {
   match_me: { setting: 'CREW_DAY_MATCH_ME', name: '"Let Pantopus match me"', pilot: false },
   groups: { setting: 'CREW_DAY_GROUPS', name: 'Several days from one street', pilot: false },
   replacements: { setting: 'CREW_DAY_REPLACEMENTS', name: 'Another home in the place of one that left', pilot: false },
+  mixed_lengths: { setting: 'CREW_DAY_MIXED_LENGTHS', name: 'Short and long homes on one day', pilot: false, text: 'Takes effect once the database counts homes by their length.' },
   least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false },
   accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false },
   calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false },

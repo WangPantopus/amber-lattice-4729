@@ -120,7 +120,9 @@ async function look(day, { exceptId = null, now = Date.now() } = {}) {
   // A place offered to a home that waited in line is promised until its price ends.
   const promised = await bookings().offeredFromLine(rows.filter((b) => b.status === 'price_offered' && Date.parse(b.quote_expires_at) > now).map((b) => b.id));
   const found = await room(day, rows, { now });
-  if (taken + promised >= day.capacity) return { ...found, open: false, reason: 'taken', at: null };
+  // A walk-up is counted with the longest kind.
+  const mixed = require('./lengths').kept(day) && !await require('./lengths').takes(day, { id: exceptId, option_id: null }, { asked: true });
+  if (taken + promised >= day.capacity || mixed) return { ...found, open: false, reason: 'taken', at: null };
   return found;
 }
 
