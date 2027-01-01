@@ -123,6 +123,7 @@ fun BookingDetailScreen(
     val rescheduleNotice by rescheduleViewModel.notice.collectAsStateWithLifecycle()
     val cancel by cancelViewModel.state.collectAsStateWithLifecycle()
     val cancelCommitted by cancelViewModel.committed.collectAsStateWithLifecycle()
+    val cancelNotice by cancelViewModel.notice.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val openChat by viewModel.openChat.collectAsStateWithLifecycle()
     LaunchedEffect(toast) {
@@ -161,6 +162,12 @@ fun BookingDetailScreen(
         if (cancelCommitted) {
             viewModel.refresh()
             cancelViewModel.committedConsumed()
+        }
+    }
+    LaunchedEffect(cancelNotice) {
+        cancelNotice?.let {
+            viewModel.showToast(it)
+            cancelViewModel.noticeConsumed()
         }
     }
 
@@ -215,6 +222,7 @@ fun BookingDetailScreen(
                         currentHostId = d.assignedUserId,
                         offered = d.reassignTo,
                         assigned = d.assignedOption,
+                        reviewed = d.reviewed,
                     )
                 },
                 onReassign = { d ->
@@ -228,6 +236,7 @@ fun BookingDetailScreen(
                         currentHostId = d.assignedUserId,
                         offered = d.reassignTo,
                         assigned = d.assignedOption,
+                        reviewed = d.reviewed,
                     )
                 },
                 onCancel = { d ->
@@ -243,6 +252,7 @@ fun BookingDetailScreen(
                             d.status == BookingStatus.Cancelled ||
                                 d.status == BookingStatus.Declined,
                         choices = d.cancelChoices,
+                        reviewed = d.reviewed,
                     )
                 },
                 onDecline = viewModel::openDecline,
@@ -300,6 +310,7 @@ fun BookingDetailScreen(
                             currentHostId = data.assignedUserId,
                             offered = data.reassignTo,
                             assigned = data.assignedOption,
+                            reviewed = data.reviewed,
                         )
                     },
                 )
