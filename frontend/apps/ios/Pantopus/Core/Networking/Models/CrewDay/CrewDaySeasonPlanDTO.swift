@@ -1,5 +1,5 @@
 //
-//  CrewDaySeasonDTO.swift
+//  CrewDaySeasonPlanDTO.swift
 //  Pantopus
 //
 //  Read-only statements can outlive a plan. Never infer permission to change a plan from the presence of a bill.
@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct CrewDaySeasonDTO: Decodable, Hashable {
+struct CrewDaySeasonPlanDTO: Decodable, Hashable {
     struct Plan: Decodable, Hashable {
         struct Can: Decodable, Hashable {
             let pause: Bool?

@@ -39,7 +39,7 @@ struct CrewDaySeasonView: View {
     }
 
     @ViewBuilder
-    private func sections(_ page: CrewDaySeasonDTO) -> some View {
+    private func sections(_ page: CrewDaySeasonPlanDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayProblemNote(text: model.problem)
             if let text = page.text { CrewDayWords(text: text) }
@@ -63,7 +63,7 @@ struct CrewDaySeasonView: View {
         if !page.cycles.isEmpty { statements(page).crewDaySection(.trailing, 4) }
     }
 
-    private func compare(_ comparison: CrewDaySeasonDTO.Comparison) -> some View {
+    private func compare(_ comparison: CrewDaySeasonPlanDTO.Comparison) -> some View {
         CrewDayPanel(title: "Compare your options", identifier: "crewDay.season.compare") {
             CrewDayWords(text: comparison.text)
             if let quiet = comparison.quietText { CrewDayWords(text: quiet, isQuiet: true) }
@@ -77,7 +77,7 @@ struct CrewDaySeasonView: View {
         }
     }
 
-    private func credits(_ page: CrewDaySeasonDTO) -> some View {
+    private func credits(_ page: CrewDaySeasonPlanDTO) -> some View {
         CrewDayPanel(title: "Credits for homes", identifier: "crewDay.season.credits") {
             CrewDayWords(text: page.credits.text)
             ForEach(Array(page.credits.cycles.enumerated()), id: \.offset) { _, credit in
@@ -99,7 +99,7 @@ struct CrewDaySeasonView: View {
         }
     }
 
-    private func statements(_ page: CrewDaySeasonDTO) -> some View {
+    private func statements(_ page: CrewDaySeasonPlanDTO) -> some View {
         CrewDayPanel(title: "Monthly statements") {
             if let text = page.cyclesText { CrewDayWords(text: text) }
             ForEach(Array(page.cycles.enumerated()), id: \.offset) { _, month in
@@ -118,7 +118,7 @@ struct CrewDaySeasonView: View {
     }
 }
 
-private extension CrewDaySeasonDTO.Plan {
+private extension CrewDaySeasonPlanDTO.Plan {
     var priceLine: String {
         [tierText, "\(CrewDayMoney.text(priceCents)) a month"].compactMap { $0 }.joined(separator: " · ")
     }
