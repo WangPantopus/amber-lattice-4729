@@ -127,7 +127,7 @@ const termsOf = (visit: crewDays.CrewDayVisit) => {
   const { card, date, new_date: dates } = visit.yes ?? {};
   const { pay, agreement, extra } = visit;
   if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
-  return JSON.stringify([visit.bank?.state, visit.bank?.account, visit.bank?.text, card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
+  return JSON.stringify([visit.bank?.state, visit.bank?.account, visit.bank?.text, visit.bank?.shown, visit.bank?.total_cents, card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
     // Another date that is offered or asked for, with its own terms.
     date ? [date.shown, date.total_cents] : null, dates ? Object.entries(dates).map(([day, one]) => [day, one.shown, one.total_cents]) : null]);
 };
