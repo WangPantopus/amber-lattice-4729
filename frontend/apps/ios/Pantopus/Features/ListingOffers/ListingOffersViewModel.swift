@@ -533,7 +533,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             sections.append(RowSection(id: "kept", rows: held.map(tradeRow)))
         }
         if !rows.isEmpty {
-            let heading = held.isEmpty ? keptFor.map { "Kept for \($0)" } : nil
+            let allWaiting = sorted.allSatisfy { [.pending, .countered].contains(ListingOfferStatus.fromRaw($0.status)) }
+            let label = allWaiting && waiting.isEmpty ? "Still waiting for your answer" : "Other offers"
+            let heading = held.isEmpty ? keptFor.map { "Kept for \($0)" } : label
             sections.append(RowSection(id: "offers", header: heading, rows: rows))
         }
         if !waiting.isEmpty {

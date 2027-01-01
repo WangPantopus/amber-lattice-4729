@@ -37,7 +37,7 @@ struct ItemOffersView: View {
     }
 
     @State private var model: ItemOffersModel
-    /// The trades offered for it, under the offers of money.
+    /// An agreed trade comes before offers that can only be declined.
     @State private var trades: ListingTradesModel
     /// Beside the list, or in its place on a narrow big screen.
     @State private var opened: Opened?
@@ -297,8 +297,7 @@ struct ItemOffersView: View {
                             .accessibilityIdentifier("itemOffers.empty")
                     }
                     if let words = page.noPick { DealCard(title: words, tone: .warning, identifier: "itemOffers.noPick") }
-                    rows(page, isBeside: isBeside)
-                    TradeRows(model: trades, openedId: openedTrade(isBeside: isBeside)) { open(.trade($0)) }
+                    offersAndTrades(page, isBeside: isBeside)
                     discussed(isBeside: isBeside)
                     if model.offersToSell {
                         SellCard(
@@ -342,8 +341,23 @@ struct ItemOffersView: View {
             }
         }
     }
+}
 
-    private func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
+private extension ItemOffersView {
+    @ViewBuilder
+    func offersAndTrades(_ page: ItemInbox, isBeside: Bool) -> some View {
+        if trades.accepted == nil { rows(page, isBeside: isBeside) }
+        TradeRows(model: trades, openedId: openedTrade(isBeside: isBeside)) { open(.trade($0)) }
+        if trades.accepted != nil {
+            if trades.rows.count == 1, trades.rows.first?.status == "accepted",
+               !page.offers.isEmpty, page.offers.allSatisfy(\.isLive) {
+                DealOverline(text: "Still waiting for your answer")
+            }
+            rows(page, isBeside: isBeside)
+        }
+    }
+
+    func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
         ForEach(page.offers) { offer in
             let isPicked = page.recommendation?.offerId == offer.id
             let why = isPicked ? page.recommendation?.line : nil
