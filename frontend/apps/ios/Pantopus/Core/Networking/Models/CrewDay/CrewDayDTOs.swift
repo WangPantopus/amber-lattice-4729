@@ -269,8 +269,22 @@ struct CrewDayPhotoDTO: Decodable, Hashable, Identifiable {
 /// The photos of a sent report that this person may take out. Those in `only` are some report's only photo, so another one
 /// has to take their place.
 struct CrewDayPhotoOutDTO: Decodable, Hashable {
-    @KeptList var paths: [String]
-    @KeptList var only: [String]
+    let paths: [String]
+    let only: [String]
+
+    private enum CodingKeys: CodingKey { case paths, only }
+
+    /// Missing rules aren't permission to leave a report without a photo. KeptPart drops just this offer.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        paths = try values.decode([String].self, forKey: .paths)
+        only = try values.decode([String].self, forKey: .only)
+        guard !paths.isEmpty, paths.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              Set(paths).count == paths.count, Set(only).count == only.count, Set(only).isSubset(of: paths),
+              paths.count > 1 || only == paths else {
+            throw DecodingError.dataCorruptedError(forKey: .only, in: values, debugDescription: "Incomplete photo rules")
+        }
+    }
 }
 
 struct CrewDayAddressDTO: Decodable, Hashable {

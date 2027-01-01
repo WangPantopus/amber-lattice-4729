@@ -13,6 +13,7 @@ struct CrewDayHomeView: View {
     @State private var minutes = 20
     /// Opened to write to the household: the page goes to the conversation once it is read.
     @State private var showsMessages: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.besideList) private var besideList
     private let hidesMoney: Bool
     private let onBack: @MainActor () -> Void
@@ -63,6 +64,11 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.sheet == nil { await model.load() } }
+        .onDisappear { if model.sheet == nil { model.forgetPhotoReview() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.forgetPhotoReview() }
+        }
+        .onChange(of: reports.asked) { _, _ in model.checkPhotoReader() }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .crewDayStopping($isStopping, homeId: model.homeId)
@@ -86,7 +92,7 @@ struct CrewDayHomeView: View {
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
-        case let .takeOut(photo, ofReturn): CrewDayPhotoOutSheet(photo: photo, ofReturn: ofReturn, page: page, model: model)
+        case let .takeOut(review): CrewDayPhotoOutSheet(review: review, page: page, model: model).id(review.id)
         case .finish:
             CrewDayFinishSheet(
                 work: .init(page.home, dayId: page.day.id, asked: page.included),
@@ -343,19 +349,30 @@ struct CrewDayHomeView: View {
             }
         }
     }
+}
 
-    private func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
+private extension CrewDayHomeView {
+    func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
         var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
         if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
     }
-}
 
-private extension CrewDayHomeView {
     /// The report's photos that the server says can be taken out, and the question that comes first.
     func takeOut(_ page: CrewDayHomePageDTO, ofReturn: Bool = false) -> CrewDayPhotoTakeOut? {
-        page.photoOut.map { out in
-            CrewDayPhotoTakeOut(paths: Set(out.paths)) { model.open(.takeOut($0, ofReturn: ofReturn)) }
+        guard let out = page.photoOut, let reader = model.photoReader, reader == reports.asked, !page.day.id.isEmpty else { return nil }
+        let report = CrewDayPhotoReview.photos(on: page, ofReturn: ofReturn)
+        guard report.count > 1 || report.first.map({ out.only.contains($0.path) }) == true else { return nil }
+        return CrewDayPhotoTakeOut(paths: Set(out.paths)) { photo in
+            let review = CrewDayPhotoReview(
+                homeId: page.id,
+                dayId: page.day.id,
+                photo: photo,
+                ofReturn: ofReturn,
+                rules: out,
+                needsPhoto: out.only.contains(photo.path) || model.needsReplacement.contains(photo.path)
+            )
+            Task { await model.reviewPhoto(review, reader: reader) }
         }
     }
 

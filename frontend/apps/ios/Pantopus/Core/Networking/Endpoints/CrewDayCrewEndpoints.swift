@@ -166,7 +166,7 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /homes/:id`. Route `backend/routes/crewDays.js:156`.
     static func read(home id: String) -> Endpoint {
-        Endpoint(method: .get, path: home(id))
+        Endpoint(method: .get, path: home(id), cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `POST /homes/:id/messages`. Route `backend/routes/crewDays.js:157`.
@@ -224,8 +224,16 @@ enum CrewDayCrewEndpoints {
 
     /// `POST /homes/:id/photos/take-out`: one photo of a report that was sent. `instead` takes its place where it was the
     /// report's only one. Route `backend/routes/crewDays.js:333`.
-    static func takeOutPhoto(home id: String, path: String, instead: String?) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/photos/take-out", body: TakenOut(path: path, photoPaths: instead.map { [$0] }))
+    static func takeOutPhoto(
+        home id: String, path: String, instead: String?, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(home(id))/photos/take-out",
+            body: TakenOut(path: path, photoPaths: instead.map { [$0] }),
+            retries: false,
+            dispatchGuard: dispatchGuard
+        )
     }
 
     private struct TakenOut: Encodable {
