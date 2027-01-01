@@ -73,10 +73,10 @@ const byId = (id) => read(table().select('*').eq('id', id).maybeSingle(), 'debit
 /** Of several visits: Map of visit id to its debit. Nothing is read where nobody could have one. */
 async function ofMany(ids) {
   if (!ids.length) return new Map();
-  const { data, error } = await store.inParts(ids, 100, (some) => table().select('id, booking_id, cents, state, bank_name, bank_last4, expected_on, reason, told_at').in('booking_id', some).neq('state', 'dropped'));
+  const { data, error } = await store.inParts(ids, 100, (some) => table().select('id, booking_id, cents, state, bank_name, bank_last4, expected_on, reason, told_at, asked_at, intent_id').in('booking_id', some).neq('state', 'dropped'));
   if (noLedger(error)) return new Map();
   if (error) throw store.unavailable('debits', error);
-  return new Map(data.map((one) => [String(one.booking_id), one]));
+  return new Map(data.map(({ intent_id, asked_at, ...one }) => [String(one.booking_id), { ...one, submitted: Boolean(intent_id || asked_at) }]));
 }
 /** The visit as it was paid: where its bank account paid, that stands in the place of its card (./cards.js, paidParts). */
 async function payerOf(booking) {
@@ -91,6 +91,11 @@ async function mark(rows) {
 }
 /** Moves it on from one of `from`. Null where somebody else did. */
 const move = (debit, from, fields) => read(table().update(fields).eq('id', debit.id).in('state', from).select('*').maybeSingle(), 'debit_moved');
+
+// A choice on file is not a submitted debit. While the bank path is
+// unavailable the charge worker waits for the household to change it.
+const canChange = debit => debit?.state === 'chosen' && !debit.submitted && !debit.asked_at && !debit.intent_id;
+const waiting = debit => debit?.state === 'chosen' && (!canChange(debit) || !mayChoose());
 
 /** Money is on its way, or has arrived and the visit hasn't heard yet: nothing else may be taken for this visit, and its price stays. */
 const busy = (debit) => Boolean(debit) && (UNDER_WAY.includes(debit.state) || (debit.state === 'settled' && !debit.told_at));
@@ -188,7 +193,7 @@ async function choose(booking, day, who, body = {}) {
 async function off(booking, day, who) {
   const there = await of(booking.id);
   if (!there) return booking;
-  if (there.intent_id || there.asked_at || !await move(there, ['chosen'], { state: 'dropped', reason: 'home', ended_at: nowIso() })) {
+  if (!canChange(there) || !await move(there, ['chosen'], { state: 'dropped', reason: 'home', ended_at: nowIso() })) {
     const now = await of(booking.id);
     if (now) throw new CrewDayError(409, 'DEBIT_ON_ITS_WAY', 'Your bank has been asked already, so this can\'t be changed any more.');
     return booking;
@@ -346,9 +351,8 @@ async function decide(bookingId, userId, { how, note: said } = {}) {
 async function forStaff(booking) {
   const now = await of(booking.id);
   if (!now) return null;
-  const line = { asked: 'Its bank is being asked.', pending: `On its way until ${until(now)}. Nothing else is charged meanwhile.`, settled: 'Arrived.', failed: 'It didn\'t come, so the card pays.', returned: 'Its bank took it back.', chosen: 'Pays after the work.' }[now.state];
-  const text = { [TAKEN]: now.told_at ? line : 'Its bank took the money back before the visit was paid. Nothing is charged until you decide.', [DECIDED.card]: 'Its bank took the money back. The card pays, as staff decided.', [DECIDED.nobody]: 'Its bank took the money back. Nobody pays, as staff decided.',
-    [CANT_ASK]: 'It can\'t pay this visit as it is now. Nothing is charged until the home goes back to its card.', [NO_ANSWER]: now.told_at ? line : now.state === 'settled' ? 'It arrived, but the visit couldn\'t be marked paid. Look at it. Nothing else is charged meanwhile.' : 'Its answer is overdue. Look for it at the bank. Nothing else is charged meanwhile.' }[now.reason] || line;
+  const line = { asked: 'Its bank is being asked.', pending: `On its way until ${until(now)}. Nothing else is charged meanwhile.`, settled: 'Arrived.', failed: 'It didn\'t come, so the card pays.', returned: 'Its bank took it back.', chosen: waiting(now) ? 'Payment is waiting. The card will not be charged while the bank choice stands.' : 'Pays after the work.' }[now.state];
+  const text = { [TAKEN]: now.told_at ? line : 'Its bank took the money back before the visit was paid. Nothing is charged until you decide.', [DECIDED.card]: 'Its bank took the money back. The card pays, as staff decided.', [DECIDED.nobody]: 'Its bank took the money back. Nobody pays, as staff decided.' }[now.reason] || line;
   return { state: now.state, text: `${m(now.cents)} from ${bank.label(now)}. ${text}`, account: bank.label(now), can_decide: waitsForStaff(now) && !decided(now) };
 }
 /** The bank took back what had arrived: its payment says so. The home can't pay this way again, and a person at Pantopus reads it. */
@@ -396,11 +400,13 @@ async function view(booking, day, debit = undefined) {
   if (!now) return !mayChoose() || (await whyNot(booking, day)) ? null : { state: 'can_choose', text: `Pay ${m(rules.basePart(booking).price_cents)} from your bank account instead. Your card stays held as cover.`, account: null, can_change: false };
   const state = waitsForStaff(now) ? 'returned' : now.state;
   const [sum, account, card] = [m(now.cents), bank.label(now), cards.label(booking)];
+  if (waiting(now)) return { state, account, can_change: canChange(now),
+    text: canChange(now) ? `Payment is waiting. Bank payments are unavailable. You can switch back to ${card}. If the review period has passed, the card may be charged right away.`
+      : 'Payment is waiting while we check with your bank. Your card will not be charged meanwhile.' };
   const text = { chosen: `${account} pays ${sum} after the work. Your card is held as cover and isn't charged unless the money doesn't come.`,
     asked: `We're asking your bank for ${sum}. Nothing else is charged meanwhile.`, pending: `${sum} is on its way from ${account}. That can take until ${until(now)}. Nothing else is charged meanwhile.`,
     settled: `${account} paid ${sum}. Your card wasn't charged.`, failed: `${sum} didn't come from ${account}, so your card pays, as you agreed.`, returned: { [DECIDED.card]: `Your bank took ${sum} back, so your card pays, as you agreed.`, [DECIDED.nobody]: `Your bank took ${sum} back. You owe nothing for this visit.` }[now.reason] || `Your bank took ${sum} back. Pantopus writes to you about it.` }[state];
-  if (cantAsk(now)) return { state, text: `${account} can't pay this visit as it is now. Go back to ${card}, and it pays. Nothing is charged until then.`, account, can_change: true };
-  return { state, text: now.state === 'chosen' && now.cents !== rules.basePart(booking).price_cents ? `The price changed. Check the payment before switching back to ${card}.` : text, account, can_change: now.state === 'chosen' };
+  return { state, text: now.state === 'chosen' && now.cents !== rules.basePart(booking).price_cents ? `The price changed. Check the payment before switching back to ${card}.` : text, account, can_change: canChange(now) };
 }
 
-module.exports = { waitsForStaff, cantAsk, overdue, decide, forStaff, UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };
+module.exports = { waiting, waitsForStaff, decide, forStaff, UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };
