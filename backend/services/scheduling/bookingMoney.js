@@ -253,7 +253,7 @@ async function standingBill(booking) {
 async function linkBill(booking, invoiceId, expected) {
   // An invoice may have taken time to save. Recheck the original booking and deposit
   // against the bill under the same lock as the attachment, including on a second tap.
-  const attach = async () => supabaseAdmin.rpc('link_booking_balance', {
+  const terms = {
     p_booking_id: booking.id,
     p_business_id: booking.owner_id,
     p_invoice_id: invoiceId,
@@ -263,10 +263,25 @@ async function linkBill(booking, invoiceId, expected) {
     p_deposit_id: booking.payment_id ?? null,
     p_paid_cents: expected.paid,
     p_basis: expected.basis ?? null,
-  });
-  const { data, error } = await attach().catch(() => { throw paymentCheckFailed(); });
-  if (error || (data !== 'linked' && data !== 'changed')) throw paymentCheckFailed();
-  return data === 'linked' ? invoiceId : null;
+  };
+  // A lost reply can follow a committed attachment. Repeating the exact claim
+  // checks the same invoice under the booking lock before the sender acts on it.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let result;
+    try {
+      result = await supabaseAdmin.rpc('link_booking_balance', terms);
+    } catch {
+      continue;
+    }
+    if (result.error) {
+      if (result.status === 0 || result.status >= 500) continue;
+      break;
+    }
+    if (result.data === 'linked') return invoiceId;
+    if (result.data === 'changed') return null;
+    break;
+  }
+  throw paymentCheckFailed();
 }
 
 /** A tip is offered where the business takes them: what the sender chose, or as at its counter. */
